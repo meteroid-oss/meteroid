@@ -1056,11 +1056,10 @@ pub enum MilestoneEnum {
     FirstMollieConnected,
 }
 
-/// What a *customer* of a tenant did on the way to first revenue. Distinct from
-/// [`MilestoneEnum`], which tracks an *organization* configuring Meteroid.
-#[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[ExistingTypePath = "crate::schema::sql_types::CustomerMilestoneEnum"]
-#[DbValueStyle = "SCREAMING_SNAKE_CASE"]
+/// What a *customer* of a tenant did on the way to first revenue, computed in ClickHouse from the
+/// facts it came from. Distinct from [`MilestoneEnum`], which tracks an *organization* configuring
+/// Meteroid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CustomerMilestoneEnum {
     CustomerCreated,
     QuoteCreated,
@@ -1108,26 +1107,9 @@ impl CustomerMilestoneEnum {
     }
 }
 
-/// A viewer-chosen lens over the same milestones: the steps differ per fee
-/// type, so a hybrid plan's customer reads under more than one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActivationTemplate {
-    /// Usage-priced plans, self-serve: land, integrate, go live, get paid.
-    Usage,
-    /// Seat-priced plans: seats bought becoming seats provisioned.
-    Seats,
-    /// Flat recurring, self-serve: trial or checkout straight to a card.
-    SelfServe,
-    /// Flat recurring, sales-led: quote to cash.
-    Contract,
-}
-
 impl CustomerMilestoneEnum {
-    /// Whether missing this step stops the walk. The spine — created, quoted,
-    /// subscribed, invoiced, paid — is genuinely sequential: no invoice without
-    /// a subscription, no payment without an invoice. The rest are setup facts
-    /// that gate nothing, so a customer who skipped one but was invoiced and
-    /// paid must still be counted at those steps.
+    /// Whether a step is required by default: the spine (created, quoted, subscribed, invoiced,
+    /// paid) is sequential; setup facts gate nothing.
     pub fn blocks_activation(self) -> bool {
         match self {
             CustomerMilestoneEnum::CustomerCreated
@@ -1144,99 +1126,6 @@ impl CustomerMilestoneEnum {
             | CustomerMilestoneEnum::PaymentMethodAttached
             | CustomerMilestoneEnum::FirstEventIngested => false,
         }
-    }
-}
-
-impl ActivationTemplate {
-    /// For asserting exhaustiveness where the compiler cannot: proto mapping,
-    /// the default-scoring table.
-    pub const ALL: &'static [ActivationTemplate] = &[
-        ActivationTemplate::Usage,
-        ActivationTemplate::Seats,
-        ActivationTemplate::SelfServe,
-        ActivationTemplate::Contract,
-    ];
-
-    /// Ordered steps, each something the customer did. The last is the first
-    /// revenue outcome; nothing after it belongs to activation.
-    pub fn steps(self) -> &'static [CustomerMilestoneEnum] {
-        use CustomerMilestoneEnum::*;
-        match self {
-            ActivationTemplate::Usage => &[
-                CustomerCreated,
-                CheckoutCompleted,
-                SubscriptionActivated,
-                FirstEventIngested,
-                FirstInvoiceFinalized,
-                FirstInvoicePaid,
-            ],
-            ActivationTemplate::Seats => &[
-                CustomerCreated,
-                SubscriptionActivated,
-                SeatsProvisioned,
-                PaymentMethodAttached,
-                FirstInvoiceFinalized,
-                FirstInvoicePaid,
-            ],
-            ActivationTemplate::SelfServe => &[
-                CustomerCreated,
-                TrialStarted,
-                CheckoutCompleted,
-                SubscriptionActivated,
-                PaymentMethodAttached,
-                FirstInvoiceFinalized,
-                FirstInvoicePaid,
-            ],
-            ActivationTemplate::Contract => &[
-                QuoteCreated,
-                QuoteAccepted,
-                SubscriptionActivated,
-                PaymentMethodAttached,
-                FirstInvoiceFinalized,
-                FirstInvoicePaid,
-            ],
-        }
-    }
-
-    /// The cohort anchor: the milestone the clock runs from.
-    pub fn anchor(self) -> CustomerMilestoneEnum {
-        self.steps()[0]
-    }
-
-    /// The lens a plan charging this way is read under.
-    pub fn for_fee_type(fee: &FeeTypeEnum) -> Self {
-        match fee {
-            FeeTypeEnum::Slot => ActivationTemplate::Seats,
-            // A prepaid credit pack is consumed by usage, so its customers walk the usage journey.
-            FeeTypeEnum::Usage | FeeTypeEnum::Capacity | FeeTypeEnum::Credit => {
-                ActivationTemplate::Usage
-            }
-            // A flat subscription is the self-serve default; add-ons and
-            // one-offs ride on a deal, so they read as sales-led.
-            FeeTypeEnum::Rate => ActivationTemplate::SelfServe,
-            FeeTypeEnum::ExtraRecurring | FeeTypeEnum::OneTime => ActivationTemplate::Contract,
-        }
-    }
-
-    /// Whichever template most of a tenant's price components map to; ties and
-    /// an empty mix fall to `Usage`. A default only — the viewer picks freely.
-    pub fn dominant(mix: impl IntoIterator<Item = (FeeTypeEnum, i64)>) -> Self {
-        let mut scores: Vec<(ActivationTemplate, i64)> =
-            ActivationTemplate::ALL.iter().map(|t| (*t, 0)).collect();
-        for (fee, count) in mix {
-            let template = ActivationTemplate::for_fee_type(&fee);
-            if let Some(slot) = scores.iter_mut().find(|(t, _)| *t == template) {
-                slot.1 += count;
-            }
-        }
-        // Strictly-greater keeps the first entry on a tie, so Usage wins one.
-        let mut best = (ActivationTemplate::Usage, 0);
-        for (template, count) in scores {
-            if count > best.1 {
-                best = (template, count);
-            }
-        }
-        best.0
     }
 }
 

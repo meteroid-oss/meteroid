@@ -565,6 +565,28 @@ pub trait UsageClient: Send + Sync {
     ) -> StoreResult<Vec<CustomerFirstIngestedEvent>> {
         Ok(vec![])
     }
+
+    /// When each named customer's running total of matching events first reached the
+    /// threshold. Default impl is empty; the metering-backed client overrides it.
+    async fn list_customer_usage_thresholds(
+        &self,
+        _tenant_id: &TenantId,
+        _query: &UsageThresholdLookup,
+    ) -> StoreResult<Vec<CustomerFirstIngestedEvent>> {
+        Ok(vec![])
+    }
+}
+
+/// Events of one code, filtered on properties, counted or summed until `threshold`.
+#[derive(Debug, Clone)]
+pub struct UsageThresholdLookup {
+    pub event_code: String,
+    /// Property equals any of the values.
+    pub filters: Vec<(String, Vec<String>)>,
+    /// Summed property; none counts events.
+    pub sum_property: Option<String>,
+    pub threshold: f64,
+    pub customer_ids: Vec<CustomerId>,
 }
 
 /// When one customer of a tenant first sent an event.

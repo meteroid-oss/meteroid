@@ -1,3 +1,6 @@
+pub use crate::activation_events::{
+    CustomerActivatedEvent, CustomerActivationStalledEvent, CustomerMilestoneReachedEvent,
+};
 pub use crate::alert_events::AlertTriggeredEvent;
 use crate::connectors::ConnectionMeta;
 use crate::coupons::CouponDiscount;
@@ -128,6 +131,9 @@ pub enum OutboxEvent {
     RetentionSessionCompleted(Box<RetentionSessionEvent>),
     SqlScheduledRunCompleted(Box<SqlScheduledRunEvent>),
     AlertTriggered(Box<AlertTriggeredEvent>),
+    CustomerMilestoneReached(Box<CustomerMilestoneReachedEvent>),
+    CustomerActivated(Box<CustomerActivatedEvent>),
+    CustomerActivationStalled(Box<CustomerActivationStalledEvent>),
     WorkflowRunStarted(Box<WorkflowRunEvent>),
     WorkflowRunSucceeded(Box<WorkflowRunEvent>),
     WorkflowRunFailed(Box<WorkflowRunEvent>),
@@ -221,6 +227,9 @@ pub enum EventType {
     RetentionSessionCompleted,
     SqlScheduledRunCompleted,
     AlertTriggered,
+    CustomerMilestoneReached,
+    CustomerActivated,
+    CustomerActivationStalled,
     CheckoutPaymentKeptAsCredit,
     #[serde(alias = "RetentionRenewalUpcoming")]
     SubscriptionRenewalUpcoming,
@@ -314,6 +323,9 @@ impl OutboxEvent {
             OutboxEvent::RetentionSessionCompleted(event) => event.id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.id,
             OutboxEvent::AlertTriggered(event) => event.id,
+            OutboxEvent::CustomerMilestoneReached(event) => event.id,
+            OutboxEvent::CustomerActivated(event) => event.id,
+            OutboxEvent::CustomerActivationStalled(event) => event.id,
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.id,
@@ -403,6 +415,9 @@ impl OutboxEvent {
             OutboxEvent::RetentionSessionCompleted(event) => event.tenant_id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.tenant_id,
             OutboxEvent::AlertTriggered(event) => event.tenant_id,
+            OutboxEvent::CustomerMilestoneReached(event) => event.tenant_id,
+            OutboxEvent::CustomerActivated(event) => event.tenant_id,
+            OutboxEvent::CustomerActivationStalled(event) => event.tenant_id,
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.tenant_id,
@@ -496,6 +511,9 @@ impl OutboxEvent {
             | OutboxEvent::RetentionSessionCompleted(_)
             | OutboxEvent::SqlScheduledRunCompleted(_)
             | OutboxEvent::AlertTriggered(_) => None,
+            OutboxEvent::CustomerMilestoneReached(event) => Some(event.customer_id),
+            OutboxEvent::CustomerActivated(event) => Some(event.customer_id),
+            OutboxEvent::CustomerActivationStalled(event) => Some(event.customer_id),
             // What a run's actions change carries its own events.
             OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
@@ -638,6 +656,9 @@ impl OutboxEvent {
             OutboxEvent::RetentionSessionCompleted(event) => event.session_id.as_uuid(),
             OutboxEvent::SqlScheduledRunCompleted(event) => event.saved_query_id.as_uuid(),
             OutboxEvent::AlertTriggered(event) => event.alert_id.as_uuid(),
+            OutboxEvent::CustomerMilestoneReached(event) => event.customer_id.as_uuid(),
+            OutboxEvent::CustomerActivated(event) => event.customer_id.as_uuid(),
+            OutboxEvent::CustomerActivationStalled(event) => event.customer_id.as_uuid(),
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.run_id.as_uuid(),
@@ -729,6 +750,9 @@ impl OutboxEvent {
             OutboxEvent::RetentionSessionCompleted(_) => "RetentionSession".to_string(),
             OutboxEvent::SqlScheduledRunCompleted(_) => "SqlSavedQuery".to_string(),
             OutboxEvent::AlertTriggered(_) => "AlertDefinition".to_string(),
+            OutboxEvent::CustomerMilestoneReached(_) => "Customer".to_string(),
+            OutboxEvent::CustomerActivated(_) => "Customer".to_string(),
+            OutboxEvent::CustomerActivationStalled(_) => "Customer".to_string(),
             OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
             | OutboxEvent::WorkflowRunFailed(_) => "WorkflowRun".to_string(),
@@ -823,6 +847,9 @@ impl OutboxEvent {
             OutboxEvent::RetentionSessionCompleted(_) => EventType::RetentionSessionCompleted,
             OutboxEvent::SqlScheduledRunCompleted(_) => EventType::SqlScheduledRunCompleted,
             OutboxEvent::AlertTriggered(_) => EventType::AlertTriggered,
+            OutboxEvent::CustomerMilestoneReached(_) => EventType::CustomerMilestoneReached,
+            OutboxEvent::CustomerActivated(_) => EventType::CustomerActivated,
+            OutboxEvent::CustomerActivationStalled(_) => EventType::CustomerActivationStalled,
             OutboxEvent::WorkflowRunStarted(_) => EventType::WorkflowRunStarted,
             OutboxEvent::WorkflowRunSucceeded(_) => EventType::WorkflowRunSucceeded,
             OutboxEvent::WorkflowRunFailed(_) => EventType::WorkflowRunFailed,
@@ -1111,6 +1138,18 @@ impl OutboxEvent {
 
     pub fn alert_triggered(event: AlertTriggeredEvent) -> OutboxEvent {
         OutboxEvent::AlertTriggered(Box::new(event))
+    }
+
+    pub fn customer_milestone_reached(event: CustomerMilestoneReachedEvent) -> OutboxEvent {
+        OutboxEvent::CustomerMilestoneReached(Box::new(event))
+    }
+
+    pub fn customer_activated(event: CustomerActivatedEvent) -> OutboxEvent {
+        OutboxEvent::CustomerActivated(Box::new(event))
+    }
+
+    pub fn customer_activation_stalled(event: CustomerActivationStalledEvent) -> OutboxEvent {
+        OutboxEvent::CustomerActivationStalled(Box::new(event))
     }
 
     pub fn renewal_upcoming(event: RenewalUpcomingEvent) -> OutboxEvent {
@@ -1908,6 +1947,9 @@ impl EventType {
             | EventType::RetentionSessionCompleted
             | EventType::SqlScheduledRunCompleted
             | EventType::AlertTriggered
+            | EventType::CustomerMilestoneReached
+            | EventType::CustomerActivated
+            | EventType::CustomerActivationStalled
             | EventType::WorkflowRunStarted
             | EventType::WorkflowRunSucceeded
             | EventType::WorkflowRunFailed
@@ -2005,6 +2047,9 @@ impl EventType {
             EventType::RetentionSessionCompleted => RetentionSessionEvent::ROUTING_KEY,
             EventType::SqlScheduledRunCompleted => SqlScheduledRunEvent::ROUTING_KEY,
             EventType::AlertTriggered => AlertTriggeredEvent::ROUTING_KEY,
+            EventType::CustomerMilestoneReached => CustomerMilestoneReachedEvent::ROUTING_KEY,
+            EventType::CustomerActivated => CustomerActivatedEvent::ROUTING_KEY,
+            EventType::CustomerActivationStalled => CustomerActivationStalledEvent::ROUTING_KEY,
             EventType::WorkflowRunStarted => WorkflowRunEvent::STARTED_ROUTING_KEY,
             EventType::WorkflowRunSucceeded => WorkflowRunEvent::SUCCEEDED_ROUTING_KEY,
             EventType::WorkflowRunFailed => WorkflowRunEvent::FAILED_ROUTING_KEY,
@@ -2288,6 +2333,21 @@ mod credit_inputs_tests {
         ),
         (
             EventType::AlertTriggered,
+            false,
+            "a reading of the billing data changes nothing",
+        ),
+        (
+            EventType::CustomerMilestoneReached,
+            false,
+            "a reading of the billing data changes nothing",
+        ),
+        (
+            EventType::CustomerActivated,
+            false,
+            "a reading of the billing data changes nothing",
+        ),
+        (
+            EventType::CustomerActivationStalled,
             false,
             "a reading of the billing data changes nothing",
         ),

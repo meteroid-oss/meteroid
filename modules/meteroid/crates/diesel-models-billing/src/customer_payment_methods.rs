@@ -31,6 +31,8 @@ pub struct CustomerPaymentMethodRow {
     pub card_refreshed_at: Option<chrono::DateTime<chrono::Utc>>,
     /// The customer saved it to pay with right away and it has not paid yet.
     pub saved_for_payment_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[diesel(skip_update)]
+    pub store_committed_at: chrono::NaiveDateTime,
 }
 
 #[derive(Debug, Insertable, AsChangeset)]

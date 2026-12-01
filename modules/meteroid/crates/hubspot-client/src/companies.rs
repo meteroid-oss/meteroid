@@ -13,6 +13,12 @@ pub trait CompaniesApi {
         companies: Vec<NewCompany>,
         access_token: &SecretString,
     ) -> Result<BatchUpsertResponse, HubspotError>;
+
+    async fn upsert_company_activations(
+        &self,
+        activations: Vec<CompanyActivation>,
+        access_token: &SecretString,
+    ) -> Result<BatchUpsertResponse, HubspotError>;
 }
 
 #[async_trait::async_trait]
@@ -31,6 +37,54 @@ impl CompaniesApi for HubspotClient {
             access_token,
         )
         .await
+    }
+
+    async fn upsert_company_activations(
+        &self,
+        activations: Vec<CompanyActivation>,
+        access_token: &SecretString,
+    ) -> Result<BatchUpsertResponse, HubspotError> {
+        self.batch_upsert(
+            "/crm/v3/objects/companies/batch/upsert",
+            BatchActionRequest {
+                inputs: activations.into_iter().map(Into::into).collect(),
+            },
+            access_token,
+        )
+        .await
+    }
+}
+
+/// A customer's activation, written on its company. `name` keeps a company created by this write
+/// from being nameless.
+pub struct CompanyActivation {
+    pub customer_id: CustomerId,
+    pub name: String,
+    pub status: String,
+    pub stage: Option<String>,
+    pub activated_at: Option<chrono::NaiveDate>,
+    pub first_paid_at: Option<chrono::NaiveDate>,
+    pub stall_reason: Option<String>,
+}
+
+impl From<CompanyActivation> for BatchUpsertItemRequest {
+    fn from(value: CompanyActivation) -> Self {
+        let date = |d: Option<chrono::NaiveDate>| d.map(|d| d.format("%Y-%m-%d").to_string());
+        BatchUpsertItemRequest {
+            id: value.customer_id.to_string(),
+            id_property: Some("meteroid_customer_id".to_owned()),
+            object_write_trace_id: None,
+            properties: json!({
+                "name": value.name,
+                "meteroid_customer_id": value.customer_id.to_string(),
+                "meteroid_activation_status": value.status,
+                "meteroid_activation_stage": value.stage.unwrap_or_default(),
+                "meteroid_activated_at": date(value.activated_at).unwrap_or_default(),
+                "meteroid_first_paid_at": date(value.first_paid_at).unwrap_or_default(),
+                "meteroid_stall_reason": value.stall_reason.unwrap_or_default(),
+            }),
+            associations: None,
+        }
     }
 }
 

@@ -189,8 +189,18 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "SegmentsService"
         | "ActivityService"
         | "ActivityFeedService"
-        | "SavedViewsService"
-        | "ActivationService" => RouteAuth::Requires(AnalyticsRead),
+        | "SavedViewsService" => RouteAuth::Requires(AnalyticsRead),
+        // The definition and the milestones decide every figure, past ones included: an admin's.
+        // A customer's acquisition is part of the customer record.
+        "ActivationService" => match method {
+            "UpdateCustomerAcquisition" => RouteAuth::Requires(CustomersManage),
+            "UpdateActivationDefinition"
+            | "ResetActivationDefinition"
+            | "CreateMilestoneDefinition"
+            | "UpdateMilestoneDefinition"
+            | "ArchiveMilestoneDefinition" => RouteAuth::Requires(SettingsManage),
+            _ => rw(method, AnalyticsRead, AlertsManage),
+        },
         // The Pricing Lab reads revenue per customer and writes nothing that bills: a plan draft
         // from a scenario, and a rollout planned from one (written by the rollouts module).
         "PricingSimulationService" => match method {

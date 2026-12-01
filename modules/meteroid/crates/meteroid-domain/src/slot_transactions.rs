@@ -12,6 +12,7 @@ use rust_decimal::Decimal;
 #[derive(Clone, Debug, o2o)]
 #[from_owned(SlotTransactionRow)]
 #[owned_into(SlotTransactionRow)]
+#[ghosts(store_committed_at: {common_clock::now().naive_utc()})]
 pub struct SlotTransaction {
     pub id: SlotTransactionId,
     pub subscription_id: SubscriptionId,

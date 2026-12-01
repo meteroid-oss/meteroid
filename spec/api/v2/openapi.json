@@ -25809,6 +25809,101 @@
   },
   "components": {
     "schemas": {
+      "Acquisition": {
+        "type": "object",
+        "description": "Where the customer came from. The first touch (`source` to `touched_at`) is kept as first\nwritten: a later write leaves a recorded touch unchanged. `motion` and `partner` take the\nlatest value.",
+        "properties": {
+          "campaign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The campaign, as `utm_campaign`."
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ad or link variant, as `utm_content`."
+          },
+          "landing_page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first page visited."
+          },
+          "medium": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel, as `utm_medium` (`cpc`, `email`)."
+          },
+          "motion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionMotion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Self-serve, sales or partner; inferred from quotes when left out."
+          },
+          "partner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner or marketplace that brought the customer."
+          },
+          "referrer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The referring URL."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the visit came from, as `utm_source` (`google`, `newsletter`)."
+          },
+          "term": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The paid keyword, as `utm_term`."
+          },
+          "touched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the first touch happened (RFC 3339); when it was recorded if left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AcquisitionMotion": {
+        "type": "string",
+        "description": "How the customer was acquired.",
+        "enum": [
+          "self_serve",
+          "sales",
+          "partner"
+        ],
+        "x-extensible-enum": [
+          "self_serve",
+          "sales",
+          "partner"
+        ]
+      },
       "Activation": {
         "type": "string",
         "description": "What starts the subscription: `on_start` its start date; `on_checkout` the customer's\ncheckout; `manual` an operator, from the dashboard or `POST /subscriptions/{id}/activate`.",
@@ -29549,6 +29644,17 @@
           "currency"
         ],
         "properties": {
+          "acquisition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Acquisition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the customer came from."
+          },
           "billing_address": {
             "oneOf": [
               {
@@ -32205,6 +32311,10 @@
           "updated_at"
         ],
         "properties": {
+          "acquisition": {
+            "description": "Where the customer came from; absent when nothing was recorded.",
+            "$ref": "#/components/schemas/Acquisition"
+          },
           "archived": {
             "type": "boolean",
             "description": "Archived: kept, with what is linked to it, but left out of lists unless asked."
@@ -46773,6 +46883,17 @@
         "type": "object",
         "description": "A JSON merge patch of a customer (RFC 7396): a field left out is unchanged, `null` clears it,\nan object (an address, `tax`, `invoicing`, `custom_properties`) is merged field by field, a\nlist is replaced. Every field of the customer as written may be sent.",
         "properties": {
+          "acquisition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Acquisition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recorded as on create: a first touch already recorded is kept."
+          },
           "billing_address": {
             "oneOf": [
               {

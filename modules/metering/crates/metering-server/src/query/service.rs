@@ -10,13 +10,16 @@ use metering_grpc::meteroid::metering::v1::{
     DiscoverEventCodesRequest, DiscoverEventCodesResponse, DiscoverPropertiesRequest,
     DiscoverPropertiesResponse, DiscoverPropertyValuesRequest, DiscoverPropertyValuesResponse,
     DiscoveredProperty, Event, EventCodeCount, ListCustomerFirstEventsRequest,
-    ListCustomerFirstEventsResponse, ListTenantFirstEventsRequest, ListTenantFirstEventsResponse,
-    LookupEventRequest, LookupEventResponse, PollUsageActivityRequest, PollUsageActivityResponse,
-    ProfileEventPropertiesRequest, ProfileEventPropertiesResponse, PropertyNumericStats,
-    PropertyProfile, PropertyValueCount, PurgeTenantsRequest, PurgeTenantsResponse,
-    QueryMeterRequest, QueryMeterResponse, QueryRawEventsRequest, QueryRawEventsResponse,
-    list_customer_first_events_response, list_tenant_first_events_response, lookup_event_response,
-    poll_usage_activity_response, property_filter, query_raw_events_request::SortOrder,
+    ListCustomerFirstEventsResponse, ListCustomerUsageThresholdsRequest,
+    ListCustomerUsageThresholdsResponse, ListTenantFirstEventsRequest,
+    ListTenantFirstEventsResponse, LookupEventRequest, LookupEventResponse,
+    PollUsageActivityRequest, PollUsageActivityResponse, ProfileEventPropertiesRequest,
+    ProfileEventPropertiesResponse, PropertyNumericStats, PropertyProfile, PropertyValueCount,
+    PurgeTenantsRequest, PurgeTenantsResponse, QueryMeterRequest, QueryMeterResponse,
+    QueryRawEventsRequest, QueryRawEventsResponse, list_customer_first_events_response,
+    list_customer_usage_thresholds_response, list_tenant_first_events_response,
+    lookup_event_response, poll_usage_activity_response, property_filter,
+    query_raw_events_request::SortOrder,
 };
 use tonic::{Request, Response, Status};
 
@@ -27,7 +30,7 @@ use metering::domain::{
     ActivityPosition, AttributionSegment, EventAttribution, EventClaim, EventCursor, EventMatch,
     EventSortOrder, OriginFilter, PropertyFilter, PropertyFilterOp, QueryMeterParams,
     QueryRawEventsParams, SegmentationFilter, TenantEventScan, Usage, UsageActivityParams,
-    WindowSize,
+    UsageThresholdQuery, WindowSize,
 };
 use metering::error::MeteringApiError;
 use metering::utils::{datetime_to_timestamp, rfc3339_to_datetime, timestamp_to_datetime};
@@ -514,6 +517,51 @@ impl UsageQueryServiceGrpc for UsageQueryService {
             .collect();
 
         Ok(Response::new(ListTenantFirstEventsResponse { tenants }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn list_customer_usage_thresholds(
+        &self,
+        request: Request<ListCustomerUsageThresholdsRequest>,
+    ) -> Result<Response<ListCustomerUsageThresholdsResponse>, Status> {
+        let req = request.into_inner();
+        let tenant_id = TenantId::from_proto(req.tenant_id)?;
+        let customer_ids = req
+            .customer_ids
+            .into_iter()
+            .map(CustomerId::from_proto)
+            .collect::<Result<Vec<_>, _>>()?;
+        if !(req.threshold.is_finite() && req.threshold > 0.0) {
+            return Err(Status::invalid_argument("threshold must be positive"));
+        }
+        let query = UsageThresholdQuery {
+            event_code: req.event_code,
+            filters: req
+                .filters
+                .into_iter()
+                .map(|f| (f.property, f.values))
+                .collect(),
+            sum_property: req.sum_property,
+            threshold: req.threshold,
+            customer_ids,
+        };
+        let results = self
+            .connector
+            .list_customer_usage_thresholds(&tenant_id, &query)
+            .await
+            .map_err(Into::<MeteringApiError>::into)?;
+        let customers = results
+            .into_iter()
+            .map(
+                |c| list_customer_usage_thresholds_response::CustomerReached {
+                    customer_id: c.customer_id.as_proto(),
+                    reached_at: c.first_ingested_at.to_rfc3339(),
+                },
+            )
+            .collect();
+        Ok(Response::new(ListCustomerUsageThresholdsResponse {
+            customers,
+        }))
     }
 
     #[tracing::instrument(skip_all)]

@@ -592,6 +592,38 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             customers: e.customer_ids.clone(),
             triggered_at: e.triggered_at.into(),
         }),
+        OutboxEvent::CustomerMilestoneReached(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            to_value(&CustomerMilestoneReachedEventData {
+                customer: refs.customer(e.customer_id),
+                code: e.code.clone(),
+                name: e.name.clone(),
+                kind: e.kind.to_ascii_lowercase(),
+                occurred_at: e.occurred_at.into(),
+            })
+        }
+        OutboxEvent::CustomerActivated(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            to_value(&CustomerActivatedEventData {
+                customer: refs.customer(e.customer_id),
+                step: e.step.clone(),
+                activated_at: e.activated_at.into(),
+                definition_version: e.definition_version,
+            })
+        }
+        OutboxEvent::CustomerActivationStalled(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            to_value(&CustomerActivationStalledEventData {
+                customer: refs.customer(e.customer_id),
+                reason: e.reason.to_ascii_lowercase(),
+                next_step: e.next_step.clone(),
+                stalled_since: e.stalled_since.into(),
+                mrr: Money {
+                    amount: e.mrr_cents,
+                    currency: e.currency.clone(),
+                },
+            })
+        }
         OutboxEvent::SqlScheduledRunCompleted(e) => to_value(&SqlScheduledRunCompletedEventData {
             schedule: e.schedule_id,
             saved_query: e.saved_query_id,
@@ -1670,6 +1702,43 @@ pub struct AlertTriggeredEventData {
     pub triggered_at: ApiDateTime,
 }
 
+/// A customer reached an activation milestone for the first time.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CustomerMilestoneReachedEventData {
+    pub customer: CustomerRef,
+    /// A built-in milestone (`FIRST_INVOICE_PAID`) or one of the tenant's by its code.
+    pub code: String,
+    pub name: String,
+    /// `built_in`, `usage` or `reported`.
+    pub kind: String,
+    pub occurred_at: ApiDateTime,
+}
+
+/// A customer reached the step the activation definition calls Activated.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CustomerActivatedEventData {
+    pub customer: CustomerRef,
+    pub step: String,
+    pub activated_at: ApiDateTime,
+    /// The definition the customer's state was computed under.
+    pub definition_version: i32,
+}
+
+/// A customer on its way to its first payment stalled, once per reason.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CustomerActivationStalledEventData {
+    pub customer: CustomerRef,
+    /// `payment_failed`, `invoice_overdue`, `checkout_abandoned`, `signed_not_billing`,
+    /// `quote_idle`, `no_usage` or `no_progress`.
+    pub reason: String,
+    /// The step not reached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_step: Option<String>,
+    pub stalled_since: ApiDateTime,
+    /// Contracted monthly recurring revenue of its live subscriptions, tax excluded.
+    pub mrr: Money,
+}
+
 /// A scheduled SQL query ran: a signed link to its CSV, or why it did not run.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct SqlScheduledRunCompletedEventData {
@@ -2125,6 +2194,9 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         E::RetentionSessionCompleted => "RetentionSessionCompletedEventData",
         E::SqlScheduledRunCompleted => "SqlScheduledRunCompletedEventData",
         E::AlertTriggered => "AlertTriggeredEventData",
+        E::CustomerMilestoneReached => "CustomerMilestoneReachedEventData",
+        E::CustomerActivated => "CustomerActivatedEventData",
+        E::CustomerActivationStalled => "CustomerActivationStalledEventData",
         E::SubscriptionRenewalUpcoming => "RenewalUpcomingEventData",
         E::EntitlementOverrideEndingSoon | E::EntitlementOverrideEnded => "OverrideEndingEventData",
         E::SubscriptionTrialEndingSoon => "TrialEndingEventData",
@@ -2219,6 +2291,9 @@ pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscrip
     RetentionSessionCompletedEventData,
     SqlScheduledRunCompletedEventData,
     AlertTriggeredEventData,
+    CustomerMilestoneReachedEventData,
+    CustomerActivatedEventData,
+    CustomerActivationStalledEventData,
     RenewalUpcomingEventData,
     WorkflowRunEventData,
     CustomerSignalEventData,

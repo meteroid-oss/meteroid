@@ -7,6 +7,7 @@ use crate::domain::{
     CustomerActivity, CustomerFirstEvent, DiscoveredProperty, EventCodeCount,
     EventPropertiesProfile, LiveEvent, PropertyValueCount, QueryMeterParams, QueryRawEventsParams,
     QueryRawEventsResult, TenantEventScan, TenantFirstEvent, Usage, UsageActivityParams,
+    UsageThresholdQuery,
 };
 use common_domain::ids::{CustomerId, TenantId};
 use error_stack::Report;
@@ -41,6 +42,14 @@ pub trait Connector {
         &self,
         tenant_id: &TenantId,
         customer_ids: &[CustomerId],
+    ) -> Result<Vec<CustomerFirstEvent>, Report<ConnectorError>>;
+
+    /// When each customer's running total first reached the threshold; a customer who never
+    /// did is left out.
+    async fn list_customer_usage_thresholds(
+        &self,
+        tenant_id: &TenantId,
+        query: &UsageThresholdQuery,
     ) -> Result<Vec<CustomerFirstEvent>, Report<ConnectorError>>;
 
     /// Customers that received events since `params.since`, oldest activity first.
@@ -135,6 +144,15 @@ impl Connector for PrintConnector {
         customer_ids: &[CustomerId],
     ) -> Result<Vec<CustomerFirstEvent>, Report<ConnectorError>> {
         println!("Listing customer first events: {tenant_id:?} for {customer_ids:?}");
+        Ok(vec![])
+    }
+
+    async fn list_customer_usage_thresholds(
+        &self,
+        tenant_id: &TenantId,
+        query: &UsageThresholdQuery,
+    ) -> Result<Vec<CustomerFirstEvent>, Report<ConnectorError>> {
+        println!("Listing usage thresholds: {tenant_id:?} for {query:?}");
         Ok(vec![])
     }
 

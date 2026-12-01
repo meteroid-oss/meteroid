@@ -128,6 +128,39 @@ const attemptIdFor = (token: string): string => {
   }
 }
 
+const ATTRIBUTION_KEY = 'purchase-attribution'
+const ATTRIBUTION_PARAMS = [
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'ref',
+]
+
+/** The buyer's first touch in this tab: kept across reloads and other purchase links. */
+const firstTouch = (): Record<string, string> => {
+  try {
+    const stored = sessionStorage.getItem(ATTRIBUTION_KEY)
+    if (stored) return JSON.parse(stored) as Record<string, string>
+  } catch {
+    // Unavailable or unreadable storage: read the current URL.
+  }
+  const params = new URLSearchParams(window.location.search)
+  const touch: Record<string, string> = { landing_page: window.location.pathname }
+  for (const key of ATTRIBUTION_PARAMS) {
+    const value = params.get(key)?.trim()
+    if (value) touch[key] = value
+  }
+  if (document.referrer) touch.referrer = document.referrer
+  try {
+    sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(touch))
+  } catch {
+    // Not persisted: still sent with this attempt.
+  }
+  return touch
+}
+
 /** Solves the offer's proof-of-work challenge in the background, as soon as it's known. */
 const useProofOfWork = (challenge: string) => {
   const [solution, setSolution] = useState<string | null>(null)
@@ -339,6 +372,7 @@ const PurchaseForm = ({
   onChallengeSpent: () => void
 }) => {
   const [attemptId] = useState(() => attemptIdFor(token))
+  const [attribution] = useState(firstTouch)
   const pow = useProofOfWork(offer.powChallenge)
   const [verifying, setVerifying] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -414,6 +448,7 @@ const PurchaseForm = ({
         legalNumber: isCompany ? blankToUndefined(values.legalNumber) : undefined,
         powSolution,
         attemptId,
+        attribution,
         licenseRequest,
         couponCode: offer.allowCouponCodes ? blankToUndefined(values.couponCode) : undefined,
         levels: Object.entries(levels).flatMap(([index, included]) => {

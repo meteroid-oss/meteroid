@@ -14,8 +14,8 @@ pub use diesel_models_catalog::{
 };
 pub use diesel_models_core::{DbResult, PgConn, aliases, debug_sql, enums, run, schema};
 pub use diesel_models_core::{
-    credit_inputs, customers, dead_letter, errors, extend, lock, outbox_event, pgmq, plan_versions,
-    production_revenue, renewals,
+    credit_inputs, customer_acquisition, customers, dead_letter, errors, extend, lock,
+    outbox_event, pgmq, plan_versions, production_revenue, renewals,
 };
 pub use diesel_models_credit::{
     customer_credit, entitlement_app_counts, entitlements, payment_reversal_movements,
@@ -60,8 +60,8 @@ pub mod query {
         volume_agreements,
     };
     pub use diesel_models_core::query::{
-        advisory_lock, customers, dead_letter, encrypted_columns, outbox_event, pgmq,
-        plan_versions, production_revenue, renewals, trial_plans,
+        advisory_lock, customer_acquisition, customers, dead_letter, encrypted_columns,
+        outbox_event, pgmq, plan_versions, production_revenue, renewals, trial_plans,
     };
     pub use diesel_models_credit::query::{
         credit_inputs, credit_reversal_sweep, credit_rules, credit_usage, customer_credit,

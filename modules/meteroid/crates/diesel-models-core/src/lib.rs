@@ -13,6 +13,7 @@ pub fn debug_sql<Q: diesel::query_builder::QueryFragment<diesel::pg::Pg>>(query:
 }
 
 pub mod credit_inputs;
+pub mod customer_acquisition;
 pub mod customers;
 pub use diesel_schema::enums;
 pub mod errors;

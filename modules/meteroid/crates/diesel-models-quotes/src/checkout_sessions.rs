@@ -66,6 +66,7 @@ pub struct CheckoutSessionRow {
     pub trial_request: Option<serde_json::Value>,
     /// The offer asked, `{"type": "plan" | "none" | "offer", "id"?}`; `None`: the plan's.
     pub offer_request: Option<serde_json::Value>,
+    pub store_committed_at: chrono::NaiveDateTime,
 }
 
 #[derive(Debug, Insertable)]

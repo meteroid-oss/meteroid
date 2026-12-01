@@ -541,6 +541,7 @@ export const Customer = () => {
                       value={`${data.electronicAddress.scheme}:${data.electronicAddress.value}`}
                     />
                   )}
+                  <Slot name="customerDetail.detailRows" customerId={data.id} />
                 </Flex>
                 {customPropertyRows.length > 0 && (
                   <>

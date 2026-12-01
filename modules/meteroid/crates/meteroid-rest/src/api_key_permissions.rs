@@ -150,6 +150,8 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             _ => resource(ApiResource::Invoices),
         },
         "invoicing-entities" => resource(ApiResource::Invoices),
+        // The activation chase list reads customers, like a customer's own activation.
+        "activation" => resource(ApiResource::Customers),
         t if CATALOG.contains(&t) => resource(ApiResource::Catalog),
         "usage" | "events" => resource(ApiResource::Usage),
         "entitlements" | "licenses" | "licensing" => resource(ApiResource::Entitlements),
@@ -185,6 +187,14 @@ mod tests {
         assert_eq!(
             needs(Method::GET, "/api/v2/invoicing-entities/ive_1"),
             (Invoices, false)
+        );
+    }
+
+    #[test]
+    fn the_activation_chase_list_reads_customers() {
+        assert_eq!(
+            needs(Method::GET, "/api/v2/activation/accounts"),
+            (Customers, false)
         );
     }
 

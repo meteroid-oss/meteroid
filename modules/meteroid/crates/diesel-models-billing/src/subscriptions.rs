@@ -105,6 +105,7 @@ pub struct SubscriptionRow {
     pub resource_id: Option<ResourceId>,
     /// How it was sold: SELF_SERVE, QUOTE, APP, API or IMPORT; null when unknown.
     pub sold_via: Option<String>,
+    pub store_committed_at: chrono::NaiveDateTime,
 }
 
 #[derive(Insertable, Debug, Clone)]

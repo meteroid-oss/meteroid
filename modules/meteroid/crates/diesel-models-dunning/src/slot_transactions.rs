@@ -19,4 +19,6 @@ pub struct SlotTransactionRow {
     pub invoice_id: Option<InvoiceId>,
     pub managed_quantity_id: ManagedQuantityId,
     pub removal_waits_for_renewal: bool,
+    #[diesel(skip_insertion)]
+    pub store_committed_at: chrono::NaiveDateTime,
 }

@@ -179,6 +179,7 @@ impl PurchaseService for PurchaseServiceComponents {
                 client_ip,
                 coupon_code: req.coupon_code,
                 levels,
+                attribution: req.attribution.into_iter().collect(),
             })
             .await;
 

@@ -55,6 +55,7 @@ pub use usage_attribution::*;
 pub use usage_limits::*;
 
 pub mod accounting;
+pub mod customer_acquisition;
 pub mod customer_summary;
 pub mod customers;
 pub mod invoice_annex_templates;
@@ -124,6 +125,7 @@ pub mod rate_card_sync;
 pub mod rate_cards;
 pub mod rollouts;
 
+pub mod activation_events;
 pub mod alert_events;
 pub mod dunning_policy;
 pub mod historical_rates;

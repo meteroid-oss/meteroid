@@ -7,6 +7,7 @@ pub use credit::CustomerCreditWalletsInterface;
 pub use credit_notes::CreditNoteInterface;
 pub use credit_units::CreditUnitsInterface;
 pub use custom_properties::CustomPropertyDefinitionsInterface;
+pub use customer_acquisition::CustomerAcquisitionInterface;
 pub use customer_emails::CustomerEmailsInterface;
 pub use customer_hierarchy::CustomerHierarchyInterface;
 pub use customer_pages::CustomerPagesInterface;
@@ -42,6 +43,7 @@ pub use users::UserInterface;
 pub use webhooks_out::WebhookOutInterface;
 
 pub mod accounting;
+pub mod customer_acquisition;
 pub mod customer_hierarchy;
 pub mod customers;
 pub mod document_pages;

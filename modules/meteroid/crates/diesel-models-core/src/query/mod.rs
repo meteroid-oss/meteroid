@@ -1,4 +1,5 @@
 pub mod advisory_lock;
+pub mod customer_acquisition;
 pub mod customers;
 pub mod dead_letter;
 pub mod encrypted_columns;

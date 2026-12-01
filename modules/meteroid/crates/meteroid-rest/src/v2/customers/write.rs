@@ -21,12 +21,70 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
+use meteroid_domain::customer_acquisition::{AcquisitionCapture, AcquisitionInput, FirstTouch};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_domain::{self as domain, CustomerNew, CustomerUpdate};
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
-use meteroid_store::repositories::{CustomersInterface, ResourcesInterface};
+use meteroid_store::repositories::{
+    CustomerAcquisitionInterface, CustomersInterface, ResourcesInterface,
+};
 use std::str::FromStr;
+
+/// The acquisition as the store takes it, its date checked.
+fn acquisition_input(
+    acquisition: &Option<super::model::Acquisition>,
+) -> Result<Option<AcquisitionInput>, Problem> {
+    let Some(a) = acquisition else {
+        return Ok(None);
+    };
+    let touched_at = a
+        .touched_at
+        .as_deref()
+        .map(|raw| crate::v2::documents::moment(raw, "/acquisition/touched_at"))
+        .transpose()?
+        .map(|at| at.naive_utc());
+    Ok(Some(AcquisitionInput {
+        touch: FirstTouch {
+            source: a.source.clone(),
+            medium: a.medium.clone(),
+            campaign: a.campaign.clone(),
+            content: a.content.clone(),
+            term: a.term.clone(),
+            landing_page: a.landing_page.clone(),
+            referrer: a.referrer.clone(),
+            touched_at,
+        },
+        motion: a.motion.map(Into::into),
+        partner: a.partner.clone(),
+    }))
+}
+
+/// Recorded after the customer is written: a committed write never answers an error, so a
+/// failure here is logged and the customer returned without it.
+async fn record_acquisition(
+    state: &AppState,
+    tenant_id: TenantId,
+    customer_id: common_domain::ids::CustomerId,
+    input: Option<AcquisitionInput>,
+) {
+    let Some(input) = input.filter(|i| !i.is_empty()) else {
+        return;
+    };
+    if let Err(error) = state
+        .store
+        .record_customer_acquisition(
+            tenant_id,
+            customer_id,
+            input,
+            AcquisitionCapture::Api,
+            false,
+        )
+        .await
+    {
+        log::warn!("Failed to record the acquisition of customer {customer_id}: {error:?}");
+    }
+}
 
 /// The customer written, as v2 reads it; as the store returned it when it cannot be read back
 /// (the write is made all the same: a write committed never answers an error).
@@ -225,6 +283,7 @@ pub async fn create_customer(
     if let Some(alias) = written.external_id.as_deref() {
         ids::check_customer_external_id(&state.store, auth.tenant_id, alias).await?;
     }
+    let acquisition = acquisition_input(&body.acquisition)?;
     let created = state
         .store
         .insert_customer(
@@ -258,6 +317,7 @@ pub async fn create_customer(
         )
         .await
         .map_err(external_id_taken(written.external_id))?;
+    record_acquisition(&state, auth.tenant_id, created.id, acquisition).await;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
 }
 
@@ -310,6 +370,7 @@ pub async fn update_customer(
     {
         ids::check_customer_external_id(&state.store, auth.tenant_id, alias).await?;
     }
+    let acquisition = acquisition_input(&body.acquisition)?;
     let updated = state
         .store
         .update_customer(
@@ -347,6 +408,7 @@ pub async fn update_customer(
         )
         .await
         .map_err(external_id_taken(written.external_id))?;
+    record_acquisition(&state, auth.tenant_id, updated.id, acquisition).await;
     Ok(self::written(&state, auth.tenant_id, StatusCode::OK, updated).await)
 }
 

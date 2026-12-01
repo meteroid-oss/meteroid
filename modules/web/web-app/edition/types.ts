@@ -714,6 +714,8 @@ export interface ComponentSlots {
   'emailSenderSettings.brandingRows': Record<never, never>
   /** After the customer's parent on its overview; without one, the parent is read-only. */
   'customerDetail.parentActions': CustomerParentContext
+  /** Rows of the customer's Details, after its identifiers and tax. */
+  'customerDetail.detailRows': CustomerDetailContext
   /** Rows of the customer's Invoicing details, after the invoicing emails. */
   'customerDetail.invoicingRows': CustomerDetailContext
   /** Below the payments of an invoice that is not a draft. */

@@ -12,8 +12,8 @@ use metering_grpc::meteroid::metering::v1::usage_query_service_client::UsageQuer
 use metering_grpc::meteroid::metering::v1::{
     DiscoverEventCodesRequest, DiscoverPropertiesRequest, DiscoverPropertyValuesRequest,
     EnqueueEventChangeRequest, Filter, InternalIngestRequest, ListCustomerFirstEventsRequest,
-    ListTenantFirstEventsRequest, LookupEventRequest, PollUsageActivityRequest,
-    ProfileEventPropertiesRequest, PropertyFilter,
+    ListCustomerUsageThresholdsRequest, ListTenantFirstEventsRequest, LookupEventRequest,
+    PollUsageActivityRequest, ProfileEventPropertiesRequest, PropertyFilter,
     PurgeTenantsRequest as MeteringPurgeTenantsRequest, QueryMeterRequest, QueryMeterResponse,
     QueryRawEventsRequest, SegmentationFilter, UsageAttribution, poll_usage_activity_request,
     property_filter,
@@ -37,7 +37,7 @@ use meteroid_store::clients::usage::{
     EventSearchResult, GroupedUsageData, LiveEvent, MetricUsageBreakdown, MetricUsagePoint,
     MetricUsageQuery, PropertyNumericStats, PropertyProfile, PropertyValueCount, TenantEventScan,
     TenantFirstIngestedEvent, TenantUsageGrain, TenantUsagePoint, UsageClient, UsageData,
-    UsageSeriesPoint, WindowedUsageData, WindowedUsagePoint,
+    UsageSeriesPoint, UsageThresholdLookup, WindowedUsageData, WindowedUsagePoint,
 };
 use meteroid_store::repositories::tenants::KeepLastEventsLookup;
 use rust_decimal::Decimal;
@@ -1641,6 +1641,49 @@ impl UsageClient for MeteringUsageClient {
                 })?;
                 Some(TenantFirstIngestedEvent {
                     tenant_id,
+                    first_ingested_at,
+                })
+            })
+            .collect())
+    }
+
+    async fn list_customer_usage_thresholds(
+        &self,
+        tenant_id: &TenantId,
+        query: &UsageThresholdLookup,
+    ) -> StoreResult<Vec<CustomerFirstIngestedEvent>> {
+        use metering_grpc::meteroid::metering::v1::list_customer_usage_thresholds_request::PropertyValues;
+        let mut client = self.usage_grpc_client.clone();
+        let response = client
+            .list_customer_usage_thresholds(ListCustomerUsageThresholdsRequest {
+                tenant_id: tenant_id.as_proto(),
+                customer_ids: query.customer_ids.iter().map(|id| id.as_proto()).collect(),
+                event_code: query.event_code.clone(),
+                filters: query
+                    .filters
+                    .iter()
+                    .map(|(property, values)| PropertyValues {
+                        property: property.clone(),
+                        values: values.clone(),
+                    })
+                    .collect(),
+                sum_property: query.sum_property.clone(),
+                threshold: query.threshold,
+            })
+            .await
+            .change_context(StoreError::MeteringServiceError)
+            .attach("Failed to list customer usage thresholds")?
+            .into_inner();
+        Ok(response
+            .customers
+            .into_iter()
+            .filter_map(|c| {
+                let customer_id = CustomerId::from_proto(c.customer_id).ok()?;
+                let first_ingested_at = chrono::DateTime::parse_from_rfc3339(&c.reached_at)
+                    .ok()?
+                    .naive_utc();
+                Some(CustomerFirstIngestedEvent {
+                    customer_id,
                     first_ingested_at,
                 })
             })

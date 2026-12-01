@@ -617,6 +617,20 @@ pub enum HubspotSyncRequestEvent {
     CustomProperties(TenantId),
     /// push a quote's state to the deal it is linked to
     Quote(Box<HubspotSyncQuote>),
+    /// push a customer's activation onto its company
+    CustomerActivation(Box<HubspotSyncCustomerActivation>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubspotSyncCustomerActivation {
+    pub tenant_id: TenantId,
+    pub customer_id: CustomerId,
+    pub name: String,
+    pub status: String,
+    pub stage: Option<String>,
+    pub activated_at: Option<chrono::NaiveDate>,
+    pub first_paid_at: Option<chrono::NaiveDate>,
+    pub stall_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -646,6 +660,7 @@ impl HubspotSyncRequestEvent {
             HubspotSyncRequestEvent::SubscriptionOutbox(event) => event.tenant_id,
             HubspotSyncRequestEvent::CustomProperties(tenant_id) => *tenant_id,
             HubspotSyncRequestEvent::Quote(data) => data.tenant_id,
+            HubspotSyncRequestEvent::CustomerActivation(data) => data.tenant_id,
         }
     }
 }

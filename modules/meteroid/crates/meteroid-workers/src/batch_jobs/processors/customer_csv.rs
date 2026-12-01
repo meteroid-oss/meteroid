@@ -15,11 +15,14 @@ use meteroid_app::services::custom_properties_csv::CustomPropertyColumns;
 use meteroid_app::services::customer_ingest::{CustomTaxRatesCsv, NewCustomerCsv};
 use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
 use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
+use meteroid_domain::customer_acquisition::AcquisitionCapture;
 use meteroid_domain::enums::{CustomPropertyEntityType, CustomerType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::{CustomerNew, CustomerTaxRate, CustomerTaxStatus};
 use meteroid_store::Store;
-use meteroid_store::repositories::{CustomPropertyDefinitionsInterface, CustomersInterface};
+use meteroid_store::repositories::{
+    CustomPropertyDefinitionsInterface, CustomerAcquisitionInterface, CustomersInterface,
+};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -295,6 +298,7 @@ impl BatchJobProcessor for CustomerCsvProcessor {
         let mut customers = Vec::with_capacity(count);
         let mut customer_indices = Vec::with_capacity(count);
         let mut failures = Vec::new();
+        let mut acquisitions = HashMap::new();
 
         for (local_idx, result) in reader.records().enumerate().skip(offset).take(count) {
             let global_idx = local_idx as i32;
@@ -314,6 +318,22 @@ impl BatchJobProcessor for CustomerCsvProcessor {
             match record.deserialize::<NewCustomerCsv>(Some(&headers)) {
                 Ok(csv_row) => {
                     let alias = csv_row.alias.as_ref().map(|a| a.0.clone());
+                    match csv_row.acquisition.to_input() {
+                        Ok(input) if !input.is_empty() => {
+                            if let Some(alias) = alias.clone() {
+                                acquisitions.insert(alias, input);
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(reason) => {
+                            failures.push(ItemFailure {
+                                item_index: global_idx,
+                                item_identifier: alias.clone(),
+                                reason,
+                            });
+                            continue;
+                        }
+                    }
                     let custom_properties = match custom_property_columns.parse_row(&record) {
                         Ok(properties) => properties,
                         Err(reason) => {
@@ -404,6 +424,31 @@ impl BatchJobProcessor for CustomerCsvProcessor {
             .await
         {
             Ok(result) => {
+                for customer in &result.created {
+                    let Some(input) = customer
+                        .alias
+                        .as_ref()
+                        .and_then(|alias| acquisitions.remove(alias))
+                    else {
+                        continue;
+                    };
+                    if let Err(e) = self
+                        .store
+                        .record_customer_acquisition(
+                            job.tenant_id,
+                            customer.id,
+                            input,
+                            AcquisitionCapture::Import,
+                            false,
+                        )
+                        .await
+                    {
+                        log::warn!(
+                            "Failed to record the acquisition of imported customer {}: {e:?}",
+                            customer.id
+                        );
+                    }
+                }
                 // Map store-level per-row failures back to CSV row indices
                 for (batch_idx, reason) in result.failures {
                     let global_idx = deduped_indices[batch_idx];

@@ -127,6 +127,8 @@ message StartPurchaseRequest {
   optional string coupon_code = 15;
   // The level picked for each usage-levels charge; a charge left out starts on its lowest.
   repeated PurchaseLevel levels = 16;
+  // `utm_*` parameters, `ref` and the referrer the page was opened with: the buyer's first touch.
+  map<string, string> attribution = 17;
 }
 
 message StartPurchaseResponse {

@@ -101,6 +101,52 @@ pub struct NewCustomerCsv {
     pub billing_address: AddressCsv,
     #[serde(flatten, default)]
     pub shipping_address: ShippingAddressCsv,
+    #[serde(flatten, default)]
+    pub acquisition: AcquisitionCsv,
+}
+
+/// Recorded for rows with an alias, as the first touch and motion of the customer.
+#[derive(Deserialize, Default)]
+pub struct AcquisitionCsv {
+    #[serde(rename = "acquisition_source", default, with = "optional_csv_string")]
+    pub source: Option<CsvString>,
+    #[serde(rename = "acquisition_medium", default, with = "optional_csv_string")]
+    pub medium: Option<CsvString>,
+    #[serde(rename = "acquisition_campaign", default, with = "optional_csv_string")]
+    pub campaign: Option<CsvString>,
+    #[serde(rename = "acquisition_motion", default, with = "optional_csv_string")]
+    pub motion: Option<CsvString>,
+    #[serde(rename = "acquisition_partner", default, with = "optional_csv_string")]
+    pub partner: Option<CsvString>,
+}
+
+impl AcquisitionCsv {
+    pub fn to_input(
+        &self,
+    ) -> Result<meteroid_domain::customer_acquisition::AcquisitionInput, String> {
+        use meteroid_domain::customer_acquisition::{AcquisitionInput, FirstTouch};
+        let text = |v: &Option<CsvString>| v.as_ref().map(|s| s.0.clone());
+        let motion = match self
+            .motion
+            .as_ref()
+            .map(|m| m.0.trim().to_ascii_uppercase())
+        {
+            None => None,
+            Some(m) => Some(m.replace(['-', ' '], "_").parse().map_err(|_| {
+                format!("acquisition_motion must be SELF_SERVE, SALES or PARTNER, not {m}")
+            })?),
+        };
+        Ok(AcquisitionInput {
+            touch: FirstTouch {
+                source: text(&self.source),
+                medium: text(&self.medium),
+                campaign: text(&self.campaign),
+                ..Default::default()
+            },
+            motion,
+            partner: text(&self.partner),
+        })
+    }
 }
 
 #[derive(Deserialize, Default)]

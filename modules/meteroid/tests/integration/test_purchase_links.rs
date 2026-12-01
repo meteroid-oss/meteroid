@@ -135,6 +135,7 @@ fn company_purchase(env: &TestEnv, token: &str, email: &str, attempt_id: &str) -
         client_ip: Some("10.0.0.1".to_string()),
         coupon_code: None,
         levels: vec![],
+        attribution: Default::default(),
     }
 }
 

@@ -25,6 +25,9 @@ use common_domain::ids::{
     ResourceId, RetentionSessionId, RolloutId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId,
     SubscriptionId, WorkflowId, WorkflowRunId, string_serde, string_serde_opt, string_serde_vec,
 };
+use meteroid_domain::activation_events::{
+    CustomerActivatedEvent, CustomerActivationStalledEvent, CustomerMilestoneReachedEvent,
+};
 use meteroid_domain::alert_events::AlertTriggeredEvent;
 use meteroid_domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
@@ -1500,6 +1503,92 @@ impl From<SqlScheduledRunEvent> for WebhookOutSqlScheduledRunEventData {
     }
 }
 
+/// A customer's way to its first payment: a milestone reached, the Activated step, or a stall.
+/// Fields are set per event: `code` for `customer.milestone_reached`, `step` for
+/// `customer.activated`, `reason` for `customer.activation_stalled`.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CustomerActivationEventData)]
+pub struct WebhookOutCustomerActivationEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    /// The milestone reached: a built-in (`FIRST_INVOICE_PAID`) or one of yours by its code.
+    pub code: Option<String>,
+    pub name: Option<String>,
+    /// `BUILT_IN`, `USAGE` or `REPORTED`.
+    pub kind: Option<String>,
+    pub occurred_at: Option<ApiDateTime>,
+    /// The step your activation definition calls Activated.
+    pub step: Option<String>,
+    pub activated_at: Option<ApiDateTime>,
+    pub definition_version: Option<i32>,
+    /// `PAYMENT_FAILED`, `INVOICE_OVERDUE`, `CHECKOUT_ABANDONED`, `SIGNED_NOT_BILLING`,
+    /// `QUOTE_IDLE`, `NO_USAGE` or `NO_PROGRESS`.
+    pub reason: Option<String>,
+    /// The step the customer has not reached.
+    pub next_step: Option<String>,
+    pub stalled_since: Option<ApiDateTime>,
+    /// Contracted MRR of its live subscriptions, in minor units of `currency`.
+    pub mrr_cents: Option<i64>,
+    pub currency: Option<String>,
+}
+
+impl WebhookOutCustomerActivationEventData {
+    fn empty(customer_id: CustomerId) -> Self {
+        Self {
+            customer_id,
+            code: None,
+            name: None,
+            kind: None,
+            occurred_at: None,
+            step: None,
+            activated_at: None,
+            definition_version: None,
+            reason: None,
+            next_step: None,
+            stalled_since: None,
+            mrr_cents: None,
+            currency: None,
+        }
+    }
+}
+
+impl From<CustomerMilestoneReachedEvent> for WebhookOutCustomerActivationEventData {
+    fn from(e: CustomerMilestoneReachedEvent) -> Self {
+        Self {
+            code: Some(e.code),
+            name: Some(e.name),
+            kind: Some(e.kind),
+            occurred_at: Some(e.occurred_at.into()),
+            ..Self::empty(e.customer_id)
+        }
+    }
+}
+
+impl From<CustomerActivatedEvent> for WebhookOutCustomerActivationEventData {
+    fn from(e: CustomerActivatedEvent) -> Self {
+        Self {
+            step: Some(e.step),
+            activated_at: Some(e.activated_at.into()),
+            definition_version: Some(e.definition_version),
+            ..Self::empty(e.customer_id)
+        }
+    }
+}
+
+impl From<CustomerActivationStalledEvent> for WebhookOutCustomerActivationEventData {
+    fn from(e: CustomerActivationStalledEvent) -> Self {
+        Self {
+            reason: Some(e.reason),
+            next_step: e.next_step,
+            stalled_since: Some(e.stalled_since.into()),
+            mrr_cents: Some(e.mrr_cents),
+            currency: Some(e.currency),
+            ..Self::empty(e.customer_id)
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(as = RetentionOutcome)]
@@ -2243,6 +2332,8 @@ wallet_webhook_event!(
     WebhookOutSqlScheduledRunEvent(WebhookOutSqlScheduledRunEventData)
         as SqlScheduledRunWebhookEvent,
     WebhookOutAlertTriggeredEvent(WebhookOutAlertTriggeredEventData) as AlertTriggeredWebhookEvent,
+    WebhookOutCustomerActivationEvent(WebhookOutCustomerActivationEventData)
+        as CustomerActivationWebhookEvent,
     WebhookOutRenewalUpcomingEvent(WebhookOutRenewalUpcomingEventData)
         as RenewalUpcomingWebhookEvent,
     WebhookOutWorkflowRunEvent(WebhookOutWorkflowRunEventData) as WorkflowRunWebhookEvent,
@@ -2687,6 +2778,15 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "alert.triggered")]
     #[serde(rename = "alert.triggered")]
     AlertTriggered,
+    #[strum(serialize = "customer.milestone_reached")]
+    #[serde(rename = "customer.milestone_reached")]
+    CustomerMilestoneReached,
+    #[strum(serialize = "customer.activated")]
+    #[serde(rename = "customer.activated")]
+    CustomerActivated,
+    #[strum(serialize = "customer.activation_stalled")]
+    #[serde(rename = "customer.activation_stalled")]
+    CustomerActivationStalled,
     #[strum(serialize = "subscription.renewal_upcoming")]
     #[serde(rename = "subscription.renewal_upcoming")]
     SubscriptionRenewalUpcoming,
@@ -2843,6 +2943,9 @@ pub enum WebhookOutEventGroupEnum {
     /// A customer finishing the portal cancel flow: saved by an offer, or cancelled.
     #[strum(serialize = "retention")]
     Retention,
+    /// A customer's activation: milestones reached, activated, stalled.
+    #[strum(serialize = "customer_activation")]
+    CustomerActivation,
     /// A scheduled SQL query's run: its CSV, or why it failed.
     #[strum(serialize = "sql")]
     Sql,
@@ -2889,6 +2992,7 @@ impl WebhookOutEventGroupEnum {
             WebhookOutEventGroupEnum::Retention => "RetentionSessionWebhookEvent",
             WebhookOutEventGroupEnum::Sql => "SqlScheduledRunWebhookEvent",
             WebhookOutEventGroupEnum::Alert => "AlertTriggeredWebhookEvent",
+            WebhookOutEventGroupEnum::CustomerActivation => "CustomerActivationWebhookEvent",
             WebhookOutEventGroupEnum::WorkflowRun => "WorkflowRunWebhookEvent",
             WebhookOutEventGroupEnum::CustomerSignal => "CustomerSignalWebhookEvent",
         }
@@ -2917,6 +3021,9 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
                 | WebhookOutEventTypeEnum::AlertTriggered
+                | WebhookOutEventTypeEnum::CustomerMilestoneReached
+                | WebhookOutEventTypeEnum::CustomerActivated
+                | WebhookOutEventTypeEnum::CustomerActivationStalled
                 | WebhookOutEventTypeEnum::WorkflowRunStarted
                 | WebhookOutEventTypeEnum::WorkflowRunSucceeded
                 | WebhookOutEventTypeEnum::WorkflowRunFailed
@@ -3024,6 +3131,11 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => WebhookOutEventGroupEnum::Sql,
             WebhookOutEventTypeEnum::AlertTriggered => WebhookOutEventGroupEnum::Alert,
+            WebhookOutEventTypeEnum::CustomerMilestoneReached
+            | WebhookOutEventTypeEnum::CustomerActivated
+            | WebhookOutEventTypeEnum::CustomerActivationStalled => {
+                WebhookOutEventGroupEnum::CustomerActivation
+            }
             WebhookOutEventTypeEnum::WorkflowRunStarted
             | WebhookOutEventTypeEnum::WorkflowRunSucceeded
             | WebhookOutEventTypeEnum::WorkflowRunFailed => WebhookOutEventGroupEnum::WorkflowRun,
@@ -3270,6 +3382,15 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::RetentionSessionCompleted => {
                 "A customer finished the portal cancel flow: kept by an offer, asking to be contacted, or cancelled"
                     .to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerMilestoneReached => {
+                "A customer reached an activation milestone for the first time".to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerActivated => {
+                "A customer reached the step your activation definition calls Activated".to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerActivationStalled => {
+                "A customer on its way to its first payment stalled, and why".to_string()
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => {
                 "A scheduled SQL query ran: a signed link to its CSV, or why it did not run"

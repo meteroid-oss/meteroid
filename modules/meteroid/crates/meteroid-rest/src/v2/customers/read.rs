@@ -13,8 +13,9 @@ use axum::Json;
 use axum::extract::State;
 use common_domain::ids::{BaseId, CustomerId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_store::repositories::CustomerPagesInterface;
 use meteroid_store::repositories::customer_pages::CustomerPageFilter;
+use meteroid_store::repositories::{CustomerAcquisitionInterface, CustomerPagesInterface};
+use std::collections::HashMap;
 
 const LIST: &str = "customers";
 
@@ -25,7 +26,14 @@ pub(crate) async fn render(
     id: CustomerId,
 ) -> Result<Customer, Problem> {
     let listed = state.store().get_listed_customer(tenant_id, id).await?;
-    Ok(Customer::new(listed.customer, listed.updated_at))
+    let mut customer = Customer::new(listed.customer, listed.updated_at);
+    customer.acquisition = state
+        .store()
+        .list_customer_acquisitions(tenant_id, &[id])
+        .await?
+        .pop()
+        .map(Into::into);
+    Ok(customer)
 }
 
 /// List customers
@@ -74,9 +82,23 @@ pub async fn list_customers(
             limit + 1,
         )
         .await?;
+    let paged = keyset(items, limit, LIST, |item| item.customer.id.as_uuid());
+    let ids: Vec<CustomerId> = paged.data.iter().map(|item| item.customer.id).collect();
+    let mut acquisitions: HashMap<CustomerId, _> = state
+        .store
+        .list_customer_acquisitions(auth.tenant_id, &ids)
+        .await?
+        .into_iter()
+        .map(|a| (a.customer_id, a))
+        .collect();
     Ok(Json(
-        keyset(items, limit, LIST, |item| item.customer.id.as_uuid())
-            .map(|item| Customer::new(item.customer, item.updated_at))
+        paged
+            .map(|item| {
+                let id = item.customer.id;
+                let mut customer = Customer::new(item.customer, item.updated_at);
+                customer.acquisition = acquisitions.remove(&id).map(Into::into);
+                customer
+            })
             .into(),
     ))
 }

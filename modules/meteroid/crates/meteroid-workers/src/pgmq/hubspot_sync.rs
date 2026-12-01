@@ -9,18 +9,18 @@ use common_logging::unwrapper::UnwrapLogger;
 use error_stack::{Report, ResultExt};
 use hubspot_client::associations::AssociationsApi;
 use hubspot_client::client::HubspotClient;
-use hubspot_client::companies::{CompaniesApi, CompanyAddress, NewCompany};
+use hubspot_client::companies::{CompaniesApi, CompanyActivation, CompanyAddress, NewCompany};
 use hubspot_client::deals::{DealsApi, NewDeal};
 use hubspot_client::model::CompanyId;
-use hubspot_client::properties::PropertiesApi;
+use hubspot_client::properties::{ObjectType, PropertiesApi, activation_company_properties};
 use itertools::Itertools;
 use meteroid_domain::ConnectorProviderEnum;
 use meteroid_domain::connectors::{Connector, ConnectorConfig, HubspotPublicData};
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::outbox_event::{CustomerEvent, SubscriptionEvent};
 use meteroid_domain::pgmq::{
-    HubspotSyncCustomerDomain, HubspotSyncQuote, HubspotSyncRequestEvent, HubspotSyncSubscription,
-    PgmqMessage,
+    HubspotSyncCustomerActivation, HubspotSyncCustomerDomain, HubspotSyncQuote,
+    HubspotSyncRequestEvent, HubspotSyncSubscription, PgmqMessage,
 };
 use meteroid_oauth::model::{OAuthTokens, OauthProvider};
 use meteroid_store::Store;
@@ -118,6 +118,7 @@ impl HubspotSync {
         let mut customer_outbox_to_sync = vec![];
         let mut subscription_outbox_to_sync = vec![];
         let mut quotes_to_sync = vec![];
+        let mut activations_to_sync = vec![];
         let mut ignored_messages = vec![];
 
         for (evt, msg) in conn.events {
@@ -147,6 +148,13 @@ impl HubspotSync {
                 }
                 // A quote is linked to a deal on purpose: it syncs whatever `auto_sync` says.
                 HubspotSyncRequestEvent::Quote(data) => quotes_to_sync.push((data, msg)),
+                HubspotSyncRequestEvent::CustomerActivation(data) => {
+                    if conn.connector.data.auto_sync {
+                        activations_to_sync.push((data, msg));
+                    } else {
+                        ignored_messages.push(msg);
+                    }
+                }
             }
         }
 
@@ -179,10 +187,15 @@ impl HubspotSync {
             .sync_quotes(&conn, quotes_to_sync)
             .await
             .unwrap_to_default_warn(|e| format!("Failed to sync quotes: {e:?}"));
+        let succeeded_activations = self
+            .sync_activations(&conn, activations_to_sync)
+            .await
+            .unwrap_to_default_warn(|e| format!("Failed to sync activations: {e:?}"));
 
         Ok(succeeded_props
             .into_iter()
             .chain(succeeded_quotes)
+            .chain(succeeded_activations)
             .chain(succeeded_domains)
             .chain(succeeded_subscriptions)
             .chain(succeeded_cus_outbox)
@@ -206,6 +219,48 @@ impl HubspotSync {
             .change_context(PgmqError::HandleMessages)?;
 
         Ok(props)
+    }
+
+    /// The activation properties are created first, for a portal connected before they existed;
+    /// HubSpot refuses the ones it has, which is not a failure here.
+    async fn sync_activations(
+        &self,
+        conn: &HubspotConnector,
+        activations: Vec<(Box<HubspotSyncCustomerActivation>, MessageId)>,
+    ) -> PgmqResult<Vec<MessageId>> {
+        if activations.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Err(e) = self
+            .client
+            .batch_create_properties(
+                ObjectType::Companies,
+                activation_company_properties(),
+                &conn.access_token,
+            )
+            .await
+        {
+            log::debug!("HubSpot activation properties not created (likely present): {e:?}");
+        }
+        let msg_ids = activations.iter().map(|(_, id)| *id).collect_vec();
+        let companies = activations
+            .into_iter()
+            .unique_by(|(a, _)| a.customer_id)
+            .map(|(a, _)| CompanyActivation {
+                customer_id: a.customer_id,
+                name: a.name,
+                status: a.status,
+                stage: a.stage,
+                activated_at: a.activated_at,
+                first_paid_at: a.first_paid_at,
+                stall_reason: a.stall_reason,
+            })
+            .collect_vec();
+        self.client
+            .upsert_company_activations(companies, &conn.access_token)
+            .await
+            .change_context(PgmqError::HandleMessages)?;
+        Ok(msg_ids)
     }
 
     async fn sync_customer_domains(

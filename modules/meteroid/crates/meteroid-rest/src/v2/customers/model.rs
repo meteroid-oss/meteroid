@@ -256,6 +256,97 @@ pub struct CustomerInvoicing {
     pub electronic_address: Option<ElectronicAddress>,
 }
 
+/// How the customer was acquired.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AcquisitionMotion {
+    /// Signed up and bought on its own.
+    SelfServe,
+    /// Brought in by sales.
+    Sales,
+    /// Brought in by a partner or marketplace.
+    Partner,
+}
+
+impl From<AcquisitionMotion> for domain::customer_acquisition::AcquisitionMotion {
+    fn from(motion: AcquisitionMotion) -> Self {
+        match motion {
+            AcquisitionMotion::SelfServe => Self::SelfServe,
+            AcquisitionMotion::Sales => Self::Sales,
+            AcquisitionMotion::Partner => Self::Partner,
+        }
+    }
+}
+
+impl From<domain::customer_acquisition::AcquisitionMotion> for AcquisitionMotion {
+    fn from(motion: domain::customer_acquisition::AcquisitionMotion) -> Self {
+        use domain::customer_acquisition::AcquisitionMotion as M;
+        match motion {
+            M::SelfServe => Self::SelfServe,
+            M::Sales => Self::Sales,
+            M::Partner => Self::Partner,
+        }
+    }
+}
+
+/// Where the customer came from. The first touch (`source` to `touched_at`) is kept as first
+/// written: a later write leaves a recorded touch unchanged. `motion` and `partner` take the
+/// latest value.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Acquisition {
+    /// Where the visit came from, as `utm_source` (`google`, `newsletter`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The channel, as `utm_medium` (`cpc`, `email`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub medium: Option<String>,
+    /// The campaign, as `utm_campaign`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<String>,
+    /// The ad or link variant, as `utm_content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// The paid keyword, as `utm_term`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub term: Option<String>,
+    /// The first page visited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing_page: Option<String>,
+    /// The referring URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referrer: Option<String>,
+    /// When the first touch happened (RFC 3339); when it was recorded if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touched_at: Option<String>,
+    /// Self-serve, sales or partner; inferred from quotes when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<AcquisitionMotion>,
+    /// The partner or marketplace that brought the customer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partner: Option<String>,
+}
+
+impl From<domain::customer_acquisition::CustomerAcquisition> for Acquisition {
+    fn from(a: domain::customer_acquisition::CustomerAcquisition) -> Self {
+        Acquisition {
+            source: a.touch.source,
+            medium: a.touch.medium,
+            campaign: a.touch.campaign,
+            content: a.touch.content,
+            term: a.touch.term,
+            landing_page: a.touch.landing_page,
+            referrer: a.touch.referrer,
+            touched_at: a
+                .touch
+                .touched_at
+                .map(|at| ApiDateTime::from(at.and_utc()).to_string()),
+            motion: a.motion.map(Into::into),
+            partner: a.partner,
+        }
+    }
+}
+
 /// A customer: who is billed, in one currency, with its addresses, tax and invoicing settings.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct Customer {
@@ -297,6 +388,9 @@ pub struct Customer {
     /// Values of the tenant's customer properties, by key.
     #[schema(value_type = HashMap<String, Value>)]
     pub custom_properties: serde_json::Value,
+    /// Where the customer came from; absent when nothing was recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acquisition: Option<Acquisition>,
     /// Archived: kept, with what is linked to it, but left out of lists unless asked.
     pub archived: bool,
     /// When it was archived; absent on a live customer.
@@ -351,6 +445,7 @@ impl Customer {
                 electronic_address: customer.electronic_address.map(Into::into),
             },
             custom_properties: properties(customer.custom_properties),
+            acquisition: None,
             archived: customer.archived_at.is_some(),
             archived_at: customer.archived_at.map(Into::into),
             created_at: customer.created_at.into(),
@@ -483,6 +578,9 @@ pub struct CustomerInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<HashMap<String, Value>>)]
     pub custom_properties: Option<serde_json::Value>,
+    /// Where the customer came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acquisition: Option<Acquisition>,
 }
 
 impl CustomerInput {
@@ -519,6 +617,7 @@ impl CustomerInput {
                 electronic_address: customer.electronic_address.clone().map(Into::into),
             },
             custom_properties: Some(properties(customer.custom_properties.clone())),
+            acquisition: None,
         }
     }
 }
@@ -578,6 +677,9 @@ pub struct UpdateCustomer {
     #[serde(default)]
     #[schema(value_type = Option<HashMap<String, Value>>)]
     pub custom_properties: Option<serde_json::Value>,
+    /// Recorded as on create: a first touch already recorded is kept.
+    #[serde(default)]
+    pub acquisition: Option<Acquisition>,
 }
 
 /// What a portal token may do: `read` the customer's billing state, or `manage` it too.

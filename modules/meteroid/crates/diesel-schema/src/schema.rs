@@ -134,10 +134,6 @@ pub mod sql_types {
     pub struct CustomPropertyTypeEnum;
 
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
-    #[diesel(postgres_type(name = "CustomerMilestoneEnum"))]
-    pub struct CustomerMilestoneEnum;
-
-    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "CustomerTaxStatusEnum"))]
     pub struct CustomerTaxStatusEnum;
 
@@ -456,6 +452,18 @@ pub mod sql_types {
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "xid8", schema = "pg_catalog"))]
     pub struct Xid8;
+}
+
+diesel::table! {
+    activation_definition (tenant_id) {
+        tenant_id -> Uuid,
+        version -> Int4,
+        steps -> Jsonb,
+        activated_step -> Text,
+        stall_after_days -> Int4,
+        updated_by -> Nullable<Uuid>,
+        updated_at -> Timestamp,
+    }
 }
 
 diesel::table! {
@@ -869,6 +877,7 @@ diesel::table! {
         trial_offer_id -> Nullable<Uuid>,
         trial_request -> Nullable<Jsonb>,
         offer_request -> Nullable<Jsonb>,
+        store_committed_at -> Timestamptz,
     }
 }
 
@@ -1347,6 +1356,60 @@ diesel::table! {
 }
 
 diesel::table! {
+    customer_acquisition (customer_id) {
+        customer_id -> Uuid,
+        tenant_id -> Uuid,
+        source -> Nullable<Text>,
+        medium -> Nullable<Text>,
+        campaign -> Nullable<Text>,
+        content -> Nullable<Text>,
+        term -> Nullable<Text>,
+        landing_page -> Nullable<Text>,
+        referrer -> Nullable<Text>,
+        touched_at -> Nullable<Timestamp>,
+        motion -> Nullable<Text>,
+        partner -> Nullable<Text>,
+        captured_via -> Text,
+        created_at -> Timestamp,
+        updated_at -> Timestamp,
+        store_committed_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    customer_activation_refresh (tenant_id) {
+        tenant_id -> Uuid,
+        refreshed_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    customer_activation_state (customer_id) {
+        customer_id -> Uuid,
+        tenant_id -> Uuid,
+        definition_version -> Int4,
+        anchored_at -> Timestamp,
+        status -> Text,
+        stage -> Nullable<Text>,
+        next_step -> Nullable<Text>,
+        subscribed_at -> Nullable<Timestamp>,
+        first_invoiced_at -> Nullable<Timestamp>,
+        first_paid_at -> Nullable<Timestamp>,
+        activated_at -> Nullable<Timestamp>,
+        last_progress_at -> Timestamp,
+        stall_reason -> Nullable<Text>,
+        stalled_since -> Nullable<Timestamp>,
+        mrr_cents -> Int8,
+        unpaid_cents -> Int8,
+        currency -> Text,
+        plan_id -> Nullable<Uuid>,
+        milestones -> Jsonb,
+        updated_at -> Timestamp,
+        store_committed_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     customer_balance_pending_tx (id) {
         id -> Uuid,
         created_at -> Timestamp,
@@ -1602,15 +1665,19 @@ diesel::table! {
 }
 
 diesel::table! {
-    use diesel::sql_types::*;
-    use super::sql_types::CustomerMilestoneEnum;
-
-    customer_milestone (tenant_id, customer_id, milestone) {
+    customer_milestone_stamp (id) {
+        id -> Uuid,
         tenant_id -> Uuid,
         customer_id -> Uuid,
-        milestone -> CustomerMilestoneEnum,
+        code -> Text,
+        definition_id -> Nullable<Uuid>,
+        revision -> Int4,
         occurred_at -> Timestamp,
+        source -> Text,
+        idempotency_key -> Nullable<Text>,
+        properties -> Nullable<Jsonb>,
         created_at -> Timestamp,
+        store_committed_at -> Timestamptz,
     }
 }
 
@@ -1636,6 +1703,7 @@ diesel::table! {
         fingerprint -> Nullable<Text>,
         card_refreshed_at -> Nullable<Timestamptz>,
         saved_for_payment_at -> Nullable<Timestamptz>,
+        store_committed_at -> Timestamptz,
     }
 }
 
@@ -2724,6 +2792,22 @@ diesel::table! {
         period_end -> Date,
         quantity -> Numeric,
         captured_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    milestone_definition (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        code -> Text,
+        name -> Text,
+        description -> Nullable<Text>,
+        kind -> Text,
+        config -> Jsonb,
+        revision -> Int4,
+        archived_at -> Nullable<Timestamp>,
+        created_at -> Timestamp,
+        updated_at -> Timestamp,
     }
 }
 
@@ -4475,6 +4559,7 @@ diesel::table! {
         updated_at -> Nullable<Timestamptz>,
         resource_id -> Nullable<Uuid>,
         sold_via -> Nullable<Text>,
+        store_committed_at -> Timestamptz,
     }
 }
 
@@ -5251,6 +5336,8 @@ diesel::table! {
     }
 }
 
+diesel::joinable!(activation_definition -> tenant (tenant_id));
+diesel::joinable!(activation_definition -> user (updated_by));
 diesel::joinable!(add_on -> price (price_id));
 diesel::joinable!(add_on -> product (product_id));
 diesel::joinable!(add_on -> tenant (tenant_id));
@@ -5346,6 +5433,12 @@ diesel::joinable!(customer -> invoicing_entity (invoicing_entity_id));
 diesel::joinable!(customer -> payment_reminder_sequence (payment_reminder_sequence_id));
 diesel::joinable!(customer -> tenant (tenant_id));
 diesel::joinable!(customer -> user (owner_user_id));
+diesel::joinable!(customer_acquisition -> customer (customer_id));
+diesel::joinable!(customer_acquisition -> tenant (tenant_id));
+diesel::joinable!(customer_activation_refresh -> tenant (tenant_id));
+diesel::joinable!(customer_activation_state -> customer (customer_id));
+diesel::joinable!(customer_activation_state -> plan (plan_id));
+diesel::joinable!(customer_activation_state -> tenant (tenant_id));
 diesel::joinable!(customer_balance_pending_tx -> customer (customer_id));
 diesel::joinable!(customer_balance_pending_tx -> customer_balance_tx (tx_id));
 diesel::joinable!(customer_balance_pending_tx -> invoice (invoice_id));
@@ -5383,8 +5476,9 @@ diesel::joinable!(customer_credit_purchase -> customer (customer_id));
 diesel::joinable!(customer_credit_purchase -> invoice (invoice_id));
 diesel::joinable!(customer_credit_purchase -> tenant (tenant_id));
 diesel::joinable!(customer_credit_unrecovered -> tenant (tenant_id));
-diesel::joinable!(customer_milestone -> customer (customer_id));
-diesel::joinable!(customer_milestone -> tenant (tenant_id));
+diesel::joinable!(customer_milestone_stamp -> customer (customer_id));
+diesel::joinable!(customer_milestone_stamp -> milestone_definition (definition_id));
+diesel::joinable!(customer_milestone_stamp -> tenant (tenant_id));
 diesel::joinable!(customer_payment_method -> customer_connection (connection_id));
 diesel::joinable!(customer_payment_method -> tenant (tenant_id));
 diesel::joinable!(data_pipeline_destination -> tenant (tenant_id));
@@ -5496,6 +5590,7 @@ diesel::joinable!(migration_subscription -> subscription (subscription_id));
 diesel::joinable!(migration_subscription -> tenant (tenant_id));
 diesel::joinable!(migration_usage_snapshot -> migration_subscription (migration_subscription_id));
 diesel::joinable!(migration_usage_snapshot -> tenant (tenant_id));
+diesel::joinable!(milestone_definition -> tenant (tenant_id));
 diesel::joinable!(notification_channel -> tenant (tenant_id));
 diesel::joinable!(notification_delivery -> notification_channel (channel_id));
 diesel::joinable!(notification_delivery -> tenant (tenant_id));

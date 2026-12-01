@@ -289,6 +289,7 @@ pub const NOT_COPIED: &[&str] = &[
     "credit_tenant_inputs",
     "credit_usage_settlement",
     "customer",
+    "customer_acquisition",
     "customer_balance_pending_tx",
     "customer_balance_tx",
     "customer_credit_account",

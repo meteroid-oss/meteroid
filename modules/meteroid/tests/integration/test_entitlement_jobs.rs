@@ -412,7 +412,8 @@ async fn the_rekey_uuid_v5_matches_rust() {
 }
 
 /// No trigger of v2 is left on the tables it writes: every write path sets what triggers used to.
-/// The activation triggers are main's.
+/// The activation triggers are main's; the analytics ones stamp and tombstone rows for the
+/// projector.
 #[tokio::test]
 async fn no_trigger_remains_on_entitlement_tables() {
     #[derive(QueryableByName)]
@@ -439,9 +440,12 @@ async fn no_trigger_remains_on_entitlement_tables() {
         names,
         [
             "subscription.trg_subscription_activity_forget",
+            "subscription.trg_subscription_analytics_tombstone",
             "subscription.trg_subscription_emit_activated_event_ins",
             "subscription.trg_subscription_emit_activated_event_upd",
             "subscription.trg_subscription_set_activated_at",
+            "subscription.trg_subscription_slots_analytics_tombstone",
+            "subscription.trg_subscription_store_committed_at",
             "subscription.trg_subscription_touch",
         ]
     );

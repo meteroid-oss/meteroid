@@ -238,6 +238,19 @@ pub struct CustomerFirstEvent {
     pub first_ingested_at: DateTime<Utc>,
 }
 
+/// Events of one code, filtered on properties, counted or summed per customer until the total
+/// reaches `threshold`.
+#[derive(Debug, Clone)]
+pub struct UsageThresholdQuery {
+    pub event_code: String,
+    /// Property equals any of the values.
+    pub filters: Vec<(String, Vec<String>)>,
+    /// Summed property; none counts events.
+    pub sum_property: Option<String>,
+    pub threshold: f64,
+    pub customer_ids: Vec<CustomerId>,
+}
+
 /// A tenant to scan, and the instant to scan from. `None` = no bound.
 #[derive(Debug, Clone)]
 pub struct TenantEventScan {

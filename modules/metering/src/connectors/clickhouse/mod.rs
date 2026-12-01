@@ -5,6 +5,7 @@ use crate::domain::{
     CustomerActivity, CustomerFirstEvent, DiscoveredProperty, EventAttribution, EventCodeCount,
     EventPropertiesProfile, LiveEvent, PropertyValueCount, QueryMeterParams, QueryRawEventsParams,
     QueryRawEventsResult, TenantEventScan, TenantFirstEvent, Usage, UsageActivityParams,
+    UsageThresholdQuery,
 };
 use crate::ingest::domain::EventKind;
 use async_trait::async_trait;
@@ -19,6 +20,7 @@ mod discovery;
 pub mod event_rows;
 pub mod extensions;
 pub mod sql;
+mod thresholds;
 
 use crate::connectors::clickhouse::extensions::ConnectorClickhouseExtension;
 use crate::connectors::clickhouse::sql::PropertyColumn;
@@ -380,7 +382,7 @@ impl Connector for ClickhouseConnector {
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!(
-                "SELECT customer_id, MIN(ingested_at) AS first_ingested_at FROM {} \
+                "SELECT customer_id, MIN(timestamp) AS first_ingested_at FROM {} \
                  WHERE tenant_id = toUUID('{}') AND customer_id IN ({}) GROUP BY customer_id",
                 self.events.unfiltered(),
                 tenant_id.as_uuid(),
@@ -401,6 +403,21 @@ impl Connector for ClickhouseConnector {
             }));
         }
         Ok(out)
+    }
+
+    async fn list_customer_usage_thresholds(
+        &self,
+        tenant_id: &TenantId,
+        query: &UsageThresholdQuery,
+    ) -> Result<Vec<CustomerFirstEvent>, Report<ConnectorError>> {
+        thresholds::list_customer_usage_thresholds(
+            &self.client,
+            &self.events,
+            &self.database,
+            tenant_id,
+            query,
+        )
+        .await
     }
 
     #[tracing::instrument(skip(self))]

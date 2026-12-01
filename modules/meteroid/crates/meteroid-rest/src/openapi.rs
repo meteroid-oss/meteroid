@@ -288,6 +288,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutTrialEndingEvent,
         crate::webhooks::out_model::WebhookOutWorkflowRunEvent,
         crate::webhooks::out_model::WebhookOutCustomerSignalEvent,
+        crate::webhooks::out_model::WebhookOutCustomerActivationEvent,
         WebhookOutTrialEndedEvent,
         WebhookOutOfferAppliedEvent,
         WebhookOutOfferGrantEndedEvent,
@@ -1346,6 +1347,29 @@ impl Modify for WebhooksAddon {
                     })
                     .expect("Failed to serialize webhook example")
                 }
+                WebhookOutEventGroupEnum::CustomerActivation => serde_json::to_value(
+                    crate::webhooks::out_model::WebhookOutCustomerActivationEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: crate::webhooks::out_model::WebhookOutCustomerActivationEventData {
+                            customer_id: Default::default(),
+                            code: Some("first_api_call".to_string()),
+                            name: Some("First API call".to_string()),
+                            kind: Some("USAGE".to_string()),
+                            occurred_at: Some(Default::default()),
+                            step: None,
+                            activated_at: None,
+                            definition_version: None,
+                            reason: None,
+                            next_step: None,
+                            stalled_since: None,
+                            mrr_cents: None,
+                            currency: None,
+                        },
+                        timestamp: Default::default(),
+                    },
+                )
+                .expect("Failed to serialize webhook example"),
                 WebhookOutEventGroupEnum::WorkflowRun => {
                     serde_json::to_value(crate::webhooks::out_model::WebhookOutWorkflowRunEvent {
                         id: EventId::default(),

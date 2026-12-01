@@ -9,6 +9,9 @@ use license_protocol::protocol::PurchaseRequest;
 use meteroid_domain::checkout_sessions::{
     CheckoutSession, CheckoutSessionStatus, CheckoutType, CreateCheckoutSession,
 };
+use meteroid_domain::customer_acquisition::{
+    AcquisitionCapture, AcquisitionInput, AcquisitionMotion, FirstTouch,
+};
 use meteroid_domain::eligibility::{self, CustomerFacts};
 use meteroid_domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
 use meteroid_domain::errors::StoreError;
@@ -27,6 +30,7 @@ use meteroid_domain::{
     is_complete_billing_information,
 };
 use meteroid_store::Store;
+use meteroid_store::repositories::CustomerAcquisitionInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;
@@ -138,6 +142,8 @@ pub struct StartPurchase {
     pub coupon_code: Option<String>,
     /// The level picked for each usage-levels charge; a charge left out starts on its lowest.
     pub levels: Vec<ChosenLevel>,
+    /// `utm_*` parameters and referrer the page was opened with, recorded as the first touch.
+    pub attribution: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -419,6 +425,7 @@ impl PurchaseLinks {
                     &levels,
                     input.attempt_id,
                     installation,
+                    &input.attribution,
                 )
                 .await;
         };
@@ -555,6 +562,7 @@ impl PurchaseLinks {
         levels: &[ComponentParameterization],
         attempt_id: String,
         installation: Option<(InstanceId, String)>,
+        attribution: &std::collections::BTreeMap<String, String>,
     ) -> Result<StartedPurchase, PurchaseError> {
         let tenant_id = link.link.tenant_id;
         let customer = self
@@ -566,6 +574,8 @@ impl PurchaseLinks {
             )
             .await
             .map_err(refused_or_internal)?;
+        self.record_first_touch(tenant_id, customer.id, attribution)
+            .await;
         let checkout = match self
             .create_checkout(link, sold, customer.id, coupon_code, levels)
             .await
@@ -729,6 +739,34 @@ impl PurchaseLinks {
                 resource_id: None,
             })
             .await?)
+    }
+
+    /// Best effort: a purchase is never refused for its attribution.
+    async fn record_first_touch(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        attribution: &std::collections::BTreeMap<String, String>,
+    ) {
+        let metadata = serde_json::to_value(attribution).unwrap_or_default();
+        let input = AcquisitionInput {
+            touch: FirstTouch::from_metadata(&metadata),
+            motion: Some(AcquisitionMotion::SelfServe),
+            partner: None,
+        };
+        if let Err(e) = self
+            .store
+            .record_customer_acquisition(
+                tenant_id,
+                customer_id,
+                input,
+                AcquisitionCapture::Checkout,
+                false,
+            )
+            .await
+        {
+            log::warn!("Failed to record the first touch of customer {customer_id}: {e:?}");
+        }
     }
 
     async fn update_customer(
@@ -1157,6 +1195,7 @@ mod tests {
             client_ip: None,
             coupon_code: None,
             levels: vec![],
+            attribution: Default::default(),
         }
     }
 

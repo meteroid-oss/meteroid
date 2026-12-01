@@ -226,6 +226,33 @@ message ListCustomerFirstEventsResponse {
   }
 }
 
+message ListCustomerUsageThresholdsRequest {
+  string tenant_id = 1;
+  // The customers to look up. Bounds the scan; an empty list returns nothing.
+  repeated string customer_ids = 2;
+  string event_code = 3;
+  // Each property equals one of its values.
+  repeated PropertyValues filters = 4;
+  // Summed property, clamped at zero; unset counts events.
+  optional string sum_property = 5;
+  double threshold = 6;
+
+  message PropertyValues {
+    string property = 1;
+    repeated string values = 2;
+  }
+}
+
+message ListCustomerUsageThresholdsResponse {
+  repeated CustomerReached customers = 1;
+
+  message CustomerReached {
+    string customer_id = 1;
+    // RFC3339: the event time the running total reached the threshold.
+    string reached_at = 2;
+  }
+}
+
 message PollUsageActivityRequest {
   // Return customers that received events after this instant.
   google.protobuf.Timestamp since = 1;
@@ -398,6 +425,8 @@ service UsageQueryService {
   // First ingested event per customer of one tenant. Internal — powers the
   // customer activation funnel's first-event milestone.
   rpc ListCustomerFirstEvents(ListCustomerFirstEventsRequest) returns (ListCustomerFirstEventsResponse);
+  // When each customer's running total of matching events first reached a threshold.
+  rpc ListCustomerUsageThresholds(ListCustomerUsageThresholdsRequest) returns (ListCustomerUsageThresholdsResponse);
 
   // Customers that recently received events. Internal — marks customers whose credit
   // balance projection needs recomputing.

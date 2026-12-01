@@ -27,11 +27,12 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutAlertTriggeredEvent, WebhookOutAutoTopUpCapReachedEvent,
     WebhookOutAutoTopUpConsentChangedEvent, WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
-    WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerSignalEvent,
-    WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent,
-    WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent, WebhookOutRenewalUpcomingEvent,
-    WebhookOutRetentionSessionEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
-    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerActivationEvent,
+    WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent,
+    WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent,
+    WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
+    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
+    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -416,6 +417,19 @@ pub(crate) fn to_webhook_message(
             typed!(SqlScheduledRunCompleted, WebhookOutSqlScheduledRunEvent, e)
         }
         OutboxEvent::AlertTriggered(e) => typed!(AlertTriggered, WebhookOutAlertTriggeredEvent, e),
+        OutboxEvent::CustomerMilestoneReached(e) => typed!(
+            CustomerMilestoneReached,
+            WebhookOutCustomerActivationEvent,
+            e
+        ),
+        OutboxEvent::CustomerActivated(e) => {
+            typed!(CustomerActivated, WebhookOutCustomerActivationEvent, e)
+        }
+        OutboxEvent::CustomerActivationStalled(e) => typed!(
+            CustomerActivationStalled,
+            WebhookOutCustomerActivationEvent,
+            e
+        ),
         OutboxEvent::SubscriptionRenewalUpcoming(e) => {
             typed!(
                 SubscriptionRenewalUpcoming,

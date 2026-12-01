@@ -104,7 +104,69 @@ impl PropertiesApi for HubspotClient {
     }
 }
 
+/// What customer activation writes on a company; created with the others, and on its own for a
+/// portal connected before activation existed.
+pub fn activation_company_properties() -> Vec<NewProperty> {
+    let property =
+        |name: CompanyProperty, label: &str, description: &str, date: bool| NewProperty {
+            name: name.to_string(),
+            description: Some(description.to_string()),
+            label: label.to_string(),
+            type_: if date {
+                PropertyType::Date
+            } else {
+                PropertyType::String
+            },
+            field_type: if date {
+                PropertyFieldType::Date
+            } else {
+                PropertyFieldType::Text
+            },
+            group_name: PropertyGroup::MeteroidInfo.to_string(),
+            has_unique_value: false,
+            hidden: false,
+        };
+    vec![
+        property(
+            CompanyProperty::MeteroidActivationStatus,
+            "Meteroid activation status",
+            "In progress, stalled or completed, on the way to the first payment",
+            false,
+        ),
+        property(
+            CompanyProperty::MeteroidActivationStage,
+            "Meteroid activation stage",
+            "The last activation step the customer reached",
+            false,
+        ),
+        property(
+            CompanyProperty::MeteroidActivatedAt,
+            "Meteroid activated at",
+            "When the customer reached the step your activation calls Activated",
+            true,
+        ),
+        property(
+            CompanyProperty::MeteroidFirstPaidAt,
+            "Meteroid first paid at",
+            "When the customer paid its first invoice",
+            true,
+        ),
+        property(
+            CompanyProperty::MeteroidStallReason,
+            "Meteroid stall reason",
+            "Why the customer is stalled, when it is",
+            false,
+        ),
+    ]
+}
+
 fn company_properties() -> Vec<NewProperty> {
+    let mut properties = base_company_properties();
+    properties.extend(activation_company_properties());
+    properties
+}
+
+fn base_company_properties() -> Vec<NewProperty> {
     vec![
         NewProperty {
             name: CompanyProperty::MeteroidCustomerId.to_string(),
@@ -410,6 +472,16 @@ enum CompanyProperty {
     MeteroidCustomerStreet,
     #[strum(to_string = "meteroid_customer_postal_code")]
     MeteroidCustomerPostalCode,
+    #[strum(to_string = "meteroid_activation_status")]
+    MeteroidActivationStatus,
+    #[strum(to_string = "meteroid_activation_stage")]
+    MeteroidActivationStage,
+    #[strum(to_string = "meteroid_activated_at")]
+    MeteroidActivatedAt,
+    #[strum(to_string = "meteroid_first_paid_at")]
+    MeteroidFirstPaidAt,
+    #[strum(to_string = "meteroid_stall_reason")]
+    MeteroidStallReason,
 }
 
 #[derive(strum::Display)]

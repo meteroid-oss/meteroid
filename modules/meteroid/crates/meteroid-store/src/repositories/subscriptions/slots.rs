@@ -192,6 +192,7 @@ impl Store {
             invoice_id,
             managed_quantity_id: slot.quantity_id,
             removal_waits_for_renewal: delta < 0 && deferred,
+            store_committed_at: now,
         };
 
         let transaction = transaction.insert(conn).await?;
@@ -388,6 +389,7 @@ pub(crate) async fn ledger_rows<'a>(
                 invoice_id: None,
                 managed_quantity_id: quantity,
                 removal_waits_for_renewal: true,
+                store_committed_at: common_clock::now().naive_utc(),
             })
         })
         .collect()

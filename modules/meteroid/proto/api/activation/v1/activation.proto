@@ -2,161 +2,475 @@ syntax = "proto3";
 
 package meteroid.api.activation.v1;
 
-// A lens over the same milestones, not a property of the plan: a hybrid plan's
-// customer reads under more than one. Unspecified gets the tenant's default.
-enum Template {
-  TEMPLATE_UNSPECIFIED = 0;
-  // Usage-priced, self-serve: land, check out, go live, integrate, get paid.
-  USAGE = 1;
-  // Seat-priced: seats bought becoming seats provisioned.
-  SEATS = 2;
-  // Flat recurring, sales-led: quote to cash.
-  CONTRACT = 3;
-  // Flat recurring, self-serve: trial or checkout straight to a card.
-  SELF_SERVE = 4;
+// Customer activation: how a tenant's customers get from first touch to first cash.
+// Dates are RFC 3339; amounts are minor units of the response's reporting currency unless named
+// otherwise.
+
+enum Motion {
+  MOTION_UNSPECIFIED = 0;
+  MOTION_SELF_SERVE = 1;
+  MOTION_SALES = 2;
+  MOTION_PARTNER = 3;
 }
 
-// A first-occurrence milestone a customer reached. Mirrors the store's
-// CustomerMilestoneEnum.
-enum Milestone {
-  MILESTONE_UNSPECIFIED = 0;
-  CUSTOMER_CREATED = 1;
-  QUOTE_CREATED = 2;
-  QUOTE_ACCEPTED = 3;
-  CHECKOUT_COMPLETED = 4;
-  TRIAL_STARTED = 5;
-  SUBSCRIPTION_ACTIVATED = 6;
-  PAYMENT_METHOD_ATTACHED = 7;
-  SEATS_PROVISIONED = 8;
-  FIRST_INVOICE_FINALIZED = 9;
-  FIRST_INVOICE_PAID = 10;
-  FIRST_EVENT_INGESTED = 11;
+enum StepKind {
+  STEP_KIND_UNSPECIFIED = 0;
+  STEP_KIND_BUILT_IN = 1;
+  STEP_KIND_USAGE = 2;
+  STEP_KIND_REPORTED = 3;
 }
 
-// Windows the COHORT — i.e. when customers reached the anchor step — not when
-// a later step happened. A customer anchored 6 months ago who converted
-// yesterday belongs to the 6-month-old cohort, never to a 30-day one.
-message Cohort {
-  Template template = 1;
-  // Customers anchored within the last N days; unset = all time.
-  optional uint32 anchored_within_days = 2;
-  // Restrict to a saved segment's members; unset = the whole book.
-  optional string segment_id = 3;
-  // How long each customer gets to reach a step, from their own anchor.
-  // Customers anchored too recently to have run the window out are excluded,
-  // so two readings of the same funnel are comparable. Unset counts a step
-  // whenever it happened, which is not comparable across readings.
-  optional uint32 conversion_window_days = 4;
+enum AccountStatus {
+  ACCOUNT_STATUS_UNSPECIFIED = 0;
+  ACCOUNT_STATUS_IN_PROGRESS = 1;
+  ACCOUNT_STATUS_STALLED = 2;
+  ACCOUNT_STATUS_COMPLETED = 3;
+}
+
+enum StallReason {
+  STALL_REASON_UNSPECIFIED = 0;
+  STALL_REASON_PAYMENT_FAILED = 1;
+  STALL_REASON_INVOICE_OVERDUE = 2;
+  STALL_REASON_CHECKOUT_ABANDONED = 3;
+  STALL_REASON_SIGNED_NOT_BILLING = 4;
+  STALL_REASON_QUOTE_IDLE = 5;
+  STALL_REASON_NO_USAGE = 6;
+  STALL_REASON_NO_PROGRESS = 7;
+}
+
+enum GroupBy {
+  GROUP_BY_UNSPECIFIED = 0;
+  GROUP_BY_MOTION = 1;
+  GROUP_BY_SOURCE = 2;
+  GROUP_BY_CAMPAIGN = 3;
+  GROUP_BY_PARTNER = 4;
+  GROUP_BY_PLAN = 5;
+  GROUP_BY_OWNER = 6;
+  GROUP_BY_SIGNUP_MONTH = 7;
+}
+
+enum CohortGrain {
+  COHORT_GRAIN_UNSPECIFIED = 0;
+  COHORT_GRAIN_MONTH = 1;
+  COHORT_GRAIN_WEEK = 2;
+}
+
+enum AccountSort {
+  // Money at stake first.
+  ACCOUNT_SORT_UNSPECIFIED = 0;
+  ACCOUNT_SORT_VALUE_DESC = 1;
+  ACCOUNT_SORT_DAYS_STUCK_DESC = 2;
+  ACCOUNT_SORT_ANCHORED_DESC = 3;
+  ACCOUNT_SORT_NAME = 4;
+}
+
+enum UsageAggregation {
+  USAGE_AGGREGATION_UNSPECIFIED = 0;
+  USAGE_AGGREGATION_COUNT = 1;
+  USAGE_AGGREGATION_SUM = 2;
+}
+
+// Which customers a reading counts: anchored (created) in the window, then narrowed.
+message Filter {
+  // Anchored in the last N days; absent or 0 = all time.
+  optional uint32 anchored_within_days = 1;
+  optional string segment_id = 2;
+  // Count a step only within N days of the anchor, and leave out customers anchored too
+  // recently to have had the whole window.
+  optional uint32 conversion_window_days = 3;
+  repeated Motion motions = 4;
+  // "" matches customers with none recorded.
+  repeated string sources = 5;
+  repeated string campaigns = 6;
+  // "" matches customers with no plan.
+  repeated string plan_ids = 7;
+  // "" matches customers with no owner.
+  repeated string owner_ids = 8;
+}
+
+message Step {
+  // A built-in's label (FIRST_INVOICE_PAID) or a custom milestone's code.
+  string code = 1;
+  string name = 2;
+  StepKind kind = 3;
+  // Missing it stops the walk; an optional step only reports its own completion.
+  bool required = 4;
+}
+
+message Acquisition {
+  optional string source = 1;
+  optional string medium = 2;
+  optional string campaign = 3;
+  optional string content = 4;
+  optional string term = 5;
+  optional string landing_page = 6;
+  optional string referrer = 7;
+  optional string touched_at = 8;
+  Motion motion = 9;
+  // No motion recorded: read from quotes.
+  bool motion_inferred = 10;
+  optional string partner = 11;
+  // API, CHECKOUT, IMPORT or APP; absent when nothing is recorded.
+  optional string captured_via = 12;
+}
+
+message Overview {
+  uint64 customers = 1;
+  uint64 activated = 2;
+  uint64 paid = 3;
+  int64 paid_arr_cents = 4;
+  uint64 signed_not_billing = 5;
+  int64 signed_not_billing_arr_cents = 6;
+  uint64 billed_not_paid = 7;
+  int64 billed_not_paid_cents = 8;
+  uint64 stalled = 9;
+  int64 stalled_arr_cents = 10;
+  optional double median_days_to_activated = 11;
+  optional double median_days_to_paid = 12;
+  // ARR of the customers billed but not yet paid: with paid and signed-not-billing ARR, the
+  // cohort's whole contracted ARR. Stalled ARR overlaps all three.
+  int64 billed_not_paid_arr_cents = 13;
+  // No subscription yet, so no ARR.
+  uint64 not_signed = 14;
+  // Anchored in the window but left out: their first payment predates them (an import or an
+  // expansion).
+  uint64 excluded_prior_revenue = 15;
+  // Stalled customers with a subscription: the ones the contracted-ARR figures hold.
+  uint64 stalled_contracted = 16;
+}
+
+message GetActivationOverviewRequest {
+  Filter filter = 1;
+}
+
+message GetActivationOverviewResponse {
+  Overview current = 1;
+  // The window of the same length just before, when the filter has one.
+  optional Overview previous = 2;
+  string currency = 3;
+  optional string as_of = 4;
+  // Currencies held by customers in the cohort without a rate to the reporting currency.
+  repeated string unconverted_currencies = 5;
+  // The definition the states were computed under; 0 is the default one.
+  uint32 definition_version = 6;
+  optional string definition_updated_at = 7;
 }
 
 message FunnelStep {
-  Milestone milestone = 1;
-  // Customers still on track here: they cleared every earlier gating step that
-  // applied to them, so anyone counted here was counted at every step before
-  // it. Never rises from one step to the next.
+  Step step = 1;
+  // Still on track here. Never rises from one step to the next.
   uint64 reached = 2;
-  // Median days from the anchor to this step; unset when nobody reached it.
-  optional double median_days = 3;
-  // Cohort members this step was ever on the path for. Zero means it applied to
-  // nobody here — an invoice-only book has no card step — so the client shows it
-  // as not applicable rather than as a drop to zero.
-  uint64 eligible = 4;
-  // Stopped at this step: they never completed it and got no further. Reported
-  // where the walk stopped, which is always a step that applied to them, so the
-  // band and the bar's fall are the same number.
+  // Customers the step applies to; 0 = not applicable here.
+  uint64 eligible = 3;
+  uint64 completed = 4;
+  // Stopped here.
   uint64 stalled = 5;
-  // Of those on track, the ones the step applied to and who did it. Equal to
-  // reached where the step applies to the whole cohort.
-  uint64 completed = 6;
-  // Whether missing this step stops the walk. The spine — created, quoted,
-  // subscribed, invoiced, paid — does; setup steps like a stored card gate
-  // nothing, so they never strand a customer who went on to pay.
-  bool blocking = 7;
+  optional double median_days = 6;
+  // ARR of the customers still on track here.
+  int64 arr_cents = 7;
+  // Arrived at the step (on track up to it) and it applies to them: what `completed` is a share of.
+  uint64 applicable_reached = 8;
 }
 
 message GetActivationFunnelRequest {
-  Cohort cohort = 1;
+  Filter filter = 1;
 }
 
 message GetActivationFunnelResponse {
-  // In template order, always the full step list — steps nobody reached come
-  // back with reached = 0 so the funnel shape is stable. Counting is monotonic:
-  // a step counts only for customers who cleared every earlier gating step
-  // that applied to them, so the series never rises.
   repeated FunnelStep steps = 1;
-  // The lens actually read, so a caller who sent TEMPLATE_UNSPECIFIED can show
-  // which default it got and offer to change it.
-  Template resolved_template = 2;
+  string activated_step = 2;
+  uint32 definition_version = 3;
+  string currency = 4;
+  optional string as_of = 5;
 }
 
-// What the walk made of one step for one customer.
-enum StepState {
-  STEP_STATE_UNSPECIFIED = 0;
-  // Counted at this step by the funnel.
-  COMPLETED = 1;
-  // Never on their path, so they walked past it.
-  SKIPPED = 2;
-  // On their path and not reached.
-  MISSED = 3;
-  // Reached, but only after missing an earlier step that gates, so the funnel
-  // does not count them here.
-  UNCOUNTED = 4;
+message BreakdownRow {
+  string key = 1;
+  string label = 2;
+  uint64 customers = 3;
+  uint64 activated = 4;
+  uint64 paid = 5;
+  optional double median_days_to_paid = 6;
+  int64 paid_arr_cents = 7;
+  int64 stalled_arr_cents = 8;
+}
+
+message GetActivationBreakdownRequest {
+  Filter filter = 1;
+  GroupBy group_by = 2;
+}
+
+message GetActivationBreakdownResponse {
+  repeated BreakdownRow rows = 1;
+  string currency = 2;
+}
+
+message CohortValue {
+  uint64 count = 1;
+  // The newest customer of the period has had the whole window.
+  bool matured = 2;
+}
+
+message CohortRow {
+  string period_start = 1;
+  uint64 customers = 2;
+  // Aligned with the response's days.
+  repeated CohortValue activated = 3;
+  repeated CohortValue paid = 4;
+  int64 paid_arr_cents = 5;
+}
+
+message GetActivationCohortsRequest {
+  Filter filter = 1;
+  CohortGrain grain = 2;
+}
+
+message GetActivationCohortsResponse {
+  repeated uint32 days = 1;
+  repeated CohortRow rows = 2;
+  string currency = 3;
 }
 
 message ActivationAccount {
   string customer_id = 1;
   string customer_name = 2;
-  string anchored_at = 3;
-  // Was the reached-milestone pair; the per-step arrays below replace it.
-  reserved 4, 5;
-  // One entry per step of the template, in order.
-  repeated StepState states = 6;
-  // Aligned with states; empty where the step was never reached.
-  repeated string occurred_at = 7;
+  optional string customer_alias = 3;
+  optional string owner_id = 4;
+  optional string owner_name = 5;
+  optional string plan_id = 6;
+  optional string plan_name = 7;
+  Motion motion = 8;
+  optional string source = 9;
+  optional string campaign = 10;
+  optional string partner = 11;
+  AccountStatus status = 12;
+  optional string stage = 13;
+  optional string next_step = 14;
+  StallReason stall_reason = 15;
+  optional string stalled_since = 16;
+  // Since the stall, else since the last step.
+  uint32 days_stuck = 17;
+  string anchored_at = 18;
+  optional string activated_at = 19;
+  optional string first_paid_at = 20;
+  // In the reporting currency; absent when the customer's currency has no rate.
+  optional int64 arr_cents = 21;
+  optional int64 unpaid_cents = 22;
+  string native_currency = 23;
+  int64 native_mrr_cents = 24;
+  optional string stage_name = 25;
+  optional string next_step_name = 26;
 }
 
 message ListActivationAccountsRequest {
-  Cohort cohort = 1;
-  uint32 limit = 2;
-  uint32 offset = 3;
+  Filter filter = 1;
+  repeated AccountStatus statuses = 2;
+  repeated StallReason reasons = 3;
+  optional string search = 4;
+  AccountSort sort = 5;
+  uint32 limit = 6;
+  uint32 offset = 7;
 }
 
 message ListActivationAccountsResponse {
   repeated ActivationAccount accounts = 1;
+  uint64 total = 2;
+  string currency = 3;
 }
 
-message ActivationCustomer {
+message StepCustomer {
   string customer_id = 1;
   string customer_name = 2;
-  // When they reached the step being listed.
-  string reached_at = 3;
+  optional string reached_at = 3;
   string anchored_at = 4;
-  // Was not_applicable, which the monotonic funnel cannot produce: a customer
-  // listed at a step reached it, so the step applied to them.
-  reserved 5;
 }
 
-message ListActivationCustomersRequest {
-  Cohort cohort = 1;
-  // Index into the template's step list: customers who reached this step.
-  uint32 step_index = 2;
-  // Keep only those who never reached the following step — the drop-off band.
-  // The last step has no band and returns empty.
+message ListStepCustomersRequest {
+  Filter filter = 1;
+  string step_code = 2;
+  // Only those whose walk stopped at the step.
   bool stalled_only = 3;
   uint32 limit = 4;
+  uint32 offset = 5;
 }
 
-message ListActivationCustomersResponse {
-  repeated ActivationCustomer customers = 1;
+message ListStepCustomersResponse {
+  repeated StepCustomer customers = 1;
+  uint64 total = 2;
 }
 
-// Customer activation: the first-time, forward-only path from one anchor to
-// the first revenue outcome. Gated on the `activation` entitlement.
-//
-// The three RPCs are three renderings of one cohort: aggregated by step,
-// un-aggregated per account, and the customers standing at a single step.
+message CustomerMilestone {
+  Step step = 1;
+  optional string occurred_at = 2;
+  // Recorded, but not one of the definition's steps.
+  bool outside_definition = 3;
+  // False when the step cannot apply to this customer (no quote, no seats…): it is skipped.
+  bool applicable = 4;
+}
+
+message GetCustomerActivationRequest {
+  string customer_id = 1;
+}
+
+message GetCustomerActivationResponse {
+  // Absent until the worker computed it, or when the customer is outside activation.
+  optional ActivationAccount state = 1;
+  repeated CustomerMilestone milestones = 2;
+  Acquisition acquisition = 3;
+  string activated_step = 4;
+  string currency = 5;
+  // When the states were last computed.
+  optional string computed_at = 6;
+  uint32 definition_version = 7;
+}
+
+message UpdateCustomerAcquisitionRequest {
+  string customer_id = 1;
+  Acquisition acquisition = 2;
+  // Replace a recorded first touch instead of keeping it.
+  bool overwrite_first_touch = 3;
+}
+
+message UpdateCustomerAcquisitionResponse {
+  Acquisition acquisition = 1;
+}
+
+message AcquisitionValue {
+  string value = 1;
+  uint64 customers = 2;
+}
+
+message ListAcquisitionValuesRequest {}
+
+message ListAcquisitionValuesResponse {
+  repeated AcquisitionValue sources = 1;
+  repeated AcquisitionValue campaigns = 2;
+  repeated AcquisitionValue partners = 3;
+}
+
+message ActivationDefinition {
+  // 0 for the seeded definition, never saved.
+  uint32 version = 1;
+  repeated Step steps = 2;
+  string activated_step = 3;
+  uint32 stall_after_days = 4;
+  bool is_default = 5;
+  optional string updated_at = 6;
+}
+
+message GetActivationDefinitionRequest {}
+
+message GetActivationDefinitionResponse {
+  ActivationDefinition definition = 1;
+  // Every step a definition may name.
+  repeated Step catalog = 2;
+}
+
+message DefinitionStep {
+  string code = 1;
+  bool required = 2;
+}
+
+message UpdateActivationDefinitionRequest {
+  repeated DefinitionStep steps = 1;
+  string activated_step = 2;
+  uint32 stall_after_days = 3;
+}
+
+message UpdateActivationDefinitionResponse {
+  ActivationDefinition definition = 1;
+}
+
+message ResetActivationDefinitionRequest {}
+
+message ResetActivationDefinitionResponse {
+  ActivationDefinition definition = 1;
+}
+
+message PropertyFilter {
+  string property = 1;
+  repeated string values = 2;
+}
+
+message UsageRule {
+  string event_code = 1;
+  repeated PropertyFilter filters = 2;
+  UsageAggregation aggregation = 3;
+  optional string value_property = 4;
+  double threshold = 5;
+  optional uint32 within_days = 6;
+}
+
+message MilestoneDefinition {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  optional string description = 4;
+  StepKind kind = 5;
+  optional UsageRule usage = 6;
+  uint32 revision = 7;
+  bool archived = 8;
+  uint64 reached = 9;
+  string created_at = 10;
+}
+
+message ListMilestoneDefinitionsRequest {
+  bool include_archived = 1;
+}
+
+message ListMilestoneDefinitionsResponse {
+  repeated MilestoneDefinition definitions = 1;
+}
+
+message CreateMilestoneDefinitionRequest {
+  string code = 1;
+  string name = 2;
+  optional string description = 3;
+  // USAGE or REPORTED.
+  StepKind kind = 4;
+  optional UsageRule usage = 5;
+}
+
+message CreateMilestoneDefinitionResponse {
+  MilestoneDefinition definition = 1;
+}
+
+message UpdateMilestoneDefinitionRequest {
+  string id = 1;
+  string name = 2;
+  optional string description = 3;
+  // Changing the rule re-derives every stamp of the milestone.
+  optional UsageRule usage = 4;
+}
+
+message UpdateMilestoneDefinitionResponse {
+  MilestoneDefinition definition = 1;
+}
+
+message ArchiveMilestoneDefinitionRequest {
+  string id = 1;
+  bool archived = 2;
+}
+
+message ArchiveMilestoneDefinitionResponse {
+  MilestoneDefinition definition = 1;
+}
+
 service ActivationService {
+  rpc GetActivationOverview(GetActivationOverviewRequest) returns (GetActivationOverviewResponse) {}
   rpc GetActivationFunnel(GetActivationFunnelRequest) returns (GetActivationFunnelResponse) {}
+  rpc GetActivationBreakdown(GetActivationBreakdownRequest) returns (GetActivationBreakdownResponse) {}
+  rpc GetActivationCohorts(GetActivationCohortsRequest) returns (GetActivationCohortsResponse) {}
   rpc ListActivationAccounts(ListActivationAccountsRequest) returns (ListActivationAccountsResponse) {}
-  rpc ListActivationCustomers(ListActivationCustomersRequest) returns (ListActivationCustomersResponse) {}
+  rpc ListStepCustomers(ListStepCustomersRequest) returns (ListStepCustomersResponse) {}
+  rpc GetCustomerActivation(GetCustomerActivationRequest) returns (GetCustomerActivationResponse) {}
+  rpc UpdateCustomerAcquisition(UpdateCustomerAcquisitionRequest) returns (UpdateCustomerAcquisitionResponse) {}
+  rpc ListAcquisitionValues(ListAcquisitionValuesRequest) returns (ListAcquisitionValuesResponse) {}
+  rpc GetActivationDefinition(GetActivationDefinitionRequest) returns (GetActivationDefinitionResponse) {}
+  rpc UpdateActivationDefinition(UpdateActivationDefinitionRequest) returns (UpdateActivationDefinitionResponse) {}
+  rpc ResetActivationDefinition(ResetActivationDefinitionRequest) returns (ResetActivationDefinitionResponse) {}
+  rpc ListMilestoneDefinitions(ListMilestoneDefinitionsRequest) returns (ListMilestoneDefinitionsResponse) {}
+  rpc CreateMilestoneDefinition(CreateMilestoneDefinitionRequest) returns (CreateMilestoneDefinitionResponse) {}
+  rpc UpdateMilestoneDefinition(UpdateMilestoneDefinitionRequest) returns (UpdateMilestoneDefinitionResponse) {}
+  rpc ArchiveMilestoneDefinition(ArchiveMilestoneDefinitionRequest) returns (ArchiveMilestoneDefinitionResponse) {}
 }
