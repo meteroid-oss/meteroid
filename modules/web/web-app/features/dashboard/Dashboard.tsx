@@ -3,6 +3,7 @@ import { SettingsIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
+import { Slot } from '@/edition'
 import { QuickActions } from '@/features/dashboard/QuickActions'
 import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
 import { DetailsSection } from '@/features/dashboard/sections/DetailsSection'
@@ -105,6 +106,7 @@ export const Dashboard = () => {
           </div>
         </Card>
         <TopSection />
+        {!isExpress && <Slot name="home.sections" />}
         {!isExpress && <MrrSection />}
         <Separator className="bg-foreground/[0.07]" />
         <DetailsSection />

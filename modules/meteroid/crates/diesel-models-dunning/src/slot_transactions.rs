@@ -2,9 +2,9 @@ use chrono::NaiveDateTime;
 
 use crate::enums::SlotTransactionStatusEnum;
 use common_domain::ids::{InvoiceId, ManagedQuantityId, SlotTransactionId, SubscriptionId};
-use diesel::{Insertable, Queryable};
+use diesel::{Insertable, Queryable, Selectable};
 
-#[derive(Queryable, Debug, Insertable)]
+#[derive(Queryable, Selectable, Debug, Insertable)]
 #[diesel(table_name = crate::schema::slot_transaction)]
 #[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SlotTransactionRow {

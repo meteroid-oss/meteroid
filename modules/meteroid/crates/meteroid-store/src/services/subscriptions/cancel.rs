@@ -461,7 +461,12 @@ impl Services {
                         id: Uuid::now_v7(),
                         subscription_id,
                         event_type: SubscriptionEventType::Cancelled.into(),
-                        details: None,
+                        details: still_unpaid.map(|invoice_id| {
+                            serde_json::json!({
+                                "cause": "payment_failed",
+                                "invoice_id": invoice_id.as_uuid(),
+                            })
+                        }),
                         created_at: common_clock::now().naive_utc(),
                         mrr_delta: Some(-(mrr as i64)),
                         bi_mrr_movement_log_id: None,

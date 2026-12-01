@@ -4,16 +4,16 @@ use crate::repositories::historical_rates::convert_currency;
 use common_domain::ids::TenantId;
 use diesel_models::stats::{
     ActiveSubscriptionsCountRow, DailyNewSignups90DaysRow, NewSignupsTrend90DaysRow,
-    PendingInvoicesByCurrencyRow, SubscriptionTrialConversionRateRow,
+    PendingInvoicesByCurrencyRow, SubscriptionStateCountsRow, SubscriptionTrialConversionRateRow,
     SubscriptionTrialToPaidConversionRow,
 };
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::stats::{
-    CountAndValue, SignupDataPoint, SignupSeries, SignupSparklineResponse, Trend, TrendScope,
-    TrialConversionDataPoint, TrialConversionMetaDataPoint, TrialConversionRateResponse,
-    TrialConversionSeries,
+    CountAndValue, SignupDataPoint, SignupSeries, SignupSparklineResponse, SubscriptionStateCounts,
+    Trend, TrendScope, TrialConversionDataPoint, TrialConversionMetaDataPoint,
+    TrialConversionRateResponse, TrialConversionSeries,
 };
 use rust_decimal::prelude::ToPrimitive;
 
@@ -23,6 +23,10 @@ use rust_decimal::prelude::ToPrimitive;
 #[async_trait::async_trait]
 pub trait StatsInterface {
     async fn active_subscriptions(&self, tenant_id: TenantId) -> StoreResult<i64>;
+    async fn subscription_states(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<SubscriptionStateCounts>;
     async fn pending_invoices(&self, tenant_id: TenantId) -> StoreResult<CountAndValue>;
     async fn signups(&self, tenant_id: TenantId) -> StoreResult<Trend>;
     async fn signups_sparkline(&self, tenant_id: TenantId) -> StoreResult<SignupSparklineResponse>;
@@ -42,6 +46,22 @@ impl StatsInterface for Store {
             .await
             .map_err(Into::into)
             .map(|x| x.count.into())
+    }
+
+    async fn subscription_states(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<SubscriptionStateCounts> {
+        let mut conn = self.get_conn().await?;
+        let row = SubscriptionStateCountsRow::get(&mut conn, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        Ok(SubscriptionStateCounts {
+            paying: row.paying,
+            trialing: row.trialing,
+            pending: row.pending,
+            trials_ending_soon: row.trials_ending_soon,
+        })
     }
 
     async fn pending_invoices(&self, tenant_id: TenantId) -> StoreResult<CountAndValue> {

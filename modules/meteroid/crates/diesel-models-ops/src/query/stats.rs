@@ -1,6 +1,6 @@
 use crate::stats::{
     ActiveSubscriptionsCountRow, DailyNewSignups90DaysRow, NewSignupsTrend90DaysRow,
-    PendingInvoicesByCurrencyRow, SubscriptionTrialConversionRateRow,
+    PendingInvoicesByCurrencyRow, SubscriptionStateCountsRow, SubscriptionTrialConversionRateRow,
     SubscriptionTrialToPaidConversionRow,
 };
 use crate::{DbResult, PgConn};
@@ -126,25 +126,51 @@ impl ActiveSubscriptionsCountRow {
     }
 }
 
+impl SubscriptionStateCountsRow {
+    pub async fn get(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+    ) -> DbResult<SubscriptionStateCountsRow> {
+        let raw_sql = r"
+        SELECT COUNT(*) FILTER (WHERE s.status = 'ACTIVE')                              AS paying,
+               COUNT(*) FILTER (WHERE s.status IN ('TRIAL_ACTIVE', 'TRIAL_EXPIRED'))    AS trialing,
+               COUNT(*) FILTER (WHERE s.status = 'PENDING_ACTIVATION')                  AS pending,
+               COUNT(*) FILTER (WHERE s.status = 'TRIAL_ACTIVE'
+                                  AND t.until_date BETWEEN $2::date AND $2::date + 7)   AS trials_ending_soon
+        FROM subscription s
+        LEFT JOIN subscription_trial t ON t.subscription_id = s.id
+        WHERE s.tenant_id = $1
+          AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE', 'TRIAL_EXPIRED', 'PENDING_ACTIVATION');
+        ";
+
+        diesel::sql_query(raw_sql)
+            .bind::<sql_types::Uuid, _>(tenant_id)
+            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .get_result::<SubscriptionStateCountsRow>(conn)
+            .await
+            .attach("Error while counting subscriptions by state")
+            .into_db_result()
+    }
+}
+
 impl SubscriptionTrialConversionRateRow {
+    /// Of the trials that ended in the last 90 days, the share converted to their paid plan.
     pub async fn get(
         conn: &mut PgConn,
         tenant_id: TenantId,
     ) -> DbResult<SubscriptionTrialConversionRateRow> {
         let raw_sql = r"
-        SELECT CASE
-           WHEN COUNT(*) > 0 THEN
-               ROUND((COUNT(*) FILTER (WHERE s.activated_at IS NOT NULL)::DECIMAL / COUNT(*)) * 100, 2)
-           ELSE
-               0
-           END AS all_time_conversion_rate_percentage
-        FROM subscription s
-        WHERE s.tenant_id = $1
-           AND EXISTS (SELECT 1 FROM subscription_trial t WHERE t.subscription_id = s.id);
+        SELECT COALESCE(ROUND(100.0 * COUNT(*) FILTER (WHERE t.outcome = 'CONVERTED')
+                              / NULLIF(COUNT(*), 0), 2), 0) AS all_time_conversion_rate_percentage
+        FROM subscription_trial t
+        WHERE t.tenant_id = $1
+          AND t.outcome IN ('CONVERTED', 'SWITCHED', 'CANCELLED')
+          AND t.ended_at >= $2::date - INTERVAL '90 days';
         ";
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
+            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
             .get_result::<SubscriptionTrialConversionRateRow>(conn)
             .await
             .attach("Error while fetching subscription trial conversion rate")
@@ -153,56 +179,55 @@ impl SubscriptionTrialConversionRateRow {
 }
 
 impl SubscriptionTrialToPaidConversionRow {
+    /// The last 12 months of trials, by the month they started: of those that ended, the share
+    /// converted (in all, within 30 days, within 90 days).
     pub async fn list(
-        _conn: &mut PgConn,
-        _tenant_id: TenantId,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
     ) -> DbResult<Vec<SubscriptionTrialToPaidConversionRow>> {
-        //         let raw_sql = r#"
-        // WITH month_series AS (SELECT generate_series(
-        //                                      DATE_TRUNC('month', COALESCE(MIN(trial_start_date), CURRENT_DATE)),
-        //                                      CURRENT_DATE,
-        //                                      '1 month'
-        //                              ) AS month
-        //                       FROM subscription
-        //                       WHERE tenant_id = $1),
-        //      monthly_trials AS (SELECT ms.month,
-        //                                COALESCE(COUNT(s.trial_start_date), 0)                                                AS total_trials,
-        //                                COALESCE(COUNT(s.activated_at)
-        //                                         FILTER (WHERE s.activated_at - s.trial_start_date <= INTERVAL '30 days'),
-        //                                         0)                                                                           AS conversions_30,
-        //                                COALESCE(COUNT(s.activated_at)
-        //                                         FILTER (WHERE s.activated_at - s.trial_start_date <= INTERVAL '90 days'),
-        //                                         0)                                                                           AS conversions_90,
-        //                                COALESCE(COUNT(s.activated_at), 0)                                                    AS conversions
-        //                         FROM month_series ms
-        //                                  LEFT JOIN subscription s ON DATE_TRUNC('month', s.trial_start_date) = ms.month
-        //                             AND s.tenant_id = $2
-        //                         GROUP BY ms.month
-        //                         ORDER BY ms.month)
-        // SELECT month,
-        //        total_trials,
-        //        conversions,
-        //        CASE
-        //            WHEN total_trials > 0 THEN ROUND((conversions::DECIMAL / total_trials) * 100, 2)
-        //            ELSE 0 END                                                                                      AS conversion_rate_percentage,
-        //        conversions_30,
-        //        CASE
-        //            WHEN total_trials > 0 THEN ROUND((conversions_30::DECIMAL / total_trials) * 100, 2)
-        //            ELSE 0 END                                                                                      AS conversion_rate_30_percentage,
-        //        conversions_90,
-        //        CASE
-        //            WHEN total_trials > 0 THEN ROUND((conversions_90::DECIMAL / total_trials) * 100, 2)
-        //            ELSE 0 END                                                                                      AS conversion_rate_90_percentage
-        // FROM monthly_trials;
-        //         "#;
-        //
-        //         diesel::sql_query(raw_sql)
-        //             .bind::<sql_types::Uuid, _>(tenant_id)
-        //             .bind::<sql_types::Uuid, _>(tenant_id)
-        //             .get_results::<SubscriptionTrialToPaidConversionRow>(conn)
-        //             .await
-        //             .attach("Error while fetching subscription trial to paid conversion")
-        //             .into_db_result()
-        Ok(vec![])
+        let raw_sql = r"
+        WITH months AS (
+            SELECT generate_series(date_trunc('month', $2::date) - INTERVAL '11 months',
+                                   date_trunc('month', $2::date), INTERVAL '1 month')::timestamp AS month
+        ),
+        ended AS (
+            SELECT date_trunc('month', t.from_date)::timestamp AS month,
+                   t.outcome = 'CONVERTED'                     AS converted,
+                   t.ended_at::date - t.from_date              AS days
+            FROM subscription_trial t
+            WHERE t.tenant_id = $1
+              AND t.outcome IN ('CONVERTED', 'SWITCHED', 'CANCELLED')
+              AND t.from_date >= date_trunc('month', $2::date) - INTERVAL '11 months'
+        ),
+        monthly AS (
+            SELECT m.month,
+                   COUNT(e.month)                                         AS total_trials,
+                   COUNT(*) FILTER (WHERE e.converted)                    AS conversions,
+                   COUNT(*) FILTER (WHERE e.converted AND e.days <= 30)   AS conversions_30,
+                   COUNT(*) FILTER (WHERE e.converted AND e.days <= 90)   AS conversions_90
+            FROM months m
+            LEFT JOIN ended e ON e.month = m.month
+            GROUP BY m.month
+        )
+        SELECT month, total_trials, conversions,
+               COALESCE(ROUND(100.0 * conversions / NULLIF(total_trials, 0), 2), 0)
+                   AS conversion_rate_percentage,
+               conversions_30,
+               COALESCE(ROUND(100.0 * conversions_30 / NULLIF(total_trials, 0), 2), 0)
+                   AS conversion_rate_30_percentage,
+               conversions_90,
+               COALESCE(ROUND(100.0 * conversions_90 / NULLIF(total_trials, 0), 2), 0)
+                   AS conversion_rate_90_percentage
+        FROM monthly
+        ORDER BY month;
+        ";
+
+        diesel::sql_query(raw_sql)
+            .bind::<sql_types::Uuid, _>(tenant_id)
+            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .get_results::<SubscriptionTrialToPaidConversionRow>(conn)
+            .await
+            .attach("Error while fetching subscription trial to paid conversion")
+            .into_db_result()
     }
 }

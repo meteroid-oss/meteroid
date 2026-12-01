@@ -73,6 +73,13 @@ async fn test_stats_basic() {
         &res.total_mrr,
         &Some(general_stats_response::TotalMrr { value_cents: 0 })
     );
+    let states = res.subscription_states.expect("subscription states");
+    assert_eq!(states.trialing, 0);
+    assert_eq!(states.trials_ending_soon, 0);
+    assert_eq!(
+        res.trial_conversion,
+        Some(general_stats_response::TrialConversion { rate_percent: 0.0 })
+    );
 
     // total_mrr_chart
     let res = clients

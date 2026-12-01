@@ -69,7 +69,11 @@ impl SlotTransactionRow {
         use crate::schema::slot_transaction::dsl::slot_transaction;
         use diesel_models_core::run::RunQueryDsl;
 
-        let query = diesel::insert_into(slot_transaction).values(self);
+        use diesel::SelectableHelper;
+
+        let query = diesel::insert_into(slot_transaction)
+            .values(self)
+            .returning(SlotTransactionRow::as_returning());
 
         let query = crate::debug_sql(query);
 
@@ -302,7 +306,8 @@ impl SlotTransactionRow {
         .set((
             slot_transaction::status.eq(SlotTransactionStatusEnum::Active),
             slot_transaction::effective_at.eq(effective_at),
-        ));
+        ))
+        .returning(SlotTransactionRow::as_returning());
 
         let query = crate::debug_sql(query);
 
@@ -397,7 +402,7 @@ impl SlotTransactionRow {
             )
             .filter(subscription::tenant_id.eq(tenant_id))
             .filter(slot_transaction::subscription_id.eq(subscription_id))
-            .select(slot_transaction::all_columns)
+            .select(SlotTransactionRow::as_select())
             .order(slot_transaction::transaction_at.desc())
             .into_boxed();
 

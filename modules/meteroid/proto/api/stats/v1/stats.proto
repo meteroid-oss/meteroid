@@ -16,6 +16,8 @@ message GeneralStatsResponse {
   Signups signups = 4;
   TrialConversion trial_conversion = 5;
   TotalMrr total_mrr = 6;
+  // Live subscriptions by state, and the running trials ending within a week.
+  SubscriptionStates subscription_states = 7;
 
   message TotalNetRevenue {
     Trend trend = 1;
@@ -35,6 +37,14 @@ message GeneralStatsResponse {
   }
   message TotalMrr {
     int64 value_cents = 1;
+  }
+  message SubscriptionStates {
+    int64 paying = 1;
+    // Trialing, or awaiting the payment that ends their trial.
+    int64 trialing = 2;
+    // Not started yet.
+    int64 pending = 3;
+    int64 trials_ending_soon = 4;
   }
 }
 

@@ -131,6 +131,14 @@ impl MRRBreakdownScope {
     }
 }
 
+/// Live subscriptions by state, and the running trials ending within a week.
+pub struct SubscriptionStateCounts {
+    pub paying: i64,
+    pub trialing: i64,
+    pub pending: i64,
+    pub trials_ending_soon: i64,
+}
+
 pub struct CountAndValue {
     pub count: i32,
     pub value: i64,

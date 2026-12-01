@@ -641,6 +641,8 @@ export interface ComponentSlots {
   'layout.banners': Record<never, never>
   /** Below the sidebar's tenant picker, above the main navigation; not in Express organizations. */
   'layout.sidebarActions': Record<never, never>
+  /** On Home, under the operational counters and above the MRR chart; not in Express organizations. */
+  'home.sections': Record<never, never>
   /** Above the rows of the invoice and subscription lists; without one, no chart toggle. */
   'listPage.metricStrip': ListMetricStripContext
   /** On the Margin page (Overview and Costs), above the figures: e.g. usage no cost prices. */

@@ -482,12 +482,33 @@ pub(crate) async fn record_trial_outcome_tx(
     subscription_id: SubscriptionId,
     outcome: Option<(meteroid_domain::trials::TrialOutcome, NaiveDateTime)>,
 ) -> StoreResult<()> {
+    use meteroid_domain::trials::TrialOutcome;
+    let pays = |o: &TrialOutcome| matches!(o, TrialOutcome::Converted | TrialOutcome::Switched);
+    let paid_before = db(SubscriptionTrialRow::find(conn, subscription_id).await)?
+        .and_then(|trial| trial.outcome.as_deref().and_then(TrialOutcome::parse))
+        .is_some_and(|o| pays(&o));
     db(SubscriptionTrialRow::record_outcome(
         conn,
         subscription_id,
         outcome.map(|(outcome, at)| (outcome.as_str(), at)),
     )
-    .await)
+    .await)?;
+    // The subscription starts paying: analytics counts it from here, not from its trial's start.
+    if let Some((outcome, at)) = outcome.filter(|(o, _)| pays(o) && !paid_before) {
+        db(SubscriptionEventRow {
+            id: uuid::Uuid::now_v7(),
+            mrr_delta: None,
+            event_type: diesel_models::enums::SubscriptionEventType::Activated,
+            created_at: common_clock::now().naive_utc(),
+            applies_to: at.date(),
+            subscription_id,
+            bi_mrr_movement_log_id: None,
+            details: Some(serde_json::json!({ "trial_outcome": outcome.as_str() })),
+        }
+        .insert(conn)
+        .await)?;
+    }
+    Ok(())
 }
 
 /// A running trial moved to end on `until`: its end, and a free trial's billing origin with it,

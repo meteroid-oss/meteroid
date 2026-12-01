@@ -14,6 +14,20 @@ pub struct ActiveSubscriptionsCountRow {
     pub count: i32,
 }
 
+/// Live subscriptions by state: paying, trialing (or awaiting the payment ending their trial),
+/// not started yet; and the running trials ending within a week.
+#[derive(QueryableByName, Debug)]
+pub struct SubscriptionStateCountsRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub paying: i64,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub trialing: i64,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub pending: i64,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub trials_ending_soon: i64,
+}
+
 /// Pending (finalized, unpaid) invoice counts and totals grouped by the invoice's own
 /// currency. Cross-currency conversion to the tenant's reporting currency happens in Rust so
 /// it shares the single FX path (`convert_currency`) and its minor-unit exponent handling.

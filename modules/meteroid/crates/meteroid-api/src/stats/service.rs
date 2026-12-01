@@ -66,6 +66,7 @@ impl StatsService for StatsServiceComponents {
             pending_invoices_res,
             signups_res,
             trial_conversion_res,
+            states,
         ) = tokio::try_join!(
             self.revenue_stats
                 .revenue_daily(tenant_id, trend_from, today, &[], code),
@@ -75,6 +76,7 @@ impl StatsService for StatsServiceComponents {
             self.store.pending_invoices(tenant_id),
             self.store.signups(tenant_id),
             self.store.trial_conversion_rate(tenant_id),
+            self.store.subscription_states(tenant_id),
         )
         .map_err(|e| Status::internal(format!("Failed to fetch stats: {e}")))?;
 
@@ -100,6 +102,12 @@ impl StatsService for StatsServiceComponents {
             }),
             trial_conversion: Some(general_stats_response::TrialConversion {
                 rate_percent: trial_conversion_res,
+            }),
+            subscription_states: Some(general_stats_response::SubscriptionStates {
+                paying: states.paying,
+                trialing: states.trialing,
+                pending: states.pending,
+                trials_ending_soon: states.trials_ending_soon,
             }),
         }))
     }

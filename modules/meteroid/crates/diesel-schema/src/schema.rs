@@ -4087,6 +4087,7 @@ diesel::table! {
         resolved_at -> Nullable<Timestamptz>,
         claimed_at -> Nullable<Timestamptz>,
         contact_handled_at -> Nullable<Timestamptz>,
+        store_committed_at -> Timestamptz,
     }
 }
 
@@ -4330,6 +4331,7 @@ diesel::table! {
         invoice_id -> Nullable<Uuid>,
         managed_quantity_id -> Uuid,
         removal_waits_for_renewal -> Bool,
+        store_committed_at -> Timestamptz,
     }
 }
 

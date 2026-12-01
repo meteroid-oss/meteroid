@@ -138,6 +138,57 @@ async fn a_free_trial_offer_bills_from_its_end_once_per_customer(#[future] test_
     );
 }
 
+/// The subscription starts paying with its trial's conversion: the store writes a second
+/// ACTIVATED on January 15, marked with the outcome, which analytics counts from. A trial ending
+/// with the subscription writes none.
+#[rstest]
+#[tokio::test]
+async fn a_trials_conversion_is_the_subscriptions_paying_start(#[future] test_env: TestEnv) {
+    use diesel::{ExpressionMethods, QueryDsl};
+    use diesel_models::enums::SubscriptionEventType;
+    use diesel_models::run::RunQueryDsl;
+    use diesel_models::schema::subscription_event::dsl as e;
+
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let converts = offer(&env, TrialEndAction::Convert, TrialEligibility::Offer).await;
+    let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::Offer).await;
+    let converted = redeem(&env, converts).await.expect("a converting trial").id;
+    let lost = redeem(&env, ends).await.expect("a cancelling trial").id;
+    env.run_until(day(2, 16)).await;
+
+    let activations = |id: common_domain::ids::SubscriptionId| {
+        let env = &env;
+        async move {
+            e::subscription_event
+                .filter(e::subscription_id.eq(id))
+                .filter(e::event_type.eq(SubscriptionEventType::Activated))
+                .order((e::applies_to, e::created_at))
+                .select((e::applies_to, e::details))
+                .load::<(chrono::NaiveDate, Option<serde_json::Value>)>(&mut env.conn().await)
+                .await
+                .expect("activations")
+                .into_iter()
+                .map(|(on, details)| {
+                    let outcome = details.and_then(|d| {
+                        d.get("trial_outcome")
+                            .and_then(|o| o.as_str().map(str::to_owned))
+                    });
+                    (on, outcome)
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        activations(converted).await,
+        vec![
+            (day(1, 1), None),
+            (day(1, 15), Some("CONVERTED".to_owned()))
+        ]
+    );
+    assert_eq!(activations(lost).await, vec![(day(1, 1), None)]);
+}
+
 /// A trial cancelling at its end bills nothing and completes on January 15: its end date, no term.
 /// Rules: R-153
 #[rstest]
