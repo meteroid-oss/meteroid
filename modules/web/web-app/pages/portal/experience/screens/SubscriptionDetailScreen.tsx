@@ -55,7 +55,7 @@ import {
   trialBadge,
   trialEndedOn,
 } from '../trial'
-import { boundaryDay } from '../walletFormat'
+import { boundaryDay, customerError } from '../walletFormat'
 
 import { CancelSubscription } from './CancelSubscription'
 
@@ -248,7 +248,7 @@ export const SubscriptionDetailScreen = ({
                     isCancelScheduled ? 'Cancellation undone' : 'Scheduled change canceled'
                   )
                 } catch (e) {
-                  toast.error(e instanceof Error ? e.message : 'Unable to cancel')
+                  toast.error(customerError(e, 'Unable to cancel'))
                 }
               }}
             >
@@ -575,7 +575,7 @@ const AddOnsTab = ({
         toast.success(appliedMessage(`${a.name} added`, res.invoicePending))
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Unable to add add-on')
+      toast.error(customerError(e, 'Unable to add add-on'))
     } finally {
       setBusyId(null)
     }
@@ -602,7 +602,7 @@ const AddOnsTab = ({
         }
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Unable to update add-on')
+      toast.error(customerError(e, 'Unable to update add-on'))
     } finally {
       setBusyId(null)
     }
@@ -724,7 +724,7 @@ const CommitmentsCard = ({
         }
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Unable to update')
+      toast.error(customerError(e, 'Unable to update'))
     } finally {
       setBusyId(null)
     }
@@ -825,7 +825,7 @@ const CommitmentsCard = ({
               )
               setLevelOf(null)
             } catch (e) {
-              toast.error(e instanceof Error ? e.message : 'Unable to change level')
+              toast.error(customerError(e, 'Unable to change level'))
             } finally {
               setBusyId(null)
             }

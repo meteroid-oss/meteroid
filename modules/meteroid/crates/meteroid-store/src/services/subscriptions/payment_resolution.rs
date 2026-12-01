@@ -71,6 +71,27 @@ impl ResolvedPaymentMethods {
     }
 }
 
+/// Whether `config` lets a payment be taken online now: a rail it allows routes to an active
+/// provider of the invoicing entity able to take it. Unlike [`Services::resolve_payment_methods`],
+/// it creates no provider customer.
+pub fn collects_online(
+    config: Option<&PaymentMethodsConfig>,
+    providers: &InvoicingEntityProviderSensitive,
+) -> bool {
+    let config = config.cloned().unwrap_or_else(PaymentMethodsConfig::online);
+    let card = config.card_enabled()
+        && providers
+            .card_provider
+            .as_ref()
+            .is_some_and(|p| p.is_active() && p.supports_card());
+    let direct_debit = config.direct_debit_enabled()
+        && providers
+            .direct_debit_provider
+            .as_ref()
+            .is_some_and(|p| p.is_active() && p.supports_direct_debit());
+    card || direct_debit
+}
+
 impl Services {
     pub async fn resolve_payment_methods(
         &self,

@@ -151,10 +151,10 @@ export const ChangePlanModal = ({
       } — ${appliesOn(preview.effectiveDate)}`
     : (previewError ?? 'Calculating…')
 
+  // Billed on an adjustment invoice; the unused time comes back on a credit note, never netted.
   const proration = preview?.proration
-  const net = proration ? Number(proration.netAmountCents) : 0
-  const dueToday = net > 0 ? net : 0
-  const credit = net < 0 ? -net : 0
+  const dueToday = proration ? Math.max(0, Number(proration.chargesTotalCents)) : 0
+  const credit = proration ? Math.max(0, -Number(proration.creditsTotalCents)) : 0
 
   return (
     <Modal open onClose={onClose} maxWidth={860}>
@@ -392,11 +392,18 @@ export const ChangePlanModal = ({
             ))}
             {!downgradeBlocked && proration && (
               <>
-                {proration.daysInPeriod > 0 && (
+                {proration.daysInPeriod > 0 && dueToday > 0 && (
                   <Line
                     label={`Prorated · ${proration.daysRemaining}/${proration.daysInPeriod} days`}
-                    value={money(proration.netAmountCents, currency)}
+                    value={money(dueToday, currency)}
                     accent
+                  />
+                )}
+                {credit > 0 && (
+                  <Line
+                    label={`Unused time on ${sm.subscription?.planName ?? 'your plan'}`}
+                    hint="Credited to your next invoice"
+                    value={`−${money(credit, currency)}`}
                   />
                 )}
                 {proration.packChanges.map((line, idx) => {
@@ -433,10 +440,10 @@ export const ChangePlanModal = ({
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
                 <span style={{ fontSize: 12, color: 'var(--mtp-text-2)' }}>
-                  {credit > 0 ? 'Credited to next invoice' : 'Due today'}
+                  {dueToday === 0 && credit > 0 ? 'Credited to next invoice' : 'Due today'}
                 </span>
                 <Mono style={{ fontSize: 21, fontWeight: 600, letterSpacing: '-0.02em' }}>
-                  {money(credit > 0 ? credit : dueToday, currency)}
+                  {money(dueToday === 0 && credit > 0 ? credit : dueToday, currency)}
                 </Mono>
               </div>
             )}

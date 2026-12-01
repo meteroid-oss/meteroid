@@ -430,6 +430,7 @@ async fn a_portal_plan_change_lands_on_the_level_picked_else_the_next_up(
     assert_eq!(included(&env, sub_id).await, vec![1_000_000]);
 
     // Paid online: the checkout the change waits on keeps the level picked.
+    env.seed_mock_payment_provider(false).await;
     let paid = on_volume(&env, &volume, 125_000, false).await;
     let checkout = confirm(&env, paid, &growth, pick(1_000_000))
         .await

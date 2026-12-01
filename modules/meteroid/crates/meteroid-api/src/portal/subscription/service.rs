@@ -573,7 +573,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         self.label_fee_units(tenant_id, headline_fee.iter_mut().collect())
             .await?;
 
-        let online_payment_enabled = self.has_online_payment_config(&details);
+        let online_payment_enabled = self.collects_online(tenant_id, &details).await?;
 
         let plan_inputs = self
             .services
@@ -1022,8 +1022,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         match direction {
             DomainChangeDirection::Upgrade if applies_now(&preview_result) => {
-                if self.has_online_payment_config(&details) {
-                    // Online payment: always go through checkout
+                if self.collects_online(tenant_id, &details).await? {
                     self.create_plan_change_checkout_response(
                         tenant_id,
                         delegated,
@@ -1035,7 +1034,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                     )
                     .await
                 } else {
-                    // BankTransfer/External: apply immediately (no upfront charge)
+                    // Nothing to pay online with: applied now, billed on an invoice.
                     let result = self
                         .services
                         .apply_plan_change_immediate(
@@ -1474,11 +1473,10 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .into());
         }
 
-        // Add-ons that bill nothing up front (free, or arrears/usage-billed) are
-        // attached immediately via an amendment — no checkout, no payment method
-        // required. Anything with an advance/one-time charge goes through checkout.
+        // Checkout only takes an upfront charge it can collect online; otherwise the add-on is
+        // attached now and anything owed is billed on an invoice.
         let resolved = self.resolve_addon_fee(tenant_id, &addon).await?;
-        if !resolved.fee.has_upfront_charge() {
+        if !resolved.fee.has_upfront_charge() || !self.collects_online(tenant_id, &details).await? {
             use meteroid_domain::subscription_add_ons::{
                 CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
             };
@@ -1515,25 +1513,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             }));
         }
 
-        if self.has_online_payment_config(&details) {
-            self.create_addon_purchase_checkout_response(
-                tenant_id,
-                delegated,
-                subscription_id,
-                &details,
-                &addon,
-            )
-            .await
-        } else {
-            // Without an online payment method configured, self-service add-on
-            // purchases are gated: the customer must go through their account manager.
-            Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Self-service add-on purchase is unavailable for this subscription. \
-                 Please contact your account manager."
-                    .to_string(),
-            )
-            .into())
-        }
+        self.create_addon_purchase_checkout_response(
+            tenant_id,
+            delegated,
+            subscription_id,
+            &details,
+            &addon,
+        )
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
@@ -2588,17 +2575,20 @@ impl PortalSubscriptionServiceComponents {
     }
 
     /// Whether the subscription has online payment configured.
-    fn has_online_payment_config(&self, details: &meteroid_domain::SubscriptionDetails) -> bool {
-        use meteroid_domain::subscriptions::PaymentMethodsConfig;
-
-        let config = details
-            .subscription
-            .payment_methods_config
-            .as_ref()
-            .cloned()
-            .unwrap_or_else(PaymentMethodsConfig::online);
-
-        config.has_online_payment()
+    /// Whether the subscription's payment can be taken online now: checkout is offered only then.
+    async fn collects_online(
+        &self,
+        tenant_id: common_domain::ids::TenantId,
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> Result<bool, Status> {
+        self.services
+            .collects_online(
+                tenant_id,
+                details.subscription.payment_methods_config.as_ref(),
+                &details.customer,
+            )
+            .await
+            .map_err(|e| PortalSubscriptionApiError::from(e).into())
     }
 
     /// Whether the customer may self-serve quantity/seat adjustments on this

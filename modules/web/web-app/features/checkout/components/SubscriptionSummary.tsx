@@ -102,9 +102,13 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
   const invoicedPriceComponentIds = new Set(
     invoiceLines.map(l => l.priceComponentId).filter((id): id is string => !!id)
   )
-  const orphanComponents = (subscription?.priceComponents ?? []).filter(
-    c => c.priceComponentId && !invoicedPriceComponentIds.has(c.priceComponentId)
-  )
+  // A change bills only what it changes: the subscription's other components are not shown.
+  const orphanComponents =
+    isPlanChange || isAddonPurchase
+      ? []
+      : (subscription?.priceComponents ?? []).filter(
+          c => c.priceComponentId && !invoicedPriceComponentIds.has(c.priceComponentId)
+        )
 
   // The minimum commitment is trued up on the invoice that closes each period, so it produces no
   // line here: surface the committed term so the customer sees what they're signing up for.

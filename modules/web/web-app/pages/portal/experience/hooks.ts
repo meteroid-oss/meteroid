@@ -76,7 +76,6 @@ const PORTAL_QUERY_SCHEMAS: DescMethodUnary[] = [
   listLicenses,
   getSubscriptionDetails,
   listAvailablePlans,
-  previewPlanChange,
   listAvailableAddOns,
   listAdjustableComponents,
   getUpcomingInvoice,
@@ -86,18 +85,27 @@ const PORTAL_QUERY_SCHEMAS: DescMethodUnary[] = [
   listUsageLimits,
 ]
 
+/** Stale after a change, but not refetched: the open preview is of the change just made. */
+const PORTAL_PREVIEW_SCHEMAS: DescMethodUnary[] = [previewPlanChange]
+
 /** Invalidate all portal caches, the modules' included. Call after any mutating portal action. */
 export const useInvalidatePortal = () => {
   const queryClient = useQueryClient()
   return useCallback(
     () =>
-      Promise.all(
-        [...PORTAL_QUERY_SCHEMAS, ...slotItems('portal.queries')].map(schema =>
+      Promise.all([
+        ...[...PORTAL_QUERY_SCHEMAS, ...slotItems('portal.queries')].map(schema =>
           queryClient.invalidateQueries({
             queryKey: createConnectQueryKey({ schema, cardinality: undefined }),
           })
-        )
-      ),
+        ),
+        ...PORTAL_PREVIEW_SCHEMAS.map(schema =>
+          queryClient.invalidateQueries({
+            queryKey: createConnectQueryKey({ schema, cardinality: undefined }),
+            refetchType: 'none',
+          })
+        ),
+      ]),
     [queryClient]
   )
 }

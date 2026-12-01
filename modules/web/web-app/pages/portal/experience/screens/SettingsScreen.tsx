@@ -10,6 +10,7 @@ import { BrandChip } from '../PaymentMethodChip'
 import { usePortalNav } from '../context'
 import { pmLabel, pmSubLabel } from '../format'
 import { LinkButton, PanelCard, PButton, Pill } from '../primitives'
+import { customerError } from '../walletFormat'
 
 import type { CSSProperties } from 'react'
 
@@ -88,7 +89,7 @@ export const SettingsScreen = () => {
       await setDefaultMut.mutateAsync({ paymentMethodId: id })
       refetchOverview()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Unable to set default')
+      toast.error(customerError(e, 'Unable to set default'))
     } finally {
       setDefaultingId(null)
     }

@@ -620,3 +620,69 @@ async fn a_customer_upgrade_without_auto_advance_awaits_review(#[future] test_en
         );
     }
 }
+
+/// A customer's upgrade goes through checkout only when the subscription's payment can be taken
+/// online: an online subscription whose invoicing entity routes no provider is upgraded at once
+/// and invoiced, never sent to a checkout that offers nothing to pay with.
+#[rstest]
+#[tokio::test]
+async fn an_upgrade_goes_to_checkout_only_when_a_payment_can_be_taken_online(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    rank(&env, PLAN_STARTER_ID, Some(1)).await;
+    rank(&env, PLAN_PRO_ID, Some(2)).await;
+
+    let starter = || {
+        subscription()
+            .customer(CUST_UBER_ID)
+            .plan_version(PLAN_VERSION_STARTER_ID)
+            .start_date(chrono::Utc::now().date_naive() - chrono::Duration::days(10))
+            .on_start()
+            .no_trial()
+    };
+
+    let without_provider = starter().create(env.services()).await;
+    let confirmed = confirm(&env, without_provider, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("the upgrade applies");
+    assert_eq!(
+        confirmed.status,
+        portal::PlanChangeStatus::PlanChangeCompleted as i32,
+        "{confirmed:?}"
+    );
+    assert!(confirmed.checkout_token.is_none(), "{confirmed:?}");
+    assert!(confirmed.adjustment_invoice_id.is_some(), "{confirmed:?}");
+    assert_eq!(
+        env.get_subscription(without_provider).await.plan_version_id,
+        PLAN_VERSION_PRO_ID
+    );
+
+    env.seed_mock_payment_provider(false).await;
+
+    let online = starter().create(env.services()).await;
+    let confirmed = confirm(&env, online, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("the upgrade is offered at checkout");
+    assert_eq!(
+        confirmed.status,
+        portal::PlanChangeStatus::PlanChangeCheckoutRequired as i32,
+        "{confirmed:?}"
+    );
+    assert!(confirmed.checkout_token.is_some(), "{confirmed:?}");
+    assert_eq!(
+        env.get_subscription(online).await.plan_version_id,
+        PLAN_VERSION_STARTER_ID,
+        "the change waits for the payment"
+    );
+
+    let external = starter().external_payment().create(env.services()).await;
+    let confirmed = confirm(&env, external, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("the upgrade applies");
+    assert_eq!(
+        confirmed.status,
+        portal::PlanChangeStatus::PlanChangeCompleted as i32,
+        "{confirmed:?}"
+    );
+}

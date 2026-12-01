@@ -19,6 +19,7 @@ import { Card, CenterState, Eyebrow, Mono, PanelCard, PButton, Pill, Spinner } f
 import { CancelSubscription } from '../screens/CancelSubscription'
 import { PlanPriceHeadline } from '../screens/PlanPriceHeadline'
 import { UsageList } from '../screens/UsageScreen'
+import { customerError } from '../walletFormat'
 
 import { useAutoHeight } from './useAutoHeight'
 
@@ -600,7 +601,7 @@ const PaymentMethodsEmbed = ({
       await setDefaultMut.mutateAsync({ paymentMethodId: id })
       refetch()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Unable to set default')
+      toast.error(customerError(e, 'Unable to set default'))
     } finally {
       setDefaultingId(null)
     }

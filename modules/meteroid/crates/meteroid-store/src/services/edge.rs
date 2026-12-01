@@ -1228,6 +1228,44 @@ impl ServicesEdge {
             .await
     }
 
+    /// Whether a payment under `payment_methods_config` can be taken online for `customer` now.
+    pub async fn collects_online(
+        &self,
+        tenant_id: TenantId,
+        payment_methods_config: Option<&PaymentMethodsConfig>,
+        customer: &Customer,
+    ) -> StoreResult<bool> {
+        let providers = self
+            .invoicing_entity_providers(tenant_id, customer.invoicing_entity_id)
+            .await?;
+        Ok(
+            crate::services::subscriptions::payment_resolution::collects_online(
+                payment_methods_config,
+                &providers,
+            ),
+        )
+    }
+
+    async fn invoicing_entity_providers(
+        &self,
+        tenant_id: TenantId,
+        invoicing_entity_id: common_domain::ids::InvoicingEntityId,
+    ) -> StoreResult<InvoicingEntityProviderSensitive> {
+        use diesel_models::invoicing_entities::InvoicingEntityProvidersRow;
+
+        let providers_row = {
+            let mut conn = self.get_conn().await?;
+            InvoicingEntityProvidersRow::resolve_providers_by_id(
+                &mut conn,
+                invoicing_entity_id,
+                tenant_id,
+            )
+            .await
+            .map_err(|err| StoreError::DatabaseError(err.error))?
+        };
+        InvoicingEntityProviderSensitive::from_row(providers_row, &self.store.settings.crypt_key)
+    }
+
     /// Resolves payment methods for a subscription based on its config and current invoicing entity (inherited or overridden)
     pub async fn resolve_subscription_payment_methods(
         &self,
@@ -1235,23 +1273,9 @@ impl ServicesEdge {
         payment_methods_config: Option<&PaymentMethodsConfig>,
         customer: &Customer,
     ) -> StoreResult<ResolvedPaymentMethods> {
-        use diesel_models::invoicing_entities::InvoicingEntityProvidersRow;
-
-        let providers_row = {
-            let mut conn = self.get_conn().await?;
-            InvoicingEntityProvidersRow::resolve_providers_by_id(
-                &mut conn,
-                customer.invoicing_entity_id,
-                tenant_id,
-            )
-            .await
-            .map_err(|err| StoreError::DatabaseError(err.error))?
-        };
-
-        let invoicing_entity_providers = InvoicingEntityProviderSensitive::from_row(
-            providers_row,
-            &self.store.settings.crypt_key,
-        )?;
+        let invoicing_entity_providers = self
+            .invoicing_entity_providers(tenant_id, customer.invoicing_entity_id)
+            .await?;
 
         self.services
             .resolve_payment_methods(
