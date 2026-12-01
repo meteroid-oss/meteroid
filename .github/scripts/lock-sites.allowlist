@@ -59,6 +59,7 @@ modules/meteroid/crates/diesel-models-billing/src/query/payment_transactions.rs:
 modules/meteroid/crates/diesel-models-ops/src/query/batch_jobs.rs::BatchJobRow::claim_pending_job | claim | batch job claim
 modules/meteroid/crates/diesel-models-ops/src/query/batch_jobs.rs::BatchJobChunkRow::claim_pending_chunk | claim | batch chunk claim
 modules/meteroid/crates/diesel-models-org/src/query/webhooks_out.rs::WebhookOutDeliveryRow::claim_due | claim | outgoing webhook delivery lease
+modules/meteroid/crates/diesel-models-org/src/query/sandbox_seed.rs::SandboxSeedRow::claim_queued | claim | queued sandbox seeds, stamped claimed in one autocommitted statement
 
 # Rows locked in transactions that lock no customer.
 modules/meteroid/crates/diesel-models-org/src/query/tenants.rs::TenantRow::find_by_id_for_update | standalone | tenant settings update

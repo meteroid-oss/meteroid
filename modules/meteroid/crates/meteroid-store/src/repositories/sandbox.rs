@@ -20,6 +20,11 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::sandbox_seeds::SandboxSeed;
 
+/// Raised once this process queues a seed: a test environment starts its seed queue only then,
+/// so the many that seed nothing hold no connection for it.
+pub static SEED_QUEUED: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::Sender::new(false));
+
 pub const INTERRUPTED_SEED_REASON: &str =
     "Seeding was interrupted. Create a new sandbox to try again.";
 
@@ -44,6 +49,19 @@ pub trait SandboxInterface {
         tenant_id: TenantId,
         template: SandboxTemplate,
     ) -> StoreResult<()>;
+
+    /// Queues the seed of a sandbox, for a worker to claim.
+    async fn queue_sandbox_seed(
+        &self,
+        tenant_id: TenantId,
+        template: SandboxTemplate,
+    ) -> StoreResult<()>;
+
+    /// Claims up to `limit` queued seeds, oldest first, with the template code of each.
+    async fn claim_queued_sandbox_seeds(
+        &self,
+        limit: i64,
+    ) -> StoreResult<Vec<(TenantId, Option<String>)>>;
 
     /// Whether an active tenant of the organization was seeded from `template` at its version.
     async fn organization_has_sandbox_edition(
@@ -76,6 +94,29 @@ impl SandboxInterface for Store {
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
         SandboxSeedRow::start(&mut conn, tenant_id, template.code, template.version)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)
+    }
+
+    async fn queue_sandbox_seed(
+        &self,
+        tenant_id: TenantId,
+        template: SandboxTemplate,
+    ) -> StoreResult<()> {
+        let mut conn = self.get_conn().await?;
+        SandboxSeedRow::queue(&mut conn, tenant_id, template.code, template.version)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        SEED_QUEUED.send_replace(true);
+        Ok(())
+    }
+
+    async fn claim_queued_sandbox_seeds(
+        &self,
+        limit: i64,
+    ) -> StoreResult<Vec<(TenantId, Option<String>)>> {
+        let mut conn = self.get_conn().await?;
+        SandboxSeedRow::claim_queued(&mut conn, limit)
             .await
             .map_err(Into::<Report<StoreError>>::into)
     }

@@ -8,7 +8,7 @@ pub mod process;
 mod sandboxes;
 mod tenant_currencies;
 
-pub use sandboxes::{Sandboxes, SeededSandboxes};
+pub use sandboxes::{Sandboxes, SeededSandboxes, run_sandbox_seed_queue};
 pub use tenant_currencies::TenantCurrenciesListener;
 
 /// The edition's environment file, when there is one.
@@ -263,6 +263,11 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// A sandbox template the module adds, by its code, as the seed queue rebuilds it.
+    fn sandbox_scenario(&self, _code: &str) -> Option<meteroid_seeder::presets::Scenario> {
+        None
+    }
+
     #[cfg(feature = "api")]
     fn rest_auth(&self, _ctx: &ApiContext) -> Option<Arc<dyn RestDelegatedAuth>> {
         None
@@ -461,6 +466,14 @@ impl Modules {
             .iter()
             .filter_map(|module| module.tenant_currencies_listener(ctx))
             .collect()
+    }
+
+    /// The template a queued sandbox seed is rebuilt from: a module's, else core's.
+    pub fn sandbox_scenario(&self, code: &str) -> Option<meteroid_seeder::presets::Scenario> {
+        self.api
+            .iter()
+            .find_map(|module| module.sandbox_scenario(code))
+            .or_else(|| meteroid_seeder::presets::scenario_by_code(code))
     }
 
     pub fn sandboxes(&self, ctx: &ApiContext) -> Arc<dyn Sandboxes> {

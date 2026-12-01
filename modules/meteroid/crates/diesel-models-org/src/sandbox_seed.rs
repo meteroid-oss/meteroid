@@ -15,4 +15,5 @@ pub struct SandboxSeedRow {
     pub finished_at: Option<NaiveDateTime>,
     pub template: Option<String>,
     pub template_version: Option<i32>,
+    pub claimed_at: Option<NaiveDateTime>,
 }

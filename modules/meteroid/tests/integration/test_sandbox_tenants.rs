@@ -633,3 +633,34 @@ async fn a_sandbox_of_an_older_edition_is_regenerated_once() {
         "a sandbox is regenerated once"
     );
 }
+
+/// A queued seed of a template the edition no longer has fails, with a reason the user sees.
+#[tokio::test]
+async fn a_queued_seed_of_an_unknown_template_fails() {
+    use crate::data::ids::TENANT_ID;
+    use meteroid_store::hooks::SandboxTemplate;
+
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+
+    setup
+        .store
+        .queue_sandbox_seed(TENANT_ID, SandboxTemplate::new("retired", 1))
+        .await
+        .unwrap();
+    for _ in 0..40 {
+        let seed = setup
+            .store
+            .get_sandbox_seed(TENANT_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        if seed.status == SandboxSeedStatus::Failed {
+            assert!(seed.failure_reason.unwrap().contains("no longer available"));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    panic!("the seed queue did not fail the seed");
+}

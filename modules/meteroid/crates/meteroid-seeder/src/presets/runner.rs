@@ -151,6 +151,54 @@ pub async fn run_preset_at(
     Ok(tenant)
 }
 
+/// Creates the sandbox tenant of `scenario` and queues its seed, for the seed queue to run.
+pub async fn enqueue_preset(
+    store: &Store,
+    scenario: &scenarios::domain::Scenario,
+    organization_id: OrganizationId,
+    tenant_name: Option<String>,
+    email_delivery_mode: Option<store_domain::enums::EmailDeliveryMode>,
+) -> StoreResult<Tenant> {
+    preconditions::check_scenario(scenario, Utc::now().naive_utc())?;
+    let (tenant, _) = create_sandbox_tenant(
+        store,
+        scenario,
+        organization_id,
+        tenant_name,
+        email_delivery_mode,
+    )
+    .await?;
+    store
+        .queue_sandbox_seed(tenant.id, scenario.template)
+        .await?;
+    Ok(tenant)
+}
+
+/// Seeds a queued sandbox the caller claimed: its history ends where its live traffic starts, at
+/// its creation.
+pub async fn seed_queued(
+    store: &Store,
+    services: &Services,
+    tenant_id: TenantId,
+    scenario: scenarios::domain::Scenario,
+    analytics: &dyn AnalyticsHook,
+) -> StoreResult<()> {
+    let tenant = store.find_tenant_by_id(tenant_id).await?.tenant;
+    let invoicing_entity = store.get_invoicing_entity(tenant.id, None).await?;
+    let as_of = credit_traffic::seed_cutoff(tenant.created_at);
+    seed_and_record(
+        store,
+        services,
+        &tenant,
+        invoicing_entity,
+        scenario,
+        Utc::now().naive_utc().date(),
+        as_of,
+        analytics,
+    )
+    .await
+}
+
 async fn create_sandbox_tenant(
     store: &Store,
     scenario: &scenarios::domain::Scenario,

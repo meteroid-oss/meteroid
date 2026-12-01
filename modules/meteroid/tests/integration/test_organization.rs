@@ -539,3 +539,30 @@ mod signup_production_tenant {
         assert_eq!(production_count(&store).await, before + 1);
     }
 }
+
+/// The organizations a user administers count against their cap, one deleted within the day too.
+#[tokio::test]
+async fn the_organizations_a_user_administers_count_against_their_cap() {
+    use crate::data::ids::{ORGANIZATION_ID, USER_ID};
+    use diesel_models::organizations::OrganizationRow;
+    use meteroid_store::repositories::organizations::OrganizationsInterface;
+
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+    let store = &setup.store;
+    let count = || store.count_organizations_administered_by(USER_ID);
+    let archive = |at: chrono::NaiveDateTime| async move {
+        let mut conn = store.get_conn().await.unwrap();
+        OrganizationRow::set_archived_at(&mut conn, ORGANIZATION_ID, at)
+            .await
+            .unwrap();
+    };
+
+    assert_eq!(count().await.unwrap(), 1);
+    let now = chrono::Utc::now().naive_utc();
+    archive(now).await;
+    assert_eq!(count().await.unwrap(), 1, "deleted today, still counted");
+    archive(now - chrono::Duration::days(2)).await;
+    assert_eq!(count().await.unwrap(), 0);
+}

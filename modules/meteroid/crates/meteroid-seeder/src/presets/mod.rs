@@ -9,7 +9,7 @@ pub mod scenarios;
 mod usage_wait;
 
 pub use preconditions::check_scenario;
-pub use runner::{run_preset, run_preset_at};
+pub use runner::{enqueue_preset, run_preset, run_preset_at, seed_queued};
 pub use scenarios::domain::Scenario;
 
 /// Customers whose current-cycle usage a template stages for a detector: Pulse's, then the
@@ -34,6 +34,17 @@ pub fn default_scenario() -> scenarios::domain::Scenario {
     // the trailing 12 months whenever the sandbox is created.
     let now = chrono::Utc::now().naive_utc().date();
     scenarios::pulse::pulse_scenario(now)
+}
+
+/// Core's templates by code, as the seed queue rebuilds them.
+pub fn scenario_by_code(code: &str) -> Option<scenarios::domain::Scenario> {
+    use meteroid_store::hooks::{AI_CREDITS_TEMPLATE, CURRENCIES_TEMPLATE, PULSE_TEMPLATE};
+    match code {
+        c if c == PULSE_TEMPLATE.code => Some(default_scenario()),
+        c if c == AI_CREDITS_TEMPLATE.code => Some(ai_credits_scenario()),
+        c if c == CURRENCIES_TEMPLATE.code => Some(currencies_scenario()),
+        _ => None,
+    }
 }
 
 /// "Halyard AI", an LLM API provider billed from prepaid credit, with live usage. A separate

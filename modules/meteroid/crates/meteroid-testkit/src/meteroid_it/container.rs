@@ -578,6 +578,28 @@ async fn start_meteroid_from_config(
 
     setup_eventbus_handlers(store.clone(), config.clone(), &modules).await;
 
+    // Sandboxes are seeded by the seed queue, a worker in production, run here from the first seed
+    // queued until the environment drops: polling holds a connection to its database.
+    let seed_queue = meteroid::module::run_sandbox_seed_queue(
+        Arc::new(store.clone()),
+        Arc::new(services.clone()),
+        modules.analytics_hook(&store, &config, &egress),
+        modules.clone(),
+        config.workers.sandbox_seed_concurrency,
+    );
+    let mut seed_queued = meteroid_store::repositories::sandbox::SEED_QUEUED.subscribe();
+    let queue_token = token.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = queue_token.cancelled() => {}
+            _ = async {
+                if seed_queued.wait_for(|queued| *queued).await.is_ok() {
+                    seed_queue.await;
+                }
+            } => {}
+        }
+    });
+
     // One object store for both servers: a file the gRPC API stores is served over REST.
     let object_store = in_memory_object_store();
     let quote_documents = modules.quote_documents(&meteroid::module::QuoteDocumentsDeps {

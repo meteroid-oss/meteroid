@@ -224,6 +224,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
             support_grants,
             sandboxes.clone(),
+            config.max_organizations_per_user,
         ))
         .add_service(api::invoicingentities::service(
             store.clone(),

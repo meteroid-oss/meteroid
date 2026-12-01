@@ -4346,6 +4346,7 @@ diesel::table! {
         finished_at -> Nullable<Timestamp>,
         template -> Nullable<Text>,
         template_version -> Nullable<Int4>,
+        claimed_at -> Nullable<Timestamp>,
     }
 }
 

@@ -179,6 +179,38 @@ impl OrganizationRow {
             .into_db_result()
     }
 
+    /// Organizations the user is an admin of, those archived since `archived_after` included.
+    pub async fn count_administered_by_user(
+        conn: &mut PgConn,
+        user_id: UserId,
+        archived_after: chrono::NaiveDateTime,
+    ) -> DbResult<i64> {
+        use crate::enums::OrganizationUserRole;
+        use crate::schema::organization::dsl as o_dsl;
+        use crate::schema::organization_member::dsl as om_dsl;
+        use diesel::BoolExpressionMethods;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = o_dsl::organization
+            .inner_join(om_dsl::organization_member.on(o_dsl::id.eq(om_dsl::organization_id)))
+            .filter(om_dsl::user_id.eq(user_id))
+            .filter(om_dsl::role.eq(OrganizationUserRole::Admin))
+            .filter(
+                o_dsl::archived_at
+                    .is_null()
+                    .or(o_dsl::archived_at.gt(archived_after)),
+            )
+            .count();
+
+        let query = crate::debug_sql(query);
+
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while counting the organizations a user administers")
+            .into_db_result()
+    }
+
     pub async fn list_by_user_id(
         conn: &mut PgConn,
         user_id: UserId,

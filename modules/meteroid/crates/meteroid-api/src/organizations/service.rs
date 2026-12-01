@@ -168,6 +168,20 @@ impl OrganizationsService for OrganizationsServiceComponents {
         let user = request.actor_user()?;
         let request = request.into_inner();
 
+        if self.max_organizations_per_user > 0 {
+            let administered = self
+                .store
+                .count_organizations_administered_by(user)
+                .await
+                .map_err(Into::<OrganizationApiError>::into)?;
+            if administered >= i64::from(self.max_organizations_per_user) {
+                return Err(Status::resource_exhausted(format!(
+                    "You can be the admin of at most {} organizations.",
+                    self.max_organizations_per_user
+                )));
+            }
+        }
+
         // Seed the default invoicing entity's language when the caller supplied one.
         // Onboarding does so where the country alone is a poor guess — Belgium binds the
         // language by seat of establishment, Switzerland has four official languages —

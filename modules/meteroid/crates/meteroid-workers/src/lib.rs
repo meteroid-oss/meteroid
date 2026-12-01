@@ -75,6 +75,16 @@ pub async fn spawn_workers(
     let entitlements = modules.entitlements(&store);
     let analytics = modules.analytics_hook(&store, config, egress);
 
+    {
+        let (store, services, analytics) = (store.clone(), services.clone(), analytics.clone());
+        let modules = modules.clone();
+        let concurrency = config.workers.sandbox_seed_concurrency;
+        join_set.spawn(async move {
+            meteroid_kit::run_sandbox_seed_queue(store, services, analytics, modules, concurrency)
+                .await;
+        });
+    }
+
     // Outbox fan-out is done at publish time via pgmq topic routing
     // (producers call send_batch_topic in-tx), so there is no dispatcher worker.
 

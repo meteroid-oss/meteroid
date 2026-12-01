@@ -78,6 +78,11 @@ pub struct Config {
     #[envconfig(from = "ENABLE_MULTI_ORGANIZATION", default = "false")]
     pub multi_organization_enabled: bool,
 
+    // Organizations a user can admin, those deleted in the last day included: each comes with a
+    // seeded sandbox. 0 for no limit.
+    #[envconfig(from = "MAX_ORGANIZATIONS_PER_USER", default = "10")]
+    pub max_organizations_per_user: u32,
+
     #[envconfig(
         from = "SECRETS_CRYPT_KEY",
         default = "00000000000000000000000000000000"
@@ -142,6 +147,10 @@ pub struct ApiConfig {
 
 #[derive(Envconfig, Debug, Clone)]
 pub struct WorkersConfig {
+    // Sandbox seeds run at once per worker replica; the others wait their turn in the queue.
+    #[envconfig(from = "SANDBOX_SEED_CONCURRENCY", default = "2")]
+    pub sandbox_seed_concurrency: usize,
+
     // Kill switch for the payment reconciliation worker (polls providers for
     // stuck-Pending transactions). On by default; a single elected replica runs
     // it, set false to stop it entirely.
