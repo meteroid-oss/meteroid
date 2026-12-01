@@ -408,7 +408,7 @@ impl Services {
                         .collect(),
                 },
             );
-            let overlay = self.overlay_of_change(conn, &event).await?;
+            let mut overlay = self.overlay_of_change(conn, &event).await?;
             if is_immediate && rewrites_period {
                 missing.extend([
                     meteroid_domain::subscription_changes::PreviewPart::Invoice,
@@ -439,6 +439,11 @@ impl Services {
                 },
                 None => summary,
             });
+            // The renewal after the change reads what its adjustment bills as issued, as it will
+            // once the adjustment is written.
+            if let Some(documents) = &documents {
+                overlay.billed = documents.billed.clone();
+            }
             let adjustment_invoice = documents
                 .as_ref()
                 .and_then(|documents| documents.adjustment.clone());

@@ -5394,3 +5394,222 @@ async fn an_amendment_for_the_period_end_a_removal_moved_waits_for_the_renewal()
         ]
     );
 }
+
+/// A Platform Fee subscription on `from` since Oct 1, 2026, brought up to the period holding
+/// `today` with the clock on `today`.
+async fn on_plan_since_october(
+    env: &TestEnv,
+    from: PlanVersionId,
+    today: NaiveDate,
+) -> SubscriptionId {
+    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    let sub_id = start(env, from, day(2026, 10, 1)).await;
+    for _ in 0..12 {
+        if period(env, sub_id).await.1.is_some_and(|end| end > today) {
+            break;
+        }
+        env.process_cycles().await;
+    }
+    sub_id
+}
+
+/// Every non-zero line of a previewed invoice, as [`billed`] lists a written one.
+fn previewed(
+    invoice: &meteroid_domain::invoice_lines::ComputedInvoiceContent,
+) -> Vec<(&'static str, i64, NaiveDate, NaiveDate)> {
+    let mut lines: Vec<_> = invoice
+        .invoice_lines
+        .iter()
+        .filter(|l| l.amount_subtotal != 0)
+        .map(|l| {
+            (
+                if l.metric_id.is_some() {
+                    "usage"
+                } else {
+                    "fee"
+                },
+                l.amount_subtotal,
+                l.start_date,
+                l.end_date,
+            )
+        })
+        .collect();
+    lines.sort();
+    lines
+}
+
+/// The renewal a plan change's preview shows, on the 1st of a month or mid-month, immediately or
+/// at the period's end, is the one the lifecycle bills once the change is made; an immediate
+/// change's preview also leaves the subscription on the period the change stores.
+#[rstest::rstest]
+#[case::yearly_to_monthly_mid_month(
+    DieselBillingPeriodEnum::Annual,
+    DieselBillingPeriodEnum::Monthly,
+    true,
+    day(2027, 3, 2)
+)]
+#[case::yearly_to_monthly_on_the_first(
+    DieselBillingPeriodEnum::Annual,
+    DieselBillingPeriodEnum::Monthly,
+    true,
+    day(2027, 3, 1)
+)]
+#[case::yearly_to_quarterly_mid_month(
+    DieselBillingPeriodEnum::Annual,
+    DieselBillingPeriodEnum::Quarterly,
+    true,
+    day(2027, 3, 2)
+)]
+#[case::yearly_to_quarterly_on_the_first(
+    DieselBillingPeriodEnum::Annual,
+    DieselBillingPeriodEnum::Quarterly,
+    true,
+    day(2027, 1, 1)
+)]
+#[case::quarterly_to_monthly_mid_month(
+    DieselBillingPeriodEnum::Quarterly,
+    DieselBillingPeriodEnum::Monthly,
+    true,
+    day(2027, 3, 2)
+)]
+#[case::quarterly_to_monthly_on_the_first(
+    DieselBillingPeriodEnum::Quarterly,
+    DieselBillingPeriodEnum::Monthly,
+    true,
+    day(2027, 2, 1)
+)]
+#[case::monthly_to_yearly_mid_month(
+    DieselBillingPeriodEnum::Monthly,
+    DieselBillingPeriodEnum::Annual,
+    true,
+    day(2027, 3, 2)
+)]
+#[case::monthly_to_yearly_on_the_first(
+    DieselBillingPeriodEnum::Monthly,
+    DieselBillingPeriodEnum::Annual,
+    true,
+    day(2027, 3, 1)
+)]
+#[case::monthly_to_quarterly_mid_month(
+    DieselBillingPeriodEnum::Monthly,
+    DieselBillingPeriodEnum::Quarterly,
+    true,
+    day(2027, 3, 2)
+)]
+#[case::yearly_to_monthly_at_period_end(
+    DieselBillingPeriodEnum::Annual,
+    DieselBillingPeriodEnum::Monthly,
+    false,
+    day(2027, 3, 2)
+)]
+#[case::monthly_to_yearly_at_period_end(
+    DieselBillingPeriodEnum::Monthly,
+    DieselBillingPeriodEnum::Annual,
+    false,
+    day(2027, 3, 2)
+)]
+#[case::quarterly_to_monthly_at_period_end(
+    DieselBillingPeriodEnum::Quarterly,
+    DieselBillingPeriodEnum::Monthly,
+    false,
+    day(2027, 3, 1)
+)]
+#[tokio::test]
+async fn a_plan_change_previews_the_renewal_the_lifecycle_bills(
+    #[case] from: DieselBillingPeriodEnum,
+    #[case] to: DieselBillingPeriodEnum,
+    #[case] immediate: bool,
+    #[case] today: NaiveDate,
+) {
+    use meteroid_domain::subscription_changes::PlanChangeMode;
+    let (env, _) = usage_env().await;
+    let from = fee_plan(&env, "From", from, dec!(1200)).await;
+    let to = fee_plan(&env, "To", to, dec!(300)).await;
+    let sub_id = on_plan_since_october(&env, from, today).await;
+    let mode = if immediate {
+        PlanChangeMode::Immediate
+    } else {
+        PlanChangeMode::EndOfPeriod
+    };
+    let preview = env
+        .services()
+        .preview_plan_change_in_full(sub_id, TENANT_ID, to, vec![], Some(mode))
+        .await
+        .expect("the change previewed")
+        .outcome;
+    let shown = previewed(
+        preview
+            .next_invoice
+            .as_ref()
+            .expect("the renewal previewed"),
+    );
+
+    let renewal_on = if immediate {
+        env.services()
+            .apply_plan_change_immediate(Actor::System, sub_id, TENANT_ID, to, vec![])
+            .await
+            .expect("the change applied");
+        let stored = period(&env, sub_id).await;
+        let after = &preview
+            .subscription_after
+            .expect("the subscription previewed")
+            .subscription;
+        assert_eq!(
+            (after.current_period_start, after.current_period_end),
+            stored,
+            "the previewed period is the one the change stores"
+        );
+        stored.1.expect("a period end")
+    } else {
+        let end = period(&env, sub_id).await.1.expect("a period end");
+        switch_at_period_end(&env, sub_id, to).await;
+        end
+    };
+    env.run_until(renewal_on).await;
+    assert_eq!(
+        shown,
+        billed(&invoice_of(&env, sub_id, renewal_on).await),
+        "the previewed renewal on {renewal_on} is the one billed"
+    );
+}
+
+/// Yearly to monthly immediately, mid-month and on the 1st: the renewal at the end of the month
+/// bills next month's fee alone, the yearly fee given back on the change's own documents.
+#[rstest::rstest]
+#[case::mid_month(day(2027, 3, 2))]
+#[case::on_the_first(day(2027, 3, 1))]
+#[tokio::test]
+async fn an_immediate_yearly_to_monthly_change_renews_at_the_month_end(#[case] today: NaiveDate) {
+    use chrono::Datelike;
+    let (env, _) = usage_env().await;
+    let yearly = fee_plan(&env, "Yearly", DieselBillingPeriodEnum::Annual, dec!(1200)).await;
+    let monthly = fee_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(300)).await;
+    let sub_id = on_plan_since_october(&env, yearly, today).await;
+    env.services()
+        .apply_plan_change_immediate(Actor::System, sub_id, TENANT_ID, monthly, vec![])
+        .await
+        .expect("the change applied");
+    assert_eq!(
+        period(&env, sub_id).await,
+        (day(2027, 3, 1), Some(day(2027, 4, 1)))
+    );
+
+    env.run_until(day(2027, 4, 1)).await;
+    assert_eq!(
+        billed(&invoice_of(&env, sub_id, day(2027, 4, 1)).await),
+        vec![("fee", 30_000, day(2027, 4, 1), day(2027, 5, 1))]
+    );
+    let monthly_fee_for_march: i64 = env
+        .get_invoices(sub_id)
+        .await
+        .iter()
+        .flat_map(billed)
+        .filter(|(_, _, from, until)| *from >= day(2027, 3, 1) && *until <= day(2027, 4, 1))
+        .map(|(_, amount, ..)| amount)
+        .sum();
+    assert_eq!(
+        monthly_fee_for_march,
+        if today.day() == 1 { 30_000 } else { 29_032 },
+        "March's monthly fee is billed once, prorated from the change"
+    );
+}

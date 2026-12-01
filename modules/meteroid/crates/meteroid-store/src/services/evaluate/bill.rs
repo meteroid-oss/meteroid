@@ -491,7 +491,16 @@ impl Services {
                 .collect(),
             None => Vec::new(),
         };
-        let others: Vec<IssuedLine> = billed.lines.iter().map(|on| on.line.clone()).collect();
+        let others: Vec<IssuedLine> = billed
+            .lines
+            .iter()
+            .map(|on| on.line.clone())
+            .chain(
+                overlay
+                    .into_iter()
+                    .flat_map(|overlay| overlay.billed.clone()),
+            )
+            .collect();
         let drafted: HashSet<&str> = billed
             .lines
             .iter()

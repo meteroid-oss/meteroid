@@ -62,6 +62,8 @@ pub(in crate::services) struct ChangeDocuments {
     pub charged: i64,
     /// What reconcile takes back of issued lines, net.
     pub credited: i64,
+    /// What the adjustment bills, as the invoices after the change read its lines.
+    pub billed: Vec<billing_core::IssuedLine>,
 }
 
 impl ChangeDocuments {
@@ -154,6 +156,37 @@ pub(in crate::services) async fn details_after(
         after.subscription.period = window.cadence;
     }
     Ok(after)
+}
+
+/// `after`, the subscription a change dated `on` leaves, put on the period that change stores:
+/// the one its facts hold at `on`, read as the step writing the change derives it. A change of
+/// cadence inside the period moves it onto the new cadence's period, whose end is the renewal.
+pub(in crate::services) async fn on_period_after(
+    conn: &mut PgConn,
+    after: &mut SubscriptionDetails,
+    overlay: &Overlay,
+    on: NaiveDate,
+) -> StoreResult<()> {
+    let sub = &mut after.subscription;
+    let loaded = load_facts_with(conn, sub.tenant_id, sub.id, on, None, Some(overlay)).await?;
+    let state = evaluate(&loaded.facts, midnight(on), None, &StorePricer)
+        .map_err(pricing_error)?
+        .state;
+    let Some((start, Some(end))) = state.current_period else {
+        return Ok(());
+    };
+    sub.current_period_start = start;
+    sub.current_period_end = Some(end);
+    // Whole periods since billing started, as a stored subscription counts its cycle.
+    sub.cycle_index = sub.billing_start_date.map(|billing_start| {
+        meteroid_domain::utils::periods::calculate_elapsed_cycles(
+            billing_start,
+            start,
+            &sub.period,
+            u32::from(sub.billing_day_anchor),
+        )
+    });
+    Ok(())
 }
 
 /// The keys of `charges`, in their order.
@@ -324,6 +357,7 @@ impl Services {
                 credit_note,
                 charged: documents.charged,
                 credited: documents.credited,
+                billed: documents.billed,
             })
         })
         .await

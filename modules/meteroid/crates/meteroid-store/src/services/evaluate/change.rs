@@ -172,6 +172,50 @@ pub(in crate::services) struct ChangeDocuments {
     pub charged: i64,
     /// What the notes take back of issued lines, net.
     pub credited: i64,
+    /// What the adjustment bills, by charge, as the lines it writes are read once issued.
+    pub billed: Vec<IssuedLine>,
+}
+
+/// The charges `bills` owes on `on`, as the lines billing them read once issued: in the figures
+/// the fees are priced in, as reconcile compares them, and of the kind an issued line of that
+/// charge has. The plan component isn't known from the charge, so it stays empty.
+fn as_issued(bills: &[(ChargeKey, i64)], on: NaiveDate) -> Vec<IssuedLine> {
+    bills
+        .iter()
+        .enumerate()
+        .map(|(n, (key, amount))| IssuedLine {
+            id: format!("unwritten-{n}"),
+            key: key.clone(),
+            kind: issued_kind(key, on),
+            lineage: None,
+            quantity: None,
+            unit_priced: false,
+            from: key.from,
+            until: key.until,
+            subtotal: *amount,
+            quoted: None,
+            already_credited: 0,
+            corrected: 0,
+            settled: None,
+            voided: false,
+        })
+        .collect()
+}
+
+/// The kind of an issued line billing `key` on an adjustment dated `on`, as `issued_line_of` reads
+/// a written one. A shortfall ending after the change is charged up front, as `is_up_front` reads
+/// one ending after its invoice's period starts.
+fn issued_kind(key: &ChargeKey, on: NaiveDate) -> billing_core::IssuedKind {
+    match key.kind {
+        ChargeKind::Fee => billing_core::IssuedKind::Fee {
+            price_component: None,
+            add_on: matches!(key.fee, Fee::AddOn(_)),
+        },
+        ChargeKind::Shortfall => billing_core::IssuedKind::Shortfall {
+            up_front: key.until > on,
+        },
+        ChargeKind::Usage { .. } | ChargeKind::Credit => billing_core::IssuedKind::Other,
+    }
 }
 
 /// The fees `change` reconciles among `facts`. A row cut by a dated price (R-097) is one row: its
@@ -1055,6 +1099,7 @@ async fn documents_of(
         credits,
         charged,
         credited,
+        billed: as_issued(&evaluated.planned.bills, evaluated.on),
     })
 }
 
@@ -1142,6 +1187,7 @@ pub(in crate::services) async fn seat_purchase(
             credits: Vec::new(),
             charged,
             credited: 0,
+            billed: as_issued(&evaluated.planned.bills, evaluated.on),
         },
     }))
 }
@@ -1508,6 +1554,65 @@ mod tests {
 
     fn lineage(n: u128) -> Fee {
         Fee::Component(SubscriptionPriceComponentId::from(uuid::Uuid::from_u128(n)))
+    }
+
+    /// The lines a change's unwritten adjustment stands in for read as the kinds its written lines
+    /// have: an add-on's fee as an add-on's, a shortfall into the period as charged up front, usage
+    /// as neither.
+    #[test]
+    fn an_unwritten_adjustment_reads_as_the_kinds_its_lines_are_written_with() {
+        let key = |fee: Fee, kind: ChargeKind, until: NaiveDate| ChargeKey {
+            subscription: Some(subscription()),
+            fee,
+            from: d(1, 1),
+            until,
+            kind,
+            denomination: Denomination::Money,
+        };
+        let add_on = Fee::AddOn(common_domain::ids::SubscriptionAddOnId::from(
+            uuid::Uuid::from_u128(2),
+        ));
+        let bills = [
+            (key(lineage(1), ChargeKind::Fee, d(2, 1)), 100),
+            (key(add_on, ChargeKind::Fee, d(2, 1)), 100),
+            (
+                key(
+                    Fee::Minimum { product: None },
+                    ChargeKind::Shortfall,
+                    d(2, 1),
+                ),
+                100,
+            ),
+            (
+                key(
+                    Fee::Minimum { product: None },
+                    ChargeKind::Shortfall,
+                    d(1, 15),
+                ),
+                100,
+            ),
+            (key(lineage(1), ChargeKind::Credit, d(2, 1)), -100),
+        ];
+        let kinds: Vec<IssuedKind> = as_issued(&bills, d(1, 15))
+            .into_iter()
+            .map(|line| line.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                IssuedKind::Fee {
+                    price_component: None,
+                    add_on: false
+                },
+                IssuedKind::Fee {
+                    price_component: None,
+                    add_on: true
+                },
+                IssuedKind::Shortfall { up_front: true },
+                IssuedKind::Shortfall { up_front: false },
+                IssuedKind::Other,
+            ]
+        );
     }
 
     /// A monthly fee of `rate` (in units of 1.00) of lineage `n`, in force over `[from, to)`.

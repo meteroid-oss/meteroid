@@ -18,6 +18,7 @@ use meteroid_domain::subscription_amendment::{
 use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_domain::{BillingPeriodEnum, Invoice};
 use meteroid_store::repositories::add_ons::AddOnInterface;
+use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use rust_decimal_macros::dec;
 
 use crate::data::ids::*;
@@ -222,11 +223,17 @@ async fn a_monthly_add_on_on_an_annual_subscription_bills_monthly(#[future] test
 
 /// The preview of the same change, made today: the stub runs to the end of this month, the
 /// summary counts this month's days, and the next invoice is next month's, billing the add-on only.
+/// On the 1st the stub is the whole month, and the next invoice must not bill that month again.
 #[rstest::rstest]
+#[case::mid_month(day(2027, 3, 2))]
+#[case::on_the_first(day(2027, 3, 1))]
 #[tokio::test]
-async fn the_preview_prorates_a_monthly_add_on_over_its_month(#[future] test_env: TestEnv) {
+async fn the_preview_prorates_a_monthly_add_on_over_its_month(
+    #[future] test_env: TestEnv,
+    #[case] today: NaiveDate,
+) {
     let env = test_env.await;
-    let today = chrono::Utc::now().date_naive();
+    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
     let (month_start, month_end) = month_of(today);
     let plan = annual_plan(&env).await;
     let add_on = monthly_add_on(&env).await;
@@ -279,16 +286,109 @@ async fn the_preview_prorates_a_monthly_add_on_over_its_month(#[future] test_env
     assert_eq!(next_lines, vec![("Add-on", 10_000, month_end)]);
 }
 
-/// Bought through the portal's checkout, the add-on is priced over its month and the subscription
-/// renews monthly from then on.
+/// The same change applied on the 1st: the adjustment bills the whole month, and neither the
+/// upcoming-invoice preview nor the renewal that follows bills that month again.
 #[rstest::rstest]
 #[tokio::test]
-async fn a_monthly_add_on_bought_through_checkout_switches_the_subscription_to_monthly(
+async fn a_monthly_add_on_added_on_the_first_is_billed_once_for_its_month(
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
+    let today = day(2027, 3, 1);
+    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    let (month_start, month_end) = month_of(today);
+    let plan = annual_plan(&env).await;
+    let add_on = monthly_add_on(&env).await;
+    let sub_id = subscription()
+        .plan_version(plan)
+        .start_date(
+            month_start
+                .checked_sub_months(chrono::Months::new(5))
+                .unwrap(),
+        )
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+
+    env.services()
+        .apply_amendment_immediate(Actor::System, sub_id, TENANT_ID, add(add_on))
+        .await
+        .expect("add the add-on");
+
+    let adjustment = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|i| i.invoice_type == InvoiceType::Adjustment)
+        .expect("the add-on's invoice");
+    assert_eq!(
+        lines(&adjustment)
+            .into_iter()
+            .map(|(_, amount, start, end)| (amount, start, end))
+            .collect::<Vec<_>>(),
+        vec![(10_000, month_start, month_end)]
+    );
+
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .expect("subscription details");
+    let upcoming = env
+        .services()
+        .compute_upcoming_invoice(&details)
+        .await
+        .expect("the upcoming invoice");
+    assert_eq!(
+        upcoming
+            .invoice_lines
+            .iter()
+            .map(|l| (l.name.as_str(), l.amount_subtotal, l.start_date))
+            .collect::<Vec<_>>(),
+        vec![("Add-on", 10_000, month_end)],
+        "the upcoming invoice bills next month only"
+    );
+
+    env.run_until(month_end).await;
+    let next_month_end = month_end
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap();
+    assert_eq!(
+        lines(&recurring_invoice_on(&env, sub_id, month_end).await),
+        vec![("Add-on".to_string(), 10_000, month_end, next_month_end)]
+    );
+    let billed_for_the_month: Vec<_> = env
+        .get_invoices(sub_id)
+        .await
+        .iter()
+        .flat_map(|i| {
+            lines(i)
+                .into_iter()
+                .filter(|l| l.0.starts_with("Add-on") && l.2 == month_start)
+                .map(move |l| (i.invoice_type.clone(), l.1))
+        })
+        .collect();
+    assert_eq!(
+        billed_for_the_month,
+        vec![(InvoiceType::Adjustment, 10_000)],
+        "the month the add-on was added in is billed once, drafts included"
+    );
+}
+
+/// Bought through the portal's checkout, the add-on is priced over its month and the subscription
+/// renews monthly from then on.
+#[rstest::rstest]
+#[case::mid_month(day(2027, 3, 2))]
+#[case::on_the_first(day(2027, 3, 1))]
+#[tokio::test]
+async fn a_monthly_add_on_bought_through_checkout_switches_the_subscription_to_monthly(
+    #[future] test_env: TestEnv,
+    #[case] today: NaiveDate,
+) {
+    let env = test_env.await;
+    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
     env.seed_payments().await;
-    let today = chrono::Utc::now().date_naive();
     let (month_start, month_end) = month_of(today);
     let plan = annual_plan(&env).await;
     let add_on = monthly_add_on(&env).await;

@@ -728,7 +728,7 @@ impl Services {
                 let mut outcome = PlanChangeOutcome::default();
                 // What the change bills and gives back: its rows laid over the facts at its date; a
                 // change ending a free trial bills the new plan's first invoice.
-                let (charged, credited, incoming) = if prepared.is_free_trial() {
+                let (charged, credited, incoming, renewal_overlay) = if prepared.is_free_trial() {
                     let first = self
                         .plan_change_quote(&mut conn, &prepared, new_plan_version_id, effective_date)
                         .await?;
@@ -736,13 +736,14 @@ impl Services {
                         first.subtotal,
                         0,
                         pack_charges(&first.invoice_lines, prepared.precision),
+                        None,
                     );
                     if in_full {
                         outcome.invoice = Some(first);
                     }
                     charged
                 } else {
-                    let overlay = self
+                    let mut overlay = self
                         .plan_change_overlay(&mut conn, &prepared, new_plan_version_id, effective_date)
                         .await?;
                     let documents = self
@@ -764,7 +765,15 @@ impl Services {
                         outcome.invoice = documents.adjustment.clone();
                         outcome.credit_note = documents.credit_note.clone();
                     }
-                    (documents.charged, documents.credited, incoming)
+                    // The renewal reads what the change's adjustment bills as issued, as it will
+                    // once the adjustment is written: over the same rows, so the charges match.
+                    overlay.billed = documents.billed;
+                    (
+                        documents.charged,
+                        documents.credited,
+                        incoming,
+                        Some(overlay),
+                    )
                 };
                 if in_full {
                     self.lay_plan_change_after(
@@ -772,6 +781,7 @@ impl Services {
                         &prepared,
                         new_plan_version_id,
                         effective_date,
+                        renewal_overlay,
                         &mut outcome,
                     )
                     .await;
@@ -851,6 +861,7 @@ impl Services {
                             &prepared,
                             new_plan_version_id,
                             effective_date,
+                            None,
                             &mut outcome,
                         )
                         .await;
@@ -885,13 +896,18 @@ impl Services {
         prepared: &PreparedPlanChange,
         new_plan_version_id: PlanVersionId,
         on: NaiveDate,
+        overlay: Option<crate::services::evaluate::load::Overlay>,
         outcome: &mut PlanChangeOutcome,
     ) {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         let laid: StoreResult<()> = Box::pin(async {
-            let overlay = self
-                .plan_change_overlay(conn, prepared, new_plan_version_id, on)
-                .await?;
+            let overlay = match overlay {
+                Some(overlay) => overlay,
+                None => {
+                    self.plan_change_overlay(conn, prepared, new_plan_version_id, on)
+                        .await?
+                }
+            };
             let before = &prepared.subscription_details;
             let mut after =
                 crate::services::evaluate::preview::details_after(conn, before, &overlay).await?;
@@ -905,6 +921,17 @@ impl Services {
                 .hypothetical_details(new_plan_version_id, before, on)
                 .minimum;
             after.plan_option = prepared.target_option.clone();
+            // A change inside the period may move the subscription onto another cadence's
+            // period: the renewal shown is at that period's end. A change at the period's end
+            // renews at that end, and a trial's change keeps the trial's period.
+            let inside_period = before
+                .subscription
+                .current_period_end
+                .is_some_and(|end| on < end);
+            if inside_period && !prepared.is_trial() {
+                crate::services::evaluate::preview::on_period_after(conn, &mut after, &overlay, on)
+                    .await?;
+            }
             match self
                 .preview_next_invoice(conn, &after, &overlay, None)
                 .await

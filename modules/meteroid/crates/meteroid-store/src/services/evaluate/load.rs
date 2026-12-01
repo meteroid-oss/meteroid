@@ -217,6 +217,10 @@ pub struct Overlay {
     pub rescopes_coupons: bool,
     /// Whether that cancellation keeps the advance billed (R-196).
     pub ending_keeps_advance: bool,
+    /// What the change's own documents bill, read as issued lines by the invoices after it. A
+    /// change on a boundary bills that period's charges itself, so the next renewal must not
+    /// catch them up again.
+    pub billed: Vec<billing_core::IssuedLine>,
 }
 
 impl Overlay {
@@ -227,6 +231,7 @@ impl Overlay {
             ending: None,
             rescopes_coupons: false,
             ending_keeps_advance: false,
+            billed: Vec::new(),
         }
     }
 
@@ -260,6 +265,7 @@ impl Overlay {
             }),
             rescopes_coupons: false,
             ending_keeps_advance: false,
+            billed: Vec::new(),
         }
     }
 

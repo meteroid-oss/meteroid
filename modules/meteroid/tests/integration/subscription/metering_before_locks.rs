@@ -620,19 +620,26 @@ async fn scale_with_a_quarterly_pack(with_usage: bool) -> (TestEnv, Arc<HeldUsag
 
 /// Scale with a quarterly 900.00 pack, changed to Studio at the end of its first month: the
 /// switch ends the quarter's pack two months early, so the controller's renewal settles the pack's
-/// usage up to the switch (1,000 units, 100.00) and gives back its fee for the 62 days of 92
-/// left, 90000 × 62/92 = 60652. Every metering read it makes, the pack's and the renewal's, runs
-/// outside any transaction with the customer free.
+/// usage up to the switch (1,000 units, 100.00) and gives back its fee for the days of the quarter
+/// left, 90000 × left/quarter rounded half up: 62/92 from Jun 1 or Jul 1 (60652), 59/90 from
+/// Dec 1. Every metering read it makes, the pack's and the renewal's, runs outside any
+/// transaction with the customer free.
 /// Rules: R-077
+#[rstest::rstest]
+#[case::june(NaiveDate::from_ymd_opt(2026, 6, 1).unwrap())]
+#[case::july(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap())]
+#[case::december(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())]
 #[tokio::test]
-async fn a_scheduled_switch_ending_a_period_pack_reads_metering_outside_transactions() {
+async fn a_scheduled_switch_ending_a_period_pack_reads_metering_outside_transactions(
+    #[case] opened: NaiveDate,
+) {
     use super::credit_plan_change::{SCALE, STUDIO, invoice, pay, start};
     use crate::data::ids::CUST_UBER_ID;
-    use chrono::Datelike;
     use meteroid_store::repositories::CreditNoteInterface;
 
     let (env, usage) = scale_with_a_quarterly_pack(true).await;
-    let opened = chrono::Utc::now().date_naive().with_day(1).unwrap();
+    env.set_now(opened.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    let quarter_end = opened + chrono::Months::new(3);
     let sub_id = start(&env, CUST_UBER_ID, SCALE, opened).await;
     let opening = invoice(&env, sub_id, 0).await;
     pay(&env, &opening).await;
@@ -658,13 +665,18 @@ async fn a_scheduled_switch_ending_a_period_pack_reads_metering_outside_transact
         .list_credit_notes_by_invoice_id(TENANT_ID, opening.id)
         .await
         .expect("the notes");
+    let (left, quarter) = (
+        (quarter_end - switch).num_days(),
+        (quarter_end - opened).num_days(),
+    );
+    let given_back = (90_000 * left * 2 + quarter) / (quarter * 2);
     assert_eq!(
         notes
             .iter()
             .flat_map(|note| &note.line_items)
             .map(|line| (line.name.as_str(), line.amount_subtotal))
             .collect::<Vec<_>>(),
-        vec![("Quarterly credit", -60_652)]
+        vec![("Quarterly credit", -given_back)]
     );
     let renewal = invoice(&env, sub_id, 1).await;
     assert_eq!(renewal.billing_period_start, switch);

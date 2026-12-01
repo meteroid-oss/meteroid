@@ -1030,9 +1030,10 @@ async fn test_immediate_plan_change_cancels_pending_scheduled(#[future] test_env
 async fn test_preview_immediate_plan_change(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    // preview_plan_change with Immediate mode uses Utc::now() as effective_date internally
-    // (no _at variant available), so start_date must be today to keep the period current.
-    let today = chrono::Utc::now().naive_utc().date();
+    // An immediate preview is dated on the billing clock's today: the subscription starts that
+    // day, pinned mid-month so the result does not depend on the date the test runs.
+    let today = NaiveDate::from_ymd_opt(2027, 3, 16).unwrap();
+    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
