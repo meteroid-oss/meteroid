@@ -30,7 +30,7 @@ fn default_limit() -> u32 {
 // --- Enums (REST representation) ---
 
 // The jobs the REST API shows: a sign-up plan backfill, started from the customer journey only,
-// is not one of them.
+// and the finance exports are not among them.
 #[derive(o2o, Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[owned_into(meteroid_domain::enums::BatchJobTypeEnum)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -52,14 +52,21 @@ impl BatchJobType {
             Domain::SubscriptionCsvImport => Some(Self::SubscriptionCsvImport),
             Domain::SubscriptionPlanMigration => Some(Self::SubscriptionPlanMigration),
             Domain::TaxReportExport => Some(Self::TaxReportExport),
-            Domain::SignupPlanBackfill => None,
+            Domain::SignupPlanBackfill
+            | Domain::InvoiceRegisterExport
+            | Domain::ArAgingExport
+            | Domain::PaymentRegisterExport => None,
         }
     }
 }
 
-/// Job types the REST API leaves out.
-pub const HIDDEN_JOB_TYPES: &[meteroid_domain::enums::BatchJobTypeEnum] =
-    &[meteroid_domain::enums::BatchJobTypeEnum::SignupPlanBackfill];
+/// Job types the REST API leaves out: the finance exports are started from Finance › Exports.
+pub const HIDDEN_JOB_TYPES: &[meteroid_domain::enums::BatchJobTypeEnum] = &[
+    meteroid_domain::enums::BatchJobTypeEnum::SignupPlanBackfill,
+    meteroid_domain::enums::BatchJobTypeEnum::InvoiceRegisterExport,
+    meteroid_domain::enums::BatchJobTypeEnum::ArAgingExport,
+    meteroid_domain::enums::BatchJobTypeEnum::PaymentRegisterExport,
+];
 
 #[derive(o2o, Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[map_owned(meteroid_domain::enums::BatchJobStatusEnum)]

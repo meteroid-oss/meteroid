@@ -475,3 +475,33 @@ export const oneAmountPrice = (
       return undefined
   }
 }
+
+const countModelNames: Record<string, string> = {
+  tiered: 'Tiered',
+  volume: 'Volume',
+  package: 'Package',
+}
+
+/**
+ * How a fee no one amount prices (see `oneAmountPrice`) is priced, as a tag: the credits it grants
+ * included, usage billed in credits, else its model ("Rate card", "Tiered").
+ */
+export const pricedByTag = (
+  fee: SubscriptionFee | undefined,
+  currency: string
+): string | undefined => {
+  if (!fee?.fee.case || oneAmountPrice(fee) !== undefined) return undefined
+  switch (fee.fee.case) {
+    case 'credit':
+      return 'Included'
+    case 'usage':
+      return fee.creditUnit?.rate ? 'Credits' : formatSubscriptionFee(fee, currency).details
+    case 'recurring':
+    case 'slot': {
+      const model = fee.fee.value.model?.model.case
+      return model ? countModelNames[model] : undefined
+    }
+    default:
+      return formatSubscriptionFee(fee, currency).type
+  }
+}

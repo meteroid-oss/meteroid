@@ -36,6 +36,10 @@ pub fn file_routes() -> Router<AppState> {
             get(router::get_batch_job_output),
         )
         .route(
+            "/v1/batch-job/output/{batch_job_id}",
+            get(router::get_batch_job_output),
+        )
+        .route(
             "/v1/credit-ledger/{customer_id}",
             get(router::get_credit_ledger_csv),
         )

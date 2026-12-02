@@ -1,6 +1,6 @@
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::credit_notes::{
-    CreateCreditNoteParams, CreditLineItem, create_user_credit_note_tx,
+    CreateCreditNoteParams, CreditLineItem, create_change_credit_note_tx,
 };
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::repositories::price_components::resolve_component_internal;
@@ -126,36 +126,17 @@ impl Services {
         use scoped_futures::ScopedFutureExt;
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
-            let mut preview = None;
-            let rolled_back = self
-                .store
-                .transaction(|conn| {
-                    let preview = &mut preview;
-                    let amendment = &amendment;
-                    async move {
-                        *preview = Some(
-                            self.preview_amendment_tx(
-                                conn,
-                                subscription_id,
-                                tenant_id,
-                                amendment.clone(),
-                            )
-                            .await?,
-                        );
-                        Err::<(), _>(Report::new(StoreError::FailedPrecondition(
-                            "an amendment's preview is rolled back".into(),
-                        )))
-                    }
-                    .scope_boxed()
-                })
-                .await;
-            match (preview, rolled_back) {
-                (Some(preview), _) => Ok(preview),
-                (None, Err(error)) => Err(error),
-                (None, Ok(())) => Err(Report::new(StoreError::FailedPrecondition(
-                    "an amendment's preview was not rolled back".into(),
-                ))),
-            }
+            let mut conn = self.store.get_conn().await?;
+            let amendment = &amendment;
+            self.rolled_back_reading_usage_first(&mut conn, |services, conn| {
+                async move {
+                    services
+                        .preview_amendment_tx(conn, subscription_id, tenant_id, amendment.clone())
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await
         })
         .await
     }
@@ -171,12 +152,15 @@ impl Services {
         amendment: SubscriptionAmendment,
     ) -> StoreResult<AmendmentPreviewExtended> {
         Box::pin(async move {
+            // Locked as applying it locks, its customer first: the preview writes, rolled back.
+            SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await?;
             let sub_details = self
                 .store
                 .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
                 .await?;
 
             validate_subscription_for_amendment(&sub_details.subscription.status)?;
+            reject_if_plan_change_pending(conn, subscription_id, tenant_id).await?;
 
             let is_immediate = matches!(amendment.apply_mode, PlanChangeMode::Immediate);
             let effective_date = amendment_effective_date(&sub_details, is_immediate);
@@ -187,21 +171,37 @@ impl Services {
                     .await?;
             let lifted =
                 timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+            // Scheduled, it replaces the amendment scheduled already, as scheduling it does.
+            if !is_immediate {
+                cancel_pending_amendments(conn, subscription_id, tenant_id).await?;
+            }
             let sub_details = self
                 .store
                 .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
                 .await?;
+            let resolved =
+                resolve_amendment(conn, &sub_details, &amendment, effective_date).await?;
+            // Immediate, it is written under the amendment scheduled already (R-106), closing
+            // today a row that one closes at its date: resolved without it, its renewal left out.
+            let under_scheduled = is_immediate
+                && closes_a_row_closed_ahead(&sub_details, &resolved)
+                && cancel_pending_amendments(conn, subscription_id, tenant_id).await? > 0;
+            let sub_details = if under_scheduled {
+                self.store
+                    .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
+                    .await?
+            } else {
+                sub_details
+            };
             let renewal = sub_details.subscription.current_period_end;
             let rewrites_period = lifted
                 .first_day()
                 .is_some_and(|day| renewal.is_none_or(|end| day < end));
-            let rewrites_renewal = lifted
-                .first_day()
-                .is_some_and(|day| renewal.is_none_or(|end| day <= end));
+            let rewrites_renewal = under_scheduled
+                || lifted
+                    .first_day()
+                    .is_some_and(|day| renewal.is_none_or(|end| day <= end));
             let mut missing = Vec::new();
-
-            let resolved =
-                resolve_amendment(conn, &sub_details, &amendment, effective_date).await?;
 
             let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(
                 &sub_details.subscription.currency,
@@ -696,6 +696,7 @@ impl Services {
                             &sub_details.customer,
                             &Change::of_rows(change_date, GiveBack::LatestFirst, "amendment")
                                 .without_packs(),
+                            common_clock::now(),
                             "Subscription amendment",
                             meteroid_domain::enums::CreditNoteOrigin::Amendment,
                         )
@@ -749,7 +750,7 @@ impl Services {
     /// Issues and finalizes one credit note per period invoice that billed `items`, oldest first:
     /// `CreditToBalance` where money was collected or is in flight, or nothing is left to collect
     /// (credit paid it), else `DebtCancellation`. Credit the notes return to the balance is dated
-    /// `credit_at` (the change's business date), never later than now.
+    /// `credit_at` (the change's business date), never before its note nor later than now.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::services) async fn issue_period_credit_notes_tx(
         &self,
@@ -763,6 +764,11 @@ impl Services {
         purchased_credit_removed: bool,
         credit_at: Option<chrono::DateTime<chrono::Utc>>,
         origin: meteroid_domain::enums::CreditNoteOrigin,
+        // A past moment the notes are issued at (`issued_at_for`), never before the invoice each
+        // one credits.
+        issued_at: Option<chrono::DateTime<chrono::Utc>>,
+        // By line, the day the change gives its time back from; unlisted lines are credited whole.
+        credited_from: &HashMap<String, NaiveDate>,
     ) -> StoreResult<Vec<meteroid_domain::credit_notes::CreditNote>> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -814,7 +820,17 @@ impl Services {
                     crate::repositories::credit_notes::change_note_type(conn, tenant_id, invoice)
                         .await?;
 
-                let credit_note = create_user_credit_note_tx(
+                let (issued_at, credit_at) =
+                    note_moments(issued_at, credit_at, invoice.finalized_at);
+                let note_credited_from = line_items
+                    .iter()
+                    .filter_map(|item| {
+                        credited_from
+                            .get_key_value(item.local_id())
+                            .map(|(id, from)| (id.clone(), *from))
+                    })
+                    .collect();
+                let credit_note = create_change_credit_note_tx(
                     &self.store,
                     conn,
                     tenant_id,
@@ -832,6 +848,7 @@ impl Services {
                     true,
                     purchased_credit_removed,
                     origin,
+                    note_credited_from,
                 )
                 .await?;
 
@@ -843,6 +860,7 @@ impl Services {
                     credit_note.id,
                     purchased_credit_removed,
                     credit_at,
+                    issued_at,
                 )
                 .await?;
                 created.push(finalized);
@@ -1708,6 +1726,28 @@ pub(crate) async fn resolve_added_add_on(
         .ok_or_else(|| Report::new(StoreError::InvalidArgument("no add-on to add".to_string())))
 }
 
+/// Whether `resolved` closes a row in force that a change written ahead closes at a later date.
+fn closes_a_row_closed_ahead(details: &SubscriptionDetails, resolved: &ResolvedAmendment) -> bool {
+    closed_ahead(
+        details
+            .price_components
+            .iter()
+            .map(|c| (c.id, c.effective_to)),
+        &resolved.component_close,
+    ) || closed_ahead(
+        details.add_ons.iter().map(|a| (a.id, a.effective_to)),
+        &resolved.addon_close,
+    )
+}
+
+fn closed_ahead<Id: PartialEq>(
+    rows: impl IntoIterator<Item = (Id, Option<NaiveDate>)>,
+    closes: &[Id],
+) -> bool {
+    rows.into_iter()
+        .any(|(id, to)| to.is_some() && closes.contains(&id))
+}
+
 async fn reject_if_plan_change_pending(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
@@ -1772,6 +1812,51 @@ async fn resolve_live_slot_count(
         *initial_slots = actual;
     }
     Ok(())
+}
+
+/// When the notes of a change or ending at `at` are issued: on a subscription backdating its
+/// invoices, at `at` when it was requested by its day, as its adjustment invoice keeps its date;
+/// requested after it (R-016) or on any other subscription, now (None).
+pub(in crate::services) async fn issued_at_for(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    at: chrono::DateTime<chrono::Utc>,
+    requested_at: chrono::DateTime<chrono::Utc>,
+) -> StoreResult<Option<chrono::DateTime<chrono::Utc>>> {
+    if !requested_by_its_day(at, requested_at) {
+        return Ok(None);
+    }
+    let backdated = InvoiceRow::get_subscription_backdate_flag(conn, tenant_id, subscription_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    Ok(backdated.then_some(at))
+}
+
+/// When a note against an invoice finalized at `invoice_finalized_at` is issued, and when the
+/// credit it returns is dated: the note never before that invoice, the credit never before it.
+fn note_moments(
+    issued_at: Option<chrono::DateTime<chrono::Utc>>,
+    credit_at: Option<chrono::DateTime<chrono::Utc>>,
+    invoice_finalized_at: Option<chrono::NaiveDateTime>,
+) -> (
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+) {
+    let issued_at = issued_at
+        .map(|at| invoice_finalized_at.map_or(at, |finalized| at.max(finalized.and_utc())));
+    let credit_at = match (credit_at, issued_at) {
+        (Some(credit), Some(issued)) => Some(credit.max(issued)),
+        (credit, _) => credit,
+    };
+    (issued_at, credit_at)
+}
+
+fn requested_by_its_day(
+    at: chrono::DateTime<chrono::Utc>,
+    requested_at: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    requested_at.date_naive() <= at.date_naive()
 }
 
 /// `lines` as billing-core reads them: each with its lineage, quantity, what notes already took
@@ -2762,9 +2847,65 @@ async fn materialize_inserts(
 
 #[cfg(test)]
 mod tests {
-    use super::scale_fee;
+    use super::{closed_ahead, note_moments, requested_by_its_day, scale_fee};
     use meteroid_domain::subscription_components::SubscriptionFee;
     use rust_decimal::Decimal;
+
+    /// A row in force closed at a later date by a change written ahead is closed ahead when the
+    /// amendment closes it; an open row, or one it leaves, is not.
+    #[test]
+    fn only_a_row_closed_at_a_later_date_that_the_amendment_closes_is_closed_ahead() {
+        let later = chrono::NaiveDate::from_ymd_opt(2027, 1, 27);
+        let rows = [(1, None), (2, later)];
+        assert!(closed_ahead(rows, &[2]));
+        assert!(!closed_ahead(rows, &[1]));
+        assert!(!closed_ahead(rows, &[3]));
+        assert!(!closed_ahead(rows, &[]));
+    }
+
+    /// Requested before or on the day of the moment it takes effect, at any hour, a change keeps
+    /// its business date; requested a day after (a backdated request, R-016), it does not.
+    #[test]
+    fn a_change_requested_by_its_day_is_issued_at_its_moment() {
+        let at = |day, hour| {
+            chrono::NaiveDate::from_ymd_opt(2025, 9, day)
+                .unwrap()
+                .and_hms_opt(hour, 0, 0)
+                .unwrap()
+                .and_utc()
+        };
+        assert!(requested_by_its_day(at(16, 0), at(4, 9)));
+        assert!(requested_by_its_day(at(16, 0), at(16, 15)));
+        assert!(!requested_by_its_day(at(16, 0), at(17, 0)));
+    }
+
+    /// Cancelled on Sep 16, the invoice it credits issued on Sep 20 (a draft then): its note is
+    /// dated Sep 20, and the credit it returns too, never before the note. Issued before, the
+    /// note keeps the ending's moment; a note issued now keeps the credit's business date.
+    #[test]
+    fn a_note_is_never_dated_before_the_invoice_it_credits_nor_its_credit_before_it() {
+        let at = |day| {
+            chrono::NaiveDate::from_ymd_opt(2025, 9, day)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap()
+                .and_utc()
+        };
+        let finalized = |day: u32| Some(at(day).naive_utc() + chrono::Duration::hours(12));
+        let late = at(20) + chrono::Duration::hours(12);
+        assert_eq!(
+            note_moments(Some(at(16)), Some(at(16)), finalized(20)),
+            (Some(late), Some(late))
+        );
+        assert_eq!(
+            note_moments(Some(at(16)), Some(at(16)), finalized(1)),
+            (Some(at(16)), Some(at(16)))
+        );
+        assert_eq!(
+            note_moments(None, Some(at(16)), finalized(20)),
+            (None, Some(at(16)))
+        );
+    }
 
     fn rate(n: i64) -> SubscriptionFee {
         SubscriptionFee::Rate {

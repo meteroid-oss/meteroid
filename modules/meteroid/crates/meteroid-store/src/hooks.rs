@@ -171,6 +171,21 @@ pub trait AnalyticsHook: Send + Sync {
     async fn tenants_purged(&self, _tenant_ids: &[TenantId]) -> StoreResult<()> {
         Ok(())
     }
+
+    /// How far the analytics derived from `tenant_id`'s data got; `None` when the edition derives
+    /// none or cannot tell, so nothing waits on them.
+    async fn analytics_progress(&self, _tenant_id: TenantId) -> Option<AnalyticsProgress> {
+        None
+    }
+}
+
+/// How far an edition's derived analytics got with a tenant's data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnalyticsProgress {
+    /// What Postgres committed up to then is derived.
+    pub derived_through: NaiveDateTime,
+    /// When the tenant's sandbox warmup last finished preparing its analytics.
+    pub sandbox_prepared_at: Option<NaiveDateTime>,
 }
 
 pub struct NoAnalyticsHook;

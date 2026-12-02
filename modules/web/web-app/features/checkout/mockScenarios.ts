@@ -3,7 +3,8 @@
  * customer picks a fixed scenario and only `mock_pm_<behavior>_<method>_<hint>_<random>`, minted
  * from its constants, leaves the page. If this file ever grows an input, a real PAN fits in it.
  */
-export type MockBehavior = 'ok' | 'decline' | 'pending' | 'action' | 'reauth'
+export type MockBehavior =
+  'ok' | 'decline' | 'funds' | 'honor' | 'auth' | 'pending' | 'action' | 'reauth'
 export type MockRail = 'card' | 'directDebit'
 export type MockMethod = 'card' | 'sepa' | 'ach' | 'bacs'
 
@@ -42,6 +43,36 @@ export const MOCK_SCENARIOS: MockScenario[] = [
     outcome: 'Card is declined',
     brand: 'visa',
     last4: '0002',
+  },
+  {
+    id: 'card-insufficient-funds',
+    rail: 'card',
+    method: 'card',
+    behavior: 'funds',
+    display: 'Visa •••• 9995',
+    outcome: 'Declined for insufficient funds',
+    brand: 'visa',
+    last4: '9995',
+  },
+  {
+    id: 'card-do-not-honor',
+    rail: 'card',
+    method: 'card',
+    behavior: 'honor',
+    display: 'Visa •••• 0036',
+    outcome: 'Declined by the bank (do not honor)',
+    brand: 'visa',
+    last4: '0036',
+  },
+  {
+    id: 'card-auth-required',
+    rail: 'card',
+    method: 'card',
+    behavior: 'auth',
+    display: 'Visa •••• 3063',
+    outcome: 'Asks for 3DS authentication; renewals are declined',
+    brand: 'visa',
+    last4: '3063',
   },
   {
     id: 'card-3ds',

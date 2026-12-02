@@ -25,7 +25,9 @@ use crate::presets::scenarios::domain::{
     QuoteTemplateSpec, QuoteTemplateWriter, UsageProfile,
 };
 use crate::presets::scenarios::timeline::Clock;
-use crate::presets::{account_credit, credit_traffic, credits, preconditions, replay, usage_wait};
+use crate::presets::{
+    account_credit, changes, credit_traffic, credits, preconditions, replay, usage_wait,
+};
 use crate::usage;
 use crate::utils::slugify;
 use chrono::{Datelike, NaiveDate, NaiveTime};
@@ -930,12 +932,15 @@ async fn seed_sandbox_data(
 
     *stage = SeedStage::Subscriptions;
     let mut subscriptions_to_create = vec![];
-    // Subscriptions that should churn are created open-ended and then cancelled
-    // with a backdated effective date after insertion, so they emit a real Churn
-    // MRR movement. A plain `end_date` only completes them, without any churn.
-    let mut cancellations: HashMap<
+    // Each subscription's spec, for what happens to it once created: its changes, then its
+    // churn. One that churns is created open-ended and then cancelled with a backdated effective
+    // date, so it emits a real Churn MRR movement; a plain `end_date` only completes it.
+    let mut planned: HashMap<
         (CustomerId, PlanVersionId, NaiveDate),
-        (NaiveDate, Option<&'static str>),
+        (
+            &scenarios::domain::Customer,
+            &scenarios::domain::Subscription,
+        ),
     > = HashMap::new();
 
     for customer in &scenario.customers {
@@ -954,10 +959,10 @@ async fn seed_sandbox_data(
                     &sub.plan_name
                 )))?;
 
-            if let Some(end) = sub.end_date {
-                cancellations.insert(
+            if sub.end_date.is_some() || !sub.changes.is_empty() {
+                planned.insert(
                     (*customer_id, plan.version.id, sub.start_date),
-                    (end, sub.end_reason),
+                    (customer, sub),
                 );
             }
 
@@ -1090,40 +1095,6 @@ async fn seed_sandbox_data(
         .insert_subscription_batch(Actor::System, subscriptions_to_create, tenant.id)
         .await?;
 
-    // Cancel the scenario's ended subscriptions on their end date: a backdated one emits
-    // a real Churn MRR movement, a future one stays a pending scheduled cancellation.
-    for cs in &created_subs {
-        if let Some((end, why)) =
-            cancellations.get(&(cs.customer_id, cs.plan_version_id, cs.start_date))
-        {
-            let reason = Some(why.unwrap_or("Churned (sandbox seed)").to_string());
-            let effective_at = CancellationEffectiveAt::Date(*end);
-            if *end <= now {
-                // Past churn was requested with the notice pending ones get, not at seed time:
-                // requested after its day, it would bill as a backdated cancellation (R-016).
-                let requested = end
-                    .checked_sub_days(Days::new(12))
-                    .unwrap_or(*end)
-                    .max(cs.start_date)
-                    .and_time(NaiveTime::MIN)
-                    .and_utc();
-                services
-                    .cancel_subscription_at(
-                        Actor::System,
-                        cs.id,
-                        tenant.id,
-                        reason,
-                        effective_at,
-                        requested,
-                    )
-                    .await?;
-            } else {
-                services
-                    .cancel_subscription(Actor::System, cs.id, tenant.id, reason, effective_at)
-                    .await?;
-            }
-        }
-    }
     // After the subscriptions, whose first invoice would otherwise count on credit dated after it.
     if let Err(e) = account_credit::seed_account_credit(&account_credit::AccountCredit {
         store,
@@ -1140,6 +1111,71 @@ async fn seed_sandbox_data(
             "sandbox seed: customer credit failed for tenant {}: {e:?}",
             tenant.id
         );
+    }
+    // What each customer changed, then its churn, in time order: a past change is made once its
+    // subscription is billed up to it, and drawing the credit granted by then.
+    let changes = changes::Changes {
+        store,
+        services,
+        tenant_id: tenant.id,
+        plans: &plan_map,
+        metrics: &created_metrics,
+        credit_units: &unit_ids,
+        today: now,
+    };
+    let seeded: Vec<_> = created_subs
+        .iter()
+        .filter_map(|cs| {
+            planned
+                .get(&(cs.customer_id, cs.plan_version_id, cs.start_date))
+                .map(|(customer, sub)| (cs, *customer, *sub))
+        })
+        .collect();
+    // One time order across subscriptions, so the documents they issue follow business time.
+    let mut timeline: Vec<_> = seeded
+        .iter()
+        .flat_map(|(cs, customer, sub)| {
+            sub.timed_changes()
+                .into_iter()
+                .map(move |(change, timing)| (change.on, cs.id, *customer, *sub, change, timing))
+        })
+        .collect();
+    timeline.sort_by_key(|(on, ..)| *on);
+    for (_, subscription_id, customer, sub, change, timing) in timeline {
+        changes
+            .make(customer, sub, subscription_id, change, timing)
+            .await?;
+    }
+    for (cs, _, sub) in &seeded {
+        // Cancelled on its end date: a backdated one emits a real Churn MRR movement, a future one
+        // stays a pending scheduled cancellation.
+        let Some(end) = sub.end_date else {
+            continue;
+        };
+        let last_change = sub.changes.last().map(|change| change.on);
+        let reason = Some(
+            sub.end_reason
+                .unwrap_or("Churned (sandbox seed)")
+                .to_string(),
+        );
+        let effective_at = CancellationEffectiveAt::Date(end);
+        if end <= now {
+            let requested = churn_requested_at(last_change.unwrap_or(cs.start_date), end);
+            services
+                .cancel_subscription_at(
+                    Actor::System,
+                    cs.id,
+                    tenant.id,
+                    reason,
+                    effective_at,
+                    requested,
+                )
+                .await?;
+        } else {
+            services
+                .cancel_subscription(Actor::System, cs.id, tenant.id, reason, effective_at)
+                .await?;
+        }
     }
     // Signed ahead of their start and cancelled with notice, as a real book reads: a target's
     // past days then show what billing knew before it happened.
@@ -1237,6 +1273,20 @@ fn customer_signed_up(earliest_start: NaiveDate, today: NaiveDate) -> NaiveDate 
 
 /// How far ahead of its start a seeded subscription is signed.
 const SIGNED_DAYS_AHEAD: u64 = 7;
+
+/// When a past churn ending on `end` was requested: with notice, never before `start` (its
+/// subscription's or last change's) nor at seed time. Requested after its day, it would bill as a
+/// backdated cancellation (R-016), its credit note issued at seed time instead of at its ending.
+fn churn_requested_at(start: NaiveDate, end: NaiveDate) -> chrono::DateTime<Utc> {
+    end.checked_sub_days(Days::new(CHURN_NOTICE_DAYS))
+        .unwrap_or(end)
+        .max(start)
+        .min(end)
+        .and_time(NaiveTime::MIN)
+        .and_utc()
+}
+
+const CHURN_NOTICE_DAYS: u64 = 12;
 
 fn creation_term(term: &scenarios::domain::TermSpec) -> store_domain::CreationTerm {
     store_domain::CreationTerm::Own(store_domain::subscription_phases::QuoteTerm {
@@ -2060,8 +2110,8 @@ fn resolve_staged_usage(
             metric_code,
             pct_of_limit,
         } => {
-            let plan_name = &customer.current_subscription(today)?.plan_name;
-            let plan = scenario.plans.iter().find(|p| &p.name == plan_name)?;
+            let plan_name = customer.current_subscription(today)?.plan_on(today);
+            let plan = scenario.plans.iter().find(|p| p.name == plan_name)?;
             let limit = scenario
                 .features
                 .iter()
@@ -2659,6 +2709,26 @@ mod tests {
     use rust_decimal_macros::dec;
 
     const TODAY: (i32, u32, u32) = (2026, 9, 23);
+
+    #[test]
+    fn a_past_churn_is_requested_by_its_ending_so_its_documents_carry_its_dates() {
+        let end = date((2026, 8, 27));
+        for start in [date((2026, 3, 15)), date((2026, 8, 20)), end] {
+            let requested = churn_requested_at(start, end);
+            assert!(
+                requested.date_naive() <= end,
+                "never a backdated cancellation"
+            );
+            assert!(
+                requested.date_naive() >= start,
+                "never before the subscription"
+            );
+        }
+        assert_eq!(
+            churn_requested_at(date((2026, 3, 15)), end).date_naive(),
+            date((2026, 8, 15))
+        );
+    }
 
     fn date(ymd: (i32, u32, u32)) -> NaiveDate {
         NaiveDate::from_ymd_opt(ymd.0, ymd.1, ymd.2).unwrap()

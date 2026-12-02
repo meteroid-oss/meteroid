@@ -282,6 +282,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutTooManyGroupsEvent,
         WebhookOutCheckoutPaymentKeptAsCreditEvent,
         WebhookOutRetentionSessionEvent,
+        crate::webhooks::out_model::WebhookOutRetentionContactRequestEvent,
         WebhookOutSqlScheduledRunEvent,
         WebhookOutAlertTriggeredEvent,
         WebhookOutRenewalUpcomingEvent,
@@ -1278,6 +1279,30 @@ impl Modify for WebhooksAddon {
                 }
                 WebhookOutEventGroupEnum::Entitlement | WebhookOutEventGroupEnum::SpendLimit => {
                     alert_example(event)
+                }
+                WebhookOutEventGroupEnum::Retention
+                    if event == WebhookOutEventTypeEnum::RetentionContactRequested =>
+                {
+                    serde_json::to_value(
+                        crate::webhooks::out_model::WebhookOutRetentionContactRequestEvent {
+                            id: EventId::default(),
+                            event_type: event,
+                            data:
+                                crate::webhooks::out_model::WebhookOutRetentionContactRequestEventData {
+                                    session_id: Default::default(),
+                                    customer_id: CustomerId::default(),
+                                    subscription_id: SubscriptionId::default(),
+                                    reason: Some("Too expensive".to_string()),
+                                    comment: Some("Can we talk about volume pricing?".to_string()),
+                                    offer_title: Some("Talk to our team".to_string()),
+                                    mrr_cents: 49_900,
+                                    currency: "EUR".to_string(),
+                                    requested_at: Default::default(),
+                                },
+                            timestamp: Default::default(),
+                        },
+                    )
+                    .expect("Failed to serialize webhook example")
                 }
                 WebhookOutEventGroupEnum::Retention => {
                     serde_json::to_value(WebhookOutRetentionSessionEvent {

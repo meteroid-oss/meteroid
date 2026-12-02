@@ -209,7 +209,7 @@ const CATALOG: &[CopiedTable] = &[
         ..table("product_family_journey", OF_TENANT)
     },
     CopiedTable {
-        mapped: &["plan_id"],
+        mapped: &["plan_id", "offer_id"],
         set: &[("token", PLACEHOLDER_TOKEN)],
         ..table("purchase_link", OF_TENANT)
     },

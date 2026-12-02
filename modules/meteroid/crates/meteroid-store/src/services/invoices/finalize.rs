@@ -569,7 +569,7 @@ impl Services {
             // Propagate errors: this gates emission-date stamping, so a swallowed failure would
             // mis-date an imported invoice.
             let backdate_invoices = if let Some(subscription_id) = invoice.subscription_id {
-                InvoiceRow::get_subscription_backdate_flag(conn, subscription_id)
+                InvoiceRow::get_subscription_backdate_flag(conn, tenant_id, subscription_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
             } else {
@@ -1565,6 +1565,7 @@ mod tests {
             credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
+            credited_period: None,
             usage_ends_at: None,
             usage_breakdown: None,
         }

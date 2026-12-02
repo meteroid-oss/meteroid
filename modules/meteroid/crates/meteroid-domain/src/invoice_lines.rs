@@ -159,6 +159,30 @@ pub struct LineItem {
     /// The usage of the line broken down by its metric's breakdown key; it bills nothing apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_breakdown: Option<UsageBreakdown>,
+
+    /// On a credit note line, the days of the credited line it gives back, when a change gave
+    /// back only the time from its date on; absent, the whole line. Never set on an invoice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credited_period: Option<CreditedPeriod>,
+}
+
+/// Days of a line, read as its `start_date`/`end_date` are: the end excluded.
+#[derive(PartialEq, Debug, Deserialize, Serialize, Eq, Clone, Copy)]
+pub struct CreditedPeriod {
+    pub start: chrono::NaiveDate,
+    pub end: chrono::NaiveDate,
+}
+
+impl CreditedPeriod {
+    /// The days of `[start, end)` from `from` on; none when `from` leaves the whole period or none
+    /// of it, so a note crediting the whole line records nothing.
+    pub fn from_day(
+        start: chrono::NaiveDate,
+        end: chrono::NaiveDate,
+        from: chrono::NaiveDate,
+    ) -> Option<Self> {
+        (start < from && from < end).then_some(Self { start: from, end })
+    }
 }
 
 /// A usage line's usage by the values of its metric's breakdown key. The line is priced on its

@@ -30,9 +30,10 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerActivationEvent,
     WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent,
     WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent,
-    WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
-    WebhookOutSpendLimitAlertEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
-    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutRenewalUpcomingEvent, WebhookOutRetentionContactRequestEvent,
+    WebhookOutRetentionSessionEvent, WebhookOutSpendLimitAlertEvent,
+    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
+    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -420,6 +421,11 @@ pub(crate) fn to_webhook_message(
         OutboxEvent::RetentionSessionCompleted(e) => typed!(
             RetentionSessionCompleted,
             WebhookOutRetentionSessionEvent,
+            e
+        ),
+        OutboxEvent::RetentionContactRequested(e) => typed!(
+            RetentionContactRequested,
+            WebhookOutRetentionContactRequestEvent,
             e
         ),
         OutboxEvent::SqlScheduledRunCompleted(e) => {
@@ -1284,6 +1290,48 @@ mod tests {
         assert_eq!(payload["currency"], "EUR");
         assert_eq!(payload["reason"], "resource is archived");
         assert!(payload.get("plan_version_id").is_none(), "{payload}");
+    }
+
+    #[test]
+    fn a_contact_request_is_sent_as_its_own_event() {
+        use common_domain::ids::{CustomerId, RetentionSessionId, SubscriptionId};
+        use meteroid_domain::outbox_event::RetentionContactRequestedEvent;
+        use meteroid_rest::webhooks::out_model::webhook_event_type;
+        let session_id = RetentionSessionId::new();
+        let customer_id = CustomerId::new();
+        let subscription_id = SubscriptionId::new();
+        let event = OutboxEvent::retention_contact_requested(RetentionContactRequestedEvent {
+            id: RetentionContactRequestedEvent::event_id(session_id),
+            tenant_id: TenantId::new(),
+            session_id,
+            customer_id,
+            subscription_id,
+            reason: Some("Too expensive".to_owned()),
+            comment: None,
+            offer_title: Some("Talk to us".to_owned()),
+            mrr_cents: 4_900,
+            currency: "EUR".to_owned(),
+            requested_at: chrono::DateTime::<chrono::Utc>::default(),
+        });
+        assert_eq!(
+            webhook_event_type(&event).map(|t| t.to_string()),
+            Some("retention.contact_requested".to_owned())
+        );
+        let message = to_webhook_message(event)
+            .expect("webhook-enabled")
+            .expect("serialized");
+        assert_eq!(message.event_type, "retention.contact_requested");
+        let payload = message.payload;
+        assert_eq!(payload["type"], "retention.contact_requested");
+        assert_eq!(payload["session_id"], session_id.to_string());
+        assert_eq!(payload["customer_id"], customer_id.to_string());
+        assert_eq!(payload["subscription_id"], subscription_id.to_string());
+        assert_eq!(payload["reason"], "Too expensive");
+        assert_eq!(payload["offer_title"], "Talk to us");
+        assert_eq!(payload["mrr_cents"], 4_900);
+        assert_eq!(payload["currency"], "EUR");
+        assert!(payload["requested_at"].is_string());
+        assert!(payload.get("comment").is_none(), "{payload}");
     }
 }
 

@@ -12,6 +12,8 @@ enum RetentionOfferKind {
   RETENTION_OFFER_KIND_PLAN_CHANGE = 2;
   // Keeps the subscription and asks the merchant to reach out.
   RETENTION_OFFER_KIND_CONTACT = 3;
+  // Gives a catalog offer's grants, discounts from the next billing period.
+  RETENTION_OFFER_KIND_CATALOG_OFFER = 4;
 }
 
 enum RetentionOutcome {
@@ -44,9 +46,12 @@ message RetentionOffer {
   optional string plan_name = 8;
   bool archived = 9;
   google.protobuf.Timestamp created_at = 10;
-  // The offer `coupon_id` gives: its own, or the catalog offer of a code without a discount.
+  // A catalog offer's; a coupon offer's, the offer `coupon_id` gives: its own, or the catalog
+  // offer of a code without a discount.
   optional string offer_id = 11;
   optional string offer_name = 12;
+  // Its coupon or catalog offer is archived: the cancel flow skips it.
+  bool unavailable = 13;
 }
 
 message RetentionReason {
@@ -77,6 +82,8 @@ message RetentionSession {
   string currency = 14;
   // When a contact request was marked as answered.
   optional google.protobuf.Timestamp contact_handled_at = 15;
+  // The subscription's plan.
+  string plan_name = 16;
 }
 
 message RetentionBreakdown {

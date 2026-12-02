@@ -1,7 +1,7 @@
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CheckoutSessionId, CustomerId, PlanId, PurchaseLinkId, PurchaseLinkSessionId, SubscriptionId,
-    TenantId,
+    CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
+    SubscriptionId, TenantId,
 };
 use diesel::{Identifiable, Insertable, Queryable, QueryableByName, Selectable};
 
@@ -28,6 +28,7 @@ pub struct PurchaseLinkRow {
     pub archived_at: Option<NaiveDateTime>,
     pub plan_option: Option<String>,
     pub promotion_code: Option<String>,
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(Debug, Insertable)]
@@ -47,6 +48,7 @@ pub struct PurchaseLinkRowNew {
     pub only_buyer_type: Option<CustomerTypeEnum>,
     pub plan_option: Option<String>,
     pub promotion_code: Option<String>,
+    pub offer_id: Option<OfferId>,
 }
 
 /// Full replacement of the editable fields; `None` URLs clear them.
@@ -62,6 +64,7 @@ pub struct PurchaseLinkRowUpdate {
     pub only_buyer_type: Option<CustomerTypeEnum>,
     pub plan_option: Option<String>,
     pub promotion_code: Option<String>,
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]

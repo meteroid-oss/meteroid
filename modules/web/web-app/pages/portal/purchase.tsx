@@ -10,6 +10,8 @@ import { z } from 'zod'
 import { CheckoutThemePane } from '@/features/checkout/CheckoutThemePane'
 import { resolveCheckoutTheme } from '@/features/checkout/resolveCheckoutTheme'
 import { BillingInfoFields } from '@/features/customers/components/BillingInfoForm'
+import { GrantChips } from '@/features/offers/GrantChips'
+import { offerChips } from '@/features/offers/offers'
 import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { solveAltcha } from '@/features/purchase/pow'
 import { levelWords } from '@/features/subscriptions/capacityLevels'
@@ -27,7 +29,7 @@ import { BuyerType, TaxIdCollection } from '@/rpc/portal/purchase/v1/purchase_pb
 import { useForceTheme } from 'providers/ThemeProvider'
 
 import type { SubscriptionFee } from '@/rpc/api/subscriptions/v1/models_pb'
-import type { OfferComponent, PurchaseOffer } from '@/rpc/portal/purchase/v1/purchase_pb'
+import type { LinkOffer, OfferComponent, PurchaseOffer } from '@/rpc/portal/purchase/v1/purchase_pb'
 
 const optionalText = (max: number) => z.string().trim().max(max).optional()
 
@@ -183,7 +185,15 @@ const useProofOfWork = (challenge: string) => {
   return { solution, wait }
 }
 
-const promotes = (offer: PurchaseOffer) => offer.allowCouponCodes || !!offer.couponCode
+const promotes = (offer: PurchaseOffer) =>
+  offer.allowCouponCodes || !!offer.couponCode || !!offer.linkOffer
+
+/** What the link's offer gives, its features and add-ons named as the seller names them. */
+const linkOfferChips = (linkOffer: LinkOffer) =>
+  offerChips(
+    { grants: linkOffer.grants },
+    { feature: id => linkOffer.names[id], addOn: id => linkOffer.names[id] }
+  )
 
 const taxNote = (offer: PurchaseOffer) =>
   offer.taxInclusive
@@ -300,6 +310,12 @@ const OfferSummary = ({
             : `${offer.trialDays}-day trial, billed from today`}
         </div>
       ) : null}
+      {offer.linkOffer && offer.linkOffer.grants.length > 0 && (
+        <div className="mt-2 space-y-1">
+          <div className="text-xs font-medium">{offer.linkOffer.name}</div>
+          <GrantChips chips={linkOfferChips(offer.linkOffer)} />
+        </div>
+      )}
       {offer.planDescription && (
         <p className="mt-3 text-muted-foreground whitespace-pre-line">{offer.planDescription}</p>
       )}

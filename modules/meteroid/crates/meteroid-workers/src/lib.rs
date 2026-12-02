@@ -449,10 +449,10 @@ pub async fn spawn_workers(
         let idempotency = idempotency.clone();
         let analytics = analytics.clone();
         join_set.spawn(async move {
-            // Captured before the worker takes ownership of them below; the tax-report
-            // export processor is the only one that needs its own object-store handle.
-            let object_store_for_tax = object_store_service.clone();
-            let store_for_tax = store.clone();
+            // Captured before the worker takes ownership of them below: the export processors
+            // write their files through their own object-store handle.
+            let export_object_store = object_store_service.clone();
+            let export_store = store.clone();
 
             let mut worker =
                 batch_jobs::worker::BatchJobWorker::new(store.clone(), object_store_service);
@@ -485,8 +485,29 @@ pub async fn spawn_workers(
             worker.register_processor(
                 BatchJobTypeEnum::TaxReportExport,
                 Arc::new(batch_jobs::processors::TaxReportExportProcessor::new(
-                    store_for_tax,
-                    object_store_for_tax,
+                    export_store.clone(),
+                    export_object_store.clone(),
+                )),
+            );
+            worker.register_processor(
+                BatchJobTypeEnum::InvoiceRegisterExport,
+                Arc::new(batch_jobs::processors::InvoiceRegisterExportProcessor::new(
+                    export_store.clone(),
+                    export_object_store.clone(),
+                )),
+            );
+            worker.register_processor(
+                BatchJobTypeEnum::ArAgingExport,
+                Arc::new(batch_jobs::processors::ArAgingExportProcessor::new(
+                    export_store.clone(),
+                    export_object_store.clone(),
+                )),
+            );
+            worker.register_processor(
+                BatchJobTypeEnum::PaymentRegisterExport,
+                Arc::new(batch_jobs::processors::PaymentRegisterExportProcessor::new(
+                    export_store,
+                    export_object_store,
                 )),
             );
 

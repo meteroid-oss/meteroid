@@ -28,7 +28,7 @@ use crate::services::clients::usage::UsageClient;
 use crate::services::invoice_lines::fees::pricing_error;
 use crate::services::invoices::AdjustmentInvoiceContent;
 use crate::services::subscriptions::amendment::{
-    PeriodCreditContext, load_credit_matching_context,
+    PeriodCreditContext, issued_at_for, load_credit_matching_context,
 };
 use crate::services::subscriptions::proration::is_period_tied;
 use crate::store::PgConn;
@@ -168,6 +168,8 @@ pub(in crate::services) struct ChangeDocuments {
     pub bills: Vec<LineItem>,
     /// What notes take back, each with the invoice that billed its line.
     pub credits: Vec<(InvoiceId, CreditLineItem)>,
+    /// By credited line, the day the time its note gives back starts.
+    pub credited_from: HashMap<String, NaiveDate>,
     /// What the adjustment bills, before tax.
     pub charged: i64,
     /// What the notes take back of issued lines, net.
@@ -329,6 +331,19 @@ struct Planned {
     credits: Vec<(String, i64)>,
     /// Owed back beyond what a charge's lines have left (R-085).
     short: Vec<(ChargeKey, i64)>,
+    /// By credited line, the day the time it gives back starts: the change's, or the ending's
+    /// when it gives back the days past an ending. Usage, given back latest first, has none.
+    credited_from: HashMap<String, NaiveDate>,
+}
+
+/// The day a charge of `kind` taken back by `take_back` on a change dated `on` gives its time back
+/// from; usage comes back from the latest lines, not by time, and gives back no days.
+fn credited_from_day(kind: &ChargeKind, take_back: TakeBack, on: NaiveDate) -> Option<NaiveDate> {
+    match take_back {
+        _ if matches!(kind, ChargeKind::Usage { .. }) => None,
+        TakeBack::Unused(from) => Some(from),
+        TakeBack::LatestFirst => Some(on),
+    }
 }
 
 /// Each fixed charge of the `touched` fees from the change on, against the lines billing it: owed,
@@ -534,6 +549,7 @@ fn plan(
                 None => take_back,
             },
         };
+        let given_from = credited_from_day(&charge.key.kind, take_back, on);
         let adjustments = reconcile(std::slice::from_ref(charge), &lines, take_back);
         // A share falling on a draft's line waits for that draft to be issued (R-078): the
         // charge's other lines wait with it, as their share is split against the draft's.
@@ -543,7 +559,12 @@ fn plan(
         for adjustment in adjustments {
             match adjustment {
                 Adjustment::Credit { .. } if waits => {}
-                Adjustment::Credit { line, amount } => planned.credits.push((line, amount)),
+                Adjustment::Credit { line, amount } => {
+                    if let Some(from) = given_from {
+                        planned.credited_from.insert(line.clone(), from);
+                    }
+                    planned.credits.push((line, amount));
+                }
                 Adjustment::Short { key, amount } => planned.short.push((key, amount)),
                 Adjustment::Bill { .. } => {}
             }
@@ -1100,18 +1121,19 @@ async fn documents_of(
         charged,
         credited,
         billed: as_issued(&evaluated.planned.bills, evaluated.on),
+        credited_from: evaluated.planned.credited_from,
     })
 }
 
-/// What `change` owes back, from the facts written by now; an ending's usage read through
-/// `usage`.
+/// What `change` owes back, from the facts written by now, and by credited line the day the time
+/// it gives back starts; an ending's usage read through `usage`.
 pub(in crate::services) async fn change_credits(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     change: &Change,
     usage: &dyn UsageClient,
-) -> StoreResult<Vec<(InvoiceId, CreditLineItem)>> {
+) -> StoreResult<(Vec<(InvoiceId, CreditLineItem)>, HashMap<String, NaiveDate>)> {
     Ok(evaluated(
         conn,
         tenant_id,
@@ -1122,7 +1144,10 @@ pub(in crate::services) async fn change_credits(
         Some(usage),
     )
     .await?
-    .map(|evaluated| credits_of(&evaluated, change.give_back).0)
+    .map(|evaluated| {
+        let credits = credits_of(&evaluated, change.give_back).0;
+        (credits, evaluated.planned.credited_from)
+    })
     .unwrap_or_default())
 }
 
@@ -1188,6 +1213,7 @@ pub(in crate::services) async fn seat_purchase(
             charged,
             credited: 0,
             billed: as_issued(&evaluated.planned.bills, evaluated.on),
+            credited_from: HashMap::new(),
         },
     }))
 }
@@ -1462,10 +1488,11 @@ impl Services {
             .await
     }
 
-    /// Settles `change`, its facts written: what it owes back on notes against the finalized
-    /// invoices that billed it, dated at its instant, then what it owes on an adjustment invoice,
-    /// finalized with what the notes return to the balance when the subscription auto-advances,
-    /// else a draft (R-078, R-166). Returns the adjustment invoice and the notes.
+    /// Settles `change`, requested at `requested_at`, its facts written: what it owes back on notes
+    /// against the finalized invoices that billed it, their credit dated at its instant (the notes
+    /// too when `issued_at_for` says so), then what it owes on an adjustment invoice, finalized
+    /// with what the notes return to the balance when the subscription auto-advances, else a draft
+    /// (R-078, R-166). Returns the adjustment invoice and the notes.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::services) async fn settle_change_tx(
         &self,
@@ -1474,6 +1501,7 @@ impl Services {
         subscription: &Subscription,
         customer: &Customer,
         change: &Change,
+        requested_at: DateTime<Utc>,
         reason: &str,
         origin: CreditNoteOrigin,
     ) -> StoreResult<(Option<InvoiceId>, Vec<common_domain::ids::CreditNoteId>)> {
@@ -1494,6 +1522,14 @@ impl Services {
             invoices.dedup();
             let ctx =
                 credit_context_of(conn, subscription.tenant_id, subscription.id, &invoices).await?;
+            let issued_at = issued_at_for(
+                conn,
+                subscription.tenant_id,
+                subscription.id,
+                change.at,
+                requested_at,
+            )
+            .await?;
             let notes = self
                 .issue_period_credit_notes_tx(
                     conn,
@@ -1509,6 +1545,8 @@ impl Services {
                     false,
                     Some(change.at),
                     origin,
+                    issued_at,
+                    &documents.credited_from,
                 )
                 .await?;
             let invoice = self
@@ -1776,6 +1814,7 @@ mod tests {
                 bills: vec![(key(2, d(1, 1), d(2, 1)), 5_110)],
                 credits: vec![("starter".to_owned(), 1_497)],
                 short: vec![],
+                credited_from: HashMap::from([("starter".to_owned(), d(1, 16))]),
             }
         );
     }
@@ -1802,6 +1841,7 @@ mod tests {
                 bills: vec![],
                 credits: vec![("january".to_owned(), 1_084)],
                 short: vec![],
+                credited_from: HashMap::from([("january".to_owned(), d(1, 11))]),
             }
         );
     }
@@ -1827,6 +1867,7 @@ mod tests {
                 bills: vec![(key(1, d(1, 1), d(2, 1)), 1_084)],
                 credits: vec![],
                 short: vec![],
+                credited_from: HashMap::new(),
             }
         );
     }
@@ -1855,11 +1896,20 @@ mod tests {
             issued("raised", 1, d(10, 11), d(11, 1), 21_000),
         ];
         let change = Change::of_ending(d(10, 17), midnight(d(10, 17)));
-        let mut credits = planned(&facts, &lines, &change).credits;
+        let planned = planned(&facts, &lines, &change);
+        let mut credits = planned.credits;
         credits.sort();
         assert_eq!(
             credits,
             vec![("first".to_owned(), 15_000), ("raised".to_owned(), 15_000)]
+        );
+        // Both give back their days from the cancellation on, not their whole periods.
+        assert_eq!(
+            planned.credited_from,
+            HashMap::from([
+                ("first".to_owned(), d(10, 17)),
+                ("raised".to_owned(), d(10, 17)),
+            ])
         );
     }
 
@@ -1881,9 +1931,37 @@ mod tests {
             issued("february", 1, d(2, 1), d(3, 1), 2_900),
         ];
         let change = Change::of_ending(d(2, 1), midnight(d(2, 1)));
+        let planned = planned(&facts, &lines, &change);
+        assert_eq!(planned.credits, vec![("february".to_owned(), 2_900)]);
         assert_eq!(
-            planned(&facts, &lines, &change).credits,
-            vec![("february".to_owned(), 2_900)]
+            planned.credited_from,
+            HashMap::from([("february".to_owned(), d(2, 1))])
+        );
+    }
+
+    /// A fee gives back its days from the change (or the ending it cuts); usage, taken back from
+    /// the latest lines, records no days credited.
+    #[test]
+    fn usage_given_back_records_no_credited_days() {
+        let usage = ChargeKind::Usage {
+            metric: common_domain::ids::BillableMetricId::from(uuid::Uuid::from_u128(9)),
+            dimensions: BTreeMap::new(),
+        };
+        assert_eq!(
+            credited_from_day(&usage, TakeBack::LatestFirst, d(1, 16)),
+            None
+        );
+        assert_eq!(
+            credited_from_day(&usage, TakeBack::Unused(d(1, 20)), d(1, 16)),
+            None
+        );
+        assert_eq!(
+            credited_from_day(&ChargeKind::Fee, TakeBack::LatestFirst, d(1, 16)),
+            Some(d(1, 16))
+        );
+        assert_eq!(
+            credited_from_day(&ChargeKind::Shortfall, TakeBack::Unused(d(1, 20)), d(1, 16)),
+            Some(d(1, 20))
         );
     }
 
@@ -1908,6 +1986,7 @@ mod tests {
                 bills: vec![(key(2, d(1, 1), d(2, 1)), 516)],
                 credits: vec![],
                 short: vec![],
+                credited_from: HashMap::new(),
             }
         );
     }
@@ -2170,6 +2249,7 @@ mod tests {
                 bills: vec![],
                 credits: vec![("january".to_owned(), 1_500)],
                 short: vec![],
+                credited_from: HashMap::from([("january".to_owned(), d(2, 15))]),
             }
         );
     }

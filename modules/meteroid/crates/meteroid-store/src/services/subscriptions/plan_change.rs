@@ -433,6 +433,16 @@ async fn target_option(
         .or_else(|| options.first().cloned()))
 }
 
+/// An immediate plan change previewed: what it bills, gives back and adds of packs, and in full
+/// what it issues and leaves.
+struct ImmediatePreview {
+    prepared: PreparedPlanChange,
+    charged: i64,
+    credited: i64,
+    incoming: Vec<meteroid_domain::subscription_changes::PackChange>,
+    outcome: PlanChangeOutcome,
+}
+
 impl Services {
     pub(in crate::services) async fn schedule_plan_change(
         &self,
@@ -713,79 +723,35 @@ impl Services {
 
             if is_immediate {
                 drop(ctx);
-                let prepared = self
-                    .prepare_plan_change_inner(
-                        &mut conn,
-                        subscription_id,
-                        tenant_id,
-                        target,
-                        &component_params,
-                        effective_date,
-                        DraftTarget::Refused,
-                    )
+                // Previewed over what applying it writes over (the timeline ahead lifted, the
+                // changes written for later withdrawn), in a transaction rolled back.
+                let component_params = &component_params;
+                let previewed = self
+                    .rolled_back_reading_usage_first(&mut conn, |services, conn| {
+                        let target = target.clone();
+                        async move {
+                            services
+                                .preview_immediate_plan_change_tx(
+                                    conn,
+                                    subscription_id,
+                                    tenant_id,
+                                    target,
+                                    component_params,
+                                    effective_date,
+                                    in_full,
+                                )
+                                .await
+                        }
+                        .scope_boxed()
+                    })
                     .await?;
-                prepared.ensure_immediate_allowed()?;
-                let mut outcome = PlanChangeOutcome::default();
-                // What the change bills and gives back: its rows laid over the facts at its date; a
-                // change ending a free trial bills the new plan's first invoice.
-                let (charged, credited, incoming, renewal_overlay) = if prepared.is_free_trial() {
-                    let first = self
-                        .plan_change_quote(&mut conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    let charged = (
-                        first.subtotal,
-                        0,
-                        pack_charges(&first.invoice_lines, prepared.precision),
-                        None,
-                    );
-                    if in_full {
-                        outcome.invoice = Some(first);
-                    }
-                    charged
-                } else {
-                    let mut overlay = self
-                        .plan_change_overlay(&mut conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    let documents = self
-                        .preview_change_documents(
-                            &mut conn,
-                            &prepared.subscription_details,
-                            &overlay,
-                            Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
-                            Vec::new(),
-                        )
-                        .await?;
-                    let incoming = documents
-                        .adjustment
-                        .as_ref()
-                        .map_or_else(Vec::new, |invoice| {
-                            pack_charges(&invoice.invoice_lines, prepared.precision)
-                        });
-                    if in_full {
-                        outcome.invoice = documents.adjustment.clone();
-                        outcome.credit_note = documents.credit_note.clone();
-                    }
-                    // The renewal reads what the change's adjustment bills as issued, as it will
-                    // once the adjustment is written: over the same rows, so the charges match.
-                    overlay.billed = documents.billed;
-                    (
-                        documents.charged,
-                        documents.credited,
-                        incoming,
-                        Some(overlay),
-                    )
-                };
-                if in_full {
-                    self.lay_plan_change_after(
-                        &mut conn,
-                        &prepared,
-                        new_plan_version_id,
-                        effective_date,
-                        renewal_overlay,
-                        &mut outcome,
-                    )
-                    .await;
-                }
+                let ImmediatePreview {
+                    prepared,
+                    charged,
+                    credited,
+                    incoming,
+                    outcome,
+                } = previewed;
                 drop(conn);
                 let outgoing = if prepared.is_free_trial() {
                     Default::default()
@@ -862,6 +828,7 @@ impl Services {
                             new_plan_version_id,
                             effective_date,
                             None,
+                            false,
                             &mut outcome,
                         )
                         .await;
@@ -888,8 +855,136 @@ impl Services {
         .await
     }
 
-    /// The subscription `prepared` leaves from `on`, the renewal under it and its MRR, laid on
-    /// `outcome`; best-effort: a preview never fails on them.
+    /// An immediate plan change previewed in the caller's transaction, which rolls back: prepared
+    /// and its base cleared as applying it does (R-162), then its rows laid over the facts. A
+    /// document the lifted timeline, replayed on apply, would rewrite is left out, never guessed.
+    #[allow(clippy::too_many_arguments)]
+    async fn preview_immediate_plan_change_tx(
+        &self,
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: PlanTarget,
+        component_params: &[ComponentParameterization],
+        effective_date: NaiveDate,
+        in_full: bool,
+    ) -> StoreResult<ImmediatePreview> {
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(async move {
+            let new_plan_version_id = target.version;
+            let prepared = self
+                .prepare_plan_change_tx(
+                    conn,
+                    subscription_id,
+                    tenant_id,
+                    target,
+                    component_params,
+                    effective_date,
+                )
+                .await?;
+            let (lifted, _) = clear_ahead_of_immediate_change_tx(
+                conn,
+                &prepared,
+                tenant_id,
+                subscription_id,
+                effective_date,
+            )
+            .await?;
+            let renewal = prepared
+                .subscription_details
+                .subscription
+                .current_period_end;
+            let rewrites_period = lifted
+                .first_day()
+                .is_some_and(|day| renewal.is_none_or(|end| day < end));
+            let rewrites_renewal = lifted
+                .first_day()
+                .is_some_and(|day| renewal.is_none_or(|end| day <= end));
+
+            let mut outcome = PlanChangeOutcome::default();
+            // What the change bills and gives back: its rows laid over the facts at its date; a
+            // change ending a free trial bills the new plan's first invoice.
+            let (charged, credited, incoming, renewal_overlay) = if prepared.is_free_trial() {
+                let first = self
+                    .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date)
+                    .await?;
+                let charged = (
+                    first.subtotal,
+                    0,
+                    pack_charges(&first.invoice_lines, prepared.precision),
+                    None,
+                );
+                if in_full {
+                    outcome.invoice = Some(first);
+                }
+                charged
+            } else {
+                let mut overlay = self
+                    .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
+                    .await?;
+                let documents = self
+                    .preview_change_documents(
+                        conn,
+                        &prepared.subscription_details,
+                        &overlay,
+                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                        Vec::new(),
+                    )
+                    .await?;
+                let incoming = documents
+                    .adjustment
+                    .as_ref()
+                    .map_or_else(Vec::new, |invoice| {
+                        pack_charges(&invoice.invoice_lines, prepared.precision)
+                    });
+                if in_full {
+                    outcome.invoice = documents.adjustment.clone();
+                    outcome.credit_note = documents.credit_note.clone();
+                }
+                // The renewal reads what the change's adjustment bills as issued, as it will
+                // once the adjustment is written: over the same rows, so the charges match.
+                overlay.billed = documents.billed;
+                (
+                    documents.charged,
+                    documents.credited,
+                    incoming,
+                    Some(overlay),
+                )
+            };
+            if in_full {
+                if rewrites_period {
+                    outcome.invoice = None;
+                    outcome.credit_note = None;
+                    outcome
+                        .missing
+                        .extend([PreviewPart::Invoice, PreviewPart::CreditNote]);
+                }
+                self.lay_plan_change_after(
+                    conn,
+                    &prepared,
+                    new_plan_version_id,
+                    effective_date,
+                    renewal_overlay,
+                    rewrites_renewal,
+                    &mut outcome,
+                )
+                .await;
+            }
+            Ok(ImmediatePreview {
+                prepared,
+                charged,
+                credited,
+                incoming,
+                outcome,
+            })
+        })
+        .await
+    }
+
+    /// The subscription `prepared` leaves from `on`, the renewal under it (left out when
+    /// `renewal_rewritten`) and its MRR, laid on `outcome`; best-effort: a preview never fails
+    /// on them.
+    #[allow(clippy::too_many_arguments)]
     async fn lay_plan_change_after(
         &self,
         conn: &mut PgConn,
@@ -897,6 +992,7 @@ impl Services {
         new_plan_version_id: PlanVersionId,
         on: NaiveDate,
         overlay: Option<crate::services::evaluate::load::Overlay>,
+        renewal_rewritten: bool,
         outcome: &mut PlanChangeOutcome,
     ) {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
@@ -932,17 +1028,21 @@ impl Services {
                 crate::services::evaluate::preview::on_period_after(conn, &mut after, &overlay, on)
                     .await?;
             }
-            match self
-                .preview_next_invoice(conn, &after, &overlay, None)
-                .await
-            {
-                Ok(invoice) => outcome.next_invoice = Some(invoice),
-                Err(error) => {
-                    log::warn!(
-                        "The renewal after a plan change of {} was not previewed: {error:?}",
-                        before.subscription.id
-                    );
-                    outcome.missing.push(PreviewPart::NextInvoice);
+            if renewal_rewritten {
+                outcome.missing.push(PreviewPart::NextInvoice);
+            } else {
+                match self
+                    .preview_next_invoice(conn, &after, &overlay, None)
+                    .await
+                {
+                    Ok(invoice) => outcome.next_invoice = Some(invoice),
+                    Err(error) => {
+                        log::warn!(
+                            "The renewal after a plan change of {} was not previewed: {error:?}",
+                            before.subscription.id
+                        );
+                        outcome.missing.push(PreviewPart::NextInvoice);
+                    }
                 }
             }
             let seats_after = seats_after_change(
@@ -1311,7 +1411,31 @@ impl Services {
         component_params: Vec<ComponentParameterization>,
         change_date: NaiveDate,
     ) -> StoreResult<ImmediatePlanChangeResult> {
-        let target: PlanTarget = target.into();
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(self.apply_plan_change_requested(
+            actor,
+            subscription_id,
+            tenant_id,
+            target.into(),
+            component_params,
+            change_date,
+            None,
+        ))
+        .await
+    }
+
+    /// [`Self::apply_plan_change_immediate_at`] asked at `requested_at` when given, else now.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn apply_plan_change_requested(
+        &self,
+        actor: Actor,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: PlanTarget,
+        component_params: Vec<ComponentParameterization>,
+        change_date: NaiveDate,
+        requested_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> StoreResult<ImmediatePlanChangeResult> {
         let new_plan_version_id = target.version;
         let mut conn = self.store.get_conn().await?;
         self.transaction_reading_usage_first(&mut conn, |services, conn| {
@@ -1319,7 +1443,7 @@ impl Services {
             let component_params = &component_params;
             let target = target.clone();
             async move {
-                let prepared = services
+                let mut prepared = services
                     .prepare_plan_change_tx(
                         conn,
                         subscription_id,
@@ -1329,6 +1453,7 @@ impl Services {
                         change_date,
                     )
                     .await?;
+                prepared.requested_at = requested_at;
                 refuse_while_a_paid_change_is_pending(conn, tenant_id, subscription_id, None)
                     .await?;
                 refuse_after_a_cancellation(conn, tenant_id, subscription_id, change_date).await?;
@@ -1680,6 +1805,7 @@ impl Services {
             compatible_add_on_ids: ctx.compatible_add_on_ids,
             ending_add_ons,
             target_option: ctx.target_option,
+            requested_at: None,
         })
     }
 
@@ -1727,27 +1853,12 @@ impl Services {
         // Free trials settle nothing: no money changed hands.
         let settles_outgoing = !prepared.is_free_trial() && prepared.settle_outgoing;
 
-        // The timeline from its day is written again over it (R-162); one in a trial ends the
-        // trial, and the switch written for its end with it.
-        let mut lifted =
-            timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, change_date).await?;
-        let mut timeline = lifted.drop_rollouts(conn).await?;
-        if prepared.is_trial() {
-            timeline.extend(lifted
-                .drop_switches_until(
-                    conn,
-                    prepared.period.1,
-                    "the trial ended with the plan change",
-                )
-                .await?);
-        }
-        // A change written for a later date holds the rows this one closes: it goes first.
-        crate::services::subscriptions::phases::withdraw_one_offs_tx(
+        let (lifted, mut timeline) = clear_ahead_of_immediate_change_tx(
             conn,
+            prepared,
             tenant_id,
             subscription_id,
-            crate::services::facts::pending::CHANGES,
-            "Replaced by immediate plan change",
+            change_date,
         )
         .await?;
 
@@ -2108,6 +2219,8 @@ pub struct PreparedPlanChange {
     pub(crate) ending_add_ons: Vec<SubscriptionAddOn>,
     /// The option of the target version moved to.
     pub(crate) target_option: Option<PlanOption>,
+    /// When it was asked, when not now: asked by its day, its notes keep the change's date.
+    pub(crate) requested_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl PreparedPlanChange {
@@ -2349,6 +2462,41 @@ impl PreparedPlanChange {
     }
 }
 
+/// What an immediate plan change is written over, its apply and its preview alike: the timeline
+/// from its day lifted (R-162) without the rollouts it supersedes nor, in a trial, the switch for
+/// the trial's end, and the changes written for a later date (they hold the rows it closes).
+pub(crate) async fn clear_ahead_of_immediate_change_tx(
+    conn: &mut PgConn,
+    prepared: &PreparedPlanChange,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    change_date: NaiveDate,
+) -> StoreResult<(timeline_rewrite::Lifted, Vec<RewriteEntry>)> {
+    let mut lifted =
+        timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, change_date).await?;
+    let mut timeline = lifted.drop_rollouts(conn).await?;
+    if prepared.is_trial() {
+        timeline.extend(
+            lifted
+                .drop_switches_until(
+                    conn,
+                    prepared.period.1,
+                    "the trial ended with the plan change",
+                )
+                .await?,
+        );
+    }
+    crate::services::subscriptions::phases::withdraw_one_offs_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+        crate::services::facts::pending::CHANGES,
+        "Replaced by immediate plan change",
+    )
+    .await?;
+    Ok((lifted, timeline))
+}
+
 /// A plan change taking effect once the subscription is cancelled changes nothing (R-092).
 async fn refuse_after_a_cancellation(
     conn: &mut PgConn,
@@ -2356,7 +2504,7 @@ async fn refuse_after_a_cancellation(
     subscription_id: SubscriptionId,
     effective_date: NaiveDate,
 ) -> StoreResult<()> {
-    let cancels_at = SubscriptionEndingRow::list_of(conn, subscription_id)
+    let cancels_at = SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .into_iter()

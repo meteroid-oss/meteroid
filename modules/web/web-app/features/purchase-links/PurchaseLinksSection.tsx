@@ -23,6 +23,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -182,8 +186,18 @@ const PurchaseLinks = ({
                         </Badge>
                       )}
                       {link.couponCode && (
-                        <Badge variant="outline" size="sm" title="Coupon code applied">
+                        <Badge variant="outline" size="sm" title="Coupon applied at purchase">
                           {link.couponCode}
+                        </Badge>
+                      )}
+                      {link.offerId && (
+                        <Badge variant="outline" size="sm" title="Offer applied at purchase">
+                          {link.offerName ?? 'Offer'}
+                        </Badge>
+                      )}
+                      {link.appliedArchived && !link.archivedAt && (
+                        <Badge variant="warning" size="sm">
+                          {link.offerId ? 'Offer archived' : 'Coupon archived'}
                         </Badge>
                       )}
                       {link.allowedBuyerTypes !== AllowedBuyerTypes.ALL && (
@@ -209,16 +223,22 @@ const PurchaseLinks = ({
                           text={link.url}
                           className="inline-block max-w-[240px] font-mono"
                         />
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 shrink-0"
-                          title="Copy with UTM parameters"
-                          aria-label={`Copy ${link.name} with UTM parameters`}
-                          onClick={() => setDialog({ kind: 'utm', link })}
-                        >
-                          <TagIcon size={14} className="text-muted-foreground" />
-                        </Button>
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 shrink-0"
+                                aria-label={`Copy campaign link for ${link.name}`}
+                                onClick={() => setDialog({ kind: 'utm', link })}
+                              >
+                                <TagIcon size={14} className="text-muted-foreground" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Copy campaign link…</TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
                       </div>
                     )}
                   </TableCell>
@@ -247,6 +267,9 @@ const PurchaseLinks = ({
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => setDialog({ kind: 'edit', link })}>
                             <PencilIcon size={14} className="mr-2" /> Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setDialog({ kind: 'utm', link })}>
+                            <TagIcon size={14} className="mr-2" /> Copy campaign link…
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => setDialog({ kind: 'regenerate', link })}>
                             <RefreshCwIcon size={14} className="mr-2" /> Regenerate URL
@@ -303,6 +326,14 @@ const PurchaseLinks = ({
           options={options}
           showListed={licensingEnabled || !!dialog.link?.listed}
           planIssuesLicense={planIssuesLicense}
+          onCreated={created =>
+            toast.success('Purchase link created', {
+              action: {
+                label: 'Copy campaign link…',
+                onClick: () => setDialog({ kind: 'utm', link: created }),
+              },
+            })
+          }
           onClose={close}
         />
       )}

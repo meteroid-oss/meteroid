@@ -22,15 +22,19 @@ import {
   useCustomPropertyColumns,
   withCustomPropertyColumns,
 } from '@/features/customproperties/useCustomPropertyColumns'
+import { useFinanceExport } from '@/features/finance-exports/useFinanceExport'
 import { InvoicePaymentBadge, InvoiceStatusBadge } from '@/features/invoices/InvoiceStatusBadge'
 import { MarkAsPaidDialog } from '@/features/invoices/MarkAsPaidDialog'
 import { amountFormat } from '@/features/invoices/amountFormat'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
+import { usePermissions } from '@/hooks/usePermissions'
 import { usePrefetch } from '@/hooks/usePrefetch'
 import { useQuery } from '@/lib/connectrpc'
 import { InvoiceConfirmationDialog } from '@/pages/tenants/invoice/InvoiceConfirmationDialog'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
+import { exportInvoiceRegister } from '@/rpc/api/financeexports/v1/financeexports-FinanceExportsService_connectquery'
 import {
   finalizeInvoice,
   getInvoice,
@@ -60,24 +64,6 @@ interface InvoicesTableProps {
 
 /** Base columns hidden until the user opts in. */
 export const INVOICES_DEFAULT_HIDDEN = ['due_date']
-
-const csvCell = (value: string | undefined) => `"${String(value ?? '').replace(/"/g, '""')}"`
-
-const exportInvoicesToCsv = (invoices: Invoice[]) => {
-  const headers = ['Invoice number', 'Customer', 'Amount', 'Currency', 'Invoice date']
-  const lines = invoices.map(inv =>
-    [inv.invoiceNumber, inv.customerName, amountFormat(inv), inv.currency, inv.billingPeriodStart]
-      .map(csvCell)
-      .join(',')
-  )
-  const csv = [headers.map(csvCell).join(','), ...lines].join('\n')
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'invoices.csv'
-  link.click()
-  URL.revokeObjectURL(url)
-}
 
 const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
   const basePath = useBasePath()
@@ -235,6 +221,11 @@ export const InvoicesTable = ({
   const prefetch = usePrefetch()
   const isExpress = useIsExpressOrganization()
   const [now] = useState(() => new Date())
+  const permissions = usePermissions()
+  const exportsOpen = useGate(entitlementCodes.FINANCE_EXPORTS, { default: true }) === 'open'
+  const canExport = exportsOpen && permissions.has('billing:invoices:read')
+  const register = useFinanceExport()
+  const exportMutation = useMutation(exportInvoiceRegister)
 
   const { columns: customPropertyColumns, hiddenIds: customPropertyHiddenIds } =
     useCustomPropertyColumns<Invoice>(CustomPropertyEntityType.INVOICE)
@@ -375,15 +366,30 @@ export const InvoicesTable = ({
       }
       enableSelection={!!tableKey}
       getRowId={row => row.id}
-      renderSelectionActions={rows => (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => exportInvoicesToCsv(rows.map(r => r.original))}
-        >
-          Export CSV
-        </Button>
-      )}
+      renderSelectionActions={
+        canExport
+          ? rows => (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={register.pending}
+                onClick={() =>
+                  register.start(() =>
+                    exportMutation.mutateAsync({
+                      scope: {
+                        case: 'invoices',
+                        value: { invoiceIds: rows.map(r => r.original.id) },
+                      },
+                      lines: false,
+                    })
+                  )
+                }
+              >
+                Export CSV
+              </Button>
+            )
+          : undefined
+      }
       chart={chart}
     />
   )

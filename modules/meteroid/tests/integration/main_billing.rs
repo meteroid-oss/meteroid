@@ -35,6 +35,7 @@ mod test_einvoicing_visibility;
 mod test_entitlement_credit_balance;
 mod test_entitlement_credit_grants;
 mod test_entitlement_credit_limits;
+mod test_finance_exports;
 mod test_fixed_quantity_models;
 mod test_future_start_cycles;
 mod test_invoice_computation;

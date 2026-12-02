@@ -231,6 +231,8 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             "GenerateTaxReport" => RouteAuth::Requires(AccountingRead),
             _ => rw(method, AccountingRead, AccountingManage),
         },
+        // Registers and aging read invoices, credit notes and payments, which invoices:read covers.
+        "FinanceExportsService" => RouteAuth::Requires(InvoicesRead),
 
         // ---- read-only analytics & reporting ----
         // Home's attention and outlook rows are filtered per permission by their handlers.
@@ -924,6 +926,26 @@ mod tests {
     }
 
     #[test]
+    fn finance_exports_are_read_with_the_invoices() {
+        let service = "meteroid.api.financeexports.v1.FinanceExportsService";
+        for method in [
+            "ExportInvoiceRegister",
+            "ExportArAging",
+            "ExportPaymentRegister",
+            "GetFinanceExport",
+        ] {
+            let sm = gm(service, method);
+            assert_eq!(
+                method_auth(&sm),
+                Some(RouteAuth::Requires(InvoicesRead)),
+                "{method}"
+            );
+            assert!(enforce(&sm, &RolePermissions::read_only()).is_ok());
+            assert!(enforce(&sm, &RolePermissions::Set(vec![AccountingRead])).is_err());
+        }
+    }
+
+    #[test]
     fn the_audit_log_is_governance_and_customer_activity_analytics() {
         let feed = gm(
             "meteroid.api.activity.v1.ActivityFeedService",
@@ -1168,7 +1190,11 @@ mod tests {
         let signals = |m| gm("meteroid.api.signals.v1.SignalsService", m);
         let support = RolePermissions::read_only();
 
-        for sm in [signals("ListSignals"), signals("GetSignal")] {
+        for sm in [
+            signals("ListSignals"),
+            signals("GetSignal"),
+            signals("GetSignalReplay"),
+        ] {
             assert_eq!(method_auth(&sm), Some(RouteAuth::Requires(AlertsRead)));
             assert!(
                 enforce(&sm, &support).is_ok(),

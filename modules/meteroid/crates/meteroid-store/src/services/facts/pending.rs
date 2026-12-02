@@ -789,12 +789,14 @@ async fn not_live_on(
     {
         return Ok(Some(Unresolvable::SubscriptionNotActive(status)));
     }
-    Ok(db(SubscriptionEndingRow::list_of(conn, sub.id).await)?
-        .into_iter()
-        .map(|ending| ending.at)
-        .filter(|at| at.date() <= on && (!through_ending || *at <= now))
-        .min()
-        .map(Unresolvable::EndsBeforeTheChange))
+    Ok(
+        db(SubscriptionEndingRow::list_of(conn, sub.tenant_id, sub.id).await)?
+            .into_iter()
+            .map(|ending| ending.at)
+            .filter(|at| at.date() <= on && (!through_ending || *at <= now))
+            .min()
+            .map(Unresolvable::EndsBeforeTheChange),
+    )
 }
 
 /// The first catalog row a change names that is gone, or priced in another currency. `offered`:

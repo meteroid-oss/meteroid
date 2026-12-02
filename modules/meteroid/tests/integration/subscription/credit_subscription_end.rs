@@ -1066,6 +1066,334 @@ async fn a_cancellation_refunds_the_unused_time_exactly_like_a_forced_downgrade(
     }
 }
 
+/// Cancelled on Jan 16, the January fees' note gives back Jan 16 – Feb 1 only: its reversal never
+/// reaches the 15 days served, so January's fees stay earned through Jan 15.
+/// Rules: R-210
+#[rstest]
+#[tokio::test]
+async fn a_cancellation_note_reverses_only_the_days_it_credits(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    // Requested on the day it ends from: the note and its credit are dated that day.
+    env.set_now(midnight(date(2024, 1, 16)) + Duration::hours(10));
+    halyard(&env, CreditExpiry::BillingPeriod).await;
+    let sub_id = start(&env, CUST_UBER_ID, SCALE, date(2024, 1, 1)).await;
+    let january = invoice(&env, sub_id, 0).await;
+    pay(&env, &january).await;
+
+    cancel_on(
+        &env,
+        sub_id,
+        CancellationEffectiveAt::Date(date(2024, 1, 16)),
+    )
+    .await;
+    env.process_due_events().await;
+    env.process_due_events().await;
+
+    let notes = env
+        .store()
+        .list_credit_notes_by_invoice_id(TENANT_ID, january.id)
+        .await
+        .expect("credit notes");
+    assert_eq!(notes.len(), 1);
+    let fees: Vec<_> = notes[0]
+        .line_items
+        .iter()
+        .filter(|line| line.name == "Platform Fee" || line.name == "Seats")
+        .collect();
+    assert_eq!(fees.len(), 2);
+    for line in &fees {
+        assert_eq!(
+            line.credited_period,
+            Some(meteroid_domain::invoice_lines::CreditedPeriod {
+                start: date(2024, 1, 16),
+                end: date(2024, 2, 1),
+            }),
+            "{}",
+            line.name
+        );
+    }
+    let Some(rows) = meteroid_testkit::revenue::rows(env.store(), CUST_UBER_ID).await else {
+        return;
+    };
+    let reversals: Vec<_> = rows
+        .iter()
+        .filter(|row| row.id.starts_with("cn:") && row.charge_type == "recurring")
+        .collect();
+    assert!(!reversals.is_empty());
+    for row in reversals {
+        assert_eq!(
+            (
+                row.recognition_start,
+                row.recognition_end,
+                row.recognition_from
+            ),
+            (date(2024, 1, 16), date(2024, 2, 1), date(2024, 1, 16)),
+            "{}",
+            row.id
+        );
+    }
+    assert_revenue_sane(&env, CUST_UBER_ID).await;
+}
+
+/// The reversal rows of `note`'s recurring lines, as (start, end, from).
+async fn note_reversals(
+    env: &TestEnv,
+    note: &meteroid_domain::credit_notes::CreditNote,
+) -> Option<Vec<(NaiveDate, NaiveDate, NaiveDate)>> {
+    let rows = meteroid_testkit::revenue::rows(env.store(), CUST_UBER_ID).await?;
+    let prefix = format!("cn:{}:", *note.id);
+    Some(
+        rows.into_iter()
+            .filter(|row| row.id.starts_with(&prefix) && row.charge_type == "recurring")
+            .map(|row| {
+                (
+                    row.recognition_start,
+                    row.recognition_end,
+                    row.recognition_from,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Studio from Jan 1 on a subscription backdating its invoices, January unpaid.
+async fn backdated_studio(env: &TestEnv) -> (SubscriptionId, Invoice) {
+    let sub_id = subscription()
+        .customer(CUST_UBER_ID)
+        .plan_version(STUDIO)
+        .start_date(date(2024, 1, 1))
+        .on_start()
+        .no_trial()
+        .backdate_invoices()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+    let january = invoice(env, sub_id, 0).await;
+    (sub_id, january)
+}
+
+fn credited_from(day: u32) -> Option<meteroid_domain::invoice_lines::CreditedPeriod> {
+    Some(meteroid_domain::invoice_lines::CreditedPeriod {
+        start: date(2024, 1, day),
+        end: date(2024, 2, 1),
+    })
+}
+
+/// On a subscription backdating its invoices, a change requested on its day issues its note at
+/// the change's moment (Jan 16 00:00, not 10:00 when it ran), as its invoices keep their dates; the
+/// note reverses January's fees from Jan 16 on, on Jan 16.
+/// Rules: R-210
+#[rstest]
+#[case::plan_change(false)]
+#[case::amendment(true)]
+#[tokio::test]
+async fn a_change_on_its_day_is_credited_at_its_moment_on_a_backdated_subscription(
+    #[future] test_env: TestEnv,
+    #[case] amendment: bool,
+) {
+    use meteroid_domain::subscription_amendment::{
+        AddOnChanges, ComponentChanges, SubscriptionAmendment,
+    };
+    use meteroid_domain::subscription_changes::PlanChangeMode;
+
+    let env = test_env.await;
+    env.set_now(midnight(date(2024, 1, 16)) + Duration::hours(10));
+    let (sub_id, january) = backdated_studio(&env).await;
+    if amendment {
+        let platform = env
+            .get_subscription_components(sub_id)
+            .await
+            .into_iter()
+            .find(|c| c.name == "Platform Fee")
+            .expect("Platform Fee");
+        env.services()
+            .apply_amendment_immediate_at(
+                Actor::System,
+                sub_id,
+                TENANT_ID,
+                SubscriptionAmendment {
+                    apply_mode: PlanChangeMode::Immediate,
+                    component_changes: ComponentChanges {
+                        edited: vec![],
+                        added: vec![],
+                        removed: vec![platform.id],
+                    },
+                    add_on_changes: AddOnChanges::default(),
+                },
+                date(2024, 1, 16),
+            )
+            .await
+            .expect("amended");
+    } else {
+        change_on(&env, sub_id, SCALE, date(2024, 1, 16)).await;
+    }
+
+    let notes = env
+        .store()
+        .list_credit_notes_by_invoice_id(TENANT_ID, january.id)
+        .await
+        .expect("notes");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        notes[0].finalized_at,
+        Some(midnight(date(2024, 1, 16)).naive_utc()),
+        "issued at the change"
+    );
+    assert!(!notes[0].line_items.is_empty());
+    for line in &notes[0].line_items {
+        assert_eq!(line.credited_period, credited_from(16), "{}", line.name);
+    }
+    if let Some(reversals) = note_reversals(&env, &notes[0]).await {
+        assert!(!reversals.is_empty());
+        for reversal in reversals {
+            assert_eq!(
+                reversal,
+                (date(2024, 1, 16), date(2024, 2, 1), date(2024, 1, 16))
+            );
+        }
+    }
+    assert_ledger_balances(env.store(), TENANT_ID, CUST_UBER_ID).await;
+}
+
+/// The same subscription cancelled on Jan 20 for Jan 16 (R-016): its note is issued when the
+/// cancellation was requested, and reverses on that day the credited days already past.
+/// Rules: R-210
+#[rstest]
+#[tokio::test]
+async fn a_cancellation_requested_after_its_day_is_credited_when_requested(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    let requested = midnight(date(2024, 1, 20)) + Duration::hours(10);
+    env.set_now(requested);
+    let (sub_id, january) = backdated_studio(&env).await;
+    cancel_on(
+        &env,
+        sub_id,
+        CancellationEffectiveAt::Date(date(2024, 1, 16)),
+    )
+    .await;
+    env.process_due_events().await;
+
+    let notes = env
+        .store()
+        .list_credit_notes_by_invoice_id(TENANT_ID, january.id)
+        .await
+        .expect("notes");
+    assert_eq!(notes.len(), 1);
+    let issued = notes[0].finalized_at.expect("finalized");
+    assert!(
+        issued >= requested.naive_utc() && issued.date() == date(2024, 1, 20),
+        "issued when requested, not on Jan 16: {issued}"
+    );
+    for line in &notes[0].line_items {
+        assert_eq!(line.credited_period, credited_from(16), "{}", line.name);
+    }
+    if let Some(reversals) = note_reversals(&env, &notes[0]).await {
+        assert!(!reversals.is_empty());
+        for reversal in reversals {
+            assert_eq!(
+                reversal,
+                (date(2024, 1, 16), date(2024, 2, 1), date(2024, 1, 20))
+            );
+        }
+    }
+    assert_ledger_balances(env.store(), TENANT_ID, CUST_UBER_ID).await;
+}
+
+/// Studio with one seat from Jan 1, two more bought on Jan 6, one removed at once on Jan 16, then
+/// cancelled on Jan 21: the seats' adjustment line is credited twice, each note recording the days
+/// it gives back, so nothing is recognized past the cancellation.
+/// Rules: R-210
+#[rstest]
+#[tokio::test]
+async fn two_notes_on_one_line_each_reverse_only_the_days_they_credit(#[future] test_env: TestEnv) {
+    use meteroid_domain::SlotUpgradeBillingMode;
+    use meteroid_domain::managed_quantities::{ManagedQuantityPatch, QuantityDecrease};
+    use meteroid_store::repositories::ManagedQuantitiesInterface;
+
+    let env = test_env.await;
+    env.store()
+        .update_managed_quantity(ManagedQuantityPatch {
+            tenant_id: TENANT_ID,
+            id: QUANTITY_SEATS_ID,
+            name: None,
+            on_increase: None,
+            on_decrease: Some(QuantityDecrease::Immediately),
+        })
+        .await
+        .expect("seats leave at once");
+    env.set_now(midnight(date(2024, 1, 6)) + Duration::hours(9));
+    let sub_id = start(&env, CUST_UBER_ID, STUDIO, date(2024, 1, 1)).await;
+    env.run_outbox_and_orchestration().await;
+    for (delta, day) in [(2, 6), (-1, 16)] {
+        env.set_now(midnight(date(2024, 1, day)) + Duration::hours(10));
+        env.services()
+            .update_subscription_slots_for_test(
+                TENANT_ID,
+                sub_id,
+                COMP_STARTER_SEATS_ID,
+                delta,
+                SlotUpgradeBillingMode::Optimistic,
+                Some(midnight(date(2024, 1, day)).naive_utc()),
+            )
+            .await
+            .expect("seats changed");
+    }
+    env.set_now(midnight(date(2024, 1, 21)) + Duration::hours(10));
+    cancel_on(
+        &env,
+        sub_id,
+        CancellationEffectiveAt::Date(date(2024, 1, 21)),
+    )
+    .await;
+    env.process_due_events().await;
+
+    let bought = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| {
+            invoice
+                .line_items
+                .iter()
+                .any(|line| line.name.contains("Seats") && line.start_date == date(2024, 1, 6))
+        })
+        .expect("the two seats' adjustment invoice");
+    let mut credited: Vec<_> = env
+        .store()
+        .list_credit_notes_by_invoice_id(TENANT_ID, bought.id)
+        .await
+        .expect("notes")
+        .iter()
+        .flat_map(|note| note.line_items.iter())
+        .filter(|line| line.name.contains("Seats"))
+        .map(|line| line.credited_period)
+        .collect();
+    credited.sort_by_key(|period| period.map(|period| period.start));
+    assert_eq!(
+        credited,
+        vec![credited_from(16), credited_from(21)],
+        "the removal, then the cancellation"
+    );
+
+    let (Some(cancelled), Some(ended)) = (
+        meteroid_testkit::revenue::revenue(env.store(), CUST_UBER_ID, date(2024, 1, 21)).await,
+        meteroid_testkit::revenue::revenue(env.store(), CUST_UBER_ID, date(2024, 2, 1)).await,
+    ) else {
+        return;
+    };
+    // Each row truncates its share to the cent: at most one cent each.
+    let rows = meteroid_testkit::revenue::rows(env.store(), CUST_UBER_ID)
+        .await
+        .map_or(0, |rows| i64::try_from(rows.len()).unwrap_or(i64::MAX));
+    assert!(
+        (ended.recognized - cancelled.recognized).abs() <= rows,
+        "recognized after the cancellation: {}",
+        ended.recognized - cancelled.recognized
+    );
+}
+
 /// T3. EUR 100 included for March, a EUR 50 top-up; 65.00 of usage known when the subscription is
 /// cancelled on Mar 20, 5.00 more dated before it arriving after. The included credit ends then;
 /// the sweep settles all 70.00 from it and lapses 30.00 "Ended with subscription"; the final

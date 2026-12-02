@@ -11,8 +11,12 @@ pub(crate) mod running;
 
 use std::collections::HashMap;
 
+use chrono::NaiveDate;
 use common_domain::actor::Actor;
-use common_domain::ids::{CouponId, OfferGrantId, OfferId, PlanId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    CouponId, OfferApplicationId, OfferGrantId, OfferId, PlanId, SubscriptionId, TenantId,
+};
+use diesel_models::PgConn;
 use scoped_futures::ScopedFutureExt;
 
 use crate::services::{Services, ServicesEdge};
@@ -213,6 +217,50 @@ impl ServicesEdge {
         self.services
             .apply_offer(actor, tenant_id, subscription_id, offer_id, source)
             .await
+    }
+
+    /// [`Self::apply_offer`] in the caller's transaction, so what records the reason for it
+    /// commits with it; the application made.
+    pub async fn apply_offer_tx(
+        &self,
+        conn: &mut PgConn,
+        actor: &Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        offer_id: OfferId,
+        source: OfferSource,
+    ) -> StoreResult<OfferApplicationId> {
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(running::apply_now_tx(
+            &self.services,
+            conn,
+            actor,
+            tenant_id,
+            subscription_id,
+            offer_id,
+            source,
+        ))
+        .await
+    }
+
+    /// What a catalog offer would give a running subscription now, with the day its discounts
+    /// start, or why it is refused (the inner error); nothing is locked or written. A
+    /// subscription not running is an error, as for `apply_offer`.
+    pub async fn check_apply_offer_now(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        offer_id: OfferId,
+    ) -> StoreResult<StoreResult<(Offer, NaiveDate)>> {
+        let mut conn = self.store.get_conn().await?;
+        running::check_apply_now_tx(
+            &self.services,
+            &mut conn,
+            tenant_id,
+            subscription_id,
+            offer_id,
+        )
+        .await
     }
 
     /// A code redeemed on a running subscription now (R-181, R-184).

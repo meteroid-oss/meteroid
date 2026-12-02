@@ -84,3 +84,57 @@ pub fn generate_output_url(
         job_id, token
     ))
 }
+
+/// The name a job's output file downloads under.
+pub fn output_filename(job: &meteroid_domain::batch_jobs::BatchJob) -> String {
+    use crate::workers::batch_jobs::{
+        ArAgingExportParams, InvoiceRegisterExportParams, InvoiceRegisterScope,
+        PaymentRegisterExportParams,
+    };
+    use meteroid_domain::batch_jobs::BatchJob;
+    use meteroid_domain::enums::BatchJobTypeEnum;
+
+    fn params<T: serde::de::DeserializeOwned>(job: &BatchJob) -> Option<T> {
+        serde_json::from_value(job.input_params.clone()?).ok()
+    }
+
+    let named = match job.job_type {
+        BatchJobTypeEnum::InvoiceRegisterExport => {
+            params::<InvoiceRegisterExportParams>(job).map(|p| {
+                let kind = if p.lines {
+                    "invoice-lines"
+                } else {
+                    "invoices-credit-notes"
+                };
+                match p.scope {
+                    InvoiceRegisterScope::Period {
+                        period_start,
+                        period_end,
+                        ..
+                    } => format!("{kind}-{period_start}-{period_end}.csv"),
+                    InvoiceRegisterScope::Invoices { .. } => {
+                        if p.lines {
+                            "invoice-lines.csv".to_string()
+                        } else {
+                            "invoices.csv".to_string()
+                        }
+                    }
+                }
+            })
+        }
+        BatchJobTypeEnum::ArAgingExport => {
+            params::<ArAgingExportParams>(job).map(|p| format!("ar-aging-{}.csv", p.as_of))
+        }
+        BatchJobTypeEnum::PaymentRegisterExport => params::<PaymentRegisterExportParams>(job)
+            .map(|p| format!("payments-refunds-{}-{}.csv", p.period_start, p.period_end)),
+        BatchJobTypeEnum::TaxReportExport => {
+            Some(format!("tax-report-transactions-{}.csv", job.id))
+        }
+        BatchJobTypeEnum::EventCsvImport
+        | BatchJobTypeEnum::CustomerCsvImport
+        | BatchJobTypeEnum::SubscriptionCsvImport
+        | BatchJobTypeEnum::SubscriptionPlanMigration
+        | BatchJobTypeEnum::SignupPlanBackfill => None,
+    };
+    named.unwrap_or_else(|| format!("output-{}.csv", job.id))
+}

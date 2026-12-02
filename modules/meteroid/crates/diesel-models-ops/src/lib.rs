@@ -14,6 +14,7 @@ pub mod email_kind_audience;
 pub mod email_send_claim;
 pub mod entity_activity;
 pub mod entity_list_views;
+pub mod finance_exports;
 pub mod historical_rates_from_usd;
 pub mod home_figures;
 pub mod invoice_annex_templates;

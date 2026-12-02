@@ -174,12 +174,15 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
       <Sheet open={visible} onOpenChange={safeClosePanel}>
         <SheetContent size="medium" side="right" className="p-0">
           <Form {...methods}>
-            <form onSubmit={methods.handleSubmit(onSubmit)} className="flex h-full w-full flex-col">
+            <form
+              onSubmit={methods.handleSubmit(onSubmit)}
+              className="flex h-full min-h-0 w-full flex-col"
+            >
               <SheetHeader className="pl-6 pr-14 pt-4 pb-2">
                 <SheetTitle>Create customer</SheetTitle>
               </SheetHeader>
 
-              <div className="flex-1 overflow-y-auto">
+              <div className="relative min-h-0 flex-1 overflow-y-auto">
                 <div className="space-y-6 px-6 pt-2 pb-6">
                   {isLoading ? (
                     <InlineLoading />

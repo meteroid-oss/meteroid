@@ -27,6 +27,7 @@ service RetentionService {
   rpc ReorderRetentionReasons(ReorderRetentionReasonsRequest) returns (ReorderRetentionReasonsResponse);
 
   rpc ListRetentionSessions(ListRetentionSessionsRequest) returns (ListRetentionSessionsResponse);
+  rpc GetRetentionSession(GetRetentionSessionRequest) returns (GetRetentionSessionResponse);
   // Takes a contact request off the ones to answer; marking it again keeps the first time.
   rpc MarkContactRequestHandled(MarkContactRequestHandledRequest) returns (MarkContactRequestHandledResponse);
   rpc GetRetentionStats(GetRetentionStatsRequest) returns (GetRetentionStatsResponse);
@@ -61,6 +62,8 @@ message CreateRetentionOfferRequest {
   optional string coupon_id = 4;
   // Required for a plan change offer.
   optional string plan_id = 5;
+  // Required for a catalog offer: a catalog offer without a trial.
+  optional string offer_id = 6;
 }
 message CreateRetentionOfferResponse { RetentionOffer offer = 1; }
 
@@ -70,6 +73,7 @@ message UpdateRetentionOfferRequest {
   string description = 3;
   optional string coupon_id = 4;
   optional string plan_id = 5;
+  optional string offer_id = 6;
 }
 message UpdateRetentionOfferResponse { RetentionOffer offer = 1; }
 
@@ -114,6 +118,9 @@ message ListRetentionSessionsResponse {
   repeated RetentionSession sessions = 1;
   meteroid.common.v1.PaginationResponse pagination_meta = 2;
 }
+
+message GetRetentionSessionRequest { string id = 1; }
+message GetRetentionSessionResponse { RetentionSession session = 1; }
 
 message MarkContactRequestHandledRequest { string session_id = 1; }
 message MarkContactRequestHandledResponse {}

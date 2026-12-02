@@ -185,6 +185,9 @@ message ReplayedInvoice {
   int64 actual_cents = 4;
   // Recomputed on the option's plan version from the same usage.
   int64 replayed_cents = 5;
+  // The part of each subtotal billed by usage-based lines; the rest is recurring.
+  int64 actual_usage_cents = 6;
+  int64 replayed_usage_cents = 7;
 }
 
 // The money side of an option, in its currency.
@@ -195,10 +198,11 @@ message OptionPreview {
   optional int64 mrr_cents = 3;
   // The flagged feature's limit under this option.
   optional string limit = 4;
-  repeated ReplayedInvoice replay = 5;
   // Whether next_invoice_cents extrapolates this cycle's usage to its end (summed and counted
   // metrics, far enough into the cycle); otherwise it prices the usage to date.
   bool usage_projected = 6;
+  // Past invoices GetSignalReplay recomputes on this option's plan version (MIGRATE_VERSION).
+  uint32 replayable_invoices = 7;
 }
 
 enum SignalOptionKind {

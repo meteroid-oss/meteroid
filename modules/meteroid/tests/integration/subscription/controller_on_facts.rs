@@ -1398,7 +1398,7 @@ async fn a_transition_is_stamped_at_its_facts_instant(#[future] test_env: TestEn
         )
         .await
         .expect("cancelled at once");
-    let ending = SubscriptionEndingRow::list_of(&mut env.conn().await, sub_id)
+    let ending = SubscriptionEndingRow::list_of(&mut env.conn().await, TENANT_ID, sub_id)
         .await
         .expect("endings")
         .into_iter()

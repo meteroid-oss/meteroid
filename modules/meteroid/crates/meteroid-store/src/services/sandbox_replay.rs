@@ -15,7 +15,11 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::coupons::{Coupon, CouponNew};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::SeatChange;
 use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::slot_transactions::{SeatCharge, SlotUpgradeBillingMode, UpdateSlotsResult};
+use meteroid_domain::subscription_changes::{ImmediatePlanChangeResult, PlanTarget};
+use meteroid_domain::subscription_components::ComponentParameterization;
 use meteroid_domain::{
     CouponCreditRedemption, CreateSubscription, CreatedSubscription, DetailedInvoice,
 };
@@ -79,6 +83,32 @@ pub trait SandboxReplayInterface {
         coupon: CouponNew,
         at: DateTime<Utc>,
     ) -> StoreResult<Coupon>;
+
+    /// The seats `charge` counts changed as asked at `at`, a past moment: in force and billed
+    /// from then, or from the renewal their policy waits for.
+    #[allow(clippy::too_many_arguments)]
+    async fn update_subscription_slots_at(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        charge: SeatCharge,
+        change: SeatChange,
+        billing_mode: SlotUpgradeBillingMode,
+        at: DateTime<Utc>,
+    ) -> StoreResult<UpdateSlotsResult>;
+
+    /// The plan changed at once as asked at `at`, a past moment: in force from its day, the old
+    /// plan's unused time given back on notes issued then.
+    async fn change_plan_at(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        target: PlanTarget,
+        component_params: Vec<ComponentParameterization>,
+        at: DateTime<Utc>,
+    ) -> StoreResult<ImmediatePlanChangeResult>;
 }
 
 async fn ensure_sandbox(store: &Store, tenant_id: TenantId) -> StoreResult<()> {
@@ -189,5 +219,62 @@ impl SandboxReplayInterface for ServicesEdge {
             created_at: at.naive_utc(),
             ..created
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn update_subscription_slots_at(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        charge: SeatCharge,
+        change: SeatChange,
+        billing_mode: SlotUpgradeBillingMode,
+        at: DateTime<Utc>,
+    ) -> StoreResult<UpdateSlotsResult> {
+        ensure_sandbox(&self.store, tenant_id).await?;
+        if at > common_clock::now() {
+            return Err(Report::new(StoreError::InvalidArgument(
+                "seats cannot be changed at a future moment".to_owned(),
+            )));
+        }
+        self.services
+            .update_subscription_slots(
+                tenant_id,
+                subscription_id,
+                charge,
+                change,
+                billing_mode,
+                actor,
+                Some(at.naive_utc()),
+            )
+            .await
+    }
+
+    async fn change_plan_at(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        target: PlanTarget,
+        component_params: Vec<ComponentParameterization>,
+        at: DateTime<Utc>,
+    ) -> StoreResult<ImmediatePlanChangeResult> {
+        ensure_sandbox(&self.store, tenant_id).await?;
+        if at > common_clock::now() {
+            return Err(Report::new(StoreError::InvalidArgument(
+                "a plan cannot be changed at a future moment".to_owned(),
+            )));
+        }
+        Box::pin(self.services.apply_plan_change_requested(
+            actor,
+            subscription_id,
+            tenant_id,
+            target,
+            component_params,
+            at.date_naive(),
+            Some(at),
+        ))
+        .await
     }
 }

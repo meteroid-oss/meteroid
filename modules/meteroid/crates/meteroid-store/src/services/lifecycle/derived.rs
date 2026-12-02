@@ -345,7 +345,7 @@ impl Services {
         // A cancellation due inside the stored period reads that period's grid, as it began.
         let origins_on = match row.current_period_end {
             Some(end) if end <= now.date_naive() => Some(end),
-            Some(_) => db(SubscriptionEndingRow::list_of(conn, subscription_id).await)?
+            Some(_) => db(SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id).await)?
                 .iter()
                 .any(|ending| ending.kind == ENDING_CANCEL && ending.at <= now.naive_utc())
                 .then_some(row.current_period_start),
@@ -944,7 +944,7 @@ impl Services {
 
     /// The change dated `on` whose facts were written without its documents, settled as that
     /// change settles itself: a plan change gives back by unused time, an amendment latest
-    /// first (R-077, R-078).
+    /// first (R-077, R-078). Such a change was written ahead of its day, so requested by it.
     async fn settle_adjustment_tx(
         &self,
         conn: &mut PgConn,
@@ -980,6 +980,7 @@ impl Services {
                 &details.subscription,
                 &details.customer,
                 &change,
+                change.at,
                 reason,
                 origin,
             )
@@ -1225,7 +1226,7 @@ impl Services {
         self.store
             .record_tx(conn, row.tenant_id, actor, AuditInput::Activity(activity))
             .await?;
-        let reason = db(SubscriptionEndingRow::list_of(conn, row.id).await)?
+        let reason = db(SubscriptionEndingRow::list_of(conn, row.tenant_id, row.id).await)?
             .into_iter()
             .find(|ending| ending.kind == ENDING_CANCEL)
             .and_then(|ending| ending.reason);
@@ -1364,6 +1365,7 @@ impl Services {
                 row.tenant_id,
                 row.id,
                 change.effective_at.date(),
+                change.created_at.and_utc(),
             )
             .await?;
             let activity = Activity::new(

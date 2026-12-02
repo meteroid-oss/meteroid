@@ -838,6 +838,9 @@ pub enum BatchJobTypeEnum {
     SubscriptionPlanMigration,
     TaxReportExport,
     SignupPlanBackfill,
+    InvoiceRegisterExport,
+    ArAgingExport,
+    PaymentRegisterExport,
 }
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

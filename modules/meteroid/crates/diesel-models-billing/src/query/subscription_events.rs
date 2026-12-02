@@ -430,6 +430,40 @@ impl SubscriptionEventRow {
             .into_db_result()
     }
 
+    /// When the settling plan switches of the subscription at `at` were requested, the earliest:
+    /// a change written ahead when it was scheduled, an immediate one when it ran.
+    pub async fn settling_switch_requested_at(
+        conn: &mut PgConn,
+        tenant_id: common_domain::ids::TenantId,
+        subscription_uid: SubscriptionId,
+        at: NaiveDate,
+    ) -> DbResult<Option<chrono::NaiveDateTime>> {
+        use diesel_models_core::run::RunQueryDsl;
+
+        #[derive(diesel::QueryableByName)]
+        struct Requested {
+            #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Timestamp>)]
+            requested_at: Option<chrono::NaiveDateTime>,
+        }
+        diesel::sql_query(
+            "SELECT MIN(COALESCE(c.created_at, ev.created_at)) AS requested_at
+             FROM subscription_event ev
+             JOIN subscription s ON s.id = ev.subscription_id AND s.tenant_id = $1
+             LEFT JOIN subscription_change c
+               ON c.subscription_id = ev.subscription_id AND c.id::text = ev.details ->> 'event'
+             WHERE ev.subscription_id = $2 AND ev.event_type = 'SWITCH' AND ev.applies_to = $3
+               AND ev.details ->> 'outgoing' = 'settled'",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id)
+        .bind::<diesel::sql_types::Uuid, _>(subscription_uid)
+        .bind::<diesel::sql_types::Date, _>(at)
+        .get_result::<Requested>(conn)
+        .await
+        .map(|row| row.requested_at)
+        .attach("Error while reading when the plan switches of a day were requested")
+        .into_db_result()
+    }
+
     /// The settling plan switches of the subscription at `at`, oldest first: when each ran and
     /// the seats it read (`details -> 'seats'`, absent on switches of earlier releases).
     pub async fn list_settling_switch_records(

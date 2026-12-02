@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use crate::presets::scenarios::common::{add_on, customer, metric, org};
 use crate::presets::scenarios::domain::{
-    AcquisitionSpec, AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, Collection,
+    AcquisitionSpec, AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, ChangeTo, Collection,
     CouponSpec, CreditUnitSpec, Customer, CustomerPropertySpec, EventProperty, FeatureKind,
     FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhaseSpec, Plan, PriceComponent, PromoCodeSpec,
     QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec, Scenario,
@@ -52,9 +52,9 @@ use HighlightSpec::{Feature, Text};
 /// The template's code, as the tenant API names it.
 pub const HYBRID_SAAS: &str = "hybrid_saas";
 /// Bump the version when the seed changes enough to offer existing sandboxes a fresh one.
-pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 2);
+pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 3);
 /// Beacon without what Enterprise gates: core's default sandbox.
-pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 2);
+pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 3);
 const USD: &str = "USD";
 
 pub const STARTER: &str = "Starter";
@@ -62,11 +62,11 @@ pub const GROWTH: &str = "Growth";
 pub const ENTERPRISE: &str = "Enterprise";
 pub const STARTUP_PROGRAM: &str = "Startup Program";
 
-const PLATFORM_FEE: &str = "Platform fee";
-const SEATS: &str = "Seats";
+pub const PLATFORM_FEE: &str = "Platform fee";
+pub const SEATS: &str = "Seats";
 const INCLUDED_CREDITS: &str = "Included AI credits";
 const RESOLUTIONS: &str = "AI resolutions";
-const API_TOKENS: &str = "API tokens";
+pub const API_TOKENS: &str = "API tokens";
 const ONBOARDING: &str = "Onboarding";
 
 const VOICE: &str = "Voice & phone channel";
@@ -99,6 +99,8 @@ const SWITCH_CODE: &str = "SWITCH25";
 const WELCOME_CODE: &str = "WELCOME100";
 /// What the cancel flow offers a customer leaving over price.
 pub const STAY_CODE: &str = "STAY25";
+/// A catalog offer of credit, which the cancel flow also offers a customer switching away.
+pub const WEBINAR_CREDIT: &str = "Webinar attendee credit";
 
 pub const ENTERPRISE_AGREEMENT: &str = "Enterprise annual agreement";
 pub const GROWTH_ROLLOUT: &str = "Growth team rollout";
@@ -500,7 +502,7 @@ fn offers() -> Vec<OfferSpec> {
             credit: None,
         },
         OfferSpec {
-            name: "Webinar attendee credit",
+            name: WEBINAR_CREDIT,
             description: "$150 of credit for teams who joined an AI support webinar.",
             trial_days: None,
             percent_off: None,
@@ -693,7 +695,7 @@ fn startup(name: &str, country: &str, city: &str, subscriptions: Vec<Subscriptio
 }
 
 /// A card on the test gateway, saved when the customer signed up; a declining one fails every
-/// charge, which Enterprise's payment recovery stages.
+/// charge, which Enterprise's payment recovery stages. An expired one expired two months ago.
 fn card(
     handle: &'static str,
     saved_days_ago: i64,
@@ -710,7 +712,11 @@ fn card(
                 brand,
                 last4,
                 behavior,
-                expires_in_months: 26,
+                expires_in_months: if behavior == CardBehavior::Expired {
+                    -2
+                } else {
+                    26
+                },
             },
             make_default,
         },
@@ -718,14 +724,18 @@ fn card(
 }
 
 /// A card that declines, and the one the customer replaced it with once a charge failed.
-fn declining_then_replaced(saved_days_ago: i64, declining: &'static str) -> Vec<Event> {
+fn declining_then_replaced(
+    saved_days_ago: i64,
+    declining: &'static str,
+    decline: CardBehavior,
+) -> Vec<Event> {
     vec![
         card(
             "declining",
             saved_days_ago,
             "visa",
             declining,
-            CardBehavior::Declined,
+            decline,
             true,
         ),
         card(
@@ -820,7 +830,6 @@ fn from_partner(days_before: u32) -> AcquisitionSpec {
 
 fn customers(now: NaiveDate) -> Vec<Customer> {
     let ago = |days: u64| now.checked_sub_days(Days::new(days)).unwrap_or(now);
-    let next_day = |date: NaiveDate| date.checked_add_days(Days::new(1)).unwrap_or(date);
     let in_days = |days: u64| now.checked_add_days(Days::new(days)).unwrap_or(now);
     // Kept inside this month while it has days left, so the month's close has changes to show;
     // on its last day, in the next.
@@ -837,6 +846,14 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             day
         }
     };
+
+    let months_after =
+        |day: NaiveDate, months: u32| day.checked_add_months(Months::new(months)).unwrap_or(day);
+    // Each change removing something waits for a renewal: it falls on one.
+    let lumio_start = ago(236);
+    let lumio_downgrade = months_after(lumio_start, 4); // ~4 months ago
+    let quayside_start = ago(142);
+    let quayside_cut = months_after(quayside_start, 4); // ~3 weeks ago
 
     vec![
         // The anchor: a hospital network on Enterprise for eleven months, with HIPAA, which
@@ -858,24 +875,21 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
         // Won through the Enterprise agreement quote: its subscription comes from the quote.
         customer("Copperleaf Insurance", USD, "US", "Hartford", vec![])
             .with_acquisition(from_organic("/enterprise", 25)),
-        // Added eight agents a few weeks ago, a live expansion. Its card declined that invoice and
-        // was replaced; the retry paid it.
+        // Added eight agents a few weeks ago, a live expansion. Its card had expired by that
+        // invoice and was replaced; the retry paid it.
         customer(
             "Northpeak Outdoor",
             USD,
             "US",
             "Denver",
             vec![
-                Subscription::churned(GROWTH, ago(321), ago(18))
+                Subscription::active(GROWTH, ago(321))
                     .with_seats(18)
                     .with_add_on(VOICE, 1)
-                    .with_end_reason("Added eight agents"),
-                Subscription::active(GROWTH, next_day(ago(18)))
-                    .with_seats(26)
-                    .with_add_on(VOICE, 1),
+                    .seats_from(ago(24), 26),
             ],
         )
-        .with_credit(declining_then_replaced(321, "0341"))
+        .with_credit(declining_then_replaced(321, "0341", CardBehavior::Expired))
         .with_acquisition(from_search(
             Via::Checkout,
             "ai customer support software",
@@ -889,12 +903,10 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "US",
             "Portland",
             vec![
-                Subscription::churned(STARTER, ago(287), ago(141))
+                Subscription::active(STARTER, ago(287))
                     .with_seats(6)
-                    .with_end_reason("Upgraded to Growth"),
-                Subscription::active(GROWTH, next_day(ago(141)))
-                    .with_seats(14)
-                    .with_term(commitment(6, 30, None)),
+                    .upgraded(ago(141), GROWTH, 14)
+                    .signed_with_change(commitment(6, 30, None)),
             ],
         )
         .with_cycle_usage(RESOLUTIONS_METRIC, 92)
@@ -919,15 +931,15 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "US",
             "Chicago",
             vec![
-                Subscription::churned(GROWTH, ago(236), ago(112))
+                Subscription::active(GROWTH, lumio_start)
                     .with_seats(9)
-                    .with_end_reason("Downgraded to Starter"),
-                Subscription::active(STARTER, next_day(ago(112))).with_seats(5),
+                    .downgraded(lumio_downgrade, STARTER, 5),
             ],
         )
         .with_acquisition(from_launch(4)),
         // Already past its Growth AI limit this month, against a spend limit on its overage; an
-        // Enterprise quote is out. A card declined twice a couple of months ago, then was replaced.
+        // Enterprise quote is out. A card short of funds declined twice a couple of months ago, then
+        // was replaced.
         customer(
             "Parcelpoint Logistics",
             USD,
@@ -937,7 +949,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
         )
         .with_cycle_usage(RESOLUTIONS_METRIC, 118)
         .with_credit(
-            declining_then_replaced(204, "1881")
+            declining_then_replaced(204, "1881", CardBehavior::InsufficientFunds)
                 .into_iter()
                 .chain([Event::new(
                     days_ago(30),
@@ -957,7 +969,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             vec![Subscription::active(STARTUP_PROGRAM, ago(231)).with_seats(7)],
         )
         .with_acquisition(from_partner(14)),
-        // Its AI agent now closes a fifth of what it did, and its card declines.
+        // Its AI agent now closes a fifth of what it did, and its card declines for lack of funds.
         customer(
             "Orbital Bikes",
             USD,
@@ -975,7 +987,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             176,
             "visa",
             "0119",
-            CardBehavior::Declined,
+            CardBehavior::InsufficientFunds,
             true,
         )])
         .with_acquisition(AcquisitionSpec {
@@ -989,11 +1001,10 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "GB",
             "Bristol",
             vec![
-                Subscription::churned(GROWTH, ago(149), ago(20))
+                Subscription::active(GROWTH, quayside_start)
                     .with_seats(16)
                     .with_coupon(SWITCH_CODE)
-                    .with_end_reason("Removed six agents"),
-                Subscription::active(GROWTH, next_day(ago(20))).with_seats(10),
+                    .seats_from(quayside_cut, 10),
             ],
         )
         .with_acquisition(AcquisitionSpec {
@@ -1016,7 +1027,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
         .with_credit(credit_pack(70))
         .with_acquisition(from_webinar(Via::Checkout, 7)),
         // Paying Growth for 42 agents on a four-month pilot it is not renewing, but its AI agent
-        // has gone quiet and its card declines.
+        // has gone quiet and its bank now declines renewals that are not authenticated.
         customer(
             "Harborview Hotels",
             USD,
@@ -1040,7 +1051,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             83,
             "amex",
             "1005",
-            CardBehavior::Declined,
+            CardBehavior::AuthenticationRequired,
             true,
         )])
         .with_acquisition(from_search(Via::App, "ai agent for hotels", 20)),
@@ -1067,8 +1078,8 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             touched_days_before: 5,
             ..AcquisitionSpec::via(Via::Checkout)
         }),
-        // Gave notice: it leaves before the month closes. An invoice its lost card never paid was
-        // written off. Created through the API by a reseller's integration.
+        // Gave notice: it leaves before the month closes. An invoice its bank declined at every
+        // retry was written off. Created through the API by a reseller's integration.
         customer(
             "Kitebird Studio",
             USD,
@@ -1085,7 +1096,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             190,
             "mastercard",
             "0068",
-            CardBehavior::Declined,
+            CardBehavior::DoNotHonor,
             true,
         )])
         .with_acquisition(AcquisitionSpec::via(Via::Api)),
@@ -1244,6 +1255,15 @@ pub fn core_scenario(now: NaiveDate) -> Scenario {
             subscription.minimum = None;
             subscription.term = None;
             subscription.overrides = without_credit(std::mem::take(&mut subscription.overrides));
+            for change in &mut subscription.changes {
+                match &mut change.to {
+                    ChangeTo::Plan { term, .. } => *term = None,
+                    ChangeTo::Prices(components) => {
+                        *components = without_credit(std::mem::take(components));
+                    }
+                    ChangeTo::Seats(_) => {}
+                }
+            }
         }
     }
     scenario
@@ -1351,7 +1371,7 @@ mod tests {
             core.customers
                 .iter()
                 .flat_map(|c| &c.subscriptions)
-                .all(|s| s.term.is_none()),
+                .all(|s| s.terms().next().is_none()),
             "contract terms are Enterprise's"
         );
 
@@ -1397,6 +1417,34 @@ mod tests {
             .and_hms_opt(12, 0, 0)
             .unwrap();
         check_scenario(&scenario(), now).unwrap();
+    }
+
+    /// A switch changes the one subscription it is made on, never cancelling it for another,
+    /// each change falling where it applies whatever the day the sandbox is created: an upgrade
+    /// or seats added between renewals, a downgrade or seats removed on one.
+    #[test]
+    fn a_switch_changes_its_one_subscription_whatever_the_day() {
+        let mut day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        for _ in 0..400 {
+            let at = day.and_hms_opt(12, 0, 0).unwrap();
+            check_scenario(&hybrid_saas_scenario(day, None), at)
+                .unwrap_or_else(|e| panic!("{day}: {e:?}"));
+            day += Duration::days(1);
+        }
+        let scenario = scenario();
+        for name in [
+            "Northpeak Outdoor",
+            "Fable & Finch",
+            "Lumio Home",
+            "Quayside Travel",
+        ] {
+            let customer = scenario.customers.iter().find(|c| c.name == name).unwrap();
+            let [subscription] = &customer.subscriptions[..] else {
+                panic!("{name} keeps one subscription");
+            };
+            assert!(subscription.end_date.is_none(), "{name} is not cancelled");
+            assert_eq!(subscription.changes.len(), 1, "{name}");
+        }
     }
 
     #[test]
@@ -1507,27 +1555,32 @@ mod tests {
         }
     }
 
-    /// Each term's next end, rolled on its renewals past today as creation rolls it.
+    /// Each term's next end, rolled on its renewals past today as the seed sets it: one signed at
+    /// creation from the billing start, one signed with a plan change from its day, both on the
+    /// billing grid.
     fn term_ends(now: NaiveDate) -> Vec<(String, i64, bool)> {
-        customers(now)
-            .into_iter()
-            .flat_map(|customer| {
-                customer.subscriptions.into_iter().filter_map(move |sub| {
-                    let term = sub.term.clone()?;
-                    let billing_start =
-                        sub.start_date + Days::new(sub.trial_days.unwrap_or(0).into());
-                    let mut end = billing_start.checked_add_months(Months::new(term.months))?;
-                    while term.auto_renew && end <= now {
-                        end = end.checked_add_months(Months::new(term.renewal_months))?;
-                    }
-                    Some((
+        let mut ends = Vec::new();
+        for customer in customers(now) {
+            for sub in &customer.subscriptions {
+                let anchor = sub.billing_start().day();
+                let at_creation = sub.term.iter().map(|term| (sub.billing_start(), term));
+                let with_changes = sub.changes.iter().filter_map(|change| match &change.to {
+                    ChangeTo::Plan {
+                        term: Some(term), ..
+                    } => Some((change.on, term)),
+                    _ => None,
+                });
+                for (from, term) in at_creation.chain(with_changes) {
+                    let end = term.end_after(from, anchor, now).expect("a term's end");
+                    ends.push((
                         customer.name.clone(),
                         (end - now).num_days(),
                         term.auto_renew,
-                    ))
-                })
-            })
-            .collect()
+                    ));
+                }
+            }
+        }
+        ends
     }
 
     /// The retention overview reads 90 days ahead: every term renews or ends in it, whatever
@@ -1548,7 +1601,8 @@ mod tests {
             .customers
             .iter()
             .flat_map(|c| &c.subscriptions)
-            .filter(|s| s.term.as_ref().is_some_and(|t| t.uplift_percent.is_some()))
+            .flat_map(|s| s.terms())
+            .filter(|t| t.uplift_percent.is_some())
             .count();
         assert_eq!(uplifted, 2);
     }

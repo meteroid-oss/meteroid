@@ -121,6 +121,7 @@ fn proration_lines_to_invoice_lines(
                     .unwrap_or_default(),
                 promotional_credit: None,
                 subscription_id: None,
+                credited_period: None,
                 usage_ends_at: None,
                 usage_breakdown: None,
             }
@@ -174,6 +175,7 @@ impl Services {
         let (backdated, ending_day_invoiced) = if period_billing == PeriodBilling::Final {
             let endings = diesel_models::subscription_facts::SubscriptionEndingRow::list_of(
                 conn,
+                subscription.tenant_id,
                 subscription.id,
             )
             .await?;

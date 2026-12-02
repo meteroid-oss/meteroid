@@ -113,6 +113,16 @@ impl FeatureGate {
         }
     }
 
+    /// Open unless the plan or license lists it closed, and open on outage: a free feature
+    /// that stays revocable.
+    pub const fn open_by_default(code: FeatureCode) -> Self {
+        Self {
+            outage: GateValue::On,
+            default: GateValue::On,
+            ..Self::new(code)
+        }
+    }
+
     pub const fn per_tenant(self) -> Self {
         Self {
             level: GateLevel::Tenant,
@@ -180,12 +190,20 @@ pub mod gates {
     pub const CONTRACT_TERMS: FeatureCode = FeatureCode::new("contract_terms");
     /// What a term enforces past its dates: a lock-in, an early-termination fee, milestones.
     pub const CONTRACT_TERMS_FULL: FeatureCode = FeatureCode::new("contract_terms_full");
+    /// Finance › Exports and the billing exports (invoices and credit notes, AR aging, payments).
+    pub const FINANCE_EXPORTS: FeatureCode = FeatureCode::new("finance_exports");
 }
 
+/// Granted to everyone unless a plan or license turns it off. Read with `enabled(&gate)`, never
+/// `is_enabled`, which reads a code upstream doesn't list as closed.
+pub const FINANCE_EXPORTS_GATE: FeatureGate =
+    FeatureGate::open_by_default(gates::FINANCE_EXPORTS).per_tenant();
+
 /// The gates core declares itself: those no module owns.
-pub static CORE_GATES: [FeatureGate; 2] = [
+pub static CORE_GATES: [FeatureGate; 3] = [
     FeatureGate::new(gates::OFFERS).per_tenant(),
     FeatureGate::new(gates::STAGING_ENVIRONMENTS),
+    FINANCE_EXPORTS_GATE,
 ];
 
 pub const ALERT_DEFINITIONS_CODE: &str = "alert_definitions";
@@ -654,6 +672,24 @@ pub async fn tenant_gate_open(
         .is_enabled(code)
 }
 
+/// Refuses a finance export unless the tenant holds `finance_exports`.
+pub async fn ensure_finance_exports(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+    tenant_id: TenantId,
+) -> Result<(), tonic::Status> {
+    if resolver
+        .resolve_tenant(org_id, tenant_id)
+        .await
+        .enabled(&FINANCE_EXPORTS_GATE)
+    {
+        return Ok(());
+    }
+    Err(tonic::Status::permission_denied(
+        "Exports are not included in your plan",
+    ))
+}
+
 /// `tenant_gate_open` when only the tenant is known: its organization is looked up, and a failed
 /// lookup is an error, never an open gate.
 pub async fn gate_open_for_tenant(
@@ -1112,6 +1148,19 @@ mod tests {
     }
 
     #[test]
+    fn finance_exports_are_open_unless_listed_closed() {
+        assert!(resolved(vec![]).enabled(&FINANCE_EXPORTS_GATE));
+        assert!(ResolvedEntitlements::outage().enabled(&FINANCE_EXPORTS_GATE));
+        assert!(ResolvedEntitlements::open().enabled(&FINANCE_EXPORTS_GATE));
+        let revoked = resolved(vec![FeatureEntitlement {
+            enabled: false,
+            ..entry("finance_exports")
+        }]);
+        assert!(!revoked.enabled(&FINANCE_EXPORTS_GATE));
+        assert!(CORE_GATES.contains(&FINANCE_EXPORTS_GATE));
+    }
+
+    #[test]
     fn a_gate_unknown_upstream_reads_its_default() {
         let empty = resolved(vec![]);
         assert!(!empty.enabled(&ANALYTICS));
@@ -1347,6 +1396,7 @@ mod tests {
                 "{code:?}"
             );
         }
+        assert!(r.enabled(&FINANCE_EXPORTS_GATE));
         assert!(!r.is_outage());
         assert_eq!(
             OssEntitlements

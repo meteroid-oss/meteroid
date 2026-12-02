@@ -200,7 +200,6 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
     // upward toward today instead of tracing a straight line. Churn and the
     // downgrade sit mid-window so the most recent movements read as growth.
     let ago = |days: u64| now.checked_sub_days(Days::new(days)).unwrap_or(now);
-    let next_day = |date: NaiveDate| date.checked_add_days(Days::new(1)).unwrap_or(date);
     let in_days = |days: u64| now.checked_add_days(Days::new(days)).unwrap_or(now);
     // A few days ahead, kept inside this month while it has days left: the month's targets then
     // have changes on the calendar to read.
@@ -218,8 +217,14 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
         }
     };
 
-    let meadowlark_churn = ago(212); // ~7 months
-    let fjord_churn = ago(120); // ~4 months
+    let months_after =
+        |day: NaiveDate, months: u32| day.checked_add_months(Months::new(months)).unwrap_or(day);
+    // Each change removing something waits for a renewal: it falls on one.
+    let meadowlark_start = ago(310);
+    let meadowlark_downgrade = months_after(meadowlark_start, 3); // ~7 months ago
+    let fjord_upgrade = ago(120); // ~4 months
+    let larkfield_start = ago(81);
+    let larkfield_cut = months_after(larkfield_start, 2); // ~3 weeks ago
 
     vec![
         // Long-lived enterprise anchor near the start of the 12-month window — but it
@@ -267,22 +272,23 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "DE",
             "Munich",
             vec![
-                Subscription::churned(SCALE, ago(340), ago(18)).with_seats(45),
-                Subscription::active(SCALE, next_day(ago(18))).with_seats(70),
+                Subscription::active(SCALE, ago(340))
+                    .with_seats(45)
+                    .seats_from(ago(18), 70),
             ],
         )
         .with_cycle_usage(AI_ACTIONS, 118),
         // Downgrade mid-window (Scale -> Starter), so it isn't a recent move; the
-        // Starter subscription is now cancelled effective in 20 days.
+        // subscription is now cancelled effective in 20 days.
         customer(
             "Meadowlark Labs",
             CURRENCY,
             "FR",
             "Lyon",
             vec![
-                Subscription::churned(SCALE, ago(310), meadowlark_churn).with_seats(30),
-                Subscription::ending(STARTER, next_day(meadowlark_churn), in_days(20))
-                    .with_seats(12),
+                Subscription::ending(SCALE, meadowlark_start, in_days(20))
+                    .with_seats(30)
+                    .downgraded(meadowlark_downgrade, STARTER, 12),
             ],
         ),
         // Churn in the middle of the window.
@@ -297,21 +303,25 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
                     .with_add_on(SUPPORT, 1),
             ],
         ),
-        // Upgrade mid-window: outgrew Starter and moved to Scale with more seats.
+        // Upgrade mid-window: outgrew Starter and moved to Scale with more seats. Moving, it
+        // bought an AI credit pack its AI usage draws from the next day; a card tops it up
+        // automatically.
         customer(
             "Fjord Studio",
             CURRENCY,
             "FR",
             "Paris",
             vec![
-                Subscription::churned(STARTER, ago(250), fjord_churn).with_seats(15),
-                Subscription::active(SCALE, next_day(fjord_churn))
-                    .with_seats(40)
-                    .with_override(ai_usage_in_credits()),
+                Subscription::active(STARTER, ago(250))
+                    .with_seats(15)
+                    .upgraded(fjord_upgrade, SCALE, 40)
+                    .repriced(
+                        fjord_upgrade.succ_opt().unwrap_or(fjord_upgrade),
+                        vec![ai_usage_in_credits()],
+                    ),
             ],
         )
-        // Moving to Scale, it bought an AI credit pack; a card tops it up automatically.
-        .with_credit(fjord_ai_credits(119)),
+        .with_credit(fjord_ai_credits(120)),
         // --- Recent, accelerating run of new logos (last ~6 months) ---
         // Heavy AI user early in its cycle: already past its 80 % warning.
         customer(
@@ -366,7 +376,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
                     .with_add_on(SUPPORT, 1),
             ],
         ),
-        // Account that contracted recently (24 → 14 seats ~20 days ago) after two
+        // Account that contracted recently (24 → 14 seats ~3 weeks ago) after two
         // months on Scale — a live in-window MRR decline so Momentum has a "Slipping".
         customer(
             "Larkfield Media",
@@ -374,8 +384,9 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "IE",
             "Dublin",
             vec![
-                Subscription::churned(SCALE, ago(63), ago(20)).with_seats(24),
-                Subscription::active(SCALE, next_day(ago(20))).with_seats(14),
+                Subscription::active(SCALE, larkfield_start)
+                    .with_seats(24)
+                    .seats_from(larkfield_cut, 14),
             ],
         ),
         // After a full first cycle, its AI usage pace dropped to a fifth.
@@ -482,7 +493,10 @@ fn fjord_ai_credits(switched_days_ago: i64) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presets::scenarios::domain::{MinimumSpec, PlanEntitlementSpec, UsageProfile};
+    use crate::presets::scenarios::domain::{
+        ChangeTiming, ChangeTo, MinimumSpec, PlanEntitlementSpec, UsageProfile,
+    };
+    use crate::presets::scenarios::timeline::Clock;
 
     #[test]
     fn pulse_scenario_stages_every_builtin_detector() {
@@ -545,7 +559,7 @@ mod tests {
         let meadowlark = customer("Meadowlark Labs")
             .current_subscription(now)
             .unwrap();
-        assert_eq!(meadowlark.plan_name, STARTER);
+        assert_eq!(meadowlark.plan_on(now), STARTER);
         assert_eq!(meadowlark.end_date, NaiveDate::from_ymd_opt(2026, 10, 13));
 
         let mut staged: Vec<&str> = scenario
@@ -583,7 +597,8 @@ mod tests {
 
     #[test]
     fn pulse_scenario_gives_four_accounts_credit() {
-        let scenario = pulse_scenario(NaiveDate::from_ymd_opt(2026, 9, 23).unwrap());
+        let now = NaiveDate::from_ymd_opt(2026, 9, 23).unwrap();
+        let scenario = pulse_scenario(now);
         let with_credit: Vec<&str> = scenario
             .customers
             .iter()
@@ -604,17 +619,84 @@ mod tests {
             .iter()
             .find(|c| c.name == "Fjord Studio")
             .unwrap();
-        let scale = &fjord.subscriptions[1];
-        assert_eq!(scale.plan_name, SCALE);
+        let [subscription] = &fjord.subscriptions[..] else {
+            panic!("Fjord Studio upgraded its one subscription");
+        };
+        let [upgrade, repriced] = &subscription.changes[..] else {
+            panic!("an upgrade, then its AI usage priced in credits");
+        };
+        assert_eq!(subscription.plan_on(upgrade.on), SCALE);
+        // The pack is bought on the day of the upgrade, its usage drawing it from the next.
+        let clock = Clock::new(now.and_hms_opt(12, 0, 0).unwrap(), 0);
+        let bought = fjord
+            .credit
+            .iter()
+            .find(|e| matches!(e.action, Action::Purchase { .. }))
+            .map(|e| clock.resolve(e.at).date());
+        assert_eq!(bought, Some(upgrade.on));
+        assert_eq!(repriced.on, upgrade.on.succ_opt().unwrap());
         assert!(matches!(
-            &scale.overrides[..],
-            [PriceComponent {
-                fee: FeeType::Usage {
-                    credit_unit: Some(UnitPricing { credit_unit, .. }),
+            &repriced.to,
+            ChangeTo::Prices(components) if matches!(
+                &components[..],
+                [PriceComponent {
+                    fee: FeeType::Usage {
+                        credit_unit: Some(UnitPricing { credit_unit, .. }),
+                        ..
+                    },
                     ..
-                },
-                ..
-            }] if credit_unit == AI_CREDITS
+                }] if credit_unit == AI_CREDITS
+            )
         ));
+    }
+
+    /// A customer moving to another plan or seat count changes its one subscription, never
+    /// cancelling it for another: a churn is a churn only.
+    #[test]
+    fn a_switch_is_a_change_of_the_one_subscription() {
+        // Each change falls where it applies whatever the day the sandbox is created.
+        let mut day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        for _ in 0..400 {
+            let at = day.and_hms_opt(12, 0, 0).unwrap();
+            crate::presets::check_scenario(&pulse_scenario(day), at)
+                .unwrap_or_else(|e| panic!("{day}: {e:?}"));
+            day += Duration::days(1);
+        }
+        let now = NaiveDate::from_ymd_opt(2026, 9, 23).unwrap();
+        let scenario = pulse_scenario(now);
+        let customer = |name: &str| scenario.customers.iter().find(|c| c.name == name).unwrap();
+        for (name, timing, plan, seats) in [
+            ("Batchline GmbH", ChangeTiming::Immediate, SCALE, 70),
+            ("Meadowlark Labs", ChangeTiming::AtRenewal, STARTER, 12),
+            ("Fjord Studio", ChangeTiming::Immediate, SCALE, 40),
+            ("Larkfield Media", ChangeTiming::AtRenewal, SCALE, 14),
+        ] {
+            let [subscription] = &customer(name).subscriptions[..] else {
+                panic!("{name} keeps one subscription");
+            };
+            assert!(
+                subscription.end_date.is_none_or(|end| end > now),
+                "{name} is not cancelled to switch"
+            );
+            let (change, applies) = subscription.timed_changes()[0];
+            assert_eq!(applies, timing, "{name}");
+            assert!(change.on < now, "{name}");
+            assert_eq!(subscription.plan_on(change.on), plan, "{name}");
+            assert_eq!(subscription.seats_on(change.on), Some(seats), "{name}");
+            assert_ne!(
+                subscription.seats_on(change.on.pred_opt().unwrap()),
+                Some(seats),
+                "{name}"
+            );
+        }
+        for name in ["Tin Roof Software", "Orla Studio"] {
+            let [churned] = &customer(name).subscriptions[..] else {
+                panic!("{name} churned its one subscription");
+            };
+            assert!(
+                churned.changes.is_empty() && churned.end_date.is_some(),
+                "{name}"
+            );
+        }
     }
 }

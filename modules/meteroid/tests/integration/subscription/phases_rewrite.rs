@@ -2,12 +2,13 @@
 //! Starter is 29.00 + Seats 10.00 a month in advance, renewing on the 1st.
 
 use common_domain::actor::Actor;
-use common_domain::ids::SubscriptionId;
+use common_domain::ids::{CreditNoteId, SubscriptionId};
 use meteroid_domain::scheduled_events::PhaseSeats;
 use meteroid_domain::subscription_changes::{PlanChangeMode, PlanTarget, TargetPrice};
 use meteroid_domain::subscription_phases::{
     PhaseMinimum, PhaseTerms, RewriteEffect, SubscriptionPhaseInput,
 };
+use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;
 use rust_decimal_macros::dec;
@@ -678,4 +679,192 @@ async fn a_plan_change_prices_the_charges_it_moves_to(#[future] test_env: TestEn
         .find(|row| row.name == "Platform Fee" && row.effective_from == day(2, 1))
         .expect("Pro's platform row");
     assert_eq!(platform.price_id, None);
+}
+
+/// What the notes `ids` give back, line by line, in all.
+async fn noted(env: &TestEnv, sub_id: SubscriptionId, ids: &[CreditNoteId]) -> i64 {
+    let mut credited = 0;
+    for invoice in env.get_invoices(sub_id).await {
+        for note in env
+            .store()
+            .list_credit_notes_by_invoice_id(TENANT_ID, invoice.id)
+            .await
+            .expect("credit notes")
+            .into_iter()
+            .filter(|note| ids.contains(&note.id))
+        {
+            credited += note
+                .line_items
+                .iter()
+                .map(|line| line.amount_subtotal)
+                .sum::<i64>();
+        }
+    }
+    credited
+}
+
+/// Immediate on Jan 16, Starter to Pro: the preview's charges and credits against what applying
+/// the change on that day issues, its adjustment's lines and its notes'.
+async fn previewed_then_applied(env: &TestEnv, sub_id: SubscriptionId) -> ((i64, i64), (i64, i64)) {
+    let summary = env
+        .services()
+        .preview_plan_change(
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            Some(PlanChangeMode::Immediate),
+        )
+        .await
+        .expect("an immediate plan change previewed")
+        .proration
+        .expect("an immediate change's summary");
+    let applied = env
+        .services()
+        .apply_plan_change_immediate_at(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            day(1, 16),
+        )
+        .await
+        .expect("an immediate plan change");
+    let charged = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| Some(invoice.id) == applied.adjustment_invoice_id)
+        .expect("the adjustment")
+        .line_items
+        .iter()
+        .map(|line| line.amount_subtotal)
+        .sum();
+    let credited = noted(env, sub_id, &applied.credit_note_ids).await;
+    (
+        (summary.charges_total_cents, summary.credits_total_cents),
+        (charged, credited),
+    )
+}
+
+/// Previewed at once on Jan 16 over the ramp, whose rows end on Mar 1, the change is resolved over
+/// the ramp lifted, as applying it is: it charges Pro's 16 days (5110 + 1290 = 6400) and gives back
+/// Starter's (1497 + 516 = 2013), as applied. The preview writes nothing: the ramp bills as before.
+/// Rules: R-162, R-077
+#[rstest]
+#[tokio::test]
+async fn an_immediate_plan_change_over_the_ramp_previews_what_it_issues(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter(&env).await;
+    set_phases(&env, starter.sub_id, ramp(&starter))
+        .await
+        .expect("phases set");
+    env.set_now(at(1, 16, 12));
+
+    env.services()
+        .preview_plan_change(
+            starter.sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            Some(PlanChangeMode::Immediate),
+        )
+        .await
+        .expect("previewed over the ramp");
+    assert_eq!(
+        totals(&env, starter.sub_id, 6).await,
+        (ramp_ahead(), 31807),
+        "a preview writes nothing"
+    );
+    assert_timeline_replays(&env, starter.sub_id).await;
+
+    let (previewed, applied) = previewed_then_applied(&env, starter.sub_id).await;
+    assert_eq!(previewed, applied);
+    assert_eq!(applied, (6400, -2013));
+    assert_timeline_replays(&env, starter.sub_id).await;
+}
+
+/// A plan change scheduled for Feb 1 closes Starter's rows on that day; an immediate one on Jan 16
+/// replaces it, and is previewed with it withdrawn, as applying it withdraws it: 6400 charged, 2013
+/// given back, as applied.
+/// Rules: R-162, R-077
+#[rstest]
+#[tokio::test]
+async fn an_immediate_plan_change_previews_over_the_change_it_replaces(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let sub_id = starter(&env).await.sub_id;
+    env.services()
+        .schedule_plan_change(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+        )
+        .await
+        .expect("a plan change for Feb 1");
+    env.set_now(at(1, 16, 12));
+
+    let (previewed, applied) = previewed_then_applied(&env, sub_id).await;
+    assert_eq!(previewed, applied);
+    assert_eq!(applied, (6400, -2013));
+}
+
+/// An amendment repricing the platform at 25.00 from Feb 1 stands when another reprices it at 35.00
+/// at once on Jan 16 (R-106): the immediate one is previewed as applied, its adjustment's figures
+/// those it issues, and the renewal, which the scheduled one still prices, left out.
+/// Rules: R-106, R-162
+#[rstest]
+#[tokio::test]
+async fn an_immediate_amendment_under_a_scheduled_one_previews_what_it_issues(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_domain::subscription_changes::PreviewPart;
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter(&env).await;
+    let mut scheduled = crate::helpers::phases::edit_price(starter.platform, 2500, false);
+    scheduled.apply_mode = PlanChangeMode::EndOfPeriod;
+    env.services()
+        .schedule_amendment(Actor::System, starter.sub_id, TENANT_ID, scheduled)
+        .await
+        .expect("an amendment for Feb 1");
+    env.set_now(at(1, 16, 12));
+
+    let now = crate::helpers::phases::edit_price(starter.platform, 3500, false);
+    let preview = env
+        .services()
+        .preview_amendment(starter.sub_id, TENANT_ID, now.clone())
+        .await
+        .expect("an immediate amendment previewed under the scheduled one");
+    assert!(preview.missing.contains(&PreviewPart::NextInvoice));
+    let previewed = preview
+        .adjustment_invoice
+        .as_ref()
+        .map(|invoice| (invoice.subtotal, invoice.total))
+        .expect("the adjustment previewed");
+
+    let applied = env
+        .services()
+        .apply_amendment_immediate_at(Actor::System, starter.sub_id, TENANT_ID, now, day(1, 16))
+        .await
+        .expect("the amendment");
+    let adjustment = env
+        .get_invoices(starter.sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| Some(invoice.id) == applied.adjustment_invoice_id)
+        .expect("the adjustment");
+    assert_eq!(previewed, (adjustment.subtotal, adjustment.total));
+    assert_eq!(
+        preview.proration.map(|summary| summary.credits_total_cents),
+        Some(noted(&env, starter.sub_id, &applied.credit_note_ids).await)
+    );
 }

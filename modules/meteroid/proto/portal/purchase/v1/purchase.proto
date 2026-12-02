@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package meteroid.portal.purchase.v1;
 
+import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 
 // Anonymous: anyone holding a purchase link's token can call this service.
@@ -27,6 +28,14 @@ message PurchaseLevel {
   // OfferComponent.product_id; unset: the plan's only usage-levels charge.
   optional string product_id = 1;
   uint64 included = 2;
+}
+
+// The catalog offer a link gives every purchase, in place of the plan's start offer.
+message LinkOffer {
+  string name = 1;
+  repeated meteroid.api.offers.v1.Grant grants = 2;
+  // The features and add-ons its grants give, named by id.
+  map<string, string> names = 3;
 }
 
 message PurchaseOffer {
@@ -64,6 +73,8 @@ message PurchaseOffer {
   optional string option_name = 23;
   // With `trial_days`: nothing is billed until the trial ends.
   bool trial_free = 24;
+  // The catalog offer the link gives; its trial is `trial_days`. Applied with any coupon code.
+  LinkOffer link_offer = 25;
 }
 
 message GetPurchaseOfferRequest {

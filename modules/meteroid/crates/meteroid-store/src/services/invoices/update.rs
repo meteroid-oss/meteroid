@@ -385,6 +385,7 @@ impl Services {
                     promotional_credit: None,
                     // An edit never changes which subscription the line bills.
                     subscription_id: existing_line.and_then(|l| l.subscription_id),
+                    credited_period: None,
                     usage_ends_at: None,
                     usage_breakdown: existing_line.and_then(|l| l.usage_breakdown.clone()),
                 };

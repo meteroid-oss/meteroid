@@ -6,22 +6,24 @@ import { useQuery } from '@/lib/connectrpc'
 import { getTenantSeedingStatus } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
 // Services whose data grows progressively during sandbox seeding, so the
-// dashboard charts (revenue, MRR, signups…) reflect the incoming data live.
+// dashboard (figures, charts, targets, attention rows) reflects the incoming data live.
 const LIVE_SEED_SERVICES = [
   'meteroid.api.stats.v1.StatsService',
   'meteroid.api.analytics.v1.AnalyticsService',
   'meteroid.api.customers.v1.CustomersService',
   'meteroid.api.subscriptions.v1.SubscriptionsService',
   'meteroid.api.invoices.v1.InvoicesService',
+  'meteroid.api.targets.v1.TargetsService',
+  'meteroid.api.signals.v1.SignalsService',
 ]
 
 const REFRESH_INTERVAL_MS = 5000
 
 /**
  * Polls a seeded sandbox's data-generation status. While generation is in
- * progress it refetches every few seconds and periodically invalidates the
- * stats/customers/subscriptions/invoices queries so the dashboard charts
- * refresh live as data lands; when it flips to complete it invalidates all
+ * progress (Postgres data, then the analytics derived from it) it refetches
+ * every few seconds and periodically invalidates the dashboard's queries so
+ * they refresh live as data lands; when it flips to complete it invalidates all
  * queries once so everything else settles without a manual refresh.
  */
 export function useSeedingStatus(tenantId: string | undefined) {

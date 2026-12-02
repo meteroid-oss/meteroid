@@ -162,6 +162,24 @@ impl SubscriptionRow {
             .into_db_result()
     }
 
+    /// The MRR, in minor units of the currency returned beside it.
+    pub async fn get_mrr(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        subscription_id_param: SubscriptionId,
+    ) -> DbResult<(i64, String)> {
+        use crate::schema::subscription::dsl::{currency, id, mrr_cents, subscription, tenant_id};
+
+        subscription
+            .filter(id.eq(subscription_id_param))
+            .filter(tenant_id.eq(tenant_id_param))
+            .select((mrr_cents, currency))
+            .get_result(conn)
+            .await
+            .attach("Error while fetching subscription MRR")
+            .into_db_result()
+    }
+
     pub async fn get_subscription_period_by_id(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDateTime;
+use chrono::{Months, NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, CustomerId};
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_units::CreditUnitCode;
@@ -11,7 +11,9 @@ use meteroid_domain::eligibility::{CustomerFacts, check};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::rate_cards::RateCardPurpose;
 
-use crate::presets::scenarios::domain::{Customer, FeeType, HighlightSpec, Scenario, UnitPricing};
+use crate::presets::scenarios::domain::{
+    ChangeTiming, ChangeTo, Customer, FeeType, HighlightSpec, Plan, Scenario, UnitPricing,
+};
 use crate::presets::scenarios::timeline::{Action, Clock, resolve_events};
 use crate::presets::{account_credit, credit_traffic, credits};
 
@@ -192,6 +194,8 @@ pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()
 
     check_coupons(scenario, now)?;
     check_customer_properties(scenario)?;
+    check_switches(scenario)?;
+    check_changes(scenario, now)?;
 
     for customer in &scenario.customers {
         for sub in &customer.subscriptions {
@@ -338,6 +342,172 @@ pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()
     Ok(())
 }
 
+/// A switch (upgrade, downgrade, seat change) is a change of the subscription it is made on: a
+/// subscription taking over the day another of the customer's ends, or the day after, would read as
+/// a churn and new business, and is refused.
+fn check_switches(scenario: &Scenario) -> StoreResult<()> {
+    for customer in &scenario.customers {
+        for ended in &customer.subscriptions {
+            let Some(end) = ended.end_date else {
+                continue;
+            };
+            ensure(
+                customer
+                    .subscriptions
+                    .iter()
+                    .all(|next| next.start_date != end && Some(next.start_date) != end.succ_opt()),
+                || {
+                    format!(
+                        "{}'s {} subscription ending on {end} is followed by another: a switch is \
+                         a change of the subscription",
+                        customer.name, ended.plan_name
+                    )
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Each change of a subscription is made while it runs, in time order and by the seed, on what it
+/// holds then, and falls where it applies: one waiting for a renewal on a renewal, any other
+/// between two.
+fn check_changes(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
+    let units: HashSet<&str> = scenario.credit_units.iter().map(|u| u.code).collect();
+    let plan = |name: &str| scenario.plans.iter().find(|p| p.name == name);
+    for customer in &scenario.customers {
+        for sub in &customer.subscriptions {
+            let mut previous = sub.billing_start();
+            for (change, timing) in sub.timed_changes() {
+                let on = change.on;
+                let name = &customer.name;
+                ensure(
+                    on > previous && on <= now.date() && sub.end_date.is_none_or(|end| on < end),
+                    || {
+                        format!(
+                            "{name}'s change on {on} is not made after {previous} while its \
+                             subscription runs, by the seed"
+                        )
+                    },
+                )?;
+                previous = on;
+                let before = on.pred_opt().unwrap_or(on);
+                let held = plan(sub.plan_on(before)).ok_or_else(|| {
+                    StoreError::InvalidArgument(format!(
+                        "{name} is on an unknown plan {}",
+                        sub.plan_on(before)
+                    ))
+                })?;
+                match &change.to {
+                    ChangeTo::Plan {
+                        plan_name, seats, ..
+                    } => {
+                        let target = plan(plan_name.as_str()).ok_or_else(|| {
+                            StoreError::InvalidArgument(format!(
+                                "{name} moves to an unknown plan {plan_name}"
+                            ))
+                        })?;
+                        ensure(target.name != held.name, || {
+                            format!("{name} moves to {plan_name}, the plan it is on")
+                        })?;
+                        ensure(
+                            target.currency == customer.currency
+                                || target
+                                    .currency_prices
+                                    .iter()
+                                    .any(|p| p.currency == customer.currency),
+                            || {
+                                format!(
+                                    "{name} pays in {}, plan {plan_name} is not priced in it",
+                                    customer.currency
+                                )
+                            },
+                        )?;
+                        ensure(seats.is_none() || sells_seats(target), || {
+                            format!("{name} takes seats on {plan_name}, which sells none")
+                        })?;
+                    }
+                    ChangeTo::Seats(seats) => {
+                        ensure(sells_seats(held), || {
+                            format!("{name} changes seats on {}, which sells none", held.name)
+                        })?;
+                        ensure(
+                            sub.seats_on(before).is_some_and(|count| count != *seats),
+                            || format!("{name} sets {seats} seats from no other count it holds"),
+                        )?;
+                    }
+                    ChangeTo::Prices(components) => {
+                        for component in components {
+                            ensure(
+                                held.components.iter().any(|c| c.name == component.name),
+                                || {
+                                    format!(
+                                        "{name} reprices {}, not a component of plan {}",
+                                        component.name, held.name
+                                    )
+                                },
+                            )?;
+                            if let FeeType::Usage {
+                                credit_unit: Some(UnitPricing { credit_unit, .. }),
+                                ..
+                            } = &component.fee
+                            {
+                                ensure(units.contains(credit_unit.as_str()), || {
+                                    format!(
+                                        "{name} prices {} in an unknown credit unit {credit_unit}",
+                                        component.name
+                                    )
+                                })?;
+                            }
+                        }
+                    }
+                }
+                let renewal = is_renewal(sub.billing_start(), renews_every(held), on);
+                ensure(renewal == (timing == ChangeTiming::AtRenewal), || {
+                    if renewal {
+                        format!("{name}'s change on {on} applies at once: it falls on a renewal")
+                    } else {
+                        format!("{name}'s change on {on} waits for a renewal: it falls on none")
+                    }
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sells_seats(plan: &Plan) -> bool {
+    plan.components
+        .iter()
+        .any(|c| c.name.eq_ignore_ascii_case("Seats") && matches!(c.fee, FeeType::Slot { .. }))
+}
+
+/// Months between a plan's renewals: its fixed fees' cadence.
+fn renews_every(plan: &Plan) -> u32 {
+    plan.components
+        .iter()
+        .find_map(|c| match &c.fee {
+            FeeType::Rate { rates } | FeeType::Slot { rates, .. } => {
+                rates.first().map(|rate| rate.term.as_months())
+            }
+            _ => None,
+        })
+        .unwrap_or(1)
+}
+
+/// Whether `day` is a renewal of a subscription billed from `start` every `months`, on its day of
+/// the month (the month's last when shorter).
+fn is_renewal(start: NaiveDate, months: u32, day: NaiveDate) -> bool {
+    let mut periods = 1;
+    while let Some(renewal) = start.checked_add_months(Months::new(periods * months)) {
+        if renewal >= day {
+            return renewal == day;
+        }
+        periods += 1;
+    }
+    false
+}
+
 /// Each coupon is on plans of the scenario and redeemable at the seed; each one applied is
 /// on a plan in its scope, by a customer its rule lets in, within its redemption limit.
 fn check_coupons(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
@@ -457,6 +627,7 @@ fn facts_of(customer: &Customer) -> CustomerFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presets::scenarios::domain::Subscription;
     use crate::presets::scenarios::{ai_credits, currencies, pulse};
 
     #[test]
@@ -518,6 +689,51 @@ mod tests {
         scenario.customer_properties.clear();
         let refused = check_scenario(&scenario, now).unwrap_err();
         assert!(format!("{refused:?}").contains("undefined customer property student"));
+    }
+
+    #[test]
+    fn a_switch_is_never_a_new_subscription() {
+        let now = chrono::Utc::now().naive_utc();
+        let mut scenario = pulse::pulse_scenario(now.date());
+        let switched = scenario
+            .customers
+            .iter_mut()
+            .find(|c| c.name == "Batchline GmbH")
+            .unwrap();
+        let start = switched.subscriptions[0].start_date;
+        let on = switched.subscriptions[0].changes[0].on;
+        switched.subscriptions = vec![
+            Subscription::churned("Scale", start, on).with_seats(45),
+            Subscription::active("Scale", on).with_seats(70),
+        ];
+        let refused = check_scenario(&scenario, now).unwrap_err();
+        assert!(format!("{refused:?}").contains("a switch is a change of the subscription"));
+    }
+
+    #[test]
+    fn seats_removed_wait_for_a_renewal() {
+        let now = chrono::Utc::now().naive_utc();
+        let mut scenario = pulse::pulse_scenario(now.date());
+        let contracted = scenario
+            .customers
+            .iter_mut()
+            .find(|c| c.name == "Larkfield Media")
+            .unwrap();
+        let change = &mut contracted.subscriptions[0].changes[0];
+        change.on = change.on.pred_opt().unwrap();
+        let refused = check_scenario(&scenario, now).unwrap_err();
+        assert!(format!("{refused:?}").contains("waits for a renewal: it falls on none"));
+    }
+
+    #[test]
+    fn renewals_fall_on_the_start_day_or_the_months_last() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        assert!(is_renewal(day(1, 31), 1, day(2, 28)));
+        assert!(is_renewal(day(1, 31), 1, day(3, 31)));
+        assert!(!is_renewal(day(1, 31), 1, day(3, 28)));
+        assert!(is_renewal(day(1, 15), 3, day(7, 15)));
+        assert!(!is_renewal(day(1, 15), 3, day(6, 15)));
+        assert!(!is_renewal(day(1, 15), 1, day(1, 15)));
     }
 
     #[test]

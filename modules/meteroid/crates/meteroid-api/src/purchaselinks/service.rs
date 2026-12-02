@@ -1,4 +1,4 @@
-use common_domain::ids::{PlanId, PurchaseLinkId};
+use common_domain::ids::{OfferId, OrganizationId, PlanId, PurchaseLinkId, TenantId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_domain::purchase_links::{PurchaseLinkNew, PurchaseLinkUpdate};
 use meteroid_grpc::meteroid::api::purchaselinks::v1::purchase_links_service_server::PurchaseLinksService;
@@ -29,6 +29,30 @@ fn optional_url(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+/// A blank offer id means none.
+fn offer_id(value: Option<String>) -> Result<Option<OfferId>, Status> {
+    OfferId::from_proto_opt(value.filter(|v| !v.trim().is_empty()))
+}
+
+impl PurchaseLinksServiceComponents {
+    /// Giving a catalog offer is Enterprise (`offers`); a link keeping its offer stays editable.
+    async fn ensure_offer_allowed(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        offer_id: Option<OfferId>,
+        current: Option<OfferId>,
+    ) -> Result<(), Status> {
+        crate::offers::ensure_offers_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            offer_id.is_some() && offer_id != current,
+        )
+        .await
+    }
 }
 
 #[tonic::async_trait]
@@ -62,9 +86,13 @@ impl PurchaseLinksService for PurchaseLinksServiceComponents {
         request: Request<CreatePurchaseLinkRequest>,
     ) -> Result<Response<CreatePurchaseLinkResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let req = request.into_inner();
         let allowed_buyer_types = allowed_buyer_types_from_server(req.allowed_buyer_types());
         let tax_id_collection = tax_id_collection_from_server(req.tax_id_collection());
+        let offer_id = offer_id(req.offer_id)?;
+        self.ensure_offer_allowed(organization_id, tenant_id, offer_id, None)
+            .await?;
 
         let link = self
             .store
@@ -81,6 +109,7 @@ impl PurchaseLinksService for PurchaseLinksServiceComponents {
                 allowed_buyer_types,
                 option: option_alias(req.option),
                 coupon_code: req.coupon_code,
+                offer_id,
             })
             .await
             .map_err(Into::<PurchaseLinkApiError>::into)?;
@@ -96,15 +125,27 @@ impl PurchaseLinksService for PurchaseLinksServiceComponents {
         request: Request<UpdatePurchaseLinkRequest>,
     ) -> Result<Response<UpdatePurchaseLinkResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let req = request.into_inner();
         let allowed_buyer_types = allowed_buyer_types_from_server(req.allowed_buyer_types());
         let tax_id_collection = tax_id_collection_from_server(req.tax_id_collection());
+        let id = PurchaseLinkId::from_proto(req.id)?;
+        let offer_id = offer_id(req.offer_id)?;
+        if offer_id.is_some() {
+            let current = self
+                .store
+                .get_purchase_link(tenant_id, id)
+                .await
+                .map_err(Into::<PurchaseLinkApiError>::into)?;
+            self.ensure_offer_allowed(organization_id, tenant_id, offer_id, current.link.offer_id)
+                .await?;
+        }
 
         let link = self
             .store
             .update_purchase_link(
                 tenant_id,
-                PurchaseLinkId::from_proto(req.id)?,
+                id,
                 PurchaseLinkUpdate {
                     name: req.name,
                     allow_coupon_codes: req.allow_coupon_codes,
@@ -116,6 +157,7 @@ impl PurchaseLinksService for PurchaseLinksServiceComponents {
                     allowed_buyer_types,
                     option: option_alias(req.option),
                     coupon_code: req.coupon_code,
+                    offer_id,
                 },
             )
             .await

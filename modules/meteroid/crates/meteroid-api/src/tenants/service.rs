@@ -1,4 +1,5 @@
 use crate::tenants::error::TenantApiError;
+use chrono::NaiveDateTime;
 use common_domain::ids::TenantId;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
@@ -25,7 +26,7 @@ use meteroid_grpc::meteroid::api::tenants::v1::{
     list_tenants_currencies_with_customer_count_response::ListCurrency,
     tenants_service_server::TenantsService,
 };
-use meteroid_store::hooks::SandboxTemplate;
+use meteroid_store::hooks::{AnalyticsProgress, SandboxTemplate};
 use meteroid_store::repositories::sandbox::SandboxInterface;
 use meteroid_store::repositories::tenants::TENANT_RESTORE_WINDOW;
 use meteroid_store::repositories::{OrganizationsInterface, TenantInterface};
@@ -35,6 +36,43 @@ use super::{TenantServiceComponents, mapping};
 
 const SEEDING_GRACE: chrono::Duration = chrono::Duration::minutes(3);
 const SEEDING_MAX_DURATION: chrono::Duration = chrono::Duration::minutes(30);
+
+/// Whether a seed still fills its sandbox: its Postgres data and catch-up, then the analytics
+/// derived from them. `analytics` is `None` without analytics or before Postgres is done.
+fn seeding_in_progress(
+    seed: Option<&SandboxSeed>,
+    pending: u64,
+    elapsed: chrono::Duration,
+    analytics: Option<AnalyticsProgress>,
+) -> bool {
+    if elapsed > SEEDING_MAX_DURATION {
+        return false;
+    }
+    match seed {
+        Some(seed) => match seed.status {
+            SandboxSeedStatus::InProgress => true,
+            SandboxSeedStatus::Failed => false,
+            // Before the subscriptions exist `pending` is 0 although seeding isn't finished.
+            SandboxSeedStatus::Completed => {
+                pending > 0 || analytics_pending(seed.started_at, analytics)
+            }
+        },
+        // Seeded before seeds were tracked.
+        None => pending > 0 || elapsed < SEEDING_GRACE,
+    }
+}
+
+/// The warmup after a seed prepares its analytics (settled invoices, history re-derived, plan):
+/// they are ready once it did, and the projection derived everything committed up to then.
+fn analytics_pending(seed_started_at: NaiveDateTime, analytics: Option<AnalyticsProgress>) -> bool {
+    let Some(progress) = analytics else {
+        return false;
+    };
+    match progress.sandbox_prepared_at {
+        Some(prepared) if prepared >= seed_started_at => progress.derived_through < prepared,
+        _ => true,
+    }
+}
 
 /// The environments a plan lets an organization create: a sandbox needs `admin_sandboxes` (but
 /// for [`ensure_sandbox_entitled`]'s), QA and staging `staging_environments`.
@@ -452,13 +490,13 @@ impl TenantsService for TenantServiceComponents {
             .await
             .map_err(Into::<TenantApiError>::into)?;
 
-        // Before the subscriptions exist `pending` is 0 although seeding isn't finished.
-        let in_progress = match seed.map(|s| s.status) {
-            Some(SandboxSeedStatus::InProgress) => true,
-            Some(_) => pending > 0,
-            // Seeded before seeds were tracked.
-            None => pending > 0 || now - started_at < SEEDING_GRACE,
+        let analytics = match &seed {
+            Some(seed) if seed.status == SandboxSeedStatus::Completed && pending == 0 => {
+                self.analytics.analytics_progress(tenant_id).await
+            }
+            _ => None,
         };
+        let in_progress = seeding_in_progress(seed.as_ref(), pending, now - started_at, analytics);
 
         Ok(Response::new(GetTenantSeedingStatusResponse {
             in_progress,
@@ -774,5 +812,97 @@ mod tests {
         );
         let flagged = ResolvedEntitlements::with_enabled(&[gates::ADMIN_SANDBOXES]);
         assert!(ensure_sandbox_entitled(&flagged, true, SandboxPreset::AiCredits, None).is_ok());
+    }
+
+    fn at(minutes: i64) -> NaiveDateTime {
+        chrono::DateTime::from_timestamp(1_800_000_000, 0)
+            .unwrap()
+            .naive_utc()
+            + chrono::Duration::minutes(minutes)
+    }
+
+    fn seed(status: SandboxSeedStatus) -> SandboxSeed {
+        SandboxSeed {
+            status,
+            failure_reason: None,
+            started_at: at(0),
+            finished_at: None,
+            template: None,
+        }
+    }
+
+    fn progress(derived_through: i64, prepared_at: Option<i64>) -> Option<AnalyticsProgress> {
+        Some(AnalyticsProgress {
+            derived_through: at(derived_through),
+            sandbox_prepared_at: prepared_at.map(at),
+        })
+    }
+
+    fn seeding(
+        seed: Option<&SandboxSeed>,
+        pending: u64,
+        elapsed_minutes: i64,
+        analytics: Option<AnalyticsProgress>,
+    ) -> bool {
+        seeding_in_progress(
+            seed,
+            pending,
+            chrono::Duration::minutes(elapsed_minutes),
+            analytics,
+        )
+    }
+
+    #[test]
+    fn postgres_seeding_is_in_progress_whatever_the_analytics() {
+        let running = seed(SandboxSeedStatus::InProgress);
+        assert!(seeding(Some(&running), 0, 1, progress(10, Some(5))));
+        let completed = seed(SandboxSeedStatus::Completed);
+        assert!(seeding(Some(&completed), 3, 1, progress(10, Some(5))));
+        assert!(!seeding(Some(&seed(SandboxSeedStatus::Failed)), 0, 1, None));
+    }
+
+    #[test]
+    fn a_completed_seed_waits_for_its_analytics() {
+        let completed = seed(SandboxSeedStatus::Completed);
+        assert!(
+            seeding(Some(&completed), 0, 5, progress(4, None)),
+            "the warmup has not prepared the analytics yet"
+        );
+        assert!(
+            seeding(Some(&completed), 0, 5, progress(4, Some(-60))),
+            "prepared for an earlier seed of the tenant"
+        );
+        assert!(
+            seeding(Some(&completed), 0, 5, progress(3, Some(4))),
+            "the projection is behind the warmup"
+        );
+        assert!(!seeding(Some(&completed), 0, 5, progress(4, Some(4))));
+        assert!(!seeding(Some(&completed), 0, 5, progress(6, Some(4))));
+    }
+
+    #[test]
+    fn without_analytics_a_completed_seed_is_done_once_caught_up() {
+        let completed = seed(SandboxSeedStatus::Completed);
+        assert!(!seeding(Some(&completed), 0, 5, None));
+        assert!(seeding(Some(&completed), 1, 5, None));
+        assert!(seeding(None, 1, 5, None));
+        assert!(
+            seeding(None, 0, 2, None),
+            "within the grace of untracked seeds"
+        );
+        assert!(!seeding(None, 0, 4, None));
+    }
+
+    #[test]
+    fn seeding_never_outlasts_its_maximum() {
+        let completed = seed(SandboxSeedStatus::Completed);
+        assert!(seeding(Some(&completed), 0, 30, progress(1, None)));
+        assert!(!seeding(Some(&completed), 0, 31, progress(1, None)));
+        assert!(!seeding(
+            Some(&seed(SandboxSeedStatus::InProgress)),
+            4,
+            31,
+            None
+        ));
     }
 }

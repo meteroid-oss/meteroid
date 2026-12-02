@@ -550,6 +550,56 @@ impl Services {
         })
     }
 
+    /// [`Self::transaction_reading_usage_first`] always rolled back: what `work` writes is a
+    /// preview's, never kept; what it returns is the last pass's, the one served.
+    #[track_caller]
+    pub(in crate::services) fn rolled_back_reading_usage_first<'s, 'c, 'a, R, F>(
+        &'s self,
+        conn: &'c mut PgConn,
+        work: F,
+    ) -> impl Future<Output = StoreResult<R>> + use<'s, 'c, 'a, R, F>
+    where
+        R: Send + 'a,
+        F: for<'r> Fn(&'r Services, &'r mut PgConn) -> ScopedBoxFuture<'a, 'r, StoreResult<R>>
+            + Send
+            + Sync
+            + 'a,
+    {
+        Box::pin(async move {
+            let kept: Mutex<Option<StoreResult<R>>> = Mutex::new(None);
+            let (rolled_back, _) = self
+                .transaction_keeping_usage_reads(conn, |services, conn| {
+                    let (work, kept) = (&work, &kept);
+                    async move {
+                        *kept
+                            .lock()
+                            .map_err(|_| Report::new(StoreError::InvoiceComputationError))? = None;
+                        let done = work(services, conn).await;
+                        *kept
+                            .lock()
+                            .map_err(|_| Report::new(StoreError::InvoiceComputationError))? =
+                            Some(done);
+                        Err::<(), _>(Report::new(StoreError::FailedPrecondition(
+                            "a preview is rolled back".into(),
+                        )))
+                    }
+                    .scope_boxed()
+                })
+                .await?;
+            let done = kept
+                .lock()
+                .map_err(|_| Report::new(StoreError::InvoiceComputationError))?
+                .take();
+            match (done, rolled_back) {
+                (Some(done), Err(_)) => done,
+                (None, Err(error)) => Err(error),
+                (_, Ok(())) => Err(Report::new(StoreError::FailedPrecondition(
+                    "a preview was not rolled back".into(),
+                ))),
+            }
+        })
+    }
+
     /// Services whose metering is only `reads`, made before the caller's locks: a read they do
     /// not hold fails rather than reaching metering under those locks.
     pub(in crate::services) fn served_only(&self, reads: UsageReads) -> Services {

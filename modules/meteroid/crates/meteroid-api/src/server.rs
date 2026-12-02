@@ -221,6 +221,11 @@ pub async fn start_api_server_with_incoming(
             object_store.clone(),
             config.jwt_secret.clone(),
         ))
+        .add_service(api::financeexports::service(
+            store.clone(),
+            feature_resolver.clone(),
+            config.jwt_secret.clone(),
+        ))
         .add_service(api::organizations::service(
             store.clone(),
             feature_resolver.clone(),
@@ -273,6 +278,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
             sandboxes,
             modules.tenant_currencies_listeners(&module_ctx),
+            module_ctx.analytics.clone(),
         ))
         .add_service(api::apitokens::service(
             store.clone(),
@@ -296,6 +302,7 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::purchaselinks::service(
             store.clone(),
             config.public_url.clone(),
+            feature_resolver.clone(),
         ))
         .add_service(api::quotes::service(
             store.clone(),

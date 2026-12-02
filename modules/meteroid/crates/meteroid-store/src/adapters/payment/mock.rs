@@ -163,6 +163,13 @@ pub enum MockBehavior {
     Expired,
     /// A hard decline (lost card): never worth retrying.
     HardDecline,
+    /// A soft decline for insufficient funds: a later retry may succeed.
+    InsufficientFunds,
+    /// A soft decline the issuer gives no reason for (`do_not_honor`).
+    DoNotHonor,
+    /// The issuer demands authentication on every charge: challenged at checkout, a renewal
+    /// is declined `authentication_required` since nobody is there to answer.
+    AuthenticationRequired,
     /// Settles later, through a webhook the developer posts by hand.
     Pending,
     /// 3DS-style challenge; the charge comes back needing customer action,
@@ -183,6 +190,9 @@ impl MockBehavior {
             Self::Decline => "decline",
             Self::Expired => "expired",
             Self::HardDecline => "hard",
+            Self::InsufficientFunds => "funds",
+            Self::DoNotHonor => "honor",
+            Self::AuthenticationRequired => "auth",
             Self::Pending => "pending",
             Self::RequiresAction => "action",
             Self::RequiresActionAlways => "reauth",
@@ -196,6 +206,9 @@ impl MockBehavior {
             "decline" => Some(Self::Decline),
             "expired" => Some(Self::Expired),
             "hard" => Some(Self::HardDecline),
+            "funds" => Some(Self::InsufficientFunds),
+            "honor" => Some(Self::DoNotHonor),
+            "auth" => Some(Self::AuthenticationRequired),
             "pending" => Some(Self::Pending),
             "action" => Some(Self::RequiresAction),
             "reauth" => Some(Self::RequiresActionAlways),
@@ -212,9 +225,16 @@ impl MockBehavior {
             Self::Decline => MockChargeBehavior::Failed,
             Self::Expired => MockChargeBehavior::Expired,
             Self::HardDecline => MockChargeBehavior::HardDeclined,
+            Self::InsufficientFunds => MockChargeBehavior::InsufficientFunds,
+            Self::DoNotHonor => MockChargeBehavior::DoNotHonor,
+            Self::AuthenticationRequired if !on_session => {
+                MockChargeBehavior::AuthenticationRequired
+            }
             Self::Pending => MockChargeBehavior::Pending,
             Self::RequiresAction if !on_session => MockChargeBehavior::Pending,
-            Self::RequiresAction | Self::RequiresActionAlways => MockChargeBehavior::RequiresAction,
+            Self::RequiresAction | Self::RequiresActionAlways | Self::AuthenticationRequired => {
+                MockChargeBehavior::RequiresAction
+            }
             Self::Unknown => MockChargeBehavior::Unknown,
         }
     }
@@ -506,6 +526,30 @@ impl PaymentOps for MockConnector {
                 decline_kind: DeclineKind::Fraud,
                 provider_request_id: None,
             }),
+            MockChargeBehavior::InsufficientFunds => ChargeOutcome::Failed(ChargeFailure {
+                external_id: Some(external_id),
+                code: Some("insufficient_funds".to_string()),
+                message: "Test gateway: card declined (insufficient_funds)".to_string(),
+                retryable: true,
+                decline_kind: DeclineKind::InsufficientFunds,
+                provider_request_id: None,
+            }),
+            MockChargeBehavior::DoNotHonor => ChargeOutcome::Failed(ChargeFailure {
+                external_id: Some(external_id),
+                code: Some("do_not_honor".to_string()),
+                message: "Test gateway: card declined (do_not_honor)".to_string(),
+                retryable: true,
+                decline_kind: DeclineKind::DoNotHonor,
+                provider_request_id: None,
+            }),
+            MockChargeBehavior::AuthenticationRequired => ChargeOutcome::Failed(ChargeFailure {
+                external_id: Some(external_id),
+                code: Some("authentication_required".to_string()),
+                message: "Test gateway: card declined (authentication_required)".to_string(),
+                retryable: false,
+                decline_kind: DeclineKind::AuthenticationRequired,
+                provider_request_id: None,
+            }),
             MockChargeBehavior::Cancelled => ChargeOutcome::Cancelled(ChargeCancelled {
                 external_id: Some(external_id),
                 message: "Mock payment cancelled (configured)".to_string(),
@@ -667,6 +711,18 @@ impl WalletOps for MockConnector {
                 MockChargeBehavior::HardDeclined => declined(
                     "Test gateway: card declined (lost_card)",
                     DeclineKind::Fraud,
+                ),
+                MockChargeBehavior::InsufficientFunds => declined(
+                    "Test gateway: card declined (insufficient_funds)",
+                    DeclineKind::InsufficientFunds,
+                ),
+                MockChargeBehavior::DoNotHonor => declined(
+                    "Test gateway: card declined (do_not_honor)",
+                    DeclineKind::DoNotHonor,
+                ),
+                MockChargeBehavior::AuthenticationRequired => declined(
+                    "authentication_required: payment requires customer authentication",
+                    DeclineKind::AuthenticationRequired,
                 ),
                 MockChargeBehavior::Cancelled => {
                     cancelled("Mock payment cancelled (configured)".to_owned())
@@ -1363,6 +1419,59 @@ mod tests {
             };
             assert_eq!(failure.decline_kind, kind);
         }
+    }
+
+    #[tokio::test]
+    async fn common_declines_carry_their_kind_and_retryability() {
+        for (card, kind, code) in [
+            (
+                "mock_pm_funds_card_visa-9995_abc",
+                DeclineKind::InsufficientFunds,
+                "insufficient_funds",
+            ),
+            (
+                "mock_pm_honor_card_visa-0036_abc",
+                DeclineKind::DoNotHonor,
+                "do_not_honor",
+            ),
+            (
+                "mock_pm_auth_card_visa-3063_abc",
+                DeclineKind::AuthenticationRequired,
+                "authentication_required",
+            ),
+        ] {
+            let c = connector(None);
+            let mut request = charge_request(card);
+            request.on_session = false;
+            let ChargeOutcome::Failed(failure) =
+                adapter(&c).charge_off_session(request).await.unwrap()
+            else {
+                panic!("{card} is declined off-session");
+            };
+            assert_eq!(failure.decline_kind, kind);
+            assert_eq!(failure.code.as_deref(), Some(code));
+            assert_eq!(failure.retryable, !kind.is_hard(), "{card}");
+
+            let mock = adapter(&c);
+            let transaction = prepared(&mock, card).await;
+            let ChargeOutcome::Failed(failure) = mock
+                .resume_wallet_charge(&transaction, false)
+                .await
+                .unwrap()
+            else {
+                panic!("a top-up on {card} is declined");
+            };
+            assert_eq!(failure.decline_kind, kind);
+        }
+    }
+
+    /// At checkout the customer is there to answer the issuer's challenge.
+    #[tokio::test]
+    async fn authentication_required_card_challenges_on_session() {
+        assert!(matches!(
+            charge_with_method("mock_pm_auth_card_visa-3063_abc").await,
+            ChargeOutcome::RequiresAction(_)
+        ));
     }
 
     /// The challenge next-action carries the mock's own completion path, not a

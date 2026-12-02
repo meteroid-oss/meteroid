@@ -119,6 +119,7 @@ impl InvoiceRow {
     /// Get the backdate_invoices flag from the subscription (if any)
     pub async fn get_subscription_backdate_flag(
         conn: &mut PgConn,
+        tenant_id: TenantId,
         subscription_id: SubscriptionId,
     ) -> DbResult<bool> {
         use crate::schema::subscription::dsl as s_dsl;
@@ -126,7 +127,8 @@ impl InvoiceRow {
 
         let query = s_dsl::subscription
             .select(s_dsl::backdate_invoices)
-            .filter(s_dsl::id.eq(subscription_id));
+            .filter(s_dsl::id.eq(subscription_id))
+            .filter(s_dsl::tenant_id.eq(tenant_id));
 
         let query = crate::debug_sql(query);
 
@@ -567,6 +569,73 @@ impl InvoiceRow {
             .load(conn)
             .await
             .attach("Error while fetching a tax report page")
+            .into_db_result()
+    }
+
+    /// The invoices issued (finalized, voided or written off since) with an `invoice_date` within
+    /// `[from, to]`, consolidated children left to their parent, in `(invoice_date, id)` order
+    /// after `after`.
+    pub async fn list_issued_page(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        from: chrono::NaiveDate,
+        to: chrono::NaiveDate,
+        param_invoicing_entity_id: Option<InvoicingEntityId>,
+        after: Option<(chrono::NaiveDate, InvoiceId)>,
+        limit: i64,
+    ) -> DbResult<Vec<InvoiceRow>> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let mut query = i_dsl::invoice
+            .filter(i_dsl::tenant_id.eq(param_tenant_id))
+            .filter(i_dsl::consolidated_into_invoice_id.is_null())
+            .filter(i_dsl::finalized_at.is_not_null())
+            .filter(i_dsl::invoice_date.ge(from))
+            .filter(i_dsl::invoice_date.le(to))
+            .select(InvoiceRow::as_select())
+            .into_boxed();
+
+        if let Some(entity_id) = param_invoicing_entity_id {
+            query = query.filter(i_dsl::invoicing_entity_id.eq(entity_id));
+        }
+        if let Some((after_date, after_id)) = after {
+            query = query.filter(
+                i_dsl::invoice_date.gt(after_date).or(i_dsl::invoice_date
+                    .eq(after_date)
+                    .and(i_dsl::id.gt(after_id))),
+            );
+        }
+
+        query
+            .order((i_dsl::invoice_date.asc(), i_dsl::id.asc()))
+            .limit(limit)
+            .load(conn)
+            .await
+            .attach("Error while fetching a page of issued invoices")
+            .into_db_result()
+    }
+
+    /// The tenant's invoices among `ids`, in `(invoice_date, id)` order.
+    pub async fn list_of_tenant_by_ids(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        ids: &[InvoiceId],
+    ) -> DbResult<Vec<InvoiceRow>> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        i_dsl::invoice
+            .filter(i_dsl::tenant_id.eq(param_tenant_id))
+            .filter(i_dsl::id.eq_any(ids.to_vec()))
+            .order((i_dsl::invoice_date.asc(), i_dsl::id.asc()))
+            .select(InvoiceRow::as_select())
+            .load(conn)
+            .await
+            .attach("Error while fetching the tenant's invoices by ids")
             .into_db_result()
     }
 

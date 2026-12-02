@@ -115,6 +115,7 @@ pub mod entity_activity;
 pub mod entity_list_views;
 pub mod enums;
 pub mod filters;
+pub mod finance_exports;
 pub mod fx;
 pub mod home_attention;
 pub mod home_outlook;

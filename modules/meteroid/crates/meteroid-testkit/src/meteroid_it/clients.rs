@@ -21,6 +21,7 @@ use meteroid_grpc::meteroid::api::customeremails::v1::customer_emails_service_cl
 use meteroid_grpc::meteroid::api::customers::v1::customers_service_client::CustomersServiceClient;
 use meteroid_grpc::meteroid::api::entitlements::v1::entitlements_service_client::EntitlementsServiceClient;
 use meteroid_grpc::meteroid::api::eventinsights::v1::event_insights_service_client::EventInsightsServiceClient;
+use meteroid_grpc::meteroid::api::financeexports::v1::finance_exports_service_client::FinanceExportsServiceClient;
 use meteroid_grpc::meteroid::api::instance::v1::instance_service_client::InstanceServiceClient;
 use meteroid_grpc::meteroid::api::invoices::v1::invoices_service_client::InvoicesServiceClient;
 use meteroid_grpc::meteroid::api::invoicingentities::v1::invoicing_entities_service_client::InvoicingEntitiesServiceClient;
@@ -59,6 +60,7 @@ pub struct AllClients {
     pub api_tokens: ApiTokensServiceClient<TestLayeredClientService>,
     pub bank_accounts: BankAccountsServiceClient<TestLayeredClientService>,
     pub batch_jobs: BatchJobsServiceClient<TestLayeredClientService>,
+    pub finance_exports: FinanceExportsServiceClient<TestLayeredClientService>,
     pub connectors: ConnectorsServiceClient<TestLayeredClientService>,
     pub coupons: CouponsServiceClient<TestLayeredClientService>,
     pub credit_units: CreditUnitsServiceClient<TestLayeredClientService>,
@@ -118,6 +120,7 @@ impl AllClients {
             credit_units: CreditUnitsServiceClient::new(service.clone()),
             rate_cards: RateCardsServiceClient::new(service.clone()),
             batch_jobs: BatchJobsServiceClient::new(service.clone()),
+            finance_exports: FinanceExportsServiceClient::new(service.clone()),
             pricing_page: PricingPageServiceClient::new(service.clone()),
             customers: CustomersServiceClient::new(service.clone()),
             customer_emails: CustomerEmailsServiceClient::new(service.clone()),

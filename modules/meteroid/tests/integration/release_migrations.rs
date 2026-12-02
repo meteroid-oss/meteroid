@@ -65,6 +65,9 @@ async fn release_migrations_revert_exactly_and_reapply_identically() -> TestResu
     let kept = [
         "enum ActorTypeEnum 7 WORKFLOW",
         "enum BatchJobTypeEnum 6 SIGNUP_PLAN_BACKFILL",
+        "enum BatchJobTypeEnum 7 INVOICE_REGISTER_EXPORT",
+        "enum BatchJobTypeEnum 8 AR_AGING_EXPORT",
+        "enum BatchJobTypeEnum 9 PAYMENT_REGISTER_EXPORT",
         "enum CheckoutTypeEnum 5 TOP_UP",
         "enum CustomPropertyEntityTypeEnum 6 FEATURE",
         "enum DeclineKindEnum 9 DO_NOT_RETRY",

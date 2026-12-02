@@ -41,6 +41,20 @@ message GetSignalResponse {
   repeated string unavailable_sections = 7;
 }
 
+// The past invoices of a legacy plan version signal's subscription recomputed on its active
+// version (the MIGRATE_VERSION option); needs subscriptions:read.
+message GetSignalReplayRequest {
+  string event_id = 1;
+  // The option's plan_version_id.
+  string plan_version_id = 2;
+}
+
+message GetSignalReplayResponse {
+  // Newest first. An invoice that cannot be recomputed is left out; past the time budget, the
+  // newest ones only.
+  repeated ReplayedInvoice invoices = 1;
+}
+
 // Dismiss (acknowledge) firing signals: explicit event ids (a page selection) or every signal the
 // filter matches, in one write.
 message DismissSignalsRequest {
@@ -58,5 +72,6 @@ message DismissSignalsResponse {
 service SignalsService {
   rpc ListSignals(ListSignalsRequest) returns (ListSignalsResponse) {}
   rpc GetSignal(GetSignalRequest) returns (GetSignalResponse) {}
+  rpc GetSignalReplay(GetSignalReplayRequest) returns (GetSignalReplayResponse) {}
   rpc DismissSignals(DismissSignalsRequest) returns (DismissSignalsResponse) {}
 }

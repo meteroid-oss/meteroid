@@ -17,7 +17,6 @@ import { useAssignOwner } from '@/features/accounts/hooks/useAssignOwner'
 import { useMembers } from '@/features/accounts/hooks/useMembers'
 import { CustomersCreatePanel, CustomersTable } from '@/features/customers'
 import { CustomersTabs } from '@/features/customers/CustomersTabs'
-import { CustomersExportModal } from '@/features/customers/modals/CustomersExportModal'
 import { CustomersImportModal } from '@/features/customers/modals/CustomersImportModal'
 import { ArchivedScope, LIFECYCLE_FIELD } from '@/features/customers/table/CustomerStatusFilter'
 import { useCustomPropertyColumns } from '@/features/customproperties/useCustomPropertyColumns'
@@ -105,7 +104,6 @@ export const Customers: FunctionComponent = () => {
       { replace: true }
     )
   }, [searchParams, setSearchParams])
-  const [exportVisible, setExportVisible] = useState(false)
   const [importVisible, setImportVisible] = useState(false)
   const [search, setSearch] = useState('')
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING)
@@ -293,7 +291,6 @@ export const Customers: FunctionComponent = () => {
           )}
         </ListPageLayout>
       </TenantPageLayout>
-      <CustomersExportModal openState={[exportVisible, setExportVisible]} />
       <CustomersImportModal
         openState={[importVisible, setImportVisible]}
         onSuccess={() => customersQuery.refetch()}

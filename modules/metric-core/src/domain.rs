@@ -24,6 +24,13 @@ pub struct Usage {
 /// Label a breakdown's overflow values collapse into under [`apply_top_n`].
 pub const OTHER_LABEL: &str = "Other";
 
+/// The breakdown label for rows whose entity id is NULL or absent from its dictionary (e.g.
+/// one-time or usage revenue lines with no plan/product lineage).
+pub const NONE_LABEL: &str = "(none)";
+
+/// A customer breakdown's label for an id no customer row names.
+pub const UNKNOWN_CUSTOMER_LABEL: &str = "Unknown customer";
+
 /// How a top-N cap ranks the series of a breakdown and what becomes of the rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopNFold {

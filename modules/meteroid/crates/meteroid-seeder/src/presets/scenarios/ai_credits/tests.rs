@@ -587,8 +587,12 @@ impl<'a> Simulation<'a> {
         match card.behavior {
             CardBehavior::Approved => ChargeOutcome::Paid,
             CardBehavior::Expired => ChargeOutcome::Declined(DeclineReason::CardExpired),
-            CardBehavior::HardDeclined => ChargeOutcome::Declined(DeclineReason::HardDecline),
-            CardBehavior::Declined => panic!("no Halyard history uses a soft decline"),
+            CardBehavior::HardDeclined | CardBehavior::AuthenticationRequired => {
+                ChargeOutcome::Declined(DeclineReason::HardDecline)
+            }
+            CardBehavior::Declined | CardBehavior::InsufficientFunds | CardBehavior::DoNotHonor => {
+                panic!("no Halyard history uses a soft decline")
+            }
         }
     }
 

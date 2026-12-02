@@ -91,6 +91,7 @@ pub mod entity_activity;
 pub mod entity_list_views;
 pub mod feature_filters;
 pub(crate) mod filter_resolution;
+pub mod finance_exports;
 pub mod historical_rates;
 pub mod home_attention;
 pub mod home_figures;

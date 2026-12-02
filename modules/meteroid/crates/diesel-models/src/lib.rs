@@ -30,8 +30,9 @@ pub use diesel_models_offers::{
 pub use diesel_models_ops::home_figures;
 pub use diesel_models_ops::{
     accounting, batch_jobs, bi, custom_property_definitions, dunning_policy, email_kind_audience,
-    email_send_claim, entity_activity, entity_list_views, historical_rates_from_usd,
-    invoice_annex_templates, promo_code_attempts, resources, revenue_stats, sent_email, stats,
+    email_send_claim, entity_activity, entity_list_views, finance_exports,
+    historical_rates_from_usd, invoice_annex_templates, promo_code_attempts, resources,
+    revenue_stats, sent_email, stats,
 };
 pub use diesel_models_org::{
     api_idempotency, api_tokens, bank_accounts, connector_sync_issues, connectors,
@@ -81,8 +82,8 @@ pub mod query {
     pub use diesel_models_ops::query::{
         account_signals, accounting, alert_settings, batch_jobs, bi, custom_property_definitions,
         dunning_policy, email_kind_audience, email_send_claim, entity_activity, entity_display,
-        entity_list_views, historical_rates_from_usd, invoice_annex_templates, promo_code_attempts,
-        resources, revenue_stats, sent_email, stats,
+        entity_list_views, finance_exports, historical_rates_from_usd, invoice_annex_templates,
+        promo_code_attempts, resources, revenue_stats, sent_email, stats,
     };
     pub use diesel_models_org::query::{
         api_idempotency, api_tokens, bank_accounts, connector_sync_issues, connectors,

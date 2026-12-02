@@ -784,6 +784,9 @@ pub enum BatchJobTypeEnum {
     SubscriptionPlanMigration,
     TaxReportExport,
     SignupPlanBackfill,
+    InvoiceRegisterExport,
+    ArAgingExport,
+    PaymentRegisterExport,
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, PartialEq, Eq)]
@@ -1306,6 +1309,7 @@ pub enum RetentionOfferKindEnum {
     Coupon,
     PlanChange,
     Contact,
+    CatalogOffer,
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash)]

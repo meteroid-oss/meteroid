@@ -576,6 +576,7 @@ mod tests {
         // A retention or renewal notice carries its subscription as the document shows one.
         for name in [
             "retention.session_completed",
+            "retention.contact_requested",
             "subscription.renewal_upcoming",
         ] {
             let data = &find(name).example["data"];
@@ -589,6 +590,9 @@ mod tests {
             find("retention.session_completed").example["data"]["outcome"],
             "saved"
         );
+        let contact = &find("retention.contact_requested").example["data"];
+        assert!(contact["mrr"]["amount"].is_i64(), "{contact:#}");
+        assert!(contact["requested_at"].is_string(), "{contact:#}");
     }
 
     #[test]

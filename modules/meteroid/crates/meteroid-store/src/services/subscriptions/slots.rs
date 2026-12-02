@@ -221,6 +221,7 @@ impl Services {
                                     "seats",
                                 )
                                 .without_packs(),
+                                now.and_utc(),
                                 "Seats removed",
                                 meteroid_domain::enums::CreditNoteOrigin::Amendment,
                             )

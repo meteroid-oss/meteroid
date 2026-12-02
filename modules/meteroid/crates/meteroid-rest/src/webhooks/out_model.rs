@@ -42,7 +42,7 @@ use meteroid_domain::outbox_event::{
 };
 use meteroid_domain::renewals::{RenewalMode, RenewalSource, RenewalUpcomingEvent};
 use meteroid_domain::retention_events::{
-    RetentionOfferKind, RetentionOutcome, RetentionSessionEvent,
+    RetentionContactRequestedEvent, RetentionOfferKind, RetentionOutcome, RetentionSessionEvent,
 };
 use meteroid_domain::rollouts::{LineChange, PriceLine};
 use meteroid_domain::sql_query_events::SqlScheduledRunEvent;
@@ -1625,6 +1625,7 @@ pub enum WebhookOutRetentionOfferKind {
     Coupon,
     PlanChange,
     Contact,
+    CatalogOffer,
 }
 
 #[skip_serializing_none]
@@ -1764,10 +1765,50 @@ impl From<RetentionSessionEvent> for WebhookOutRetentionSessionEventData {
                 RetentionOfferKind::Coupon => WebhookOutRetentionOfferKind::Coupon,
                 RetentionOfferKind::PlanChange => WebhookOutRetentionOfferKind::PlanChange,
                 RetentionOfferKind::Contact => WebhookOutRetentionOfferKind::Contact,
+                RetentionOfferKind::CatalogOffer => WebhookOutRetentionOfferKind::CatalogOffer,
             }),
             offer_title: event.offer_title,
             effective_date: event.effective_date,
             completed_at: event.completed_at.into(),
+        }
+    }
+}
+
+/// A customer took the cancel flow's contact offer: the subscription is kept, your team is to
+/// reach out.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = RetentionContactRequestEventData)]
+pub struct WebhookOutRetentionContactRequestEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub session_id: RetentionSessionId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub subscription_id: SubscriptionId,
+    /// The reason the customer picked.
+    pub reason: Option<String>,
+    pub comment: Option<String>,
+    /// The contact offer's title, as the customer was shown it.
+    pub offer_title: Option<String>,
+    /// The subscription's MRR when the contact was requested, in minor units of `currency`.
+    pub mrr_cents: i64,
+    pub currency: String,
+    pub requested_at: ApiDateTime,
+}
+
+impl From<RetentionContactRequestedEvent> for WebhookOutRetentionContactRequestEventData {
+    fn from(event: RetentionContactRequestedEvent) -> Self {
+        Self {
+            session_id: event.session_id,
+            customer_id: event.customer_id,
+            subscription_id: event.subscription_id,
+            reason: event.reason,
+            comment: event.comment,
+            offer_title: event.offer_title,
+            mrr_cents: event.mrr_cents,
+            currency: event.currency,
+            requested_at: event.requested_at.into(),
         }
     }
 }
@@ -2347,6 +2388,8 @@ wallet_webhook_event!(
         as CheckoutPaymentKeptAsCreditEvent,
     WebhookOutRetentionSessionEvent(WebhookOutRetentionSessionEventData)
         as RetentionSessionWebhookEvent,
+    WebhookOutRetentionContactRequestEvent(WebhookOutRetentionContactRequestEventData)
+        as RetentionContactRequestWebhookEvent,
     WebhookOutSqlScheduledRunEvent(WebhookOutSqlScheduledRunEventData)
         as SqlScheduledRunWebhookEvent,
     WebhookOutAlertTriggeredEvent(WebhookOutAlertTriggeredEventData) as AlertTriggeredWebhookEvent,
@@ -2793,6 +2836,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "retention.session_completed")]
     #[serde(rename = "retention.session_completed")]
     RetentionSessionCompleted,
+    #[strum(serialize = "retention.contact_requested")]
+    #[serde(rename = "retention.contact_requested")]
+    RetentionContactRequested,
     #[strum(serialize = "sql.scheduled_run.completed")]
     #[serde(rename = "sql.scheduled_run.completed")]
     SqlScheduledRunCompleted,
@@ -2962,7 +3008,8 @@ pub enum WebhookOutEventGroupEnum {
     /// A self-serve checkout's outcome beside its subscription.
     #[strum(serialize = "checkout")]
     Checkout,
-    /// A customer finishing the portal cancel flow: saved by an offer, or cancelled.
+    /// A customer finishing the portal cancel flow: saved by an offer, asking to be contacted, or
+    /// cancelled.
     #[strum(serialize = "retention")]
     Retention,
     /// A customer's activation: milestones reached, activated, stalled.
@@ -3039,6 +3086,7 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::SpendLimitReached
                 | WebhookOutEventTypeEnum::SpendLimitCleared
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
+                | WebhookOutEventTypeEnum::RetentionContactRequested
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
                 | WebhookOutEventTypeEnum::AlertTriggered
                 | WebhookOutEventTypeEnum::CustomerMilestoneReached
@@ -3147,7 +3195,8 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::SpendLimitThresholdReached
             | WebhookOutEventTypeEnum::SpendLimitReached
             | WebhookOutEventTypeEnum::SpendLimitCleared => WebhookOutEventGroupEnum::SpendLimit,
-            WebhookOutEventTypeEnum::RetentionSessionCompleted => {
+            WebhookOutEventTypeEnum::RetentionSessionCompleted
+            | WebhookOutEventTypeEnum::RetentionContactRequested => {
                 WebhookOutEventGroupEnum::Retention
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => WebhookOutEventGroupEnum::Sql,
@@ -3199,6 +3248,9 @@ impl WebhookOutEventTypeEnum {
                 "PriceChangeWebhookEvent"
             }
             WebhookOutEventTypeEnum::CreditGrantUpdated => "CreditGrantUpdatedEvent",
+            WebhookOutEventTypeEnum::RetentionContactRequested => {
+                "RetentionContactRequestWebhookEvent"
+            }
             other => other.group().schema_name(),
         }
     }
@@ -3406,6 +3458,10 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::RetentionSessionCompleted => {
                 "A customer finished the portal cancel flow: kept by an offer, asking to be contacted, or cancelled"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::RetentionContactRequested => {
+                "A customer in the portal cancel flow asked to be contacted instead of cancelling: the subscription is kept"
                     .to_string()
             }
             WebhookOutEventTypeEnum::CustomerMilestoneReached => {

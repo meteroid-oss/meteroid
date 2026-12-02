@@ -19,7 +19,7 @@ use crate::services::evaluate::change::{Change, GiveBack, change_credits};
 use crate::services::invoice_lines::minimum;
 use crate::services::served_usage::{RecordingUsage, UsageReads};
 use crate::services::subscriptions::amendment::{
-    PeriodCreditContext, gather_period_credit_context,
+    PeriodCreditContext, gather_period_credit_context, issued_at_for,
 };
 use crate::services::subscriptions::plan_change::PreparedPlanChange;
 use crate::services::subscriptions::proration::{DayFraction, is_period_tied};
@@ -806,6 +806,8 @@ struct PlannedEnding {
     /// What it credits beside them (`credits_beyond_fees`).
     beyond_fees: Vec<CreditLineItem>,
     packs: Vec<OutgoingPack>,
+    /// By credited line, the day the time its note gives back starts.
+    credited_from: HashMap<String, NaiveDate>,
 }
 
 /// What an ending reads before it settles anything, locked or not: the period's invoices, the
@@ -814,6 +816,25 @@ struct EndingReads {
     ctx: PeriodCreditContext,
     settled: Settled,
     packs: Vec<OutgoingPack>,
+}
+
+/// When the cancellation of `subscription_id` was requested, which its row records apart from
+/// when it was written; now when none is recorded.
+async fn cancellation_requested_at(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<DateTime<Utc>> {
+    use diesel_models::subscription_facts::{ENDING_CANCEL, SubscriptionEndingRow};
+    // At most one per subscription (keyed by kind): the one whose ending is settled, at its `at`.
+    Ok(
+        SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .find(|row| row.kind == ENDING_CANCEL)
+            .map_or_else(common_clock::now, |row| row.requested_at.and_utc()),
+    )
 }
 
 /// What an immediate cancellation on `at` ends, and the invoices it is settled against; none when
@@ -857,7 +878,10 @@ impl Services {
         // Held to the commit: an invoice of the period issued meanwhile (which locks the customer
         // first) is either issued before, and credited now, or after, and sees this change.
         lock_customer_tx(conn, scope.tenant_id, scope.customer_id).await?;
-        let notes = self.settle_ending_tx(conn, actor, &scope, &ending).await?;
+        let requested_at = prepared.requested_at.unwrap_or_else(common_clock::now);
+        let notes = self
+            .settle_ending_tx(conn, actor, &scope, &ending, requested_at)
+            .await?;
         Ok(notes.into_iter().map(|note| note.id).collect())
     }
 
@@ -876,7 +900,11 @@ impl Services {
             return Ok(vec![]);
         };
         lock_customer_tx(conn, scope.tenant_id, scope.customer_id).await?;
-        let notes = self.settle_ending_tx(conn, actor, &scope, &ending).await?;
+        let requested_at =
+            cancellation_requested_at(conn, scope.tenant_id, scope.subscription_id).await?;
+        let notes = self
+            .settle_ending_tx(conn, actor, &scope, &ending, requested_at)
+            .await?;
         Ok(notes.into_iter().map(|note| note.id).collect())
     }
 
@@ -994,7 +1022,18 @@ impl Services {
                 .unwrap_or(at),
             to: at.succ_opt().unwrap_or(at),
         };
-        let notes = self.settle_ending_tx(conn, actor, &scope, &ending).await?;
+        let requested_at =
+            diesel_models::subscription_events::SubscriptionEventRow::settling_switch_requested_at(
+                conn,
+                tenant_id,
+                subscription_id,
+                at,
+            )
+            .await?
+            .map_or_else(common_clock::now, |requested| requested.and_utc());
+        let notes = self
+            .settle_ending_tx(conn, actor, &scope, &ending, requested_at)
+            .await?;
         record_notes(
             conn,
             SettlingEnding::PlanChange,
@@ -1006,9 +1045,9 @@ impl Services {
         Ok(notes)
     }
 
-    /// Settles what an amendment scheduled for the period's end on `at` ended, as an immediate
-    /// amendment that day does: a longer period of a fee it changed gives back what was billed
-    /// past `at`. Idempotent.
+    /// Settles what an amendment scheduled for the period's end on `at`, at `requested_at`, ended,
+    /// as an immediate amendment that day does: a longer period of a fee it changed gives back
+    /// what was billed past `at`. Idempotent.
     pub(crate) async fn settle_scheduled_amendment_tx(
         &self,
         conn: &mut PgConn,
@@ -1016,6 +1055,7 @@ impl Services {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         at: NaiveDate,
+        requested_at: DateTime<Utc>,
     ) -> StoreResult<Vec<CreditNote>> {
         let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
             conn,
@@ -1040,7 +1080,8 @@ impl Services {
                 .unwrap_or(at),
             to: at.succ_opt().unwrap_or(at),
         };
-        self.settle_ending_tx(conn, actor, &scope, &ending).await
+        self.settle_ending_tx(conn, actor, &scope, &ending, requested_at)
+            .await
     }
 
     /// Settles what the immediate cancellation of `subscription_id` on `at` ended and no
@@ -1089,7 +1130,10 @@ impl Services {
                 .map_or(record.period_start, |from| from.min(record.period_start)),
             to: record.period_end,
         };
-        let notes = self.settle_ending_tx(conn, actor, &scope, &ending).await?;
+        let requested_at = cancellation_requested_at(conn, tenant_id, subscription_id).await?;
+        let notes = self
+            .settle_ending_tx(conn, actor, &scope, &ending, requested_at)
+            .await?;
         record_notes(
             conn,
             SettlingEnding::Cancellation,
@@ -1283,12 +1327,15 @@ impl Services {
         }
     }
 
+    /// Credits what `ending`, requested at `requested_at`, gives back, its credit dated at the
+    /// ending and its notes too when `issued_at_for` says so, and removes its packs' credit.
     async fn settle_ending_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
         scope: &EndingScope,
         ending: &Ending,
+        requested_at: DateTime<Utc>,
     ) -> StoreResult<Vec<CreditNote>> {
         let Some(planned) = self.plan_ending_tx(conn, scope, ending).await? else {
             return Ok(vec![]);
@@ -1306,6 +1353,14 @@ impl Services {
                 (LATE_PAYMENT_NOTE_REASON, CreditNoteOrigin::LatePack)
             }
         };
+        let issued_at = issued_at_for(
+            conn,
+            scope.tenant_id,
+            scope.subscription_id,
+            ending.settle_at,
+            requested_at,
+        )
+        .await?;
         let mut items = planned.fee_items;
         items.extend(planned.beyond_fees);
         let notes = self
@@ -1319,6 +1374,8 @@ impl Services {
                 true,
                 Some(ending.settle_at),
                 origin,
+                issued_at,
+                &planned.credited_from,
             )
             .await?;
         self.remove_outgoing_pack_credit_tx(conn, &planned.lock, &planned.packs, &notes, ending)
@@ -1588,7 +1645,8 @@ impl Services {
                         change,
                         self.usage_client.as_ref(),
                     )
-                    .await?,
+                    .await?
+                    .0,
                 ),
                 None => None,
             };
@@ -1661,23 +1719,40 @@ impl Services {
                 ));
             }
             // Read again under the locks: an invoice issued meanwhile is credited too.
-            let from_facts = match &ending.from_facts {
-                Some(change) => Some(
-                    change_credits(
+            let (from_facts, fees_from) = match &ending.from_facts {
+                Some(change) => {
+                    let (credits, from) = change_credits(
                         conn,
                         tenant_id,
                         subscription_id,
                         change,
                         self.usage_client.as_ref(),
                     )
-                    .await?,
-                ),
-                None => None,
+                    .await?;
+                    (Some(credits), from)
+                }
+                None => (None, HashMap::new()),
             };
             let fee_items = ending_fee_items(&ctx, from_facts.as_deref());
-            let beyond_fees = credits_beyond_fees(ending, &ctx, &settled, &packs)
-                .into_iter()
-                .map(|(_, item)| item)
+            let beyond_fees: Vec<CreditLineItem> =
+                credits_beyond_fees(ending, &ctx, &settled, &packs)
+                    .into_iter()
+                    .map(|(_, item)| item)
+                    .collect();
+            // A shortfall charged up front gives back its days from the ending on; a pack's fee
+            // follows its unused credit, not its days, so it is credited over its whole period.
+            let pack_lines: HashSet<&str> = packs
+                .iter()
+                .map(|pack| pack.line_local_id.as_str())
+                .collect();
+            let credited_from = beyond_fees
+                .iter()
+                .filter(|item| !pack_lines.contains(item.local_id()))
+                .map(|item| (item.local_id().to_owned(), ending.at))
+                .chain(fee_items.iter().filter_map(|item| {
+                    let from = fees_from.get(item.local_id())?;
+                    Some((item.local_id().to_owned(), *from))
+                }))
                 .collect();
             Ok(Some(PlannedEnding {
                 lock,
@@ -1685,6 +1760,7 @@ impl Services {
                 fee_items,
                 beyond_fees,
                 packs,
+                credited_from,
             }))
         })
         .await
@@ -1942,6 +2018,8 @@ impl Services {
                         true,
                         Some(funded_at),
                         meteroid_domain::enums::CreditNoteOrigin::LatePack,
+                        None,
+                        &HashMap::new(),
                     )
                     .await?;
                 notes.iter().find_map(|note| {

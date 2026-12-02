@@ -71,6 +71,7 @@ async fn create_link(env: &TestEnv, allow_coupon_codes: bool) -> PurchaseLinkWit
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .expect("create purchase link")
@@ -93,6 +94,7 @@ async fn create_listed_link(env: &TestEnv) -> PurchaseLinkWithStats {
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .expect("create listed purchase link")
@@ -568,6 +570,7 @@ async fn test_link_buyer_options_are_enforced(#[future] test_env: TestEnv) {
                 allowed_buyer_types: AllowedBuyerTypes::CompaniesOnly,
                 option: None,
                 coupon_code: None,
+                offer_id: None,
             },
         )
         .await
@@ -609,6 +612,7 @@ async fn test_link_buyer_options_are_enforced(#[future] test_env: TestEnv) {
             allowed_buyer_types: AllowedBuyerTypes::IndividualsOnly,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .unwrap();
@@ -664,6 +668,7 @@ async fn test_tax_ids_follow_the_link_policy(#[future] test_env: TestEnv) {
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .unwrap();
@@ -702,6 +707,7 @@ async fn test_tax_ids_follow_the_link_policy(#[future] test_env: TestEnv) {
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .unwrap();
@@ -1275,6 +1281,7 @@ async fn test_only_licensing_plans_can_be_listed(#[future] test_env: TestEnv) {
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await;
     assert!(refused.is_err(), "the plan issues no license");
@@ -1291,6 +1298,7 @@ async fn test_only_licensing_plans_can_be_listed(#[future] test_env: TestEnv) {
         allowed_buyer_types: AllowedBuyerTypes::All,
         option: None,
         coupon_code: None,
+        offer_id: None,
     };
     assert!(
         env.store()
@@ -1431,6 +1439,7 @@ async fn test_a_link_sells_an_option_its_fees_on_their_own_cadences(#[future] te
         allowed_buyer_types: AllowedBuyerTypes::All,
         option: option.map(str::to_owned),
         coupon_code: None,
+        offer_id: None,
     };
     let by_default = env
         .store()
@@ -1520,6 +1529,7 @@ async fn create_coupon_link(
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: coupon_code.map(str::to_owned),
+            offer_id: None,
         })
         .await
         .map_err(|e| format!("{e:?}"))
@@ -1736,6 +1746,7 @@ async fn test_a_links_coupon_code_is_checked_in_every_currency_it_sells_in(
         allowed_buyer_types: AllowedBuyerTypes::All,
         option: None,
         coupon_code: Some(code.to_owned()),
+        offer_id: None,
     };
 
     let refused = env
@@ -1828,6 +1839,7 @@ async fn test_purchase_starts_on_the_level_picked(#[future] test_env: TestEnv) {
             allowed_buyer_types: AllowedBuyerTypes::All,
             option: None,
             coupon_code: None,
+            offer_id: None,
         })
         .await
         .expect("a link to the plan");
@@ -2065,4 +2077,253 @@ async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
         .expect("the second subscription");
     assert_eq!(second.subscription.trial_duration, None);
     assert_eq!(redemptions().await, vec![(Some(offer), subscription_id)]);
+}
+
+/// A link to LeetCode applying a catalog offer, a coupon, or both (refused).
+async fn create_applying_link(
+    env: &TestEnv,
+    coupon_code: Option<&str>,
+    offer_id: Option<common_domain::ids::OfferId>,
+) -> Result<PurchaseLinkWithStats, String> {
+    env.store()
+        .create_purchase_link(PurchaseLinkNew {
+            tenant_id: TENANT_ID,
+            plan_id: PLAN_LEETCODE_ID,
+            name: "LeetCode launch".to_string(),
+            allow_coupon_codes: true,
+            listed: false,
+            success_url: None,
+            cancel_url: None,
+            require_billing_address: true,
+            tax_id_collection: TaxIdCollection::Optional,
+            allowed_buyer_types: AllowedBuyerTypes::All,
+            option: None,
+            coupon_code: coupon_code.map(str::to_owned),
+            offer_id,
+        })
+        .await
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// A link giving a catalog offer: the subscription its purchase creates is given the offer
+/// through the checkout, as a creation naming it is, and its first invoice is discounted (20% of
+/// 35.00). A link applies an offer or a coupon, never both. Once archived, the offer is refused
+/// on links, flagged on the one naming it, and purchases go without it.
+#[rstest]
+#[tokio::test]
+async fn test_a_links_catalog_offer_is_given_to_the_subscription(#[future] test_env: TestEnv) {
+    use crate::harness::InvoicesAssertExt;
+    use meteroid_domain::coupons::CouponDiscount;
+    use meteroid_domain::offers::{
+        GrantAnchor, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, OfferGrantNew,
+        OfferNew, OfferRequest, OfferSource,
+    };
+    use meteroid_domain::trials::TrialEligibility;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.create_percentage_coupon("SAVE10", 10).await;
+    let offer = env
+        .services()
+        .create_offer(
+            TENANT_ID,
+            OfferNew {
+                name: "Launch".to_string(),
+                description: None,
+                trial: None,
+                grants: vec![OfferGrantNew {
+                    window: GrantWindow {
+                        anchor: GrantAnchor::BillingStart,
+                        duration: GrantDuration::Months(3),
+                    },
+                    definition: GrantDefinition::Discount(GrantDiscount {
+                        discount: CouponDiscount::Percentage(Decimal::from(20)),
+                        fixed_amounts: Default::default(),
+                        add_on_ids: vec![],
+                    }),
+                }],
+                eligibility: TrialEligibility::None,
+            },
+        )
+        .await
+        .expect("a catalog offer");
+
+    let both = create_applying_link(&env, Some("SAVE10"), Some(offer.id))
+        .await
+        .expect_err("an offer and a coupon");
+    assert!(both.contains("an offer or a coupon, not both"), "{both}");
+
+    let link = create_applying_link(&env, None, Some(offer.id))
+        .await
+        .expect("a link giving the offer");
+    assert_eq!(link.link.offer_id, Some(offer.id));
+    assert_eq!(link.offer_name.as_deref(), Some("Launch"));
+    assert!(!link.applied_archived);
+
+    let both = env
+        .store()
+        .update_purchase_link(
+            TENANT_ID,
+            link.link.id,
+            PurchaseLinkUpdate {
+                name: "LeetCode launch".to_string(),
+                allow_coupon_codes: true,
+                listed: false,
+                success_url: None,
+                cancel_url: None,
+                require_billing_address: true,
+                tax_id_collection: TaxIdCollection::Optional,
+                allowed_buyer_types: AllowedBuyerTypes::All,
+                option: None,
+                coupon_code: Some("SAVE10".to_string()),
+                offer_id: Some(offer.id),
+            },
+        )
+        .await
+        .expect_err("an offer and a coupon");
+    assert!(format!("{both:?}").contains("an offer or a coupon, not both"));
+
+    let purchases = purchases(&env);
+    let shown = purchases
+        .get_offer(&link.link.token, None)
+        .await
+        .expect("the purchase page");
+    assert_eq!(shown.offer.as_ref().map(|o| o.id), Some(offer.id));
+    assert_eq!(shown.coupon_code, None);
+
+    let started = start(&env, &purchases, &link.link.token, "launch@acme.com")
+        .await
+        .expect("the purchase starts");
+    let session = env
+        .store()
+        .get_checkout_session(TENANT_ID, started.checkout_session_id)
+        .await
+        .unwrap();
+    assert_eq!(session.offer_request(), OfferRequest::Offer(offer.id));
+    assert_eq!(session.coupon_code, None);
+
+    let card = add_card(&env, started.customer_id).await;
+    let subscription_id = match env
+        .services()
+        .complete_checkout(
+            TENANT_ID,
+            started.checkout_session_id,
+            card,
+            PRICE * 8 / 10,
+            "EUR".to_string(),
+            None,
+        )
+        .await
+        .expect("the discounted checkout completes")
+    {
+        CheckoutCompletionResult::Completed {
+            subscription_id, ..
+        } => subscription_id,
+        other => panic!("unexpected checkout result: {other:?}"),
+    };
+    let grants = env
+        .services()
+        .subscription_grants(TENANT_ID, subscription_id)
+        .await
+        .expect("the subscription's grants");
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].application.offer_id, offer.id);
+    assert!(matches!(
+        grants[0].application.source,
+        OfferSource::Operator
+    ));
+    env.get_invoices(subscription_id)
+        .await
+        .assert()
+        .invoice_at(0)
+        .has_subtotal(3500)
+        .has_discount(700);
+
+    env.services()
+        .archive_offer(TENANT_ID, offer.id)
+        .await
+        .expect("archived");
+    let flagged = env
+        .store()
+        .get_purchase_link(TENANT_ID, link.link.id)
+        .await
+        .expect("the link");
+    assert!(flagged.applied_archived);
+    let refused = create_applying_link(&env, None, Some(offer.id))
+        .await
+        .expect_err("an archived offer");
+    assert!(refused.contains("archived"), "{refused}");
+
+    let shown = purchases
+        .get_offer(&link.link.token, None)
+        .await
+        .expect("the link still sells");
+    assert!(shown.offer.is_none());
+    let started = start(&env, &purchases, &link.link.token, "late@acme.com")
+        .await
+        .expect("a purchase without the offer");
+    let session = env
+        .store()
+        .get_checkout_session(TENANT_ID, started.checkout_session_id)
+        .await
+        .unwrap();
+    assert_eq!(session.offer_request(), OfferRequest::Plan);
+}
+
+/// A link's coupon archived: the link is flagged and purchases go without it; a buyer entering
+/// it is told it is not valid.
+#[rstest]
+#[tokio::test]
+async fn test_a_links_archived_coupon_is_skipped(#[future] test_env: TestEnv) {
+    use meteroid_domain::coupons::CouponStatusPatch;
+    use meteroid_store::repositories::coupons::CouponInterface;
+
+    let env = test_env.await;
+    let coupon_id = env.create_percentage_coupon("SAVE10", 10).await;
+    let link = create_applying_link(&env, Some("SAVE10"), None)
+        .await
+        .expect("a link with a live coupon");
+    assert!(!link.applied_archived);
+    env.store()
+        .update_coupon_status(
+            Actor::System,
+            CouponStatusPatch {
+                id: coupon_id,
+                tenant_id: TENANT_ID,
+                archived_at: Some(Some(Utc::now().naive_utc())),
+                disabled: None,
+            },
+        )
+        .await
+        .expect("the coupon archived");
+
+    let flagged = env
+        .store()
+        .get_purchase_link(TENANT_ID, link.link.id)
+        .await
+        .expect("the link");
+    assert!(flagged.applied_archived);
+
+    let purchases = purchases(&env);
+    let shown = purchases
+        .get_offer(&link.link.token, None)
+        .await
+        .expect("the link still sells");
+    assert_eq!(shown.coupon_code, None);
+    let started = start(&env, &purchases, &link.link.token, "late@acme.com")
+        .await
+        .expect("a purchase without the coupon");
+    let session = env
+        .store()
+        .get_checkout_session(TENANT_ID, started.checkout_session_id)
+        .await
+        .unwrap();
+    assert_eq!(session.coupon_code, None);
+
+    let mut entered = company_purchase(&env, &link.link.token, "typed@acme.com", &attempt());
+    entered.coupon_code = Some("SAVE10".to_string());
+    assert!(matches!(
+        purchases.start(entered).await,
+        Err(PurchaseError::CouponCode(_))
+    ));
 }

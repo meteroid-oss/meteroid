@@ -605,6 +605,7 @@ async fn get_batch_job_output_handler(
     let output_key = detail
         .job
         .output_key
+        .clone()
         .ok_or(Report::new(errors::RestApiError::NotFound))?;
 
     let doc_id: StoredDocumentId = output_key
@@ -615,7 +616,7 @@ async fn get_batch_job_output_handler(
         .await
         .change_context(errors::RestApiError::ObjectStoreError)?;
 
-    let filename = format!("tax-report-transactions-{}.csv", batch_job_id);
+    let filename = meteroid_app::batch_job_files::output_filename(&detail.job);
 
     Ok((
         StatusCode::OK,

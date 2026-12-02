@@ -7,6 +7,7 @@ enum OfferKind {
   OFFER_KIND_COUPON = 1;
   OFFER_KIND_PLAN_CHANGE = 2;
   OFFER_KIND_CONTACT = 3;
+  OFFER_KIND_CATALOG_OFFER = 4;
 }
 
 message CancellationReason {
@@ -18,7 +19,7 @@ message RetentionOffer {
   OfferKind kind = 1;
   string title = 2;
   string description = 3;
-  // A coupon offer's discount, e.g. "20% off for 3 invoices".
+  // A coupon or catalog offer's discount, e.g. "20% off for 3 invoices", else the offer's name.
   optional string discount_label = 4;
   // A plan change offer's plan.
   optional string plan_name = 5;
@@ -31,6 +32,7 @@ message RetentionOffer {
   optional string currency = 9;
   // What else the customer should know, e.g. when the regular price applies again.
   optional string terms = 10;
-  // A coupon offer whose code gives an offer: that offer's name.
+  // A catalog offer, or a coupon offer whose code gives an offer: that offer.
   optional string offer_name = 11;
+  optional string offer_id = 12;
 }

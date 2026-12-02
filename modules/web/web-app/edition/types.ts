@@ -791,7 +791,7 @@ export interface PortalBalanceWalletContext extends PortalBalanceContext {
 
 export interface FinanceExportsContext {
   /** The page's group the slot renders in; a module renders its rows in their own group only. */
-  group: 'accounting' | 'tax'
+  group: 'billing' | 'accounting' | 'tax' | 'warehouse'
   invoicingEntityId: string
   /** The entity's ISO country code. */
   country: string

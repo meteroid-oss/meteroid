@@ -188,6 +188,7 @@ async fn bill_milestone_tx(
                 sub,
                 &details.customer,
                 &Change::of_rows(today, GiveBack::LatestFirst, "milestone").without_packs(),
+                common_clock::now(),
                 "Contract milestone",
                 meteroid_domain::enums::CreditNoteOrigin::Amendment,
             )

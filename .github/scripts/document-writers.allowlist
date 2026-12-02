@@ -14,7 +14,8 @@ modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services:
 modules/meteroid/crates/meteroid-store/src/services/invoices/consolidate.rs::Services::build_and_finalize_consolidated | primitive | a consolidated invoice over its members' drafts
 modules/meteroid/crates/meteroid-store/src/services/invoices/consolidate.rs::Services::consolidate_and_finalize | primitive | finalizes a customer's same-day drafts as one invoice
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/slots.rs::Services::seat_purchase_invoice_tx | primitive | a seat purchase's adjustment invoice, issued or left a draft
-modules/meteroid/crates/meteroid-store/src/repositories/credit_notes.rs::create_user_credit_note_tx | primitive | a credit note against one invoice
+modules/meteroid/crates/meteroid-store/src/repositories/credit_notes.rs::create_change_credit_note_tx | primitive | a credit note against one invoice, finalized at the business moment it settles (or now)
+modules/meteroid/crates/meteroid-store/src/repositories/credit_notes.rs::create_user_credit_note_tx | primitive | the same, dated now
 modules/meteroid/crates/meteroid-store/src/repositories/invoices.rs::Store::insert_invoice | primitive | an invoice as given, the API's and the imports'
 modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::create_corrected_invoice_from | primitive | the correction, through the edge
 modules/meteroid/crates/meteroid-store/src/services/invoices/bill.rs::Services::bill_subscription_with_data_tx | primitive | a period's or final invoice from its draft, priced and issued
@@ -52,4 +53,4 @@ modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::compl
 modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::complete_checkout_self_serve_tx | writer | the opening invoice of a self-serve checkout
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/activate.rs::Services::activate_subscription_manual | writer | the opening invoice of a manual activation
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/insert/process.rs::Services::persist_subscriptions_internal | writer | the opening invoice of a subscription starting on insert
-modules/meteroid/crates/meteroid-store/src/services/subscriptions/plan_change.rs::Services::apply_plan_change_immediate_at | writer | a plan change ending a free trial issues the new plan's first invoice
+modules/meteroid/crates/meteroid-store/src/services/subscriptions/plan_change.rs::Services::apply_plan_change_requested | writer | a plan change ending a free trial issues the new plan's first invoice

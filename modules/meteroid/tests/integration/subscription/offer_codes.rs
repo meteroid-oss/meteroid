@@ -279,6 +279,7 @@ async fn link_refusal(env: &TestEnv, code: &str) -> Option<String> {
         .await
         .expect("checked")
         .err()
+        .map(|refused| refused.message)
 }
 
 fn session(customer: CustomerId) -> CreateCheckoutSession {

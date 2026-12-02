@@ -2,7 +2,7 @@
 //! [`super::ast`] tree: the compiler builds the tree, [`super::scope`] checks its tenant
 //! isolation, [`super::render`] writes the SQL with its binds.
 
-use crate::domain::WindowSize;
+use crate::domain::{NONE_LABEL, WindowSize};
 use crate::metric::{
     AggregateOp, AggregateSpec, BinOp, CohortDef, CohortPredicate, CohortReduction, CrossPeriod,
     Dimension, DimensionFilter, Expr as MetricExpr, FactSource, FilterOp, GaugeOp, GaugeSpec,
@@ -29,10 +29,6 @@ const PLAN_DICT: &str = "dim_plan_dict";
 
 /// `product_id` → product name, backed by `dim_product`.
 const PRODUCT_DICT: &str = "dim_product_dict";
-
-/// The breakdown label for rows whose plan/product id is NULL (e.g. one-time or usage revenue
-/// lines with no plan/product lineage).
-const NONE_LABEL: &str = "(none)";
 
 /// `dictGet` rejects a Nullable key, so a nullable id is coalesced to this UUID, absent from
 /// every dictionary.

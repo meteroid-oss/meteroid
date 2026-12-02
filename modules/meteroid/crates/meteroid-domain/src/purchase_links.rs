@@ -4,14 +4,16 @@
 
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CheckoutSessionId, CustomerId, PlanId, PurchaseLinkId, PurchaseLinkSessionId, SubscriptionId,
-    TenantId,
+    CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
+    SubscriptionId, TenantId,
 };
 use diesel_models::enums::{CustomerTypeEnum, TaxIdCollectionEnum};
 use diesel_models::purchase_links::{PurchaseLinkRow, PurchaseLinkSessionRow};
 use o2o::o2o;
 
 use crate::enums::CustomerType;
+use crate::errors::{NotRedeemable, OfferRefusal, StoreError};
+use crate::offers::OfferRequest;
 use crate::{Plan, PlanVersion};
 
 pub const PURCHASE_LINK_TOKEN_LENGTH: usize = 32;
@@ -129,6 +131,8 @@ pub struct PurchaseLink {
     pub option: Option<String>,
     /// The coupon a purchase redeems when the buyer enters no code, as the coupon spells it.
     pub coupon_code: Option<String>,
+    /// The catalog offer every purchase is given, in place of the plan's start offer.
+    pub offer_id: Option<OfferId>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
     pub archived_at: Option<NaiveDateTime>,
@@ -151,6 +155,7 @@ impl From<PurchaseLinkRow> for PurchaseLink {
             allowed_buyer_types: AllowedBuyerTypes::from_row(row.only_buyer_type),
             option: row.plan_option,
             coupon_code: row.promotion_code,
+            offer_id: row.offer_id,
             created_at: row.created_at,
             updated_at: row.updated_at,
             archived_at: row.archived_at,
@@ -172,6 +177,7 @@ pub struct PurchaseLinkNew {
     pub allowed_buyer_types: AllowedBuyerTypes,
     pub option: Option<String>,
     pub coupon_code: Option<String>,
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +192,7 @@ pub struct PurchaseLinkUpdate {
     pub allowed_buyer_types: AllowedBuyerTypes,
     pub option: Option<String>,
     pub coupon_code: Option<String>,
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,6 +201,83 @@ pub struct PurchaseLinkWithStats {
     pub plan_name: String,
     pub started_count: u32,
     pub completed_count: u32,
+    /// The name of the link's catalog offer.
+    pub offer_name: Option<String>,
+    /// Its offer or coupon is archived: purchases go without it.
+    pub applied_archived: bool,
+}
+
+/// A link applies its catalog offer or its coupon, never both.
+pub fn ensure_one_applied(
+    offer_id: Option<OfferId>,
+    coupon_code: Option<&str>,
+) -> Result<(), StoreError> {
+    if offer_id.is_some() && coupon_code.is_some_and(|code| !code.trim().is_empty()) {
+        return Err(StoreError::InvalidArgument(
+            "A purchase link applies an offer or a coupon, not both".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The coupon code a purchase redeems.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurchaseCode<'a> {
+    /// The link's own coupon: skipped once archived.
+    Own(&'a str),
+    /// Entered by the buyer, in place of the link's coupon.
+    Entered(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Coupon codes are not accepted for this purchase")]
+pub struct CodesNotAccepted;
+
+/// Why the coupon code of a purchase is refused, in words for the buyer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurchaseCodeRefusal {
+    pub refusal: OfferRefusal,
+    pub message: String,
+}
+
+impl PurchaseCodeRefusal {
+    /// The coupon no longer exists or is archived, as the dashboard flags its link.
+    pub fn is_archived(&self) -> bool {
+        matches!(
+            self.refusal,
+            OfferRefusal::CodeUnknown | OfferRefusal::NotRedeemable(NotRedeemable::Archived)
+        )
+    }
+}
+
+impl PurchaseLink {
+    /// The code a purchase redeems: one the buyer entered, in place of the link's coupon, taken
+    /// from a link accepting codes or when it is the link's own; else the link's coupon.
+    pub fn purchase_code<'a>(
+        &'a self,
+        entered: Option<&'a str>,
+    ) -> Result<Option<PurchaseCode<'a>>, CodesNotAccepted> {
+        let own = self.coupon_code.as_deref();
+        match entered.map(str::trim).filter(|code| !code.is_empty()) {
+            None => Ok(own.map(PurchaseCode::Own)),
+            Some(code)
+                if self.allow_coupon_codes
+                    || own.is_some_and(|own| own.eq_ignore_ascii_case(code)) =>
+            {
+                Ok(Some(PurchaseCode::Entered(code)))
+            }
+            Some(_) => Err(CodesNotAccepted),
+        }
+    }
+
+    /// The offer a purchase is given: the link's whatever code is redeemed, unless it was
+    /// archived (`live` false); else the plan's start offer.
+    pub fn purchase_offer(&self, live: bool) -> OfferRequest {
+        match self.offer_id {
+            Some(id) if live => OfferRequest::Offer(id),
+            _ => OfferRequest::Plan,
+        }
+    }
 }
 
 /// A link that can be bought from right now, with the plan version a purchase subscribes to.
@@ -287,6 +371,96 @@ pub fn generate_purchase_link_token() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::ids::BaseId;
+
+    fn link(coupon_code: Option<&str>, offer_id: Option<OfferId>, allow: bool) -> PurchaseLink {
+        PurchaseLink {
+            id: PurchaseLinkId::new(),
+            tenant_id: TenantId::new(),
+            plan_id: PlanId::new(),
+            name: "Pro".to_string(),
+            token: generate_purchase_link_token(),
+            allow_coupon_codes: allow,
+            listed: false,
+            success_url: None,
+            cancel_url: None,
+            require_billing_address: true,
+            tax_id_collection: TaxIdCollection::Optional,
+            allowed_buyer_types: AllowedBuyerTypes::All,
+            option: None,
+            coupon_code: coupon_code.map(str::to_owned),
+            offer_id,
+            created_at: NaiveDateTime::default(),
+            updated_at: NaiveDateTime::default(),
+            archived_at: None,
+        }
+    }
+
+    #[test]
+    fn a_link_applies_an_offer_or_a_coupon_not_both() {
+        let offer = Some(OfferId::new());
+        assert!(ensure_one_applied(None, None).is_ok());
+        assert!(ensure_one_applied(offer, None).is_ok());
+        assert!(ensure_one_applied(None, Some("SPRING")).is_ok());
+        assert!(ensure_one_applied(offer, Some("  ")).is_ok());
+        assert!(ensure_one_applied(offer, Some("SPRING")).is_err());
+    }
+
+    #[test]
+    fn the_buyer_code_replaces_the_link_coupon() {
+        let accepting = link(Some("SPRING"), None, true);
+        assert_eq!(
+            accepting.purchase_code(None),
+            Ok(Some(PurchaseCode::Own("SPRING")))
+        );
+        assert_eq!(
+            accepting.purchase_code(Some("  ")),
+            Ok(Some(PurchaseCode::Own("SPRING")))
+        );
+        assert_eq!(
+            accepting.purchase_code(Some(" WELCOME ")),
+            Ok(Some(PurchaseCode::Entered("WELCOME")))
+        );
+
+        let refusing = link(Some("SPRING"), None, false);
+        assert_eq!(
+            refusing.purchase_code(Some("spring")),
+            Ok(Some(PurchaseCode::Entered("spring")))
+        );
+        assert_eq!(
+            refusing.purchase_code(Some("WELCOME")),
+            Err(CodesNotAccepted)
+        );
+        assert_eq!(link(None, None, false).purchase_code(None), Ok(None));
+    }
+
+    #[test]
+    fn the_link_offer_applies_whatever_code_unless_archived() {
+        let id = OfferId::new();
+        let with_offer = link(None, Some(id), true);
+        assert_eq!(with_offer.purchase_offer(true), OfferRequest::Offer(id));
+        assert_eq!(with_offer.purchase_offer(false), OfferRequest::Plan);
+        assert_eq!(
+            with_offer.purchase_code(Some("WELCOME")),
+            Ok(Some(PurchaseCode::Entered("WELCOME")))
+        );
+        assert_eq!(
+            link(None, None, true).purchase_offer(true),
+            OfferRequest::Plan
+        );
+    }
+
+    #[test]
+    fn an_unknown_or_archived_link_coupon_reads_as_archived() {
+        let refused = |refusal| PurchaseCodeRefusal {
+            refusal,
+            message: String::new(),
+        };
+        assert!(refused(OfferRefusal::CodeUnknown).is_archived());
+        assert!(refused(OfferRefusal::NotRedeemable(NotRedeemable::Archived)).is_archived());
+        assert!(!refused(OfferRefusal::NotRedeemable(NotRedeemable::Expired)).is_archived());
+        assert!(!refused(OfferRefusal::NotEligible).is_archived());
+    }
 
     #[test]
     fn tokens_are_long_base62_and_distinct() {

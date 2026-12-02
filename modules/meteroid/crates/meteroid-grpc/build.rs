@@ -44,6 +44,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "events",
         "eventinsights",
         "features",
+        "financeexports",
         "instance",
         "invoices",
         "invoiceannextemplates",

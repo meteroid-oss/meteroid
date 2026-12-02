@@ -580,6 +580,25 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 completed_at: e.completed_at.into(),
             })
         }
+        OutboxEvent::RetentionContactRequested(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            to_value(&RetentionContactRequestedEventData {
+                customer: refs.customer(e.customer_id),
+                subscription: subscription(reader, tenant_id, e.subscription_id).await?,
+                session: e.session_id,
+                reason: e.reason.clone(),
+                comment: e.comment.clone(),
+                retention_offer: RetentionOffer {
+                    kind: RetentionOfferKind::Contact,
+                    title: e.offer_title.clone(),
+                },
+                mrr: Money {
+                    amount: e.mrr_cents,
+                    currency: e.currency.clone(),
+                },
+                requested_at: e.requested_at.into(),
+            })
+        }
         OutboxEvent::AlertTriggered(e) => to_value(&AlertTriggeredEventData {
             alert: e.alert_id,
             name: e.name.clone(),
@@ -1626,6 +1645,7 @@ pub enum RetentionOfferKind {
     Coupon,
     PlanChange,
     Contact,
+    CatalogOffer,
 }
 
 impl From<retention_events::RetentionOfferKind> for RetentionOfferKind {
@@ -1634,6 +1654,7 @@ impl From<retention_events::RetentionOfferKind> for RetentionOfferKind {
             retention_events::RetentionOfferKind::Coupon => RetentionOfferKind::Coupon,
             retention_events::RetentionOfferKind::PlanChange => RetentionOfferKind::PlanChange,
             retention_events::RetentionOfferKind::Contact => RetentionOfferKind::Contact,
+            retention_events::RetentionOfferKind::CatalogOffer => RetentionOfferKind::CatalogOffer,
         }
     }
 }
@@ -1670,6 +1691,29 @@ pub struct RetentionSessionCompletedEventData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_date: Option<NaiveDate>,
     pub completed_at: ApiDateTime,
+}
+
+/// A customer in the portal cancel flow asked to be contacted instead of cancelling: the
+/// subscription is kept.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct RetentionContactRequestedEventData {
+    pub customer: CustomerRef,
+    /// The subscription, as `GET /subscriptions/{id}` reads it.
+    #[schema(value_type = Subscription)]
+    pub subscription: Value,
+    /// The cancel flow's session.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub session: RetentionSessionId,
+    /// The reason the customer picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// The contact offer the customer took, as shown.
+    pub retention_offer: RetentionOffer,
+    /// The subscription's monthly recurring revenue when the contact was requested.
+    pub mrr: Money,
+    pub requested_at: ApiDateTime,
 }
 
 /// A monitor crossed its condition, or customers entered a signal's segment.
@@ -2190,6 +2234,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
             "SpendLimitAlertEventData"
         }
         E::RetentionSessionCompleted => "RetentionSessionCompletedEventData",
+        E::RetentionContactRequested => "RetentionContactRequestedEventData",
         E::SqlScheduledRunCompleted => "SqlScheduledRunCompletedEventData",
         E::AlertTriggered => "AlertTriggeredEventData",
         E::CustomerMilestoneReached => "CustomerMilestoneReachedEventData",
@@ -2287,6 +2332,7 @@ pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscrip
     SpendLimitAlertEventData,
     CheckoutPaymentKeptAsCreditEventData,
     RetentionSessionCompletedEventData,
+    RetentionContactRequestedEventData,
     SqlScheduledRunCompletedEventData,
     AlertTriggeredEventData,
     CustomerMilestoneReachedEventData,
@@ -2458,6 +2504,62 @@ mod tests {
         assert_eq!(
             envelope_schema(WebhookOutEventTypeEnum::OfferGrantEnded),
             "OfferGrantEndedEvent"
+        );
+    }
+
+    #[test]
+    fn a_catalog_offer_reads_as_its_kind() {
+        let offer = RetentionOffer {
+            kind: retention_events::RetentionOfferKind::CatalogOffer.into(),
+            title: Some("Stay with credit".to_owned()),
+        };
+        assert_eq!(
+            serde_json::to_value(offer).unwrap(),
+            json!({"kind": "catalog_offer", "title": "Stay with credit"})
+        );
+    }
+
+    #[test]
+    fn a_contact_request_carries_its_offer_and_mrr() {
+        use common_domain::ids::BaseId;
+        let session = RetentionSessionId::new();
+        let data = serde_json::to_value(RetentionContactRequestedEventData {
+            customer: CustomerRef {
+                id: CustomerId::new(),
+                external_id: None,
+                name: "Northwind".to_owned(),
+            },
+            subscription: json!({"id": "sub_1"}),
+            session,
+            reason: Some("Too expensive".to_owned()),
+            comment: None,
+            retention_offer: RetentionOffer {
+                kind: RetentionOfferKind::Contact,
+                title: Some("Talk to us".to_owned()),
+            },
+            mrr: Money {
+                amount: 4_900,
+                currency: "EUR".to_owned(),
+            },
+            requested_at: ApiDateTime::default(),
+        })
+        .unwrap();
+        assert_eq!(data["session"], session.to_string());
+        assert_eq!(data["reason"], "Too expensive");
+        assert!(data.get("comment").is_none(), "{data:#}");
+        assert_eq!(
+            data["retention_offer"],
+            json!({"kind": "contact", "title": "Talk to us"})
+        );
+        assert_eq!(data["mrr"], json!({"amount": 4_900, "currency": "EUR"}));
+        assert!(data["requested_at"].is_string());
+        assert_eq!(
+            data_schema(WebhookOutEventTypeEnum::RetentionContactRequested),
+            "RetentionContactRequestedEventData"
+        );
+        assert_eq!(
+            envelope_schema(WebhookOutEventTypeEnum::RetentionContactRequested),
+            "RetentionContactRequestedEvent"
         );
     }
 

@@ -1,18 +1,24 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
-use common_domain::ids::ProductId;
+use common_domain::ids::{AddOnId, FeatureId, ProductId, TenantId};
+use meteroid_domain::offers::{GrantDefinition, Offer};
 use meteroid_domain::purchase_links::{AllowedBuyerTypes, InstanceId, TaxIdCollection};
 use meteroid_domain::usage_levels::ChosenLevel;
 use meteroid_grpc::meteroid::portal::purchase::v1::purchase_service_server::PurchaseService;
 use meteroid_grpc::meteroid::portal::purchase::v1::{
-    BuyerType, GetPurchaseOfferRequest, GetPurchaseOfferResponse, OfferComponent, PurchaseOffer,
-    StartPurchaseRequest, StartPurchaseResponse, TaxIdCollection as ServerTaxIdCollection,
+    BuyerType, GetPurchaseOfferRequest, GetPurchaseOfferResponse, LinkOffer, OfferComponent,
+    PurchaseOffer, StartPurchaseRequest, StartPurchaseResponse,
+    TaxIdCollection as ServerTaxIdCollection,
 };
-use meteroid_store::repositories::PlansInterface;
+use meteroid_store::Store;
+use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
+use meteroid_store::repositories::{EntitlementsInterface, PlansInterface};
 use tonic::{Request, Response, Status};
 
 use super::PurchaseServiceComponents;
+use crate::offers::mapping::grant_to_proto;
 use crate::portal::branding::resolve_portal_branding;
 use crate::subscriptions::mapping::price_components::{
     subscription_fee_billing_period_to_grpc, subscription_fee_to_grpc,
@@ -61,14 +67,31 @@ impl PurchaseService for PurchaseServiceComponents {
         };
 
         let link = offer.link;
-        let trial = self
-            .store
-            .plan_trial(tenant_id, link.plan.id)
-            .await
-            .map_err(|e| {
-                log::error!("Purchase offer trial: {e:?}");
-                Status::internal("Internal error")
-            })?;
+        // The link's catalog offer replaces the plan's start offer, trial included.
+        let (trial_days, trial_free) = match offer.offer.as_ref() {
+            Some(given) => (
+                given.trial.as_ref().map(|trial| trial.days),
+                given.trial.as_ref().is_some_and(|trial| trial.free),
+            ),
+            None => {
+                let trial = self
+                    .store
+                    .plan_trial(tenant_id, link.plan.id)
+                    .await
+                    .map_err(|e| {
+                        log::error!("Purchase offer trial: {e:?}");
+                        Status::internal("Internal error")
+                    })?;
+                (
+                    trial.as_ref().map(|trial| trial.offer.duration_days),
+                    trial.as_ref().is_some_and(|trial| trial.offer.free),
+                )
+            }
+        };
+        let link_offer = match offer.offer {
+            Some(given) => Some(link_offer_to_grpc(&self.store, tenant_id, given).await?),
+            None => None,
+        };
         let buyer_types = match link.link.allowed_buyer_types {
             AllowedBuyerTypes::All => vec![BuyerType::Company, BuyerType::Individual],
             AllowedBuyerTypes::CompaniesOnly => vec![BuyerType::Company],
@@ -87,8 +110,8 @@ impl PurchaseService for PurchaseServiceComponents {
                 plan_name: link.plan.name,
                 plan_description: link.plan.description,
                 currency: offer.currency,
-                trial_days: trial.as_ref().map(|trial| trial.offer.duration_days),
-                trial_free: trial.as_ref().is_some_and(|trial| trial.offer.free),
+                trial_days,
+                trial_free,
                 components: offer
                     .components
                     .into_iter()
@@ -120,6 +143,7 @@ impl PurchaseService for PurchaseServiceComponents {
                 tax_inclusive: link.version.tax_inclusive,
                 coupon_code: offer.coupon_code,
                 option_name: offer.option_name,
+                link_offer,
             }),
         }))
     }
@@ -201,4 +225,49 @@ impl PurchaseService for PurchaseServiceComponents {
             Err(other) => return Err(other.into()),
         }))
     }
+}
+
+/// The offer's grants, with the features and add-ons they give named for the buyer.
+async fn link_offer_to_grpc(
+    store: &Store,
+    tenant_id: TenantId,
+    offer: Offer,
+) -> Result<LinkOffer, Status> {
+    let mut feature_ids: Vec<FeatureId> = Vec::new();
+    let mut add_on_ids: Vec<AddOnId> = Vec::new();
+    for grant in &offer.grants {
+        match &grant.definition {
+            GrantDefinition::Entitlement(entitlement) => feature_ids.push(entitlement.feature_id),
+            GrantDefinition::AddOn(add_on) => add_on_ids.push(add_on.add_on_id),
+            GrantDefinition::Discount(_) | GrantDefinition::Credit(_) => {}
+        }
+    }
+    let internal = |e: error_stack::Report<meteroid_domain::errors::StoreError>| {
+        log::error!("Purchase offer grants: {e:?}");
+        Status::internal("Internal error")
+    };
+    let mut names: HashMap<String, String> = HashMap::new();
+    if !feature_ids.is_empty() {
+        for feature in store
+            .list_features_by_ids(&feature_ids, tenant_id)
+            .await
+            .map_err(internal)?
+        {
+            names.insert(feature.id.as_proto(), feature.name);
+        }
+    }
+    if !add_on_ids.is_empty() {
+        for add_on in store
+            .list_add_ons_by_ids(tenant_id, add_on_ids)
+            .await
+            .map_err(internal)?
+        {
+            names.insert(add_on.id.as_proto(), add_on.name);
+        }
+    }
+    Ok(LinkOffer {
+        name: offer.name,
+        grants: offer.grants.iter().map(grant_to_proto).collect(),
+        names,
+    })
 }

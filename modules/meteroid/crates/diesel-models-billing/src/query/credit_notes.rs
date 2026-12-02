@@ -331,6 +331,7 @@ impl CreditNoteRow {
         id: CreditNoteId,
         tenant_id: TenantId,
         credit_note_number: &str,
+        finalized_at: chrono::NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
         use diesel_models_core::run::RunQueryDsl;
@@ -345,7 +346,7 @@ impl CreditNoteRow {
                 cn_dsl::status.eq(CreditNoteStatus::Finalized),
                 cn_dsl::credit_note_number.eq(credit_note_number),
                 cn_dsl::updated_at.eq(now),
-                cn_dsl::finalized_at.eq(now),
+                cn_dsl::finalized_at.eq(finalized_at),
             ));
 
         let query = crate::debug_sql(query);
@@ -691,6 +692,51 @@ impl CreditNoteRow {
             .load(conn)
             .await
             .attach("Error while fetching a page of credit notes")
+            .into_db_result()
+    }
+
+    /// The credit notes finalized over `[from, to)` (voided since included), in
+    /// `(finalized_at, id)` order after `after`.
+    pub async fn list_issued_page(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        from: chrono::NaiveDateTime,
+        to: chrono::NaiveDateTime,
+        param_invoicing_entity_id: Option<common_domain::ids::InvoicingEntityId>,
+        after: Option<(chrono::NaiveDateTime, CreditNoteId)>,
+        limit: i64,
+    ) -> DbResult<Vec<CreditNoteRow>> {
+        use crate::schema::credit_note::dsl as cn_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let mut query = cn_dsl::credit_note
+            .filter(cn_dsl::tenant_id.eq(param_tenant_id))
+            .filter(cn_dsl::status.eq_any([CreditNoteStatus::Finalized, CreditNoteStatus::Voided]))
+            .filter(cn_dsl::finalized_at.ge(from))
+            .filter(cn_dsl::finalized_at.lt(to))
+            .select(CreditNoteRow::as_select())
+            .into_boxed();
+
+        if let Some(entity_id) = param_invoicing_entity_id {
+            query = query.filter(cn_dsl::invoicing_entity_id.eq(entity_id));
+        }
+        if let Some((after_at, after_id)) = after {
+            query = query.filter(
+                cn_dsl::finalized_at.gt(after_at).or(cn_dsl::finalized_at
+                    .eq(after_at)
+                    .and(cn_dsl::id.gt(after_id))),
+            );
+        }
+
+        let query = query
+            .order((cn_dsl::finalized_at.asc(), cn_dsl::id.asc()))
+            .limit(limit);
+        let query = crate::debug_sql(query);
+
+        query
+            .load(conn)
+            .await
+            .attach("Error while fetching a page of issued credit notes")
             .into_db_result()
     }
 }

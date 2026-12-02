@@ -462,12 +462,12 @@ export const RowSheet = (props: RowSheetProps) => {
       <Sheet open onOpenChange={open => !open && requestClose()}>
         <SheetContent size="medium" className="p-0">
           <Form {...form}>
-            <form onSubmit={onSubmit} className="flex h-full w-full flex-col">
+            <form onSubmit={onSubmit} className="flex h-full min-h-0 w-full flex-col">
               <SheetHeader className="ml-6 mt-4">
                 <SheetTitle>{title}</SheetTitle>
               </SheetHeader>
 
-              <div className="flex-1 overflow-y-auto">
+              <div className="relative min-h-0 flex-1 overflow-y-auto">
                 <div className="space-y-6 p-6">
                   {preset || existing ? (
                     <div className="flex flex-col gap-0.5">

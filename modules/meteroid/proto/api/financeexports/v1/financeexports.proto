@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package meteroid.api.financeexports.v1;
+
+// The billing files of Finance › Exports and of the invoice list, made in the background: a call
+// queues the file, read back with GetFinanceExport until it is ready to download.
+service FinanceExportsService {
+  rpc ExportInvoiceRegister(ExportInvoiceRegisterRequest) returns (ExportInvoiceRegisterResponse) {}
+  rpc ExportArAging(ExportArAgingRequest) returns (ExportArAgingResponse) {}
+  rpc ExportPaymentRegister(ExportPaymentRegisterRequest) returns (ExportPaymentRegisterResponse) {}
+  rpc GetFinanceExport(GetFinanceExportRequest) returns (GetFinanceExportResponse) {}
+}
+
+// Days as YYYY-MM-DD, both included.
+message DateRange {
+  string from = 1;
+  string to = 2;
+}
+
+message InvoiceSelection {
+  repeated string invoice_ids = 1;
+}
+
+message ExportInvoiceRegisterRequest {
+  oneof scope {
+    // Invoices issued and credit notes finalized over the days.
+    DateRange period = 1;
+    // These invoices, whatever their date and status: at most 500.
+    InvoiceSelection invoices = 2;
+  }
+  // With a period only; absent means every invoicing entity.
+  optional string invoicing_entity_id = 3;
+  // One row per line of each document instead of one per document.
+  bool lines = 4;
+}
+
+message ExportArAgingRequest {
+  // YYYY-MM-DD, at most today: what was open at the end of that day (UTC).
+  string as_of = 1;
+  optional string invoicing_entity_id = 2;
+}
+
+message ExportPaymentRegisterRequest {
+  DateRange period = 1;
+  optional string invoicing_entity_id = 2;
+}
+
+enum FinanceExportStatus {
+  FINANCE_EXPORT_STATUS_UNSPECIFIED = 0;
+  FINANCE_EXPORT_STATUS_RUNNING = 1;
+  FINANCE_EXPORT_STATUS_READY = 2;
+  FINANCE_EXPORT_STATUS_FAILED = 3;
+}
+
+message FinanceExport {
+  string id = 1;
+  FinanceExportStatus status = 2;
+  string filename = 3;
+  // Once ready: the token of `/files/v1/batch-job/output/{id}?token=`.
+  optional string download_token = 4;
+  optional string error_message = 5;
+}
+
+message ExportInvoiceRegisterResponse {
+  FinanceExport export = 1;
+}
+
+message ExportArAgingResponse {
+  FinanceExport export = 1;
+}
+
+message ExportPaymentRegisterResponse {
+  FinanceExport export = 1;
+}
+
+message GetFinanceExportRequest {
+  string id = 1;
+}
+
+message GetFinanceExportResponse {
+  FinanceExport export = 1;
+}

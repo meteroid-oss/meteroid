@@ -37,6 +37,9 @@ export const JOB_TYPE_LABELS: Record<number, string> = {
   [BatchJobType.SUBSCRIPTION_CSV_IMPORT]: 'Subscription Import (CSV)',
   [BatchJobType.SUBSCRIPTION_PLAN_MIGRATION]: 'Subscription Plan Migration',
   [BatchJobType.SIGNUP_PLAN_BACKFILL]: 'Customers started on the sign-up plan',
+  [BatchJobType.INVOICE_REGISTER_EXPORT]: 'Invoices & credit notes export',
+  [BatchJobType.AR_AGING_EXPORT]: 'AR aging export',
+  [BatchJobType.PAYMENT_REGISTER_EXPORT]: 'Payments & refunds export',
 }
 
 export const CHUNK_STATUS_CONFIG: Record<

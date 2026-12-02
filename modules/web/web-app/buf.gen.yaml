@@ -33,6 +33,7 @@ types:
     - meteroid.api.events.v1.EventsService
     - meteroid.api.eventinsights.v1.EventInsightsService
     - meteroid.api.features.v1.FeaturesService
+    - meteroid.api.financeexports.v1.FinanceExportsService
     - meteroid.api.entitlements.v1.EntitlementsService
     - meteroid.api.entitlements.v1.FeatureStatus
     - meteroid.api.instance.v1.InstanceService
@@ -111,13 +112,14 @@ types:
     - meteroid.portal.spendlimits.v1.PortalSpendLimitsService
     - meteroid.portal.retention.v1.PortalRetentionService
 plugins:
-  - plugin: buf.build/bufbuild/es:v2.12.0
+  # Local plugins (node_modules/.bin): no registry calls, so no rate limit.
+  - plugin: es
     opt:
       - target=ts
       - import_extension=none
     out: generated
 
-  - plugin: buf.build/connectrpc/query-es:v2.2.0
+  - plugin: connect-query
     opt:
       - target=ts
       - import_extension=none

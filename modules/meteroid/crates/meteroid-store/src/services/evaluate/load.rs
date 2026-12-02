@@ -438,7 +438,7 @@ async fn load_facts_of(
             subscription_id,
         )
         .await)?;
-    let ending_rows = db(SubscriptionEndingRow::list_of(conn, subscription_id).await)?;
+    let ending_rows = db(SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id).await)?;
     let ending_day_invoiced = crate::services::subscriptions::terminate::ending_day_invoiced(
         conn,
         tenant_id,

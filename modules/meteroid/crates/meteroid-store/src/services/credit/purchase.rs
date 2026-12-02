@@ -409,6 +409,7 @@ pub(super) fn credit_purchase_line(
         credit_grant_products: Vec::new(),
         promotional_credit: None,
         subscription_id: None,
+        credited_period: None,
         usage_ends_at: None,
         usage_breakdown: None,
     }

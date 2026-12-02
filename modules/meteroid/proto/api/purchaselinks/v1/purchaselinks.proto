@@ -44,6 +44,12 @@ message PurchaseLink {
   optional string option = 21;
   // The coupon code a purchase redeems when the buyer enters none.
   optional string coupon_code = 20;
+  // The catalog offer every purchase is given, in place of the plan's start offer; never with
+  // `coupon_code`.
+  optional string offer_id = 22;
+  optional string offer_name = 23;
+  // Its offer or coupon is archived: purchases go without it.
+  bool applied_archived = 24;
 }
 
 message ListPurchaseLinksRequest {
@@ -72,6 +78,9 @@ message CreatePurchaseLinkRequest {
   optional string option = 14;
   // The coupon code a purchase redeems when the buyer enters none; unset or blank: none.
   optional string coupon_code = 13;
+  // The catalog offer every purchase is given, whatever code the buyer enters; never with
+  // `coupon_code`.
+  optional string offer_id = 15;
 }
 
 message CreatePurchaseLinkResponse {
@@ -95,6 +104,9 @@ message UpdatePurchaseLinkRequest {
   optional string option = 14;
   // The coupon code a purchase redeems when the buyer enters none; unset or blank: none.
   optional string coupon_code = 13;
+  // The catalog offer every purchase is given, whatever code the buyer enters; never with
+  // `coupon_code`.
+  optional string offer_id = 15;
 }
 
 message UpdatePurchaseLinkResponse {

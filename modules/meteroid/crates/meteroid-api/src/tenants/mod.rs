@@ -1,4 +1,5 @@
 use meteroid_grpc::meteroid::api::tenants::v1::tenants_service_server::TenantsServiceServer;
+use meteroid_store::hooks::AnalyticsHook;
 use meteroid_store::{Services, Store};
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ pub struct TenantServiceComponents {
     pub feature_resolver: Arc<dyn Entitlements>,
     pub sandboxes: Arc<dyn Sandboxes>,
     pub currency_listeners: Vec<Arc<dyn TenantCurrenciesListener>>,
+    pub analytics: Arc<dyn AnalyticsHook>,
 }
 
 pub fn service(
@@ -22,6 +24,7 @@ pub fn service(
     feature_resolver: Arc<dyn Entitlements>,
     sandboxes: Arc<dyn Sandboxes>,
     currency_listeners: Vec<Arc<dyn TenantCurrenciesListener>>,
+    analytics: Arc<dyn AnalyticsHook>,
 ) -> TenantsServiceServer<TenantServiceComponents> {
     let inner = TenantServiceComponents {
         store,
@@ -29,6 +32,7 @@ pub fn service(
         feature_resolver,
         sandboxes,
         currency_listeners,
+        analytics,
     };
 
     TenantsServiceServer::new(inner)

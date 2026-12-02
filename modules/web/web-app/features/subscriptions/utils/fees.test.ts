@@ -7,7 +7,13 @@ import {
   SubscriptionFeeSchema,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { feeBillingPeriod, formatSubscriptionFee, oneAmountPrice, slotFeeTotal } from './fees'
+import {
+  feeBillingPeriod,
+  formatSubscriptionFee,
+  oneAmountPrice,
+  pricedByTag,
+  slotFeeTotal,
+} from './fees'
 
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
@@ -163,5 +169,45 @@ describe('oneAmountPrice', () => {
         })
       )
     ).toBeUndefined()
+  })
+})
+
+describe('pricedByTag', () => {
+  const fee = (value: MessageInitShape<typeof SubscriptionFeeSchema>) =>
+    create(SubscriptionFeeSchema, value)
+  const rateCard = { case: 'rateCard' as const, value: { rateCardId: 'card', overrides: [] } }
+
+  it('tags credits granted as included and usage billed in credits as credits', () => {
+    expect(pricedByTag(studioPack(), 'USD')).toBe('Included')
+    expect(
+      pricedByTag(
+        fee({
+          fee: { case: 'usage', value: { metricId: 'm', model: rateCard } },
+          creditUnit: { creditUnitId: 'unit-1', code: 'HALYARD', precision: 0, rate: '0.01' },
+        }),
+        'USD'
+      )
+    ).toBe('Credits')
+  })
+
+  it('tags other usage and a priced count by their model', () => {
+    expect(
+      pricedByTag(fee({ fee: { case: 'usage', value: { metricId: 'm', model: rateCard } } }), 'USD')
+    ).toBe('Rate card')
+    expect(
+      pricedByTag(
+        fee({
+          fee: {
+            case: 'slot',
+            value: { unit: 'seat', model: { model: { case: 'tiered', value: { rows: [] } } } },
+          },
+        }),
+        'USD'
+      )
+    ).toBe('Tiered')
+  })
+
+  it('tags nothing one amount prices', () => {
+    expect(pricedByTag(fee({ fee: { case: 'rate', value: { rate: '29.00' } } }), 'USD')).toBeUndefined()
   })
 })

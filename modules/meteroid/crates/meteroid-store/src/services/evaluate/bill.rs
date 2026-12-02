@@ -1500,6 +1500,7 @@ pub(super) fn render(
         credit_grant_products,
         promotional_credit: None,
         subscription_id: Some(subscription),
+        credited_period: None,
         usage_ends_at,
         usage_breakdown: None,
     };

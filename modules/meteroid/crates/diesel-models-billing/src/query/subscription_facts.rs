@@ -613,11 +613,13 @@ impl SubscriptionEndingRow {
     /// Its cancellation and its fixed term's end, each at most once.
     pub async fn list_of(
         conn: &mut PgConn,
+        tenant_id: TenantId,
         subscription_id: SubscriptionId,
     ) -> DbResult<Vec<SubscriptionEndingRow>> {
         use crate::schema::subscription_ending::dsl as e;
 
         e::subscription_ending
+            .filter(e::tenant_id.eq(tenant_id))
             .filter(e::subscription_id.eq(subscription_id))
             .select(SubscriptionEndingRow::as_select())
             .load(conn)

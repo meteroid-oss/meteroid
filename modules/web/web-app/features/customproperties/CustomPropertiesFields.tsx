@@ -63,12 +63,10 @@ export const CustomPropertiesFields = <T extends FieldValues>({
           description={def.description || undefined}
           layout={layout}
           render={({ field, className }) => (
-            <PropertyInput
-              def={def}
-              value={field.value}
-              onChange={field.onChange}
-              className={className}
-            />
+            // The layout's column wraps the control: a select trigger can't take its flex column.
+            <div className={className}>
+              <PropertyInput def={def} value={field.value} onChange={field.onChange} />
+            </div>
           )}
         />
       ))}

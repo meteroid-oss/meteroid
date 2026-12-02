@@ -158,6 +158,7 @@ impl PurchaseLinkRow {
                 pl::only_buyer_type.eq(update.only_buyer_type),
                 pl::plan_option.eq(update.plan_option),
                 pl::promotion_code.eq(update.promotion_code),
+                pl::offer_id.eq(update.offer_id),
                 pl::updated_at.eq(common_clock::wall().naive_utc()),
             ))
             .returning(PurchaseLinkRow::as_returning())

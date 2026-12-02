@@ -1,11 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    BaseId, CheckoutSessionId, CustomerId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
+    BaseId, CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
     SubscriptionId, TenantId,
 };
 use diesel_models::checkout_sessions::CheckoutSessionRow;
+use diesel_models::coupons::CouponRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::plans::PlanRow;
 use diesel_models::purchase_links::{
@@ -13,25 +14,30 @@ use diesel_models::purchase_links::{
     PurchaseLinkSessionRestart, PurchaseLinkSessionRow, PurchaseLinkSessionRowNew,
     PurchasePowSpentRowNew,
 };
+use diesel_models::query::coupons::CodeMatch;
+use diesel_models::trial_offers::TrialOfferRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
 use crate::Store;
 use crate::repositories::plans::PlansInterface;
 use crate::repositories::price_components::PriceComponentInterface;
-use crate::services::offers::codes;
+use crate::services::offers::resolve::not_givable_in;
+use crate::services::offers::{catalog, codes};
 use crate::store::PgConn;
 use meteroid_domain::StoreResult;
 use meteroid_domain::coupons::Coupon;
 use meteroid_domain::eligibility::CustomerFacts;
 use meteroid_domain::enums::{PlanStatusEnum, PlanTypeEnum};
-use meteroid_domain::errors::StoreError;
+use meteroid_domain::errors::{OfferRefusal, StoreError};
+use meteroid_domain::offers::Offer;
 use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::price_cells::{OptionPricing, currencies, priced_options, resolve_option};
 use meteroid_domain::purchase_links::{
-    InstanceId, LivePurchaseLink, PURCHASE_LINK_TOKEN_LENGTH, PurchaseAttemptRestart, PurchaseLink,
-    PurchaseLinkNew, PurchaseLinkSession, PurchaseLinkSessionNew, PurchaseLinkUpdate,
-    PurchaseLinkWithStats, PurchaseRecordConflict, generate_purchase_link_token,
+    InstanceId, LivePurchaseLink, PURCHASE_LINK_TOKEN_LENGTH, PurchaseAttemptRestart,
+    PurchaseCodeRefusal, PurchaseLink, PurchaseLinkNew, PurchaseLinkSession,
+    PurchaseLinkSessionNew, PurchaseLinkUpdate, PurchaseLinkWithStats, PurchaseRecordConflict,
+    ensure_one_applied, generate_purchase_link_token,
 };
 pub use meteroid_domain::purchase_links::{ListedPurchaseLink, PurchaseBinding};
 use meteroid_domain::{Plan, PlanVersion, PlanVersionFilter};
@@ -130,7 +136,15 @@ pub trait PurchaseLinksInterface {
         plan_id: PlanId,
         currency: &str,
         facts: &CustomerFacts,
-    ) -> StoreResult<Result<Coupon, String>>;
+    ) -> StoreResult<Result<Coupon, PurchaseCodeRefusal>>;
+
+    /// The catalog offer `link` gives a purchase in `currency`: `None` without one or once it is
+    /// archived (purchases go without it); `Err` with why when it cannot be given in `currency`.
+    async fn purchase_link_offer(
+        &self,
+        link: &PurchaseLink,
+        currency: &str,
+    ) -> StoreResult<Result<Option<Offer>, String>>;
 
     /// False only for checkout sessions started from a link that refuses coupon codes.
     async fn checkout_accepts_coupon_codes(
@@ -200,6 +214,7 @@ impl PurchaseLinksInterface for Store {
             }
             None => Vec::new(),
         };
+        ensure_one_applied(link.offer_id, link.coupon_code.as_deref())?;
         let coupon_code = link_coupon_code(
             &mut conn,
             link.tenant_id,
@@ -207,6 +222,14 @@ impl PurchaseLinksInterface for Store {
             plan.version.as_ref(),
             &sold_in,
             link.coupon_code,
+        )
+        .await?;
+        let offer = link_offer(
+            &mut conn,
+            link.tenant_id,
+            plan.version.as_ref(),
+            &sold_in,
+            link.offer_id,
         )
         .await?;
         let row = PurchaseLinkRowNew {
@@ -224,6 +247,7 @@ impl PurchaseLinksInterface for Store {
             only_buyer_type: link.allowed_buyer_types.to_row(),
             plan_option: option,
             promotion_code: coupon_code,
+            offer_id: offer.as_ref().map(|offer| offer.id),
         }
         .insert(&mut conn)
         .await
@@ -234,6 +258,8 @@ impl PurchaseLinksInterface for Store {
             plan_name: plan.plan.name,
             started_count: 0,
             completed_count: 0,
+            offer_name: offer.map(|offer| offer.name),
+            applied_archived: false,
         })
     }
 
@@ -272,15 +298,19 @@ impl PurchaseLinksInterface for Store {
         validate_redirect_url("success_url", update.success_url.as_deref())?;
         validate_redirect_url("cancel_url", update.cancel_url.as_deref())?;
 
+        ensure_one_applied(update.offer_id, update.coupon_code.as_deref())?;
+
         let mut conn = self.get_conn().await?;
         let mut option = None;
         let mut coupon_code = None;
+        let mut offer_id = None;
         let sells_offer = update.option.is_some();
         let applies_coupon = update
             .coupon_code
             .as_deref()
             .is_some_and(|code| !code.trim().is_empty());
-        if update.listed || sells_offer || applies_coupon {
+        let gives_offer = update.offer_id.is_some();
+        if update.listed || sells_offer || applies_coupon || gives_offer {
             let current = PurchaseLinkRow::find_by_id(&mut conn, tenant_id, id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
@@ -288,7 +318,7 @@ impl PurchaseLinksInterface for Store {
                 let plan = self.get_plan_overview(current.plan_id, tenant_id).await?;
                 ensure_listable(true, plan.issues_license)?;
             }
-            if sells_offer || applies_coupon {
+            if sells_offer || applies_coupon || gives_offer {
                 let version = self
                     .get_plan(current.plan_id, tenant_id, PlanVersionFilter::Active)
                     .await
@@ -314,6 +344,15 @@ impl PurchaseLinksInterface for Store {
                     update.coupon_code,
                 )
                 .await?;
+                offer_id = link_offer(
+                    &mut conn,
+                    tenant_id,
+                    Some(&version),
+                    &sold_in,
+                    update.offer_id,
+                )
+                .await?
+                .map(|offer| offer.id);
             }
         }
         let row = PurchaseLinkRow::update(
@@ -331,6 +370,7 @@ impl PurchaseLinksInterface for Store {
                 only_buyer_type: update.allowed_buyer_types.to_row(),
                 plan_option: option,
                 promotion_code: coupon_code,
+                offer_id,
             },
         )
         .await
@@ -510,7 +550,7 @@ impl PurchaseLinksInterface for Store {
         plan_id: PlanId,
         currency: &str,
         facts: &CustomerFacts,
-    ) -> StoreResult<Result<Coupon, String>> {
+    ) -> StoreResult<Result<Coupon, PurchaseCodeRefusal>> {
         let mut conn = self.get_conn().await?;
         let Some(version) = PlanRow::list_by_ids(&mut conn, &[plan_id], tenant_id)
             .await
@@ -519,7 +559,10 @@ impl PurchaseLinksInterface for Store {
             .next()
             .and_then(|plan| plan.active_version_id)
         else {
-            return Ok(Err("The plan has no published version".to_string()));
+            return Ok(Err(PurchaseCodeRefusal {
+                refusal: OfferRefusal::Unavailable,
+                message: "The plan has no published version".to_string(),
+            }));
         };
         let ctx = codes::CodeContext {
             tenant_id,
@@ -536,8 +579,34 @@ impl PurchaseLinksInterface for Store {
                 .pop()
                 .ok_or_else(|| invalid("no code was checked".to_owned()))?
                 .map(|checked| checked.coupon)
-                .map_err(|refused| refused.message),
+                .map_err(|refused| PurchaseCodeRefusal {
+                    refusal: refused.refusal,
+                    message: refused.message,
+                }),
         )
+    }
+
+    async fn purchase_link_offer(
+        &self,
+        link: &PurchaseLink,
+        currency: &str,
+    ) -> StoreResult<Result<Option<Offer>, String>> {
+        let Some(id) = link.offer_id else {
+            return Ok(Ok(None));
+        };
+        let mut conn = self.get_conn().await?;
+        let offer = catalog::find_tx(&mut conn, link.tenant_id, id).await?;
+        if offer.archived_at.is_some() {
+            return Ok(Ok(None));
+        }
+        let currencies = [currency.to_owned()];
+        Ok(match ungivable_currency(&offer, &currencies) {
+            Some(currency) => Err(format!(
+                "the offer {} of purchase link {} cannot be given in {currency}",
+                offer.name, link.id
+            )),
+            None => Ok(Some(offer)),
+        })
     }
 
     async fn checkout_accepts_coupon_codes(
@@ -696,6 +765,62 @@ async fn link_coupon_code(
         .pop()
         .ok_or_else(|| invalid(format!("unknown coupon codes: {code}")))?;
     Ok(Some(checked.coupon.code))
+}
+
+/// The catalog offer a link gives: a live one, givable in every currency the link checks out in
+/// (`sold_in`, as `Store::link_currencies` reads them). An archived one is refused, as cancel
+/// offers refuse it.
+async fn link_offer(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    version: Option<&PlanVersion>,
+    sold_in: &[String],
+    offer_id: Option<OfferId>,
+) -> StoreResult<Option<Offer>> {
+    let Some(id) = offer_id else {
+        return Ok(None);
+    };
+    let version = version.ok_or_else(|| invalid("The plan has no published version".to_owned()))?;
+    let offer = match catalog::find_tx(conn, tenant_id, id).await {
+        Ok(offer) if offer.standalone => offer,
+        Ok(_) => return Err(invalid(format!("Unknown offer {id}"))),
+        Err(e) if matches!(e.current_context(), StoreError::ValueNotFound(_)) => {
+            return Err(invalid(format!("Unknown offer {id}")));
+        }
+        Err(e) => return Err(e),
+    };
+    if offer.archived_at.is_some() {
+        return Err(invalid(format!(
+            "The offer {} is archived. Choose an active one.",
+            offer.name
+        )));
+    }
+    let fallback = [version.currency.clone()];
+    let sold_in = if sold_in.is_empty() {
+        &fallback[..]
+    } else {
+        sold_in
+    };
+    if let Some(currency) = ungivable_currency(&offer, sold_in) {
+        return Err(invalid(format!(
+            "The offer {} can't be given in {currency}, a currency the link sells in",
+            offer.name
+        )));
+    }
+    Ok(Some(offer))
+}
+
+/// The first of `currencies` one of the offer's grants cannot be given in.
+fn ungivable_currency<'a>(offer: &Offer, currencies: &'a [String]) -> Option<&'a str> {
+    currencies
+        .iter()
+        .find(|currency| {
+            offer
+                .grants
+                .iter()
+                .any(|grant| not_givable_in(grant, currency).is_some())
+        })
+        .map(String::as_str)
 }
 
 pub(crate) async fn checkout_accepts_coupon_codes_tx(
@@ -876,11 +1001,21 @@ async fn with_stats(
             .map(|s| (s.purchase_link_id, (s.started, s.completed)))
             .collect();
 
+    let applied = applied_at_purchase(conn, tenant_id, &rows).await?;
+
     Ok(rows
         .into_iter()
         .map(|(row, plan_name)| {
             let (started, completed) = stats.get(&row.id).copied().unwrap_or((0, 0));
+            let offer = row.offer_id.and_then(|id| applied.offers.get(&id));
+            let applied_archived = match (offer, row.promotion_code.as_deref()) {
+                (Some((_, archived)), _) => *archived,
+                (None, Some(code)) => !applied.live_codes.contains(code),
+                (None, None) => false,
+            };
             PurchaseLinkWithStats {
+                offer_name: offer.map(|(name, _)| name.clone()),
+                applied_archived,
                 link: PurchaseLink::from(row),
                 plan_name,
                 started_count: u32::try_from(started).unwrap_or(u32::MAX),
@@ -888,6 +1023,69 @@ async fn with_stats(
             }
         })
         .collect())
+}
+
+/// The offers links apply, by id (name, archived), and the coupon codes they apply that a live
+/// coupon still has, its offer not archived.
+struct AppliedAtPurchase {
+    offers: HashMap<OfferId, (String, bool)>,
+    live_codes: HashSet<String>,
+}
+
+async fn applied_at_purchase(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    rows: &[(PurchaseLinkRow, String)],
+) -> StoreResult<AppliedAtPurchase> {
+    let codes: Vec<String> = rows
+        .iter()
+        .filter_map(|(row, _)| row.promotion_code.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let coupons = if codes.is_empty() {
+        Vec::new()
+    } else {
+        CouponRow::candidates_by_codes(conn, tenant_id, &codes)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+    };
+    let found: Vec<(&String, &CouponRow)> = codes
+        .iter()
+        .filter_map(|code| match CodeMatch::of(code, &coupons) {
+            CodeMatch::Found(row) => Some((code, row)),
+            CodeMatch::Unknown | CodeMatch::Ambiguous => None,
+        })
+        .collect();
+
+    let offer_ids: Vec<OfferId> = rows
+        .iter()
+        .filter_map(|(row, _)| row.offer_id)
+        .chain(found.iter().filter_map(|(_, coupon)| coupon.offer_id))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let offers: HashMap<OfferId, (String, bool)> = if offer_ids.is_empty() {
+        HashMap::new()
+    } else {
+        TrialOfferRow::list_by_ids(conn, &tenant_id, &offer_ids)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .map(|offer| (offer.id, (offer.name, offer.archived_at.is_some())))
+            .collect()
+    };
+    let live_codes = found
+        .into_iter()
+        .filter(|(_, coupon)| {
+            coupon
+                .offer_id
+                .and_then(|id| offers.get(&id))
+                .is_none_or(|(_, archived)| !archived)
+        })
+        .map(|(code, _)| code.clone())
+        .collect();
+    Ok(AppliedAtPurchase { offers, live_codes })
 }
 
 #[cfg(test)]

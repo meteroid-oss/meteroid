@@ -13,6 +13,8 @@ pub fn domain_to_server(link: PurchaseLinkWithStats, public_url: &str) -> server
         plan_name,
         started_count,
         completed_count,
+        offer_name,
+        applied_archived,
     } = link;
     server::PurchaseLink {
         id: link.id.as_proto(),
@@ -33,6 +35,9 @@ pub fn domain_to_server(link: PurchaseLinkWithStats, public_url: &str) -> server
         allowed_buyer_types: allowed_buyer_types_to_server(link.allowed_buyer_types).into(),
         coupon_code: link.coupon_code,
         option: link.option,
+        offer_id: link.offer_id.map(|id| id.as_proto()),
+        offer_name,
+        applied_archived,
     }
 }
 

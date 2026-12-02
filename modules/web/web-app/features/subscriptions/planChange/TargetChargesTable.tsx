@@ -7,6 +7,7 @@ import {
   formatSubscriptionFeeBillingPeriod,
   formatSubscriptionFeeCompact,
   oneAmountPrice,
+  pricedByTag,
 } from '@/features/subscriptions/utils/fees'
 
 import type {
@@ -38,7 +39,17 @@ const FeeLabel = ({
 
 const isPrice = (raw: string) => /^\d+(\.\d+)?$/.test(raw.trim())
 
-/** A price a target charge is set at, over its list price: empty keeps the list price. */
+/** A list price as the price input shows it: "35" as "35.00", never rounded. */
+export const listPricePlaceholder = (amount: string | undefined) => {
+  if (amount === undefined || !isPrice(amount)) return undefined
+  const [whole, decimals = ''] = amount.trim().split('.')
+  return `${whole}.${decimals.replace(/0+$/, '').padEnd(2, '0')}`
+}
+
+/**
+ * A price a target charge is set at, over its list price: empty keeps the list price. A charge no
+ * one amount prices is tagged with how it is priced.
+ */
 const PriceCell = ({
   componentId,
   fee,
@@ -52,14 +63,26 @@ const PriceCell = ({
   prices?: Record<string, string>
   onPrice?: (componentId: string, price: string) => void
 }) => {
-  if (!onPrice || !componentId || oneAmountPrice(fee) === undefined) return null
+  if (!onPrice || !componentId) return null
+  const listPrice = oneAmountPrice(fee)
+  if (listPrice === undefined) {
+    const tag = pricedByTag(fee, currency)
+    return tag ? (
+      <div className="mt-2">
+        <Badge variant="secondary" size="sm">
+          {tag}
+        </Badge>
+      </div>
+    ) : null
+  }
   const value = prices?.[componentId] ?? ''
   return (
     <label className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+      Price
       <Input
         className="h-8 w-28 text-xs"
         inputMode="decimal"
-        placeholder="List price"
+        placeholder={listPricePlaceholder(listPrice)}
         aria-label="Price"
         aria-invalid={value.trim() !== '' && !isPrice(value)}
         value={value}

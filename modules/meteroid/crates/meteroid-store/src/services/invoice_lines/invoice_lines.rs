@@ -1044,14 +1044,17 @@ pub(crate) async fn billed_at(
     if span != BilledSpan::Final {
         return Ok((on, span));
     }
-    let ended =
-        diesel_models::subscription_facts::SubscriptionEndingRow::list_of(conn, subscription_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .into_iter()
-            .find(|row| row.kind == diesel_models::subscription_facts::ENDING_CANCEL)
-            .map(|row| row.at.date())
-            .filter(|ended| *ended < on);
+    let ended = diesel_models::subscription_facts::SubscriptionEndingRow::list_of(
+        conn,
+        tenant_id,
+        subscription_id,
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?
+    .into_iter()
+    .find(|row| row.kind == diesel_models::subscription_facts::ENDING_CANCEL)
+    .map(|row| row.at.date())
+    .filter(|ended| *ended < on);
     let Some(ended) = ended else {
         return Ok((on, span));
     };
@@ -1212,6 +1215,7 @@ mod tests {
             credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
+            credited_period: None,
             usage_ends_at: None,
             usage_breakdown: None,
         }

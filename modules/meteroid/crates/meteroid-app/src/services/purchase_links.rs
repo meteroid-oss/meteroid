@@ -15,11 +15,12 @@ use meteroid_domain::customer_acquisition::{
 use meteroid_domain::eligibility::{self, CustomerFacts};
 use meteroid_domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::offers::{Offer, OfferRequest};
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_domain::price_cells::{OptionPricing, currencies, resolve_option};
 use meteroid_domain::purchase_links::{
-    AllowedBuyerTypes, InstanceId, LivePurchaseLink, PurchaseAttemptRestart, PurchaseLink,
-    PurchaseLinkSession, PurchaseLinkSessionNew, TaxIdCollection,
+    AllowedBuyerTypes, InstanceId, LivePurchaseLink, PurchaseAttemptRestart, PurchaseCode,
+    PurchaseLink, PurchaseLinkSession, PurchaseLinkSessionNew, TaxIdCollection,
 };
 use meteroid_domain::subscription_components::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents, SubscriptionFee,
@@ -173,8 +174,10 @@ pub struct PurchaseOffer {
     pub currency: String,
     /// The name of the plan option it sells, when the plan has several.
     pub option_name: Option<String>,
-    /// The coupon the link applies when the buyer enters none.
+    /// The coupon the link applies when the buyer enters none, unless archived.
     pub coupon_code: Option<String>,
+    /// The catalog offer every purchase is given, in place of the plan's start offer.
+    pub offer: Option<Offer>,
     /// ALTCHA challenge JSON.
     pub pow_challenge: String,
     /// The installation a license request names; the license goes to it.
@@ -252,7 +255,24 @@ impl PurchaseLinks {
                 vec![]
             });
         let currency = sold.pricing.currency.clone();
-        let coupon_code = link.link.coupon_code.clone();
+        let offer = self.link_offer(&link, &currency).await?;
+        let coupon_code = match link.link.coupon_code.as_deref() {
+            Some(code) => self
+                .store
+                .check_coupon_code(
+                    link.link.tenant_id,
+                    code,
+                    link.plan.id,
+                    &currency,
+                    &CustomerFacts::default(),
+                )
+                .await?
+                .map_or_else(
+                    |refused| (!refused.is_archived()).then(|| code.to_owned()),
+                    |coupon| Some(coupon.code),
+                ),
+            None => None,
+        };
 
         let pow_challenge = serde_json::to_string(&self.pow.create_challenge(&link.link.token))
             .map_err(|e| {
@@ -265,6 +285,7 @@ impl PurchaseLinks {
             currency,
             option_name,
             coupon_code,
+            offer,
             pow_challenge,
             installation_id,
         })
@@ -400,6 +421,8 @@ impl PurchaseLinks {
         let coupon_code = self
             .coupon_code(&link, &sold, &facts, input.coupon_code.as_deref())
             .await?;
+        let offer = self.link_offer(&link, &sold.pricing.currency).await?;
+        let offer = link.link.purchase_offer(offer.is_some());
 
         let installation = input
             .license_request
@@ -421,6 +444,7 @@ impl PurchaseLinks {
                     &sold,
                     &buyer,
                     coupon_code.as_deref(),
+                    &offer,
                     &levels,
                     input.attempt_id,
                     installation,
@@ -433,13 +457,14 @@ impl PurchaseLinks {
             Some(id) => Some(self.store.get_checkout_session(tenant_id, id).await?),
             None => None,
         };
-        // Another coupon code or level than the open checkout's: a new checkout takes it, unless
-        // a payment of the open one is in flight.
+        // Another coupon code, offer or level than the open checkout's: a new checkout takes it,
+        // unless a payment of the open one is in flight.
         let checkout = match checkout {
             Some(open)
                 if open.can_complete()
                     && open.subscription_id.is_none()
                     && (open.coupon_code != coupon_code
+                        || open.offer_request() != offer
                         || !same_levels(&open.component_params(), &levels)) =>
             {
                 refuse_superseding(open.status)?;
@@ -488,6 +513,7 @@ impl PurchaseLinks {
                     previous.map(|c| c.id),
                     &buyer,
                     coupon_code.as_deref(),
+                    &offer,
                     &levels,
                     installation,
                     &input.attribution,
@@ -498,8 +524,7 @@ impl PurchaseLinks {
     }
 
     /// The coupon code the purchase redeems, as its coupon spells it: the buyer's, else the
-    /// link's. One the buyer entered is taken only from a link accepting codes, or when it is
-    /// the link's own.
+    /// link's (`PurchaseLink::purchase_code`), skipped once archived.
     async fn coupon_code(
         &self,
         link: &LivePurchaseLink,
@@ -507,23 +532,22 @@ impl PurchaseLinks {
         facts: &CustomerFacts,
         entered: Option<&str>,
     ) -> Result<Option<String>, PurchaseError> {
-        let entered = entered.map(str::trim).filter(|code| !code.is_empty());
-        let own = link.link.coupon_code.as_deref();
-        let Some(code) = entered.or(own) else {
+        let asked = link
+            .link
+            .purchase_code(entered)
+            .map_err(|refused| PurchaseError::CouponCode(refused.to_string()))?;
+        let Some(asked) = asked else {
             return Ok(None);
+        };
+        let code = match asked {
+            PurchaseCode::Own(code) | PurchaseCode::Entered(code) => code,
         };
         if code.chars().count() > meteroid_store::repositories::coupons::MAX_COUPON_CODE_LENGTH {
             return Err(PurchaseError::CouponCode(
                 "This coupon code is not valid".to_string(),
             ));
         }
-        let is_own = own.is_some_and(|own| own.eq_ignore_ascii_case(code));
-        if !is_own && !link.link.allow_coupon_codes {
-            return Err(PurchaseError::CouponCode(
-                "Coupon codes are not accepted for this purchase".to_string(),
-            ));
-        }
-        let coupon = self
+        let checked = self
             .store
             .check_coupon_code(
                 link.link.tenant_id,
@@ -532,9 +556,34 @@ impl PurchaseLinks {
                 &sold.pricing.currency,
                 facts,
             )
+            .await?;
+        match (checked, asked) {
+            (Ok(coupon), _) => Ok(Some(coupon.code)),
+            (Err(refused), PurchaseCode::Own(_)) if refused.is_archived() => {
+                log::info!(
+                    "Purchase link {} applies an archived coupon: the purchase goes without it",
+                    link.link.id
+                );
+                Ok(None)
+            }
+            (Err(refused), _) => Err(PurchaseError::CouponCode(refused.message)),
+        }
+    }
+
+    /// The link's live catalog offer, as a purchase in `currency` is given it; one that cannot be
+    /// given in `currency` (edited since the link was saved) is the seller's to fix.
+    async fn link_offer(
+        &self,
+        link: &LivePurchaseLink,
+        currency: &str,
+    ) -> Result<Option<Offer>, PurchaseError> {
+        self.store
+            .purchase_link_offer(&link.link, currency)
             .await?
-            .map_err(PurchaseError::CouponCode)?;
-        Ok(Some(coupon.code))
+            .map_err(|why| {
+                log::warn!("Purchase refused: {why}");
+                PurchaseError::Unavailable
+            })
     }
 
     /// Only purchases that open a new checkout count against the link.
@@ -559,6 +608,7 @@ impl PurchaseLinks {
         sold: &SoldOption,
         buyer: &ValidatedBuyer,
         coupon_code: Option<&str>,
+        offer: &OfferRequest,
         levels: &[ComponentParameterization],
         attempt_id: String,
         installation: Option<(InstanceId, String)>,
@@ -576,7 +626,7 @@ impl PurchaseLinks {
             .await
             .map_err(refused_or_internal)?;
         let checkout = match self
-            .create_checkout(link, sold, customer.id, coupon_code, levels)
+            .create_checkout(link, sold, customer.id, coupon_code, offer, levels)
             .await
         {
             Ok(checkout) => checkout,
@@ -626,6 +676,7 @@ impl PurchaseLinks {
         previous_checkout: Option<CheckoutSessionId>,
         buyer: &ValidatedBuyer,
         coupon_code: Option<&str>,
+        offer: &OfferRequest,
         levels: &[ComponentParameterization],
         installation: Option<(InstanceId, String)>,
         attribution: &std::collections::BTreeMap<String, String>,
@@ -650,7 +701,7 @@ impl PurchaseLinks {
         };
         let created = (!reuses_customer).then_some(customer_id);
         let checkout = match self
-            .create_checkout(link, sold, customer_id, coupon_code, levels)
+            .create_checkout(link, sold, customer_id, coupon_code, offer, levels)
             .await
         {
             Ok(checkout) => checkout,
@@ -699,6 +750,7 @@ impl PurchaseLinks {
         sold: &SoldOption,
         customer_id: CustomerId,
         coupon_code: Option<&str>,
+        offer: &OfferRequest,
         levels: &[ComponentParameterization],
     ) -> Result<CheckoutSession, PurchaseError> {
         Ok(self
@@ -711,7 +763,7 @@ impl PurchaseLinks {
                 billing_start_date: None,
                 billing_day_anchor: None,
                 net_terms: None,
-                offer: Default::default(),
+                offer: offer.clone(),
                 trial: Default::default(),
                 end_date: None,
                 auto_advance_invoices: true,

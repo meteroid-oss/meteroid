@@ -10,6 +10,7 @@ pub mod email_send_claim;
 pub mod entity_activity;
 pub mod entity_display;
 pub mod entity_list_views;
+pub mod finance_exports;
 pub mod historical_rates_from_usd;
 pub mod home_attention;
 pub mod home_figures;

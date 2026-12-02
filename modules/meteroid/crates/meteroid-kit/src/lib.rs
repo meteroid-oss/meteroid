@@ -352,6 +352,7 @@ pub trait ApiModule: Send + Sync {
         _store: &Store,
         _config: &Config,
         _egress: &Egress,
+        _feature_resolver: Arc<dyn Entitlements>,
     ) -> Option<Arc<dyn AnalyticsHook>> {
         None
     }
@@ -623,9 +624,12 @@ impl Modules {
         config: &Config,
         egress: &Egress,
     ) -> Arc<dyn AnalyticsHook> {
+        let feature_resolver = self.entitlements(store);
         self.api
             .iter()
-            .find_map(|module| module.analytics_hook(store, config, egress))
+            .find_map(|module| {
+                module.analytics_hook(store, config, egress, feature_resolver.clone())
+            })
             .unwrap_or_else(no_analytics_hook)
     }
 

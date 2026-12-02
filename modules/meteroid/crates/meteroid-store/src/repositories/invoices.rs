@@ -1263,6 +1263,7 @@ impl InvoiceInterface for Store {
                         purchased_credit_removed: false,
                         voids_invoice: true,
                         origin: domain::enums::CreditNoteOrigin::Void,
+                        credited_from: std::collections::HashMap::new(),
                     },
                 )
                 .await?;
@@ -1838,6 +1839,7 @@ mod tests {
             credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
+            credited_period: None,
             usage_ends_at: None,
             usage_breakdown: None,
         }

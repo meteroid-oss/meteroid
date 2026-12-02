@@ -3580,6 +3580,7 @@ diesel::table! {
         archived_at -> Nullable<Timestamp>,
         plan_option -> Nullable<Text>,
         promotion_code -> Nullable<Text>,
+        offer_id -> Nullable<Uuid>,
     }
 }
 
@@ -5814,6 +5815,7 @@ diesel::joinable!(promo_code_attempt -> customer (customer_id));
 diesel::joinable!(promo_code_attempt -> tenant (tenant_id));
 diesel::joinable!(purchase_link -> plan (plan_id));
 diesel::joinable!(purchase_link -> tenant (tenant_id));
+diesel::joinable!(purchase_link -> trial_offer (offer_id));
 diesel::joinable!(purchase_link_session -> checkout_session (checkout_session_id));
 diesel::joinable!(purchase_link_session -> customer (customer_id));
 diesel::joinable!(purchase_link_session -> purchase_link (purchase_link_id));

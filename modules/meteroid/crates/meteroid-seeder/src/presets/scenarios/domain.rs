@@ -232,6 +232,12 @@ pub enum CardBehavior {
     Expired,
     /// A hard decline (lost card): an automatic top-up on it is suspended at once.
     HardDeclined,
+    /// A soft decline for insufficient funds: dunning keeps retrying it.
+    InsufficientFunds,
+    /// A soft decline the issuer gives no reason for (`do_not_honor`).
+    DoNotHonor,
+    /// Every off-session charge is declined `authentication_required`, a hard decline.
+    AuthenticationRequired,
 }
 
 impl CardBehavior {
@@ -242,6 +248,9 @@ impl CardBehavior {
             CardBehavior::Declined => "decline",
             CardBehavior::Expired => "expired",
             CardBehavior::HardDeclined => "hard",
+            CardBehavior::InsufficientFunds => "funds",
+            CardBehavior::DoNotHonor => "honor",
+            CardBehavior::AuthenticationRequired => "auth",
         }
     }
 }
@@ -698,9 +707,46 @@ pub struct Subscription {
     pub term: Option<TermSpec>,
     /// Why it ends, when it has an end date.
     pub end_reason: Option<&'static str>,
+    /// What the customer changed while it ran (upgrades, downgrades, seats), in time order.
+    pub changes: Vec<PlannedChange>,
 }
 
-/// A contract term counted from the subscription's billing start, rolled on its renewals.
+/// A change of a running subscription, in force from `on`, made through the flows a customer's
+/// change is made through.
+#[derive(Clone)]
+pub struct PlannedChange {
+    pub on: NaiveDate,
+    pub to: ChangeTo,
+}
+
+#[derive(Clone)]
+pub enum ChangeTo {
+    /// Another plan, `seats` on its seat charge (none keeps those held); `term` is the contract
+    /// signed with it, counted from `on`.
+    Plan {
+        plan_name: String,
+        seats: Option<u32>,
+        timing: ChangeTiming,
+        term: Option<TermSpec>,
+    },
+    /// The seats of the plan's seat charge: added at once, removed at a renewal, as the seats'
+    /// quantity policy applies them.
+    Seats(u32),
+    /// Components of the plan in force priced as given, matched by name, at once.
+    Prices(Vec<PriceComponent>),
+}
+
+/// When a change applies, as the customer portal applies a plan change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeTiming {
+    /// On its day, the old plan's unused time given back: an upgrade.
+    Immediate,
+    /// Asked during the period ending on its day, applied with that renewal: a downgrade.
+    AtRenewal,
+}
+
+/// A contract term counted from the subscription's billing start, or from the plan change it is
+/// signed with, rolled on its renewals.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TermSpec {
     pub months: u32,
@@ -709,6 +755,34 @@ pub struct TermSpec {
     pub notice_days: u32,
     /// Percent added to its fixed fees at each renewal.
     pub uplift_percent: Option<Decimal>,
+}
+
+impl TermSpec {
+    /// Its end once signed on `from`: the first day of the billing grid (each month's `anchor`
+    /// day, its last when shorter) at least its months after `from`, rolled on its renewals past
+    /// `today` while it renews.
+    pub fn end_after(&self, from: NaiveDate, anchor: u32, today: NaiveDate) -> Option<NaiveDate> {
+        let committed = from.checked_add_months(chrono::Months::new(self.months))?;
+        let mut end = months_on_anchor(from, self.months, anchor)?;
+        if end < committed {
+            end = months_on_anchor(from, self.months + 1, anchor)?;
+        }
+        while self.auto_renew && end <= today {
+            end = months_on_anchor(end, self.renewal_months, anchor)?;
+        }
+        Some(end)
+    }
+}
+
+/// `months` after `day`, on the `anchor` day of that month or its last day when shorter.
+pub fn months_on_anchor(day: NaiveDate, months: u32, anchor: u32) -> Option<NaiveDate> {
+    use chrono::Datelike;
+    let next = day.checked_add_months(chrono::Months::new(months))?;
+    let last = NaiveDate::from_ymd_opt(next.year(), next.month(), 1)?
+        .checked_add_months(chrono::Months::new(1))?
+        .pred_opt()?
+        .day();
+    next.with_day(anchor.clamp(1, last))
 }
 
 /// A subscription-level minimum commitment, scoped to one product when named.
@@ -734,7 +808,120 @@ impl Subscription {
             coupons: vec![],
             term: None,
             end_reason: None,
+            changes: vec![],
         }
+    }
+
+    /// Moved to `plan_name` with `seats` on `on`, at once: an upgrade.
+    pub fn upgraded(self, on: NaiveDate, plan_name: &str, seats: u32) -> Self {
+        self.changed(on, plan_name, seats, ChangeTiming::Immediate)
+    }
+
+    /// Moved to `plan_name` with `seats` at the renewal on `on`: a downgrade.
+    pub fn downgraded(self, on: NaiveDate, plan_name: &str, seats: u32) -> Self {
+        self.changed(on, plan_name, seats, ChangeTiming::AtRenewal)
+    }
+
+    fn changed(mut self, on: NaiveDate, plan_name: &str, seats: u32, timing: ChangeTiming) -> Self {
+        self.changes.push(PlannedChange {
+            on,
+            to: ChangeTo::Plan {
+                plan_name: plan_name.to_string(),
+                seats: Some(seats),
+                timing,
+                term: None,
+            },
+        });
+        self
+    }
+
+    /// The contract signed with its latest plan change.
+    pub fn signed_with_change(mut self, signed: TermSpec) -> Self {
+        if let Some(ChangeTo::Plan { term, .. }) = self.changes.last_mut().map(|c| &mut c.to) {
+            *term = Some(signed);
+        }
+        self
+    }
+
+    /// Its seats set to `seats` on `on`.
+    pub fn seats_from(mut self, on: NaiveDate, seats: u32) -> Self {
+        self.changes.push(PlannedChange {
+            on,
+            to: ChangeTo::Seats(seats),
+        });
+        self
+    }
+
+    /// Components of its plan priced as given from `on`.
+    pub fn repriced(mut self, on: NaiveDate, components: Vec<PriceComponent>) -> Self {
+        self.changes.push(PlannedChange {
+            on,
+            to: ChangeTo::Prices(components),
+        });
+        self
+    }
+
+    /// The day its billing starts, after its trial.
+    pub fn billing_start(&self) -> NaiveDate {
+        self.start_date + chrono::Days::new(self.trial_days.unwrap_or(0).into())
+    }
+
+    /// The changes in force by `day`.
+    fn changes_by(&self, day: NaiveDate) -> impl Iterator<Item = &PlannedChange> {
+        self.changes.iter().filter(move |change| change.on <= day)
+    }
+
+    /// The plan it is on, `day`.
+    pub fn plan_on(&self, day: NaiveDate) -> &str {
+        self.changes_by(day)
+            .filter_map(|change| match &change.to {
+                ChangeTo::Plan { plan_name, .. } => Some(plan_name.as_str()),
+                ChangeTo::Seats(_) | ChangeTo::Prices(_) => None,
+            })
+            .last()
+            .unwrap_or(self.plan_name.as_str())
+    }
+
+    /// The seats it holds `day`; none when they were never set.
+    pub fn seats_on(&self, day: NaiveDate) -> Option<u32> {
+        self.changes_by(day)
+            .fold(self.seats, |held, change| match &change.to {
+                ChangeTo::Plan { seats, .. } => seats.or(held),
+                ChangeTo::Seats(seats) => Some(*seats),
+                ChangeTo::Prices(_) => held,
+            })
+    }
+
+    /// Each change with when it applies: a seat change by whether it adds seats.
+    pub fn timed_changes(&self) -> Vec<(&PlannedChange, ChangeTiming)> {
+        self.changes
+            .iter()
+            .map(|change| {
+                let timing = match &change.to {
+                    ChangeTo::Plan { timing, .. } => *timing,
+                    ChangeTo::Seats(seats) => {
+                        let before = change.on.pred_opt().and_then(|day| self.seats_on(day));
+                        if before.is_some_and(|held| *seats < held) {
+                            ChangeTiming::AtRenewal
+                        } else {
+                            ChangeTiming::Immediate
+                        }
+                    }
+                    ChangeTo::Prices(_) => ChangeTiming::Immediate,
+                };
+                (change, timing)
+            })
+            .collect()
+    }
+
+    /// The contracts it is signed for: at creation, then with its plan changes.
+    pub fn terms(&self) -> impl Iterator<Item = &TermSpec> {
+        self.term
+            .iter()
+            .chain(self.changes.iter().filter_map(|change| match &change.to {
+                ChangeTo::Plan { term, .. } => term.as_ref(),
+                ChangeTo::Seats(_) | ChangeTo::Prices(_) => None,
+            }))
     }
 
     pub fn with_term(mut self, term: TermSpec) -> Self {
@@ -757,7 +944,7 @@ impl Subscription {
         self
     }
 
-    /// A subscription that churned on `end_date`.
+    /// A subscription that churned on `end_date`, exclusive: its last day served is the one before.
     pub fn churned(
         plan_name: impl Into<String>,
         start_date: NaiveDate,
@@ -833,8 +1020,8 @@ pub struct Customer {
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     pub invoicing_emails: Vec<String>,
-    /// One or more subscriptions over the customer's lifetime. A churn followed by
-    /// a new subscription on a different plan models an upgrade/downgrade.
+    /// One or more subscriptions over the customer's lifetime. A switch (upgrade, downgrade, seat
+    /// change) is a change of the subscription it is made on, never a new one.
     pub subscriptions: Vec<Subscription>,
     pub usage: UsageProfile,
     /// Replayed history of a credit customer; its usage is generated from the history's targets.
@@ -1252,5 +1439,87 @@ impl PriceComponent {
             fee_structure: Some(fee_structure),
             prices,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn six_months(auto_renew: bool) -> TermSpec {
+        TermSpec {
+            months: 6,
+            auto_renew,
+            renewal_months: 6,
+            notice_days: 30,
+            uplift_percent: None,
+        }
+    }
+
+    /// Signed mid-period, a term ends on the billing grid, never short of its months.
+    #[test]
+    fn a_term_signed_with_a_change_ends_on_the_billing_grid() {
+        let term = six_months(false);
+        let today = day(2026, 1, 1);
+        assert_eq!(
+            term.end_after(day(2026, 3, 10), 25, today),
+            Some(day(2026, 9, 25))
+        );
+        assert_eq!(
+            term.end_after(day(2026, 3, 28), 25, today),
+            Some(day(2026, 10, 25))
+        );
+        assert_eq!(
+            term.end_after(day(2026, 3, 25), 25, today),
+            Some(day(2026, 9, 25))
+        );
+        assert_eq!(
+            term.end_after(day(2025, 8, 31), 31, today),
+            Some(day(2026, 2, 28))
+        );
+    }
+
+    #[test]
+    fn a_renewing_term_rolls_past_today_on_its_grid() {
+        let term = six_months(true);
+        let end = term.end_after(day(2025, 3, 10), 25, day(2026, 1, 1));
+        assert_eq!(end, Some(day(2026, 3, 25)));
+        assert_eq!(
+            six_months(false).end_after(day(2025, 3, 10), 25, day(2026, 1, 1)),
+            Some(day(2025, 9, 25)),
+            "an ending term stays where it ends"
+        );
+    }
+
+    /// A seat change adding seats applies at once; one removing them waits for a renewal.
+    #[test]
+    fn a_change_applies_as_it_is_made() {
+        let subscription = Subscription::active("Scale", day(2026, 1, 15))
+            .with_seats(10)
+            .seats_from(day(2026, 2, 3), 14)
+            .seats_from(day(2026, 4, 15), 8)
+            .downgraded(day(2026, 5, 15), "Starter", 5);
+        let timings: Vec<ChangeTiming> = subscription
+            .timed_changes()
+            .into_iter()
+            .map(|(_, timing)| timing)
+            .collect();
+        assert_eq!(
+            timings,
+            vec![
+                ChangeTiming::Immediate,
+                ChangeTiming::AtRenewal,
+                ChangeTiming::AtRenewal
+            ]
+        );
+        assert_eq!(subscription.plan_on(day(2026, 5, 14)), "Scale");
+        assert_eq!(subscription.plan_on(day(2026, 5, 15)), "Starter");
+        assert_eq!(subscription.seats_on(day(2026, 2, 2)), Some(10));
+        assert_eq!(subscription.seats_on(day(2026, 4, 15)), Some(8));
+        assert_eq!(subscription.seats_on(day(2026, 6, 1)), Some(5));
     }
 }

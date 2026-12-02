@@ -1026,6 +1026,12 @@ pub enum MockChargeBehavior {
     Expired,
     /// A hard decline: the card was reported lost, so charging it again cannot succeed.
     HardDeclined,
+    /// A soft decline: the account lacks the funds today, a later retry may succeed.
+    InsufficientFunds,
+    /// A soft decline the issuer gives no reason for; a later retry may succeed.
+    DoNotHonor,
+    /// The issuer demands authentication the charge cannot give: retries on it cannot succeed.
+    AuthenticationRequired,
     Cancelled,
     /// The provider refuses the stored key.
     RejectedCredentials,

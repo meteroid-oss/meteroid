@@ -79,7 +79,7 @@ export const UtmLinkDialog = ({
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent className="max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle className="truncate">UTM link · {name}</DialogTitle>
+          <DialogTitle className="truncate">Campaign link · {name}</DialogTitle>
         </DialogHeader>
         <Form {...methods}>
           <form onSubmit={e => e.preventDefault()} className="grid grid-cols-2 gap-3">

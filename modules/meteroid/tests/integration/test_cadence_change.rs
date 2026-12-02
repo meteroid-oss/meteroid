@@ -768,7 +768,7 @@ async fn a_cancellation_at_the_period_end_behind_a_held_renewal_ends_the_period_
         (day(2024, 1, 1), Some(day(2024, 2, 1)))
     );
     cancel(&env, sub_id, CancellationEffectiveAt::EndOfBillingPeriod).await;
-    let endings = SubscriptionEndingRow::list_of(&mut env.conn().await, sub_id)
+    let endings = SubscriptionEndingRow::list_of(&mut env.conn().await, TENANT_ID, sub_id)
         .await
         .expect("the endings");
     assert_eq!(

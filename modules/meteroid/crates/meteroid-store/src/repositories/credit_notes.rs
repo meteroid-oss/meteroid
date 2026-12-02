@@ -118,6 +118,9 @@ pub(crate) struct CreateCreditNoteTxParams {
     /// nothing, and its void reversal reports the revenue it reverses.
     pub voids_invoice: bool,
     pub origin: meteroid_domain::enums::CreditNoteOrigin,
+    /// By credited line, the day a change gave back its time from; a line not listed is credited
+    /// over its whole period (see `CreditedPeriod`).
+    pub credited_from: HashMap<String, chrono::NaiveDate>,
 }
 
 #[async_trait::async_trait]
@@ -632,11 +635,29 @@ fn negate_line_items(
                 credit_grant_rollover: None,
                 promotional_credit: credited.promotional_credit,
                 subscription_id: item.subscription_id,
+                credited_period: None,
                 usage_ends_at: None,
                 usage_breakdown: None,
             }
         })
         .collect()
+}
+
+/// Records on each note line the days a change gave back of it, from `credited_from` (see
+/// `CreditedPeriod`); a line not listed is credited over its whole period.
+fn record_credited_periods(
+    lines: &mut [LineItem],
+    credited_from: &HashMap<String, chrono::NaiveDate>,
+) {
+    for line in lines {
+        line.credited_period = credited_from.get(&line.local_id).and_then(|from| {
+            meteroid_domain::invoice_lines::CreditedPeriod::from_day(
+                line.start_date,
+                line.end_date,
+                *from,
+            )
+        });
+    }
 }
 
 /// The paid credit a note crediting `credited` of a pack line sold below face takes back, the
@@ -1174,6 +1195,33 @@ pub(crate) async fn create_user_credit_note_tx(
     purchased_credit_removed: bool,
     origin: meteroid_domain::enums::CreditNoteOrigin,
 ) -> StoreResult<CreditNote> {
+    create_change_credit_note_tx(
+        store,
+        conn,
+        tenant_id,
+        actor,
+        params,
+        from_proration,
+        purchased_credit_removed,
+        origin,
+        HashMap::new(),
+    )
+    .await
+}
+
+/// [`create_user_credit_note_tx`] for a change, each line recording the days the change gave back
+/// of it from `credited_from`.
+pub(crate) async fn create_change_credit_note_tx(
+    store: &Store,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    actor: &Actor,
+    params: CreateCreditNoteParams,
+    from_proration: bool,
+    purchased_credit_removed: bool,
+    origin: meteroid_domain::enums::CreditNoteOrigin,
+    credited_from: HashMap<String, chrono::NaiveDate>,
+) -> StoreResult<CreditNote> {
     // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
     Box::pin(async move {
     let (_, invoice, account) = lock_invoice_account(conn, tenant_id, params.invoice_id).await?;
@@ -1243,6 +1291,7 @@ pub(crate) async fn create_user_credit_note_tx(
             purchased_credit_removed,
             voids_invoice: false,
             origin,
+            credited_from,
         },
     )
     .await
@@ -1334,11 +1383,12 @@ pub(crate) async fn finalize_credit_note_tx(
     actor: &Actor,
     id: CreditNoteId,
 ) -> StoreResult<CreditNote> {
-    financial::finalize_tx(store, conn, tenant, actor, id, false, None).await
+    financial::finalize_tx(store, conn, tenant, actor, id, false, None, None).await
 }
 
 /// `finalize_credit_note_tx` for a note a change issues: credit it returns to the balance is dated
-/// `credit_at`, the change's business date. With `purchased_credit_removed`, the caller removes,
+/// `credit_at`, the change's business date, and the note `issued_at` when a backdated history
+/// dates it (`issued_at_for`), else now. With `purchased_credit_removed`, the caller removes,
 /// in the same transaction, the credit its purchase lines funded (an immediate plan change):
 /// crediting their money grants nothing twice.
 #[allow(clippy::too_many_arguments)]
@@ -1350,6 +1400,7 @@ pub(crate) async fn finalize_credit_note_at_tx(
     id: CreditNoteId,
     purchased_credit_removed: bool,
     credit_at: Option<DateTime<Utc>>,
+    issued_at: Option<DateTime<Utc>>,
 ) -> StoreResult<CreditNote> {
     financial::finalize_tx(
         store,
@@ -1359,6 +1410,7 @@ pub(crate) async fn finalize_credit_note_at_tx(
         id,
         purchased_credit_removed,
         credit_at,
+        issued_at,
     )
     .await
 }
@@ -1371,9 +1423,10 @@ pub(crate) async fn finalize_void_credit_note_tx(
     actor: &Actor,
     id: CreditNoteId,
 ) -> StoreResult<CreditNote> {
-    financial::finalize_tx(store, conn, tenant, actor, id, false, None).await
+    financial::finalize_tx(store, conn, tenant, actor, id, false, None, None).await
 }
 
+/// Issues the draft at `issued_at`, a past moment its number and finalization are dated at, or now.
 #[allow(clippy::too_many_arguments)]
 async fn finalize_credit_note_decision_tx(
     store: &Store,
@@ -1384,6 +1437,7 @@ async fn finalize_credit_note_decision_tx(
     account: &Account,
     credit_note_id: CreditNoteId,
     purchased_credit_removed: bool,
+    issued_at: Option<DateTime<Utc>>,
 ) -> StoreResult<CreditNote> {
     let tenant_id = lock.tenant_id();
     let credit_note_row = CreditNoteRow::find_by_id_for_update(conn, lock, credit_note_id).await?;
@@ -1420,16 +1474,23 @@ async fn finalize_credit_note_decision_tx(
     .await
     .map_err(Into::<Report<StoreError>>::into)?;
 
+    let issued_at = issued_at.map_or_else(common_clock::now, |at| at.min(common_clock::now()));
     let credit_note_number_value = invoicing_entity.next_credit_note_number;
     let credit_note_number = format_document_number(
         credit_note_number_value,
         &invoicing_entity.credit_note_number_pattern,
-        common_clock::now().date_naive(),
+        issued_at.date_naive(),
     );
 
-    CreditNoteRow::finalize_with_number(conn, credit_note_id, tenant_id, &credit_note_number)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
+    CreditNoteRow::finalize_with_number(
+        conn,
+        credit_note_id,
+        tenant_id,
+        &credit_note_number,
+        issued_at.naive_utc(),
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
 
     InvoicingEntityRow::update_credit_note_number(
         conn,
@@ -1841,12 +1902,13 @@ pub(crate) async fn create_credit_note_tx(
     }
 
     // 3. Create negated line items for the credit note
-    let negated_line_items = negate_line_items(
+    let mut negated_line_items = negate_line_items(
         &line_items_to_credit,
         &resolved,
         precision,
         params.from_proration,
     );
+    record_credited_periods(&mut negated_line_items, &params.credited_from);
 
     // 6. Totals of the negated line items (negative), as an invoice's (R-076).
     let out_of_range =
@@ -2688,6 +2750,7 @@ mod tests {
             credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
+            credited_period: None,
             usage_ends_at: None,
             usage_breakdown: None,
         }
@@ -2731,6 +2794,61 @@ mod tests {
         let tax: i64 = negated.iter().map(|i| i.tax_amount).sum();
         assert_eq!(tax, -2_000);
         assert_breakdown_matches(&negated, tax, "full");
+    }
+
+    /// A change giving back a line's time from a day records those days; a line given back from
+    /// its first day, or not listed, records none: the whole line is credited.
+    #[test]
+    fn a_note_line_records_the_days_a_change_gave_back() {
+        let day = |d| NaiveDate::from_ymd_opt(2025, 1, d).unwrap();
+        let lines = [
+            make_line("prorated", 3_000, 3_000, 0, vec![]),
+            make_line("from_start", 3_000, 3_000, 0, vec![]),
+            make_line("manual", 3_000, 3_000, 0, vec![]),
+        ];
+        let resolved = resolved_map(&[
+            ("prorated", Some(2_000)),
+            ("from_start", None),
+            ("manual", Some(1_000)),
+        ]);
+        let mut negated = negate_line_items(&lines, &resolved, 2, true);
+        record_credited_periods(
+            &mut negated,
+            &HashMap::from([
+                ("prorated".to_owned(), day(11)),
+                ("from_start".to_owned(), day(1)),
+            ]),
+        );
+        let period = |id: &str| {
+            negated
+                .iter()
+                .find(|line| line.local_id == id)
+                .unwrap()
+                .credited_period
+        };
+        assert_eq!(
+            period("prorated"),
+            Some(meteroid_domain::invoice_lines::CreditedPeriod {
+                start: day(11),
+                end: day(31),
+            })
+        );
+        assert_eq!(period("from_start"), None);
+        assert_eq!(period("manual"), None);
+        let stored = serde_json::to_value(&negated).unwrap();
+        assert!(stored[1].get("credited_period").is_none());
+        let read: Vec<LineItem> = serde_json::from_value(stored).unwrap();
+        assert_eq!(read, negated);
+    }
+
+    /// A note stored before lines recorded the days they credit reads as crediting whole lines.
+    #[test]
+    fn a_note_line_stored_without_credited_days_reads_as_the_whole_line() {
+        let line = make_line("l1", 3_000, 3_000, 0, vec![]);
+        let mut stored = serde_json::to_value(&line).unwrap();
+        stored.as_object_mut().unwrap().remove("credited_period");
+        let read: LineItem = serde_json::from_value(stored).unwrap();
+        assert_eq!(read.credited_period, None);
     }
 
     /// A credit-priced line bills its usage quantity with no money price: a full note states it

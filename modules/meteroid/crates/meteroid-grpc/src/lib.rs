@@ -243,6 +243,12 @@ pub mod meteroid {
             }
         }
 
+        pub mod financeexports {
+            pub mod v1 {
+                tonic::include_proto!("meteroid.api.financeexports.v1");
+            }
+        }
+
         pub mod eligibility {
             pub mod v1 {
                 tonic::include_proto!("meteroid.api.eligibility.v1");

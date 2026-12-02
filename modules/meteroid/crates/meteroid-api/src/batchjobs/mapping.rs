@@ -22,6 +22,9 @@ impl From<BatchJobTypeWrapper> for BatchJobTypeEnum {
             }
             proto::BatchJobType::TaxReportExport => BatchJobTypeEnum::TaxReportExport,
             proto::BatchJobType::SignupPlanBackfill => BatchJobTypeEnum::SignupPlanBackfill,
+            proto::BatchJobType::InvoiceRegisterExport => BatchJobTypeEnum::InvoiceRegisterExport,
+            proto::BatchJobType::ArAgingExport => BatchJobTypeEnum::ArAgingExport,
+            proto::BatchJobType::PaymentRegisterExport => BatchJobTypeEnum::PaymentRegisterExport,
         }
     }
 }
@@ -37,6 +40,9 @@ impl From<BatchJobTypeEnum> for BatchJobTypeWrapper {
             }
             BatchJobTypeEnum::TaxReportExport => proto::BatchJobType::TaxReportExport,
             BatchJobTypeEnum::SignupPlanBackfill => proto::BatchJobType::SignupPlanBackfill,
+            BatchJobTypeEnum::InvoiceRegisterExport => proto::BatchJobType::InvoiceRegisterExport,
+            BatchJobTypeEnum::ArAgingExport => proto::BatchJobType::ArAgingExport,
+            BatchJobTypeEnum::PaymentRegisterExport => proto::BatchJobType::PaymentRegisterExport,
         })
     }
 }

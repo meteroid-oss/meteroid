@@ -16,6 +16,7 @@ use super::BatchJobsServiceComponents;
 use super::error::BatchJobApiError;
 use super::mapping::{self, BatchJobStatusWrapper, BatchJobTypeWrapper};
 use meteroid_app::services::storage::{self, ObjectKind};
+use meteroid_app::workers::batch_jobs::FINANCE_EXPORT_JOB_TYPES;
 
 #[tonic::async_trait]
 impl BatchJobsService for BatchJobsServiceComponents {
@@ -34,6 +35,13 @@ impl BatchJobsService for BatchJobsServiceComponents {
         if job_type == meteroid_domain::enums::BatchJobTypeEnum::SignupPlanBackfill {
             return Err(BatchJobApiError::InvalidArgument(
                 "Start customers on the sign-up plan from the customer journey".to_owned(),
+            )
+            .into());
+        }
+        // Started from Finance › Exports, which checks the plan and validates the parameters.
+        if FINANCE_EXPORT_JOB_TYPES.contains(&job_type) {
+            return Err(BatchJobApiError::InvalidArgument(
+                "Start finance exports from Finance › Exports".to_owned(),
             )
             .into());
         }
@@ -155,6 +163,9 @@ impl BatchJobsService for BatchJobsServiceComponents {
             .get_batch_job(job_id, tenant_id)
             .await
             .map_err(BatchJobApiError::from)?;
+        if FINANCE_EXPORT_JOB_TYPES.contains(&detail.job.job_type) {
+            return Err(Status::not_found("Batch job not found"));
+        }
 
         let display_name = self
             .store
@@ -221,7 +232,13 @@ impl BatchJobsService for BatchJobsServiceComponents {
 
         let res = self
             .store
-            .list_batch_jobs(tenant_id, job_type, &[], statuses, pagination)
+            .list_batch_jobs(
+                tenant_id,
+                job_type,
+                &FINANCE_EXPORT_JOB_TYPES,
+                statuses,
+                pagination,
+            )
             .await
             .map_err(BatchJobApiError::from)?;
 

@@ -28,6 +28,7 @@ pub(super) async fn finalize_tx(
     note_id: CreditNoteId,
     purchased_credit_removed: bool,
     credit_at: Option<DateTime<Utc>>,
+    issued_at: Option<DateTime<Utc>>,
 ) -> StoreResult<CreditNote> {
     let observed = CreditNoteRow::find_by_id(conn, tenant, note_id).await?;
     let (lock, invoice, account) = lock_invoice_account(conn, tenant, observed.invoice_id).await?;
@@ -42,6 +43,7 @@ pub(super) async fn finalize_tx(
         &account,
         note_id,
         purchased_credit_removed,
+        issued_at,
     )
     .await?;
     if note.credit_type == CreditType::Refund {

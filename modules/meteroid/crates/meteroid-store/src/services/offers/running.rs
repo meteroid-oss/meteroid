@@ -233,6 +233,70 @@ async fn record_activity_tx(
         .await
 }
 
+/// The catalog offer `offer_id` checked for the running subscription `details` as of `at` (R-184),
+/// with the day its discounts would start; the inner error is why it is refused.
+async fn check_offer_now_tx(
+    conn: &mut PgConn,
+    details: &SubscriptionDetails,
+    offer_id: OfferId,
+    at: DateTime<Utc>,
+) -> StoreResult<(StoreResult<Offer>, NaiveDate)> {
+    let subscription = &details.subscription;
+    let tenant_id = subscription.tenant_id;
+    let discounts_from = crate::services::subscriptions::coupon_start(conn, details, at).await?;
+    let refused = |report: Report<StoreError>| -> StoreResult<(StoreResult<Offer>, NaiveDate)> {
+        Ok((Err(report), discounts_from))
+    };
+    let offer = match super::resolve::catalog_offer_tx(conn, tenant_id, offer_id).await {
+        Ok(offer) => offer,
+        Err(unavailable) => return refused(unavailable),
+    };
+    if let Some((refusal, message)) = unapplicable(&offer, subscription, discounts_from) {
+        return refused(refusal.report(message));
+    }
+    if offer.grants.is_empty() {
+        return refused(invalid("the offer gives no grant"));
+    }
+    if db(OfferApplicationRow::find(conn, &tenant_id, subscription.id, offer.id).await)?.is_some() {
+        return refused(
+            OfferRefusal::AlreadyApplied
+                .report("this offer is already applied to the subscription"),
+        );
+    }
+    let plan = crate::services::trials::PlanRef::of_version_tx(
+        conn,
+        tenant_id,
+        subscription.plan_version_id,
+    )
+    .await?;
+    if super::resolve::given_tx(conn, tenant_id, subscription.customer_id, &offer, &plan).await? {
+        return refused(OfferRefusal::AlreadyGiven.report(format!(
+            "the customer has already had this offer ({})",
+            offer.name
+        )));
+    }
+    Ok((Ok(offer), discounts_from))
+}
+
+/// What a catalog offer would give the running subscription now, with the day its discounts
+/// start, or why it is refused (the inner error); nothing locked.
+pub(super) async fn check_apply_now_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    offer_id: OfferId,
+) -> StoreResult<StoreResult<(Offer, NaiveDate)>> {
+    let details = services
+        .store
+        .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
+        .await?;
+    ensure_running(&details)?;
+    let (checked, discounts_from) =
+        check_offer_now_tx(conn, &details, offer_id, common_clock::now()).await?;
+    Ok(checked.map(|offer| (offer, discounts_from)))
+}
+
 /// A catalog offer applied to the running subscription now (R-184): from today, its discounts
 /// from the next period in force, the period in course undiscounted.
 pub(in crate::services) async fn apply_now_tx(
@@ -246,31 +310,9 @@ pub(in crate::services) async fn apply_now_tx(
 ) -> StoreResult<OfferApplicationId> {
     let details = running_tx(services, conn, tenant_id, subscription_id).await?;
     let subscription = &details.subscription;
-    let offer = super::resolve::catalog_offer_tx(conn, tenant_id, offer_id).await?;
     let now = common_clock::now();
-    let discounts_from = crate::services::subscriptions::coupon_start(conn, &details, now).await?;
-    if let Some((refusal, message)) = unapplicable(&offer, subscription, discounts_from) {
-        return Err(refusal.report(message));
-    }
-    if offer.grants.is_empty() {
-        return Err(invalid("the offer gives no grant"));
-    }
-    if db(OfferApplicationRow::find(conn, &tenant_id, subscription_id, offer.id).await)?.is_some() {
-        return Err(OfferRefusal::AlreadyApplied
-            .report("this offer is already applied to the subscription"));
-    }
-    let plan = crate::services::trials::PlanRef::of_version_tx(
-        conn,
-        tenant_id,
-        subscription.plan_version_id,
-    )
-    .await?;
-    if super::resolve::given_tx(conn, tenant_id, subscription.customer_id, &offer, &plan).await? {
-        return Err(OfferRefusal::AlreadyGiven.report(format!(
-            "the customer has already had this offer ({})",
-            offer.name
-        )));
-    }
+    let (checked, discounts_from) = check_offer_now_tx(conn, &details, offer_id, now).await?;
+    let offer = checked?;
     let owner = Owner {
         id: subscription.id,
         tenant_id,

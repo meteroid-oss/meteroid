@@ -80,7 +80,7 @@ pub(in crate::services) async fn decide_trial_end_tx(
     }
     let now = now.naive_utc();
     let until = midnight(trial.until_date);
-    let ended_by = db(SubscriptionEndingRow::list_of(conn, row.id).await)?
+    let ended_by = db(SubscriptionEndingRow::list_of(conn, row.tenant_id, row.id).await)?
         .iter()
         .map(|ending| ending.at)
         .min()

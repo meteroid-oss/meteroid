@@ -53,7 +53,7 @@ export const useSandboxRegeneration = () => {
   const mutation = useMutation(regenerateSandbox, {
     onSuccess: async ({ tenant: created }) => {
       await queryClient.invalidateQueries()
-      toast.success('Your new sandbox is ready', {
+      toast.success('Your new sandbox is being set up', {
         description: `The previous one is scheduled for deletion. You can restore it within ${TENANT_RESTORE_WINDOW_LABEL} from Settings › General.`,
       })
       if (created) navigate(`/${organizationSlug}/${created.slug}`)

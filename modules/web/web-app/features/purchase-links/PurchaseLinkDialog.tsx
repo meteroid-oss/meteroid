@@ -10,17 +10,36 @@ import {
   Form,
   InputFormField,
   SelectFormField,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SwitchFormField,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { AdvancedSection, useHasFieldErrors } from '@/components/form'
+import { useGrantNames } from '@/features/offers/GrantChips'
+import { grantsFromProto } from '@/features/offers/grants'
+import { offerSummary } from '@/features/offers/offers'
+import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
+import {
+  APPLIED_NONE,
+  appliedFields,
+  appliedValue,
+  couponValue,
+  offerValue,
+} from '@/features/purchase-links/appliedAtPurchase'
 import { invalidatePurchaseLinks } from '@/features/purchase-links/utils'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
+import { useQuery } from '@/lib/connectrpc'
+import { listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
+import { ListCouponRequest_CouponFilter } from '@/rpc/api/coupons/v1/coupons_pb'
+import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import {
   createPurchaseLink,
   updatePurchaseLink,
@@ -71,7 +90,7 @@ const schema = z.object({
   option: z.string(),
   name: z.string().trim().min(1, 'Name is required').max(200),
   allowCouponCodes: z.boolean(),
-  couponCode: z.string().trim().max(64),
+  applied: z.string(),
   listed: z.boolean(),
   successUrl: redirectUrl,
   cancelUrl: redirectUrl,
@@ -86,6 +105,7 @@ export const PurchaseLinkDialog = ({
   options,
   showListed,
   planIssuesLicense,
+  onCreated,
   onClose,
 }: {
   planId: string
@@ -94,6 +114,7 @@ export const PurchaseLinkDialog = ({
   options: OptionLike[]
   showListed: boolean
   planIssuesLicense: boolean
+  onCreated: (link: PurchaseLink) => void
   onClose: () => void
 }) => {
   const queryClient = useQueryClient()
@@ -103,7 +124,7 @@ export const PurchaseLinkDialog = ({
       option: link?.option ?? DEFAULT_OPTION,
       name: link?.name ?? '',
       allowCouponCodes: link?.allowCouponCodes ?? false,
-      couponCode: link?.couponCode ?? '',
+      applied: appliedValue(link),
       listed: link?.listed ?? false,
       successUrl: link?.successUrl ?? '',
       cancelUrl: link?.cancelUrl ?? '',
@@ -117,33 +138,61 @@ export const PurchaseLinkDialog = ({
 
   const listed = useWatch({ control: methods.control, name: 'listed' })
   const allowedBuyerTypes = useWatch({ control: methods.control, name: 'allowedBuyerTypes' })
-  const [chosenOption, couponCode] = useWatch({
+  const [chosenOption, applied] = useWatch({
     control: methods.control,
-    name: ['option', 'couponCode'],
+    name: ['option', 'applied'],
   })
-  const moreInvalid = useHasFieldErrors(methods.control, ['option', 'couponCode'])
+  const moreInvalid = useHasFieldErrors(methods.control, ['option', 'applied'])
   const showOption = options.length > 1 || link?.option !== undefined
   const soldOption =
     showOption && chosenOption !== DEFAULT_OPTION
       ? (options.find(o => o.alias === chosenOption)?.name ?? chosenOption)
       : undefined
-  const moreSummary = [soldOption, couponCode.trim() || undefined]
-    .filter(Boolean)
-    .join(' · ')
 
-  const onSuccess = () => {
+  const offersGate = useGate(entitlementCodes.OFFERS)
+  const offersQuery = useQuery(listOffers, {}, { enabled: offersGate === 'open' })
+  const offers = useMemo(
+    () => (offersQuery.data?.offers ?? []).filter(offer => offer.standalone && !offer.archived),
+    [offersQuery.data?.offers]
+  )
+  const offerGrants = useMemo(
+    () => offers.flatMap(offer => grantsFromProto(offer.grants)),
+    [offers]
+  )
+  const grantNames = useGrantNames(offerGrants)
+  const couponsQuery = useQuery(listCoupons, {
+    pagination: { perPage: 100, page: 0 },
+    filter: ListCouponRequest_CouponFilter.ACTIVE,
+  })
+  const coupons = (couponsQuery.data?.coupons ?? []).filter(
+    coupon => coupon.code && (coupon.planIds.length === 0 || coupon.planIds.includes(planId))
+  )
+  // The link's own, archived or out of the lists: kept selectable so the form shows it.
+  const ownOffer =
+    link?.offerId && !offers.some(offer => offer.id === link.offerId)
+      ? { value: offerValue(link.offerId), label: link.offerName ?? link.offerId }
+      : undefined
+  const ownCoupon =
+    link?.couponCode && !coupons.some(coupon => coupon.code === link.couponCode)
+      ? { value: couponValue(link.couponCode), label: link.couponCode }
+      : undefined
+  const appliedName = (() => {
+    const { offerId, couponCode } = appliedFields(applied)
+    if (offerId) return offers.find(offer => offer.id === offerId)?.name ?? link?.offerName
+    return couponCode
+  })()
+  const moreSummary = [soldOption, appliedName].filter(Boolean).join(' · ')
+
+  const onSuccess = (res: { link?: PurchaseLink }) => {
     void invalidatePurchaseLinks(queryClient)
-    toast.success(link ? 'Purchase link updated' : 'Purchase link created')
+    if (link) toast.success('Purchase link updated')
+    else if (res.link) onCreated(res.link)
     onClose()
   }
   const onError = (err: { rawMessage?: string }) => {
-    // A refused coupon is shown next to its code.
-    if (
-      err.rawMessage &&
-      /coupon/i.test(err.rawMessage) &&
-      methods.getValues('couponCode').trim()
-    ) {
-      methods.setError('couponCode', { message: err.rawMessage })
+    // A refused offer or coupon is shown next to its select.
+    if (err.rawMessage && /coupon|offer/i.test(err.rawMessage) && applied !== APPLIED_NONE) {
+      methods.setError('applied', { message: err.rawMessage })
       return
     }
     toast.error(err.rawMessage || 'Could not save the purchase link')
@@ -157,7 +206,7 @@ export const PurchaseLinkDialog = ({
     const fields = {
       name: data.name,
       allowCouponCodes: data.allowCouponCodes,
-      couponCode: data.couponCode || undefined,
+      ...appliedFields(data.applied),
       listed: data.listed,
       successUrl: data.successUrl || undefined,
       cancelUrl: data.cancelUrl || undefined,
@@ -253,7 +302,7 @@ export const PurchaseLinkDialog = ({
             <AdvancedSection
               label="More options"
               summary={moreSummary}
-              defaultOpen={link?.option !== undefined || !!link?.couponCode}
+              defaultOpen={link?.option !== undefined || appliedValue(link) !== APPLIED_NONE}
               forceOpen={moreInvalid}
             >
               {showOption && (
@@ -274,14 +323,41 @@ export const PurchaseLinkDialog = ({
                   )}
                 </SelectFormField>
               )}
-              <InputFormField
-                name="couponCode"
-                label="Coupon code"
-                control={methods.control}
-                placeholder="e.g. LAUNCH20"
-                autoComplete="off"
-                description="Applied to every purchase from this link unless the buyer enters another, even when buyers can't enter codes."
-              />
+              <SelectFormField name="applied" label="Applied at purchase" control={methods.control}>
+                <SelectItem value={APPLIED_NONE}>None</SelectItem>
+                {(offers.length > 0 || ownOffer) && (
+                  <SelectGroup>
+                    <SelectLabel>Offers</SelectLabel>
+                    {offers.map(offer => (
+                      <SelectItem key={offer.id} value={offerValue(offer.id)}>
+                        {offer.name} · {offerSummary(offer, grantNames)}
+                      </SelectItem>
+                    ))}
+                    {ownOffer && (
+                      <SelectItem value={ownOffer.value}>
+                        {ownOffer.label}
+                        {link?.appliedArchived ? ' (archived)' : ''}
+                      </SelectItem>
+                    )}
+                  </SelectGroup>
+                )}
+                {(coupons.length > 0 || ownCoupon) && (
+                  <SelectGroup>
+                    <SelectLabel>Coupons</SelectLabel>
+                    {coupons.map(coupon => (
+                      <SelectItem key={coupon.id} value={couponValue(coupon.code)}>
+                        {coupon.code} · {couponGivesLabel(coupon)}
+                      </SelectItem>
+                    ))}
+                    {ownCoupon && (
+                      <SelectItem value={ownCoupon.value}>
+                        {ownCoupon.label}
+                        {link?.appliedArchived ? ' (archived)' : ''}
+                      </SelectItem>
+                    )}
+                  </SelectGroup>
+                )}
+              </SelectFormField>
             </AdvancedSection>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
