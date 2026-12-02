@@ -131,7 +131,7 @@ pub enum NativeKind {
 #[derive(Debug, Clone)]
 pub struct NativeFilter {
     /// Trusted SQL expression for the column (e.g. `"invoice.due_at"`), from a static registry.
-    pub column: &'static str,
+    pub column: String,
     pub cast: NativeCast,
     pub kind: NativeKind,
 }

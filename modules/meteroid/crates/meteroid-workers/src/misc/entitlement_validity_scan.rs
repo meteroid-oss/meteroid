@@ -92,23 +92,23 @@ pub async fn run_entitlement_validity_scan_worker(
 ) {
     super::run_scheduled("entitlement validity scan", schedule, elector, move || {
         let store = store.clone();
-        async move {
-            let now = common_clock::now();
-            let marked = scan(&store, now).await?;
-            if marked > 0 {
-                log::info!("entitlement validity scan: {marked} customer(s) marked for recompute");
-            }
-            // The app-count op log rides the same tick: its retention is in days.
-            let purged = store.purge_app_count_ops(now).await?;
-            if purged > 0 {
-                log::info!(
-                    "entitlement validity scan: {purged} app-count op(s) past retention purged"
-                );
-            }
-            Ok(())
-        }
+        async move { run_once(&store).await }
     })
     .await;
+}
+
+pub async fn run_once(store: &Store) -> StoreResult<()> {
+    let now = common_clock::now();
+    let marked = scan(store, now).await?;
+    if marked > 0 {
+        log::info!("entitlement validity scan: {marked} customer(s) marked for recompute");
+    }
+    // The app-count op log rides the same tick: its retention is in days.
+    let purged = store.purge_app_count_ops(now).await?;
+    if purged > 0 {
+        log::info!("entitlement validity scan: {purged} app-count op(s) past retention purged");
+    }
+    Ok(())
 }
 
 /// Marks the customers whose rows cross a bound in `(cursor, now]`, then moves the cursor to

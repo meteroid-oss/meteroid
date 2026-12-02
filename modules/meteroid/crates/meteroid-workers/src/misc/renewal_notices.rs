@@ -46,6 +46,11 @@ pub async fn run_renewal_notices_worker(
     }
 }
 
+/// One sweep at billing's present.
+pub async fn run_once(store: &Store, entitlements: Arc<dyn Entitlements>) {
+    sweep(store, &Gate(entitlements)).await;
+}
+
 async fn sweep(store: &Store, gate: &Gate) {
     let today = common_clock::now().date_naive();
     match renewals::sweep(store, gate, today).await {

@@ -231,10 +231,13 @@ pub(crate) enum NativeType {
     Presence,
 }
 
+/// Where a registry expression reads billing's present, rendered per filter as a literal.
+const NOW: &str = "{now}";
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeField {
     pub id: &'static str,
-    /// Trusted SQL expression over the list query's source.
+    /// Trusted SQL expression over the list query's source; [`NOW`] stands for the present.
     pub column: &'static str,
     pub ty: NativeType,
     pub nullable: bool,
@@ -275,8 +278,8 @@ const CUSTOMER_FIELDS: &[NativeField] = &[
           JOIN customer_credit_account a ON a.id = g.account_id \
           WHERE g.tenant_id = customer.tenant_id AND g.customer_id = customer.id \
             AND a.currency = upper(customer.currency) AND g.application = 'INVOICE' \
-            AND g.remaining > 0 AND g.effective_at <= now() \
-            AND (g.lapses_at IS NULL OR g.lapses_at > now()))",
+            AND g.remaining > 0 AND g.effective_at <= {now} \
+            AND (g.lapses_at IS NULL OR g.lapses_at > {now}))",
         NativeType::Money {
             currency_column: "customer.currency",
         },
@@ -463,8 +466,14 @@ fn resolve_native(
     if !native_ops(f).contains(&op) {
         return Err(invalid_arg(format!("operator not allowed for '{id}'")));
     }
+    let column = if f.column.contains(NOW) {
+        let now = common_clock::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+        f.column.replace(NOW, &format!("'{now}'::timestamptz"))
+    } else {
+        f.column.to_owned()
+    };
     let native = |cast: NativeCast, kind: NativeKind| NativeFilter {
-        column: f.column,
+        column: column.clone(),
         cast,
         kind,
     };
@@ -969,6 +978,18 @@ mod tests {
     }
 
     #[test]
+    fn credit_balance_is_read_at_the_billing_present() {
+        let balance = native(ListEntity::Customer, filter("balance", Op::Gt, &["10"])).unwrap();
+        assert!(!balance.column.contains(NOW), "{}", balance.column);
+        assert!(!balance.column.contains("now()"), "{}", balance.column);
+        assert!(
+            balance.column.contains("'::timestamptz"),
+            "{}",
+            balance.column
+        );
+    }
+
+    #[test]
     fn resolve_list_filters_mixes_cp_and_native() {
         let defs = vec![def("tier", T::Text), def("seats", T::Number)];
         let resolved = resolve_list_filters(
@@ -986,10 +1007,10 @@ mod tests {
             if cp.key == "seats" && matches!(cp.kind, CpKind::NumCmp(CmpOp::Gt, n) if n == 3.0)));
         // Codes are normalized to upper case.
         assert!(matches!(&resolved[2], ListFilter::Native(NativeFilter {
-            column: "invoice.currency",
+            column,
             kind: NativeKind::In { values, negated: false },
             ..
-        }) if values == &vec!["EUR".to_string()]));
+        }) if column == "invoice.currency" && values == &vec!["EUR".to_string()]));
 
         // Unknown native fields (or ones from another list), and one bad filter, fail the set.
         for bad in [

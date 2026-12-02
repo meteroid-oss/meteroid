@@ -24,7 +24,7 @@ pub async fn run_lifecycle_notices_worker(store: Arc<Store>, elector: Arc<dyn Le
     }
 }
 
-async fn sweep(store: &Store) {
+pub async fn sweep(store: &Store) {
     let now = common_clock::now();
     match override_notices::notify_override_endings(store, now).await {
         Ok((0, 0)) => {}

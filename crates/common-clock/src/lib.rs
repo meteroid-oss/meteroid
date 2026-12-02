@@ -1,6 +1,7 @@
 //! The present as billing reads it. Production reads the wall clock; a test built with the
 //! `test-clock` feature can move it, so renewals, expiries and grace periods run on dates the test
 //! chooses instead of rows backdated by SQL. The test clock keeps running from where it was set.
+//! An instance licensed for it can also move it at runtime ([`travel`]), for end-to-end tests.
 use chrono::{DateTime, SubsecRound, Utc};
 
 /// The current instant, in whole microseconds as the database keeps it: an instant stored by any
@@ -10,7 +11,7 @@ pub fn now() -> DateTime<Utc> {
     let now = Utc::now() + test::offset();
     #[cfg(not(feature = "test-clock"))]
     let now = Utc::now();
-    now.trunc_subsecs(6)
+    (now + travel::offset()).trunc_subsecs(6)
 }
 
 /// The real instant: expiries that libraries check against the system clock (tokens, signatures),
@@ -18,6 +19,27 @@ pub fn now() -> DateTime<Utc> {
 /// batch jobs). Billing reads `now`.
 pub fn wall() -> DateTime<Utc> {
     Utc::now()
+}
+
+/// How far billing's present runs ahead of the wall clock in this process: zero unless the
+/// instance runs a test clock, which its license must allow. [`wall`] never moves.
+pub mod travel {
+    use chrono::Duration;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    static OFFSET_MICROS: AtomicI64 = AtomicI64::new(0);
+
+    pub fn offset() -> Duration {
+        Duration::microseconds(OFFSET_MICROS.load(Ordering::Relaxed))
+    }
+
+    /// Sets the whole process's offset; the instance's test clock is its only writer.
+    pub fn set(offset: Duration) {
+        let micros = offset
+            .num_microseconds()
+            .expect("an offset within 292 000 years");
+        OFFSET_MICROS.store(micros, Ordering::Relaxed);
+    }
 }
 
 #[cfg(feature = "test-clock")]
@@ -114,6 +136,19 @@ mod tests {
         .join()
         .unwrap();
         assert!(shared >= far, "a thread entering the test's clock reads it");
+    }
+
+    #[test]
+    fn travel_moves_the_present_and_never_the_wall_clock() {
+        let ahead = chrono::Duration::days(30);
+        super::travel::set(ahead);
+        let (now, wall) = (super::now(), super::wall());
+        super::travel::set(chrono::Duration::zero());
+        assert!(
+            now >= wall + ahead - chrono::Duration::seconds(1),
+            "{now} vs {wall}"
+        );
+        assert!(super::wall() < now);
     }
 
     #[test]

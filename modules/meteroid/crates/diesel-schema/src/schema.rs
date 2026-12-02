@@ -2043,6 +2043,8 @@ diesel::table! {
         next_refresh_at -> Nullable<Timestamp>,
         refresh_failures -> Int4,
         revoked_at -> Nullable<Timestamp>,
+        clock_offset_micros -> Int8,
+        clock_advancing_to -> Nullable<Timestamp>,
     }
 }
 
