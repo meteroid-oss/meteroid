@@ -355,7 +355,8 @@ async fn a_promotional_grant_pays_only_its_pre_expiry_usage_and_the_paid_grant_c
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .expect("customer")
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = env
         .store()
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &currency)
@@ -2816,7 +2817,7 @@ async fn french_company(env: &TestEnv) -> common_domain::ids::CustomerId {
         created_at: Some(Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(
             serde_json::to_value(meteroid_domain::Address {
@@ -3377,7 +3378,8 @@ async fn the_excess_of_a_settlement_returned_to_a_spendable_grant_pays_the_invoi
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .expect("customer")
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = env
         .store()
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &currency)

@@ -73,7 +73,8 @@ import type { DescMethodUnary } from '@bufbuild/protobuf'
 
 type Props = {
   customerId: string
-  currency: string
+  /** Unset until the customer's first subscription, invoice or wallet credit. */
+  currency?: string
   canManage: boolean
   paymentMethods: CustomerPaymentMethod[]
   defaultPaymentMethodId?: string
@@ -97,7 +98,7 @@ const noProjection: CustomerWalletLive['useProjection'] = () => undefined
 
 export const CustomerWalletsPanel = ({
   customerId,
-  currency,
+  currency = '',
   canManage,
   paymentMethods,
   defaultPaymentMethodId,

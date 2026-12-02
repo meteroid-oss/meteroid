@@ -3544,7 +3544,7 @@ async fn a_signup_start_at_customer_creation_needs_subscriptions_manage(
             billing_email: None,
             invoicing_emails: Vec::new(),
             phone: None,
-            currency: "EUR".to_string(),
+            currency: Some("EUR".to_string()),
             billing_address: None,
             shipping_address: None,
             invoicing_entity_id: None,

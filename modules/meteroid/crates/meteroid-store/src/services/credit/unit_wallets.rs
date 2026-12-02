@@ -399,14 +399,16 @@ impl OverageRates {
 pub async fn resolve_unit_sale(
     conn: &mut PgConn,
     account: &CustomerCreditAccountRow,
-    currency: &str,
+    currency: Option<&str>,
     unit_price: Option<Decimal>,
 ) -> StoreResult<Option<UnitSale>> {
     let Some(unit_id) = account.credit_unit_id else {
         return Ok(None);
     };
+    let currency = meteroid_domain::customers::billed_currency(currency)?
+        .trim()
+        .to_ascii_uppercase();
     let unit = load_unit(conn, account.tenant_id, unit_id).await?;
-    let currency = currency.trim().to_ascii_uppercase();
     let price =
         CreditUnitPriceRow::find_active(conn, account.tenant_id, unit_id, &currency).await?;
     let product = match unit.product_id {
@@ -574,7 +576,14 @@ impl ServicesEdge {
         let customer: Customer = CustomerRow::find_by_id(&mut conn, &customer_id, &tenant_id)
             .await?
             .try_into()?;
-        match resolve_unit_sale(&mut conn, &account, &customer.currency, unit_price).await? {
+        match resolve_unit_sale(
+            &mut conn,
+            &account,
+            customer.currency.as_deref(),
+            unit_price,
+        )
+        .await?
+        {
             Some(sale) => Ok(CreditSaleQuote {
                 quote: self
                     .services
@@ -613,7 +622,10 @@ impl ServicesEdge {
         let customer = CustomerRow::find_by_id(&mut conn, &customer_id, &tenant_id).await?;
         let accounts =
             CustomerCreditAccountRow::list_for_customer(&mut conn, tenant_id, customer_id).await?;
-        sellable_unit_prices(&mut conn, tenant_id, &accounts, &customer.currency).await
+        match customer.currency.as_deref() {
+            Some(currency) => sellable_unit_prices(&mut conn, tenant_id, &accounts, currency).await,
+            None => Ok(HashMap::new()),
+        }
     }
 }
 

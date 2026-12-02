@@ -1331,7 +1331,7 @@ fn currencies_of(
                 .find(|c| c.id == sub.customer_id)
                 .ok_or_else(|| Report::new(StoreError::InsertError).attach("Customer not found"))?;
             SubscriptionCurrency::for_new_subscription(
-                &customer.currency,
+                customer.currency.as_deref(),
                 &plan.currency,
                 options
                     .get(&sub.plan_version_id)

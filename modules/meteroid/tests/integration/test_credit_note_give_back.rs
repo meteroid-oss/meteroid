@@ -215,7 +215,8 @@ async fn replaying_a_funding_with_another_expiry_is_a_conflict() -> TestResult {
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .map_err(test_error)?
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = setup
         .store
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &currency)

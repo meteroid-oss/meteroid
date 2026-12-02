@@ -63,7 +63,11 @@ async fn wallet(setup: &MeteroidSetup) -> TestResult<WalletId> {
         .map_err(test_error)?;
     Ok(setup
         .store
-        .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &customer.currency)
+        .create_customer_credit_wallet(
+            TENANT_ID,
+            CUST_UBER_ID,
+            customer.currency.as_deref().unwrap(),
+        )
         .await
         .map_err(test_error)?
         .id)

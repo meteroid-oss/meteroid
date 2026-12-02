@@ -102,7 +102,7 @@ fn map_to_domain(
         legal_number: csv.legal_number.map(|n| n.0),
         buyer_reference: csv.buyer_reference.map(|n| n.0),
         electronic_address,
-        currency: csv.currency.0,
+        currency: csv.currency.map(|c| c.0),
         billing_address,
         shipping_address,
         force_created_date: None,
@@ -231,11 +231,9 @@ impl BatchJobProcessor for CustomerCsvProcessor {
         let has_name = headers
             .iter()
             .any(|h| h == "name" || h == "first_name" || h == "last_name");
-        let has_currency = headers.iter().any(|h| h == "currency");
-        if !has_name || !has_currency {
+        if !has_name {
             return Err(
-                "CSV must contain a 'name' (or 'first_name'/'last_name') and a 'currency' column"
-                    .to_string(),
+                "CSV must contain a 'name' (or 'first_name'/'last_name') column".to_string(),
             );
         }
 

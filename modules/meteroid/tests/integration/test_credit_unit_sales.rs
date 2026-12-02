@@ -587,7 +587,7 @@ async fn customer_in(setup: &MeteroidSetup, currency: &str) -> TestResult<Custom
         created_at: Some(chrono::Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: currency.to_owned(),
+        currency: Some(currency.to_owned()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(serde_json::to_value(&address).map_err(test_error)?),
         shipping_address: None,

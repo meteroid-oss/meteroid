@@ -53,7 +53,11 @@ pub fn domain_to_rest(d: domain::Customer) -> Result<Customer, RestApiError> {
         shipping_address: d
             .shipping_address
             .map(addresses::mapping::shipping_address::domain_to_rest),
-        currency: currencies::mapping::from_str(d.currency.as_str())?,
+        currency: d
+            .currency
+            .as_deref()
+            .map(currencies::mapping::from_str)
+            .transpose()?,
         invoicing_entity_id: d.invoicing_entity_id,
         vat_number: d.vat_number,
         legal_number: d.legal_number,
@@ -86,7 +90,7 @@ pub fn create_req_to_domain(req: CustomerCreateRequest) -> Result<CustomerNew, R
         billing_email: req.billing_email,
         invoicing_emails: req.invoicing_emails,
         phone: req.phone,
-        currency: req.currency.to_string(),
+        currency: req.currency.map(|c| c.to_string()),
         billing_address: req
             .billing_address
             .map(addresses::mapping::address::rest_to_domain),
@@ -143,7 +147,10 @@ pub fn update_req_to_domain(
         billing_email: req.billing_email,
         invoicing_emails: req.invoicing_emails,
         phone: req.phone,
-        currency: req.currency.to_string(),
+        currency: req
+            .currency
+            .map(|c| c.to_string())
+            .or_else(|| existing.currency.clone()),
         billing_address: req
             .billing_address
             .map(addresses::mapping::address::rest_to_domain),

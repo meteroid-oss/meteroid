@@ -514,7 +514,7 @@ async fn checkout_offer(
         .map_err(Into::<Report<StoreError>>::into)?
         .currency;
     SubscriptionCurrency::for_new_subscription(
-        &customer_currency,
+        customer_currency.as_deref(),
         version_currency,
         options,
         components,

@@ -499,9 +499,10 @@ impl TenantRow {
 
         let currency_stats: Vec<(String, i64)> = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
+            .filter(c_dsl::currency.is_not_null())
             .group_by(c_dsl::currency)
             .select((
-                c_dsl::currency,
+                diesel::NullableExpressionMethods::assume_not_null(c_dsl::currency),
                 diesel::dsl::count_star().into_sql::<diesel::sql_types::BigInt>(),
             ))
             .get_results(conn)

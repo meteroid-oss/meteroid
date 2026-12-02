@@ -55,7 +55,7 @@ pub(super) fn signing_up(alias: &str, country: &str) -> CustomerNew {
         billing_email: Some(format!("{alias}@example.com")),
         invoicing_emails: vec![],
         phone: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         billing_address: Some(Address {
             line1: Some("1 Rua Augusta".to_string()),
             line2: None,

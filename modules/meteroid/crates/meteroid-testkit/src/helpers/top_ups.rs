@@ -42,7 +42,8 @@ pub async fn wallet(setup: &MeteroidSetup, customer: CustomerId) -> TestResult<W
         .find_customer_by_id(customer, TENANT_ID)
         .await
         .map_err(test_error)?
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     Ok(setup
         .store
         .create_customer_credit_wallet(TENANT_ID, customer, &currency)

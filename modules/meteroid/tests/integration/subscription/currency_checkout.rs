@@ -103,8 +103,8 @@ async fn previewed_rate(env: &TestEnv, session: &CheckoutSession) -> Decimal {
 }
 
 /// A checkout is priced in the customer's currency in its option, kept by alias, as creating the
-/// subscription bills it; none asked: the default; an option the plan lacks is refused; a plan not
-/// priced in that currency is bought in its own, as the subscription would bill it.
+/// subscription bills it; none asked: the default; an option the plan lacks is refused, and so is a
+/// plan not priced in that currency, as the subscription would be.
 #[tokio::test]
 async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency() {
     let env = test_env().await;
@@ -133,6 +133,12 @@ async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency()
         "an option the plan does not have"
     );
     let in_usd = pro_plan(&env, "USD").await;
+    let err = store
+        .create_checkout_session(session(in_usd, Some("monthly")))
+        .await
+        .expect_err("an EUR customer on a USD-only plan");
+    assert!(format!("{err:?}").contains("billed in EUR"), "{err:?}");
+    env.set_customer_currency(CUST_UBER_ID, "USD").await;
     let usd = store
         .create_checkout_session(session(in_usd, Some("monthly")))
         .await
@@ -142,13 +148,14 @@ async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency()
     assert_eq!(previewed_rate(&env, &usd).await, dec!(20));
 }
 
-/// An EUR customer on a USD-only plan checks out in USD: a code for a fixed USD amount, with no
+/// A USD customer on a USD-only plan checks out in USD: a code for a fixed USD amount, with no
 /// EUR one, is redeemed there, and an EUR-only one is refused.
 #[tokio::test]
 async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
     let env = test_env().await;
     let store = env.store();
     let in_usd = pro_plan(&env, "USD").await;
+    env.set_customer_currency(CUST_UBER_ID, "USD").await;
     let fixed = |code: &str, currency: &str| CouponNew {
         code: code.to_string(),
         description: format!("5 {currency} off"),

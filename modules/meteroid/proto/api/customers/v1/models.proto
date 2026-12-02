@@ -17,7 +17,7 @@ message CustomerBrief {
   string local_id = 7;
   // Sum of active (ACTIVE/PENDING_CHARGE) subscriptions' MRR, in cents.
   int64 mrr_cents = 8;
-  string currency = 9;
+  optional string currency = 9;
   // Derived lifecycle state (snake_case, e.g. "active_paying"); computed on read.
   string lifecycle_state = 10;
   // JSON-encoded object of user-defined custom property values, keyed by definition key.
@@ -97,7 +97,7 @@ message Customer {
   optional string alias = 4;
   repeated string invoicing_emails = 6;
   optional string phone = 7;
-  string currency = 9;
+  optional string currency = 9;
   optional google.protobuf.Timestamp archived_at = 10;
   optional google.protobuf.Timestamp created_at = 11;
   optional Address billing_address = 12;
@@ -150,7 +150,7 @@ message CustomerNew {
   optional string alias = 4;
   repeated string invoicing_emails = 6;
   optional string phone = 7;
-  string currency = 9;
+  optional string currency = 9;
   optional Address billing_address = 12;
   optional ShippingAddress shipping_address = 13;
   optional string invoicing_entity_id = 14;

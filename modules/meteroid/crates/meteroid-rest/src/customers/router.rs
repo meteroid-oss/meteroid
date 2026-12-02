@@ -181,10 +181,11 @@ pub async fn create_customer(
         Some(
             app_state
                 .services
-                .signup_offer(
+                .signup_offer_for(
                     authorized_state.tenant_id,
                     signup_family,
-                    &customer_new.currency,
+                    customer_new.currency.as_deref(),
+                    &[],
                 )
                 .await
                 .map_err(RestApiError::from)?,

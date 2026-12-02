@@ -564,7 +564,7 @@ fn customer(iteration: usize) -> CustomerNew {
         billing_email: None,
         invoicing_emails: vec![],
         phone: None,
-        currency: CURRENCY.to_string(),
+        currency: Some(CURRENCY.to_string()),
         billing_address: None,
         shipping_address: None,
         invoicing_entity_id: Some(INVOICING_ENTITY_ID),

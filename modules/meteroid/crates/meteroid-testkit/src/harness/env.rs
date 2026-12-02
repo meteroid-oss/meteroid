@@ -50,6 +50,25 @@ impl TestEnv {
         self.pool().get().await.expect("Failed to get connection")
     }
 
+    /// Makes the fixture `customer` pay in `currency`, as if it had been created in it: a
+    /// customer is sold only in its currency.
+    pub async fn set_customer_currency(
+        &self,
+        customer: common_domain::ids::CustomerId,
+        currency: &str,
+    ) {
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_models::run::RunQueryDsl;
+        use diesel_models::schema::customer::dsl as c;
+
+        let mut conn = self.conn().await;
+        diesel::update(c::customer.filter(c::id.eq(customer)))
+            .set(c::currency.eq(currency))
+            .execute(&mut conn)
+            .await
+            .expect("the customer's currency");
+    }
+
     /// Sets the seeded tenant's delivery mode in the database: the seeded tenant is a
     /// Development workspace, which the store no longer lets go `Live`.
     pub async fn set_email_delivery_mode(&self, mode: diesel_models::enums::EmailDeliveryModeEnum) {

@@ -246,7 +246,7 @@ pub mod customer {
         value: domain::Customer,
         mrr_cents: i64,
         lifecycle_state: String,
-        currency: String,
+        currency: Option<String>,
     ) -> server::CustomerBrief {
         server::CustomerBrief {
             id: value.id.as_proto(),

@@ -168,7 +168,7 @@ async fn french_customer(env: &TestEnv) -> CustomerId {
         created_at: Some(Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_owned(),
+        currency: Some("EUR".to_owned()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(serde_json::to_value(&address).unwrap()),
         shipping_address: None,

@@ -108,7 +108,7 @@ async fn test_issuing(
                 billing_email: None,
                 invoicing_emails: vec!["mock@meteroid.com".to_string()],
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,

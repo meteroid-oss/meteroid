@@ -401,14 +401,19 @@ async fn wallets(
         .services()
         .customer_credit_wallets_with_auto_top_up(tenant_id, customer.id)
         .await?;
-    let customer_currency = customer.currency.trim().to_ascii_uppercase();
+    let customer_currency = customer
+        .currency
+        .as_deref()
+        .map(|currency| currency.trim().to_ascii_uppercase());
     let mut by_currency: BTreeMap<String, v1::Wallet> = BTreeMap::new();
-    by_currency.insert(
-        customer_currency.clone(),
-        empty_wallet(Denomination::of_currency(
-            crate::currencies::mapping::from_str(&customer_currency)?,
-        )),
-    );
+    if let Some(own) = &customer_currency {
+        by_currency.insert(
+            own.clone(),
+            empty_wallet(Denomination::of_currency(
+                crate::currencies::mapping::from_str(own)?,
+            )),
+        );
+    }
     for (wallet, auto_top_up) in &wallets {
         let entry = match by_currency.entry(wallet.currency.clone()) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -430,7 +435,7 @@ async fn wallets(
         }
     }
     let mut data = Vec::with_capacity(by_currency.len());
-    if let Some(own) = by_currency.remove(&customer_currency) {
+    if let Some(own) = customer_currency.and_then(|own| by_currency.remove(&own)) {
         data.push(own);
     }
     data.extend(by_currency.into_values());
@@ -536,7 +541,11 @@ fn wallet_code(raw: &str, customer: &Customer) -> Result<String, Problem> {
             .map(|currency| currency.to_string())
             .map_err(|_| Problem::not_found(format!("No wallet in '{raw}': not a currency")));
     }
-    Ok(requested_code(None, Some(raw), &customer.currency)?)
+    Ok(requested_code(
+        None,
+        Some(raw),
+        customer.currency.as_deref(),
+    )?)
 }
 
 fn actor_user(auth: &AuthorizedAsTenant) -> Option<uuid::Uuid> {
@@ -1178,7 +1187,7 @@ pub async fn list_credit_grants(
         (currency, credit_unit) => Some(requested_code(
             currency.as_ref(),
             credit_unit.as_deref(),
-            &customer.currency,
+            customer.currency.as_deref(),
         )?),
     };
     let subscription = match query.subscription.as_deref() {
@@ -1413,7 +1422,7 @@ pub async fn create_credit_grant(
     let code = requested_code(
         currency.as_ref(),
         body.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let cost = match &body.cost {
         Some(cost) => {
@@ -1720,7 +1729,7 @@ pub async fn list_ledger(
     let code = requested_code(
         currency.as_ref(),
         query.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let denomination = Denominations::load(&state.store, tenant_id, [code.as_str()])
         .await?
@@ -2039,7 +2048,7 @@ pub async fn create_top_up(
     let code = requested_code(
         currency.as_ref(),
         body.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let credit_unit = body.credit_unit.is_some().then(|| code.clone());
     // Read before anything is written: what is answered after names the unit by it.

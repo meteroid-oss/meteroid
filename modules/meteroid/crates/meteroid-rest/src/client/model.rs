@@ -33,8 +33,10 @@ pub struct ClientCustomer {
     /// The billing email.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
-    /// What the customer is billed in (ISO 4217).
-    pub currency: String,
+    /// What the customer is billed in (ISO 4217); absent until its first subscription, invoice
+    /// or wallet credit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
     /// Deprecated: read `email`.
     #[schema(deprecated)]
     pub billing_email: Option<String>,

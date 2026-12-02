@@ -85,7 +85,7 @@ async fn customer(setup: &MeteroidSetup, country: Option<&str>) -> TestResult<Cu
         created_at: Some(chrono::Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address,
         shipping_address: None,

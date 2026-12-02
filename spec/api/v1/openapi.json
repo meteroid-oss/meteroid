@@ -18591,7 +18591,6 @@
           "id",
           "name",
           "invoicing_emails",
-          "currency",
           "invoicing_entity_id",
           "custom_taxes",
           "custom_properties",
@@ -18634,7 +18633,15 @@
             ]
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Currency",
+                "description": "Set by the customer's first subscription, invoice or wallet credit when not given."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "custom_properties": {
             "description": "User-defined custom property values, keyed by definition `key`."
@@ -18734,9 +18741,6 @@
       },
       "CustomerCreateRequest": {
         "type": "object",
-        "required": [
-          "currency"
-        ],
         "properties": {
           "alias": {
             "type": [
@@ -18774,7 +18778,15 @@
             ]
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Currency",
+                "description": "One of the tenant's currencies. Omitted: the first subscription, invoice or wallet\ncredit sets it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "custom_properties": {
             "description": "User-defined custom property values, keyed by definition `key`. Validated against the\ntenant's `CUSTOMER` property definitions. Omit to leave unset."
@@ -18986,7 +18998,6 @@
           "customer_id",
           "name",
           "invoicing_emails",
-          "currency",
           "custom_properties"
         ],
         "properties": {
@@ -19003,7 +19014,11 @@
             ]
           },
           "currency": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent until the customer's first subscription, invoice or wallet credit."
           },
           "custom_properties": {
             "description": "User-defined custom property values, keyed by definition key."
@@ -19340,7 +19355,6 @@
         "type": "object",
         "required": [
           "invoicing_emails",
-          "currency",
           "invoicing_entity_id",
           "custom_taxes"
         ],
@@ -19375,7 +19389,15 @@
             "description": "BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German\npublic bodies). Required by XRechnung."
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Currency",
+                "description": "Omit to keep the stored value. Fixed once the customer has a live subscription, a\nfinalized invoice or credits in it; never removed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "custom_properties": {
             "description": "User-defined custom property values (full replace). Omit to leave unchanged."

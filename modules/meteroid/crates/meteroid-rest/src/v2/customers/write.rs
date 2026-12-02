@@ -114,7 +114,7 @@ fn text(value: &Option<String>) -> Option<String> {
 struct Written {
     external_id: Option<String>,
     name: String,
-    currency: String,
+    currency: Option<String>,
     invoicing_entity_id: Option<InvoicingEntityId>,
     preferred_locales: Vec<String>,
     custom_properties: Option<serde_json::Value>,
@@ -136,8 +136,14 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
         return Err(Problem::field("/name", "required", "A company has a name"));
     }
     crate::v2::bounds::name(&name, "/name")?;
-    let currency = input.currency.trim().to_ascii_uppercase();
-    if currency.len() != 3 {
+    let currency = input
+        .currency
+        .as_deref()
+        .map(|currency| currency.trim().to_ascii_uppercase());
+    if currency
+        .as_ref()
+        .is_some_and(|currency| currency.len() != 3)
+    {
         return Err(Problem::field(
             "/currency",
             "invalid",
@@ -260,7 +266,8 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
 ///
 /// Answers the customer created. A company needs a `name`; an individual a `first_name`, a
 /// `last_name` and a billing country, its `name` made of them. `currency` is one of the
-/// tenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names
+/// tenant's, else set by the customer's first subscription, invoice or wallet credit, and fixed
+/// once it has one of them; the invoicing entity is the tenant's default unless `invoicing.entity` names
 /// another. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).
 #[utoipa::path(
     post,

@@ -455,7 +455,7 @@ export const Customer = () => {
                   {!isExpress && <CustomerHierarchyRows customerId={data.id} />}
                   <DetailRow title="Legal name" value={data.name} />
                   <DetailRow title="Email" value={data.billingEmail} />
-                  <DetailRow title="Currency" value={data.currency} />
+                  <DetailRow title="Currency" value={data.currency ?? 'Not set yet'} />
                   {creditBalances.map(balance => (
                     <DetailRow key={balance.id} title={balance.label} value={balance.formatted} />
                   ))}

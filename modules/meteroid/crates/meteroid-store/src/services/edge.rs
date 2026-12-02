@@ -2879,6 +2879,23 @@ impl ServicesEdge {
         invoice: crate::services::ManualInvoice,
     ) -> StoreResult<Invoice> {
         let (invoice, _) = self.services.manual_invoice_new(tenant_id, invoice).await?;
+        // A one-off invoice may be in another currency, as long as the customer has one.
+        let (customer_id, currency) = (invoice.customer_id, invoice.currency.clone());
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let lock = CustomerRow::lock(conn, tenant_id, customer_id).await?;
+                    crate::repositories::customers::adopt_customer_currency(
+                        conn,
+                        &*self.store.hooks.credit,
+                        &lock,
+                        &currency,
+                    )
+                    .await
+                }
+                .scope_boxed()
+            })
+            .await?;
         self.store.insert_invoice(invoice).await
     }
 

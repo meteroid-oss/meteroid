@@ -1076,7 +1076,7 @@ fn new_customer(buyer: &ValidatedBuyer, currency: &str) -> CustomerNew {
         billing_email: Some(buyer.email.clone()),
         invoicing_emails: vec![buyer.email.clone()],
         phone: None,
-        currency: currency.to_string(),
+        currency: Some(currency.to_string()),
         billing_address: Some(buyer.address.clone()),
         shipping_address: None,
         invoicing_entity_id: None,

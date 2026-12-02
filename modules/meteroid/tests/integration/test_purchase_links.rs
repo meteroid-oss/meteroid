@@ -267,7 +267,7 @@ async fn test_start_purchase_creates_a_fresh_customer_and_checkout(#[future] tes
     assert_eq!(customer.billing_email.as_deref(), Some("buyer@acme.com"));
     assert_eq!(customer.name, "Acme");
     assert_eq!(customer.customer_type, CustomerType::Company);
-    assert_eq!(customer.currency, "EUR");
+    assert_eq!(customer.currency.as_deref(), Some("EUR"));
     assert_eq!(customer.vat_number.as_deref(), Some("FR40303265045"));
     assert_eq!(customer.legal_number.as_deref(), Some("303265045"));
     assert!(customer.vat_number_format_valid);

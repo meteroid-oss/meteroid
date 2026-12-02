@@ -129,7 +129,7 @@ async fn insert_customer(
                 billing_email: None,
                 invoicing_emails: vec![format!("{}@example.test", name.to_lowercase())],
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: country.map(|code| Address {
                     line1: None,
                     line2: None,

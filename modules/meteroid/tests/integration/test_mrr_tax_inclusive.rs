@@ -1144,7 +1144,7 @@ async fn create_french_customer(env: &TestEnv, tax_status: CustomerTaxStatusEnum
         created_at: Some(chrono::Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(serde_json::to_value(&french_address).unwrap()),
         shipping_address: None,

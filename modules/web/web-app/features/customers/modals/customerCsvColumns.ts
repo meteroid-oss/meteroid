@@ -16,10 +16,13 @@ const taxRateFields = ['tax_code', 'name', 'rate']
 
 export const customerCsvRequiredColumns: CsvColumnSpec[] = [
   { name: 'name', hint: 'Company name. Leave blank for INDIVIDUAL customers' },
-  { name: 'currency', hint: '3-letter ISO code (e.g., USD, EUR)' },
 ]
 
 export const customerCsvOptionalColumns: CsvColumnSpec[] = [
+  {
+    name: 'currency',
+    hint: '3-letter ISO code (e.g., USD, EUR). Blank: set by the first subscription or invoice',
+  },
   { name: 'invoicing_emails', hint: 'Comma-separated for multiple emails' },
   { name: 'alias' },
   { name: 'billing_email' },

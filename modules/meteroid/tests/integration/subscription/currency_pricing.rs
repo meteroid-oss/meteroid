@@ -194,13 +194,164 @@ async fn monthly_or_annual(
 
 /// `customer`, an EUR one in the fixtures, pays in `currency` from now on.
 async fn customer_in(env: &TestEnv, customer: CustomerId, currency: &str) {
-    use diesel_models::run::RunQueryDsl;
-    diesel::sql_query("UPDATE customer SET currency = $2 WHERE id = $1")
-        .bind::<diesel::sql_types::Uuid, _>(customer.as_uuid())
-        .bind::<diesel::sql_types::Text, _>(currency)
-        .execute(&mut env.conn().await)
+    env.set_customer_currency(customer, currency).await;
+}
+
+/// A new customer without a currency, as created before its first subscription.
+async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
+    use meteroid_store::repositories::customers::CustomersInterface;
+    env.store()
+        .insert_customer(
+            Actor::System,
+            meteroid_domain::CustomerNew {
+                name: name.to_string(),
+                customer_type: meteroid_domain::enums::CustomerType::Company,
+                first_name: None,
+                last_name: None,
+                alias: None,
+                billing_email: None,
+                invoicing_emails: vec![],
+                phone: None,
+                currency: None,
+                billing_address: None,
+                shipping_address: None,
+                invoicing_entity_id: None,
+                force_created_date: None,
+                tax_status: meteroid_domain::CustomerTaxStatus::Taxable,
+                exemption_reason: None,
+                vat_number: None,
+                legal_number: None,
+                buyer_reference: None,
+                electronic_address: None,
+                custom_taxes: vec![],
+                connected_account_id: None,
+                custom_properties: serde_json::Value::Null,
+                preferred_locales: vec![],
+            },
+            TENANT_ID,
+        )
         .await
-        .expect("the customer's currency");
+        .expect("a customer without a currency")
+        .id
+}
+
+async fn customer_currency(env: &TestEnv, customer: CustomerId) -> Option<String> {
+    use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+    env.store()
+        .find_customer_by_id(customer, TENANT_ID)
+        .await
+        .expect("the customer")
+        .currency
+}
+
+async fn patch_currency(
+    env: &TestEnv,
+    customer: CustomerId,
+    currency: &str,
+) -> meteroid_domain::StoreResult<()> {
+    use meteroid_store::repositories::customers::CustomersInterface;
+    env.store()
+        .patch_customer(
+            Actor::System,
+            TENANT_ID,
+            meteroid_domain::CustomerPatch {
+                id: customer,
+                name: None,
+                alias: None,
+                billing_email: None,
+                invoicing_emails: None,
+                phone: None,
+                currency: Some(currency.to_string()),
+                billing_address: None,
+                shipping_address: None,
+                invoicing_entity_id: None,
+                vat_number: None,
+                legal_number: None,
+                buyer_reference: None,
+                electronic_address: None,
+                custom_taxes: None,
+                current_payment_method_id: None,
+                tax_status: None,
+                exemption_reason: None,
+                connected_account_id: None,
+                custom_properties: None,
+                preferred_locales: None,
+                customer_type: None,
+                first_name: None,
+                last_name: None,
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+/// A full update of `customer` as it is, its currency removed.
+async fn clear_currency(env: &TestEnv, customer: CustomerId) -> meteroid_domain::StoreResult<()> {
+    use meteroid_store::repositories::customers::CustomersInterface;
+    use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+    let held = env
+        .store()
+        .find_customer_by_id(customer, TENANT_ID)
+        .await
+        .expect("the customer");
+    env.store()
+        .update_customer(
+            Actor::System,
+            TENANT_ID,
+            meteroid_domain::CustomerUpdate {
+                id_or_alias: common_domain::ids::AliasOr::Id(customer),
+                name: held.name,
+                alias: held.alias,
+                billing_email: held.billing_email,
+                invoicing_emails: held.invoicing_emails,
+                phone: held.phone,
+                currency: None,
+                billing_address: held.billing_address,
+                shipping_address: held.shipping_address,
+                invoicing_entity_id: held.invoicing_entity_id,
+                vat_number: held.vat_number,
+                legal_number: held.legal_number,
+                buyer_reference: held.buyer_reference,
+                electronic_address: held.electronic_address,
+                custom_taxes: held.custom_taxes,
+                tax_status: held.tax_status,
+                exemption_reason: held.exemption_reason,
+                custom_properties: held.custom_properties,
+                preferred_locales: held.preferred_locales,
+                customer_type: held.customer_type,
+                first_name: held.first_name,
+                last_name: held.last_name,
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+fn manual_invoice(customer: CustomerId, currency: &str) -> meteroid_store::services::ManualInvoice {
+    meteroid_store::services::ManualInvoice {
+        customer_id: customer,
+        currency: currency.to_string(),
+        invoice_date: day(1),
+        due_date: None,
+        lines: vec![meteroid_store::services::ManualInvoiceLine {
+            name: "Setup".to_string(),
+            description: None,
+            quantity: Some(dec!(1)),
+            unit_price: Some(dec!(100)),
+            tax_rate: dec!(0),
+            start_date: day(1),
+            end_date: day(1),
+            sub_lines: vec![],
+        }],
+        discount: None,
+        tax_inclusive: false,
+        reference: None,
+        purchase_order: None,
+        memo: None,
+        customer_details: None,
+        annexes: vec![],
+        custom_properties: serde_json::Value::Null,
+    }
 }
 
 /// Asks `component` on `cadence`, as integrators chose a term before options.
@@ -387,10 +538,10 @@ async fn a_cadence_asked_buys_the_option_billing_on_it() {
     );
 }
 
-/// A customer whose currency the option is not sold in is billed in the plan's (EUR here), else
-/// the first currency the option is sold in.
+/// A customer is sold only in its currency: a plan not sold there is refused. One without a
+/// currency buys in the plan's (EUR here), else the first the plan is sold in, and takes it on.
 #[tokio::test]
-async fn an_option_not_sold_in_the_customers_currency_falls_back() {
+async fn a_customer_is_sold_only_in_its_currency_else_takes_on_the_first() {
     let env = test_env().await;
     customer_in(&env, CUST_SPOTIFY_ID, "GBP").await;
     let (both, _) = plan(
@@ -401,18 +552,88 @@ async fn an_option_not_sold_in_the_customers_currency_falls_back() {
         ],
     )
     .await;
-    let sub = subscribe(&env, CUST_SPOTIFY_ID, both, None, None, None)
+    let err = subscribe(&env, CUST_SPOTIFY_ID, both, None, None, None)
+        .await
+        .expect_err("not sold in GBP");
+    assert!(refused(&err, "billed in GBP"), "{err:?}");
+
+    let (usd_only, _) = plan(&env, vec![rate("USD", Monthly, dec!(30))]).await;
+    let err = subscribe(&env, CUST_UBER_ID, usd_only, None, None, None)
+        .await
+        .expect_err("an EUR customer is not sold in USD");
+    assert!(refused(&err, "billed in EUR"), "{err:?}");
+
+    let first = customer_without_currency(&env, "first").await;
+    let sub = subscribe(&env, first, both, None, None, None)
         .await
         .expect("in the plan's currency");
     assert_eq!(currency_of(&env, sub).await, "EUR");
     assert_eq!(fee_of(&env, sub, "Platform").await.0, dec!(20));
+    assert_eq!(customer_currency(&env, first).await.as_deref(), Some("EUR"));
+    let err = subscribe(&env, first, usd_only, None, None, None)
+        .await
+        .expect_err("billed in EUR since");
+    assert!(refused(&err, "billed in EUR"), "{err:?}");
 
-    let (usd_only, _) = plan(&env, vec![rate("USD", Monthly, dec!(30))]).await;
-    let sub = subscribe(&env, CUST_UBER_ID, usd_only, None, None, None)
+    let second = customer_without_currency(&env, "second").await;
+    let sub = subscribe(&env, second, usd_only, None, None, None)
         .await
         .expect("in the one currency it is sold in");
     assert_eq!(currency_of(&env, sub).await, "USD");
-    assert_eq!(fee_of(&env, sub, "Platform").await.0, dec!(30));
+    assert_eq!(
+        customer_currency(&env, second).await.as_deref(),
+        Some("USD")
+    );
+}
+
+/// A customer's currency changes freely until it bills in it: a subscription fixes it, while a
+/// draft invoice only sets a missing one.
+#[tokio::test]
+async fn a_customers_currency_is_fixed_once_it_bills_in_it() {
+    let env = test_env().await;
+    let customer = customer_without_currency(&env, "fixed").await;
+    let invoice = env
+        .services()
+        .create_manual_invoice(TENANT_ID, manual_invoice(customer, "USD"))
+        .await
+        .expect("a draft one-off invoice");
+    assert_eq!(invoice.currency, "USD");
+    assert_eq!(
+        customer_currency(&env, customer).await.as_deref(),
+        Some("USD")
+    );
+    patch_currency(&env, customer, "EUR")
+        .await
+        .expect("a draft does not fix it");
+    env.services()
+        .create_manual_invoice(TENANT_ID, manual_invoice(customer, "USD"))
+        .await
+        .expect("a one-off invoice in another currency than the customer's");
+    assert_eq!(
+        customer_currency(&env, customer).await.as_deref(),
+        Some("EUR")
+    );
+
+    let err = clear_currency(&env, customer)
+        .await
+        .expect_err("a currency is never removed");
+    assert!(refused(&err, "never removed"), "{err:?}");
+
+    let (eur, _) = plan(&env, vec![rate("EUR", Monthly, dec!(20))]).await;
+    subscribe(&env, customer, eur, None, None, None)
+        .await
+        .expect("in its currency");
+    patch_currency(&env, customer, "EUR")
+        .await
+        .expect("the same currency is no change");
+    let err = patch_currency(&env, customer, "USD")
+        .await
+        .expect_err("fixed by its subscription");
+    assert!(refused(&err, "can't change"), "{err:?}");
+    assert_eq!(
+        customer_currency(&env, customer).await.as_deref(),
+        Some("EUR")
+    );
 }
 
 /// An option bills each charge on its own cell's cadence: Annual bills the platform fee yearly

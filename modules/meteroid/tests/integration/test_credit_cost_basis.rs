@@ -43,7 +43,8 @@ async fn customer_currency(setup: &MeteroidSetup) -> TestResult<String> {
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .map_err(test_error)?
-        .currency)
+        .currency
+        .expect("a test customer has a currency"))
 }
 
 /// A pack selling `credit` of credit for a line of `subtotal`, discounted to `net`.

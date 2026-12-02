@@ -615,7 +615,7 @@ impl Services {
             // payment is collected in the same hosted flow as the mandate.
             checkout,
             invoice_payment,
-            currency: Some(customer_currency),
+            currency: customer_currency,
             purpose,
         };
 

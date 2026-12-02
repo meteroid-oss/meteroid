@@ -62,7 +62,8 @@ pub struct Customer {
     pub phone: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
-    pub currency: Currency,
+    /// Set by the customer's first subscription, invoice or wallet credit when not given.
+    pub currency: Option<Currency>,
     #[serde(with = "string_serde")]
     pub invoicing_entity_id: InvoicingEntityId,
     pub vat_number: Option<String>,
@@ -101,7 +102,9 @@ pub struct CustomerCreateRequest {
     #[serde(default)]
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: Currency,
+    /// One of the tenant's currencies. Omitted: the first subscription, invoice or wallet
+    /// credit sets it.
+    pub currency: Option<Currency>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     #[serde(default, with = "string_serde_opt")]
@@ -160,7 +163,9 @@ pub struct CustomerUpdateRequest {
     pub billing_email: Option<String>,
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: Currency,
+    /// Omit to keep the stored value. Fixed once the customer has a live subscription, a
+    /// finalized invoice or credits in it; never removed.
+    pub currency: Option<Currency>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     #[serde(with = "string_serde")]

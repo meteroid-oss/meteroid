@@ -111,14 +111,17 @@ pub async fn list_wallets(
         .customer_credit_wallets_with_auto_top_up(auth.tenant_id, customer.id)
         .await
         .map_err(RestApiError::from)?;
-    let customer_currency = customer.currency.trim().to_ascii_uppercase();
+    let customer_currency = customer
+        .currency
+        .as_deref()
+        .map(|currency| currency.trim().to_ascii_uppercase());
     let mut by_currency: BTreeMap<String, model::Wallet> = BTreeMap::new();
-    by_currency.insert(
-        customer_currency.clone(),
-        empty_wallet(Denomination::of_currency(currency_from_str(
-            &customer_currency,
-        )?)),
-    );
+    if let Some(own) = &customer_currency {
+        by_currency.insert(
+            own.clone(),
+            empty_wallet(Denomination::of_currency(currency_from_str(own)?)),
+        );
+    }
     for (wallet, auto_top_up) in &wallets {
         let entry = match by_currency.entry(wallet.currency.clone()) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -155,7 +158,7 @@ pub async fn list_wallets(
         }
     }
     let mut data: Vec<model::Wallet> = Vec::with_capacity(by_currency.len());
-    if let Some(own) = by_currency.remove(&customer_currency) {
+    if let Some(own) = customer_currency.and_then(|own| by_currency.remove(&own)) {
         data.push(own);
     }
     data.extend(by_currency.into_values());
@@ -319,7 +322,7 @@ pub async fn list_credit_grants(
         (currency, credit_unit) => Some(requested_code(
             currency.as_ref(),
             credit_unit.as_deref(),
-            &customer.currency,
+            customer.currency.as_deref(),
         )?),
     };
     let (grants, total_items) = state
@@ -393,7 +396,7 @@ pub async fn list_ledger_entries(
     let code = requested_code(
         request.currency.as_ref(),
         request.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let denomination = Denominations::load(&state.store, auth.tenant_id, [code.as_str()])
         .await?

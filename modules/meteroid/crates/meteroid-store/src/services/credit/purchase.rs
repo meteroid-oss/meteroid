@@ -122,7 +122,9 @@ impl Services {
                             .map_err(Into::<Report<StoreError>>::into)
                             .and_then(TryInto::try_into)?;
 
-                    let currency = customer.currency.clone();
+                    let currency =
+                        meteroid_domain::customers::billed_currency(customer.currency.as_deref())?
+                            .to_owned();
                     let precision =
                         Currencies::resolve_currency_precision(&currency).ok_or_else(|| {
                             invalid(format!("unsupported credit purchase currency {currency}"))
@@ -250,12 +252,13 @@ impl ServicesEdge {
         {
             return Err(invalid("a unit price applies to credit unit wallets only"));
         }
+        let customer_currency =
+            meteroid_domain::customers::billed_currency(customer.currency.as_deref())?;
         if account.credit_unit_id.is_none()
-            && !customer.currency.eq_ignore_ascii_case(&account.currency)
+            && !customer_currency.eq_ignore_ascii_case(&account.currency)
         {
             return Err(invalid(format!(
-                "paid invoice credit is sold in the customer's currency {}",
-                customer.currency
+                "paid invoice credit is sold in the customer's currency {customer_currency}"
             )));
         }
         let invoice_id =
@@ -280,7 +283,7 @@ impl ServicesEdge {
                     let unit_sale = super::unit_wallets::resolve_unit_sale(
                         &mut conn,
                         &account,
-                        &customer.currency,
+                        Some(customer_currency),
                         command.unit_price,
                     )
                     .await?;

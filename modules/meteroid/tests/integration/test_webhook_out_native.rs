@@ -191,7 +191,7 @@ async fn create_customer(env: &TestEnv, name: &str) {
                 billing_email: None,
                 invoicing_emails: vec![],
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,

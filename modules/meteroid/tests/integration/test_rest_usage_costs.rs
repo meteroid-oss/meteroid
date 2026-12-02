@@ -1961,6 +1961,17 @@ async fn jpy_plan_version(setup: &MeteroidSetup) -> common_domain::ids::PlanVers
 async fn test_a_zero_decimal_currency_is_reported_in_whole_units() {
     let api = api_with_bandwidth().await;
     let plan_version = jpy_plan_version(&api.setup).await;
+    {
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_models::run::RunQueryDsl;
+        use diesel_models::schema::customer::dsl as c;
+        let mut conn = api.setup.store.get_conn().await.unwrap();
+        diesel::update(c::customer.filter(c::id.eq(CUST_UBER_ID)))
+            .set(c::currency.eq("JPY"))
+            .execute(&mut conn)
+            .await
+            .expect("a customer paying in JPY");
+    }
     let subscription = subscribe_on(
         &api.setup,
         CUST_UBER_ID,

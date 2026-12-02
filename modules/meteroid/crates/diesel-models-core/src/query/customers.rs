@@ -672,7 +672,12 @@ impl CustomerRow {
                 name.eq(excluded(name)),
                 billing_email.eq(excluded(billing_email)),
                 phone.eq(excluded(phone)),
-                currency.eq(excluded(currency)),
+                // A row without a currency keeps the stored one.
+                currency.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Nullable<diesel::sql_types::Text>,
+                >(
+                    r#"COALESCE(excluded.currency, "customer"."currency")"#
+                )),
                 billing_address.eq(excluded(billing_address)),
                 shipping_address.eq(excluded(shipping_address)),
                 invoicing_entity_id.eq(excluded(invoicing_entity_id)),
@@ -732,6 +737,111 @@ impl CustomerRow {
             .await
             .attach("Error while upserting customer batch")
             .into_db_result()
+    }
+
+    /// Sets the customer's currency to `currency` unless it has one, and returns the one it
+    /// holds after; none for a customer the tenant lacks.
+    pub async fn adopt_currency(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CustomerId,
+        currency: &str,
+    ) -> DbResult<Option<String>> {
+        use crate::run::RunQueryDsl;
+        use crate::schema::customer::dsl as c;
+
+        let query = diesel::update(c::customer)
+            .filter(c::id.eq(id))
+            .filter(c::tenant_id.eq(tenant_id))
+            .set(
+                c::currency.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Nullable<diesel::sql_types::Text>,
+                >("COALESCE(currency, ")
+                .bind::<diesel::sql_types::Text, _>(currency.trim().to_ascii_uppercase())
+                .sql(")")),
+            )
+            .returning(c::currency);
+
+        let query = crate::debug_sql(query);
+
+        query
+            .get_result::<Option<String>>(conn)
+            .await
+            .optional()
+            .attach("Error while adopting a customer currency")
+            .into_db_result()
+            .map(Option::flatten)
+    }
+
+    /// The id and currency of each of the tenant's customers aliased one of `aliases`.
+    pub async fn currencies_by_aliases(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        aliases: &[String],
+    ) -> DbResult<Vec<(CustomerId, Option<String>, Option<String>)>> {
+        use crate::run::RunQueryDsl;
+        use crate::schema::customer::dsl as c;
+
+        let query = c::customer
+            .filter(c::tenant_id.eq(tenant_id))
+            .filter(c::alias.eq_any(aliases))
+            .select((c::id, c::alias, c::currency));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while reading customer currencies by alias")
+            .into_db_result()
+    }
+
+    /// Whether the customer bills in its currency already: a subscription not ended, an invoice
+    /// finalized, or a credit grant in that currency. Its currency is then fixed.
+    pub async fn has_billing_history(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CustomerId,
+    ) -> DbResult<bool> {
+        use crate::run::RunQueryDsl;
+        use diesel::sql_types;
+
+        #[derive(diesel::QueryableByName)]
+        struct Exists {
+            #[diesel(sql_type = sql_types::Bool)]
+            history: bool,
+        }
+
+        diesel::sql_query(
+            r#"
+            SELECT EXISTS (
+                       SELECT 1 FROM subscription s
+                       WHERE s.tenant_id = $1 AND s.customer_id = $2
+                         AND s.status NOT IN ('CANCELLED', 'ABORTED', 'COMPLETED')
+                   )
+                OR EXISTS (
+                       SELECT 1 FROM invoice i
+                       WHERE i.tenant_id = $1 AND i.customer_id = $2
+                         AND i.status IN ('FINALIZED', 'UNCOLLECTIBLE')
+                   )
+                OR EXISTS (
+                       SELECT 1
+                       FROM customer_credit_grant g
+                       JOIN customer_credit_account a ON a.id = g.account_id
+                       JOIN customer c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
+                       WHERE a.tenant_id = $1 AND a.customer_id = $2
+                         AND a.credit_unit_id IS NULL
+                         AND a.currency = upper(c.currency)
+                   ) AS history
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(id)
+        .get_result::<Exists>(conn)
+        .await
+        .attach("Error while reading a customer's billing history")
+        .into_db_result()
+        .map(|row| row.history)
     }
 
     /// The first lock of a customer's transaction (`crate::lock`).

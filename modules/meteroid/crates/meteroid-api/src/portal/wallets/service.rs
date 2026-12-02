@@ -339,7 +339,7 @@ impl PortalWalletsServiceComponents {
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
-    ) -> Result<String, Status> {
+    ) -> Result<Option<String>, Status> {
         Ok(self
             .store
             .find_customer_by_id(customer_id, tenant_id)
@@ -375,7 +375,10 @@ impl PortalWalletsServiceComponents {
             return self.own_wallet(tenant_id, customer_id, wallet_id).await;
         }
         self.ensure_top_up_offered(tenant_id, customer_id).await?;
-        let currency = self.customer_currency(tenant_id, customer_id).await?;
+        let currency = self
+            .customer_currency(tenant_id, customer_id)
+            .await?
+            .ok_or_else(|| Status::failed_precondition(TOP_UP_NOT_OFFERED))?;
         self.store
             .create_customer_credit_wallet(tenant_id, customer_id, &currency)
             .await
@@ -415,7 +418,10 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
             wallets,
             top_up_enabled: capabilities.top_up_enabled,
             auto_top_up_enabled: capabilities.auto_top_up_enabled,
-            customer_currency: self.customer_currency(tenant_id, customer_id).await?,
+            customer_currency: self
+                .customer_currency(tenant_id, customer_id)
+                .await?
+                .unwrap_or_default(),
             auto_top_up_configurable: self.auto_top_up_configurable(tenant_id).await?,
         }))
     }
@@ -553,7 +559,10 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
                 .iter()
                 .map(|id| id.as_proto())
                 .collect(),
-            customer_currency: self.customer_currency(tenant_id, customer_id).await?,
+            customer_currency: self
+                .customer_currency(tenant_id, customer_id)
+                .await?
+                .unwrap_or_default(),
             auto_top_up_configurable: self.auto_top_up_configurable(tenant_id).await?,
         }))
     }

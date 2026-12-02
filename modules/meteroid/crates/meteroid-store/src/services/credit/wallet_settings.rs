@@ -74,7 +74,9 @@ async fn set_unit_price_tx(
         Some(price) => {
             let customer =
                 CustomerRow::find_by_id(conn, &lock.customer_id(), &lock.tenant_id()).await?;
-            Some((price, customer.currency.trim().to_ascii_uppercase()))
+            let currency =
+                meteroid_domain::customers::billed_currency(customer.currency.as_deref())?;
+            Some((price, currency.trim().to_ascii_uppercase()))
         }
         None => None,
     };

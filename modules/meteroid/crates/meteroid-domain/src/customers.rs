@@ -70,6 +70,16 @@ pub fn locales_to_row(raw: Vec<String>) -> Vec<Option<String>> {
         .collect()
 }
 
+/// The currency a customer is billed in, refused while it has none: its first subscription,
+/// invoice or wallet credit gives it one.
+pub fn billed_currency(currency: Option<&str>) -> Result<&str, StoreError> {
+    currency.ok_or_else(|| {
+        StoreError::InvalidArgument(
+            "The customer has no currency yet: set one, or give it a first subscription".to_owned(),
+        )
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, o2o)]
 #[try_from_owned(CustomerRow, StoreErrorReport)]
 pub struct Customer {
@@ -83,7 +93,7 @@ pub struct Customer {
     pub alias: Option<String>,
     pub billing_email: Option<String>,
     pub phone: Option<String>,
-    pub currency: String,
+    pub currency: Option<String>,
     #[map(~.map(|v| v.try_into()).transpose()?)]
     pub billing_address: Option<Address>,
     #[map(~.map(|v| v.try_into()).transpose()?)]
@@ -211,7 +221,7 @@ pub struct CustomerNew {
     pub billing_email: Option<String>,
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: String,
+    pub currency: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     pub invoicing_entity_id: Option<InvoicingEntityId>,
@@ -570,7 +580,7 @@ pub struct CustomerUpdate {
     pub billing_email: Option<String>,
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: String,
+    pub currency: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     pub invoicing_entity_id: InvoicingEntityId,

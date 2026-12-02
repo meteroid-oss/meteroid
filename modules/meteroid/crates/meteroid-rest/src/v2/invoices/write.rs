@@ -317,7 +317,13 @@ pub async fn create_invoice(
             }
             currency
         }
-        None => customer.currency.clone(),
+        None => customer.currency.clone().ok_or_else(|| {
+            Problem::field(
+                "/currency",
+                "required",
+                "The customer has no currency yet: name the invoice's",
+            )
+        })?,
     };
 
     let created = state

@@ -274,7 +274,9 @@ impl ServicesEdge {
         let customer = CustomerRow::find_by_id(&mut conn, &customer_id, &tenant_id).await?;
         let quote = TopUpWalletQuote {
             charge_minor: amount_minor,
-            currency: normalized_currency(&customer.currency),
+            currency: normalized_currency(meteroid_domain::customers::billed_currency(
+                customer.currency.as_deref(),
+            )?),
             net_minor: amount_minor,
             tax_minor: 0,
         };
@@ -423,7 +425,7 @@ impl Services {
                     .try_into()?;
             let sale = match pinned {
                 Some(sale) => sale.clone(),
-                None => resolve_unit_sale(conn, account, &customer.currency, unit_price)
+                None => resolve_unit_sale(conn, account, customer.currency.as_deref(), unit_price)
                     .await?
                     .ok_or_else(|| precondition("the wallet holds no credit unit"))?,
             };
@@ -594,8 +596,13 @@ impl Services {
             CustomerRow::find_by_id(conn, &command.customer_id, &command.tenant_id)
                 .await?
                 .try_into()?;
-        let Some(sale) =
-            resolve_unit_sale(conn, &account, &customer.currency, command.unit_price).await?
+        let Some(sale) = resolve_unit_sale(
+            conn,
+            &account,
+            customer.currency.as_deref(),
+            command.unit_price,
+        )
+        .await?
         else {
             return Ok(None);
         };

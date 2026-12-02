@@ -69,7 +69,9 @@ pub struct NewCustomerCsv {
     pub invoicing_emails: Option<InvoicingEmails>,
     #[serde(default, with = "optional_csv_string")]
     pub phone: Option<CsvString>,
-    pub currency: CsvString,
+    /// Blank: set by the customer's first subscription, invoice or wallet credit.
+    #[serde(default, with = "optional_csv_string")]
+    pub currency: Option<CsvString>,
     #[serde(default, with = "string_serde_opt")]
     pub invoicing_entity_id: Option<InvoicingEntityId>,
     #[serde(default, with = "optional_csv_string")]

@@ -1322,7 +1322,7 @@ diesel::table! {
         billing_email -> Nullable<Text>,
         phone -> Nullable<Text>,
         balance_value_cents -> Int8,
-        currency -> Text,
+        currency -> Nullable<Text>,
         billing_address -> Nullable<Jsonb>,
         shipping_address -> Nullable<Jsonb>,
         invoicing_entity_id -> Uuid,

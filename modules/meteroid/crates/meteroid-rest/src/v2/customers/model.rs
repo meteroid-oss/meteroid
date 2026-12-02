@@ -373,8 +373,10 @@ pub struct Customer {
     /// The customer's phone number, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phone: Option<String>,
-    /// What the customer is billed in (ISO 4217).
-    pub currency: String,
+    /// What the customer is billed in (ISO 4217); absent until its first subscription, invoice
+    /// or wallet credit sets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
     /// The address printed on its invoices, which its tax is computed from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub billing_address: Option<Address>,
@@ -558,8 +560,10 @@ pub struct CustomerInput {
     /// The customer's phone number, kept as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<String>,
-    /// One of the tenant's currencies (ISO 4217), read in upper case.
-    pub currency: String,
+    /// One of the tenant's currencies (ISO 4217), read in upper case. Omitted: the customer's
+    /// first subscription, invoice or wallet credit sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
     /// The address printed on its invoices; an individual needs one with a `country`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub billing_address: Option<Address>,
@@ -654,7 +658,8 @@ pub struct UpdateCustomer {
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
     pub phone: Option<Option<String>>,
-    /// One of the tenant's currencies (ISO 4217).
+    /// One of the tenant's currencies (ISO 4217). Replaced only while the customer has no live
+    /// subscription, finalized invoice or credits in it; never removed.
     #[serde(default)]
     pub currency: Option<String>,
     /// Merged part by part; `null` removes the address.

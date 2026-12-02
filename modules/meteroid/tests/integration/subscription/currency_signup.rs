@@ -171,7 +171,7 @@ async fn a_signup_subscribes_in_the_customers_currency_in_the_journeys_option() 
             data: Some(meteroid_grpc::meteroid::api::customers::v1::CustomerNew {
                 name: alias.to_string(),
                 alias: Some(alias.to_string()),
-                currency: currency.to_string(),
+                currency: Some(currency.to_string()),
                 ..Default::default()
             }),
         }

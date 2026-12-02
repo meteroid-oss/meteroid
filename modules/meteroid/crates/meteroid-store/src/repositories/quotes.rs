@@ -93,6 +93,28 @@ async fn ensure_quotable_customers(
     Ok(())
 }
 
+/// Refuses a quote in another currency than its customer's: it could not convert.
+async fn ensure_customer_currency(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    currency: &str,
+) -> StoreResult<()> {
+    let customer =
+        diesel_models::customers::CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    match customer.currency {
+        Some(held) if !held.trim().eq_ignore_ascii_case(currency.trim()) => {
+            Err(StoreError::InvalidArgument(format!(
+                "The customer is billed in {held}: a quote for it can't be in {currency}"
+            ))
+            .into())
+        }
+        _ => Ok(()),
+    }
+}
+
 #[async_trait::async_trait]
 pub trait QuotesInterface {
     async fn insert_quote(&self, quote: QuoteNew) -> StoreResult<Quote>;
@@ -297,6 +319,8 @@ impl QuotesInterface for Store {
                     "Cannot create quote for archived customer",
                 )
                 .await?;
+                ensure_customer_currency(conn, quote.tenant_id, quote.customer_id, &quote.currency)
+                    .await?;
 
                 if let Some(resource_id) = quote.resource_id {
                     crate::repositories::subscriptions::usage_attribution::ensure_resource_for(
@@ -348,6 +372,15 @@ impl QuotesInterface for Store {
                         tenant_id,
                         &customer_ids,
                         "Cannot create quote for archived customer",
+                    )
+                    .await?;
+                }
+                for quote in &quotes {
+                    ensure_customer_currency(
+                        conn,
+                        quote.tenant_id,
+                        quote.customer_id,
+                        &quote.currency,
                     )
                     .await?;
                 }
@@ -981,6 +1014,8 @@ impl QuotesInterface for Store {
                 let existing = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                ensure_customer_currency(conn, tenant_id, quote.customer_id, &quote.currency)
+                    .await?;
                 if let Some(expected) = expected_updated_at
                     && expected != existing.updated_at
                 {

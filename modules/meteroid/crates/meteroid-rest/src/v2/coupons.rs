@@ -1526,9 +1526,7 @@ pub async fn check_coupon(
             let currency = match sent_currency {
                 Some(currency) => currency,
                 None => {
-                    let buyer = customer
-                        .as_ref()
-                        .map_or(fp.version.currency.as_str(), |c| c.currency.as_str());
+                    let buyer = customer.as_ref().and_then(|c| c.currency.as_deref());
                     sale(buyer, &fp, named).0
                 }
             };

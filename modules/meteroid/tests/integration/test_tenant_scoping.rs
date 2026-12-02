@@ -291,7 +291,7 @@ async fn test_subscription_rejects_plan_version_of_other_tenant(#[future] test_e
                 billing_email: None,
                 invoicing_emails: vec![],
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,

@@ -156,7 +156,7 @@ export const useCustomersColumns = ({ rows }: { rows: CustomerBrief[] }) => {
         cell: ({ row }) =>
           row.original.mrrCents > 0n ? (
             <span className="tabular-nums">
-              {formatCurrency(row.original.mrrCents, row.original.currency)}
+              {formatCurrency(row.original.mrrCents, row.original.currency ?? '')}
             </span>
           ) : (
             <span className="text-muted-foreground">—</span>

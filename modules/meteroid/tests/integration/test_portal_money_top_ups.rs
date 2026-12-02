@@ -63,7 +63,8 @@ async fn oss_customers_top_up_a_money_wallet_from_the_portal() {
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .unwrap()
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = setup
         .store
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &currency)

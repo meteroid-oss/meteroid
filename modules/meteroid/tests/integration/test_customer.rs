@@ -54,7 +54,7 @@ async fn test_customers_basic() {
                 billing_email: Some(customer_email.to_string()),
                 invoicing_emails: Vec::new(),
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,
@@ -92,7 +92,7 @@ async fn test_customers_basic() {
                 billing_email: Some("created_manual@meteroid.com".to_string()),
                 invoicing_emails: Vec::new(),
                 phone: None,
-                currency: "EUR".to_string(),
+                currency: Some("EUR".to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,
@@ -225,7 +225,7 @@ async fn test_customers_basic() {
     assert_eq!(get_by_id.id, created.id.clone());
     assert_eq!(get_by_id.name, customer_name.clone());
     assert_eq!(get_by_id.alias, Some(customer_alias.clone()));
-    assert_eq!(get_by_id.currency, "EUR");
+    assert_eq!(get_by_id.currency.as_deref(), Some("EUR"));
 
     // get by alias
     let get_by_alias = clients
@@ -243,7 +243,7 @@ async fn test_customers_basic() {
     assert_eq!(get_by_alias.id, created.id.clone());
     assert_eq!(get_by_alias.name, customer_name.clone());
     assert_eq!(get_by_alias.alias, Some(customer_alias.clone()));
-    assert_eq!(get_by_alias.currency, "EUR");
+    assert_eq!(get_by_alias.currency.as_deref(), Some("EUR"));
 
     // update
     let _ = clients
@@ -294,7 +294,7 @@ async fn test_customers_basic() {
     assert_eq!(get_by_id_patched.id, created.id.clone());
     assert_eq!(get_by_id_patched.name, "new name".to_string());
     assert_eq!(get_by_id_patched.alias, Some(customer_alias.clone()));
-    assert_eq!(get_by_id_patched.currency, "EUR");
+    assert_eq!(get_by_id_patched.currency.as_deref(), Some("EUR"));
 
     // sell credits start
     let wallet = clients

@@ -1451,8 +1451,7 @@
         "required": [
           "id",
           "type",
-          "name",
-          "currency"
+          "name"
         ],
         "properties": {
           "alias": {
@@ -1472,8 +1471,11 @@
             "deprecated": true
           },
           "currency": {
-            "type": "string",
-            "description": "What the customer is billed in (ISO 4217)."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the customer is billed in (ISO 4217); absent until its first subscription, invoice\nor wallet credit."
           },
           "email": {
             "type": [

@@ -1245,7 +1245,7 @@ pub struct CustomerEvent {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: String,
+    pub currency: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     pub vat_number: Option<String>,

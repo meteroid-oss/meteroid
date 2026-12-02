@@ -121,7 +121,7 @@ pub async fn create_credit_grant(
     let currency = requested_code(
         request.currency.as_ref(),
         request.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let application = CreditApplication::from(request.applies_to);
     ensure_change_allowed(
@@ -268,7 +268,7 @@ pub async fn create_top_up(
     let wallet_code = requested_code(
         request.currency.as_ref(),
         request.credit_unit.as_deref(),
-        &customer.currency,
+        customer.currency.as_deref(),
     )?;
     let credit_unit = request.credit_unit.is_some().then(|| wallet_code.clone());
     let wallet = state
@@ -433,7 +433,11 @@ pub async fn patch_wallet(
             .map_err(|_| invalid(format!("unknown currency code '{}'", path.currency)))?
             .to_string()
     } else {
-        requested_code(None, Some(path.currency.as_str()), &customer.currency)?
+        requested_code(
+            None,
+            Some(path.currency.as_str()),
+            customer.currency.as_deref(),
+        )?
     };
     let denomination = Denominations::load(&state.store, auth.tenant_id, [currency.as_str()])
         .await?

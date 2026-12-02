@@ -227,7 +227,7 @@ async fn an_ending_subscription_collects_its_last_amount(#[future] test_env: Tes
 }
 
 /// The seeded USD plan bills `cents` a month in advance, from January 2024, for the EUR entity's
-/// customer. The rates in force then make 1.00 EUR worth 1.10 USD.
+/// customer, who pays in USD. The rates in force then make 1.00 EUR worth 1.10 USD.
 async fn usd_subscription(
     env: &TestEnv,
     cents: i64,
@@ -257,6 +257,7 @@ async fn usd_subscription(
     )
     .await
     .expect("price the USD plan");
+    env.set_customer_currency(CUST_UBER_ID, "USD").await;
     let builder = subscription()
         .plan_version(PLAN_VERSION_USD_ID)
         .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap());

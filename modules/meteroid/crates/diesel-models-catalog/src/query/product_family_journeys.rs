@@ -85,7 +85,7 @@ const CHURNED: &str = "EXISTS (
     WHERE s.tenant_id = $1 AND s.customer_id = c.id AND p.product_family_id = $2
       AND s.status IN ('CANCELLED', 'COMPLETED'))";
 
-/// How many customers have no plan in a product family, per currency and churn.
+/// How many customers have no plan in a product family, per currency (empty: none yet) and churn.
 #[derive(QueryableByName, Debug, Clone, PartialEq, Eq)]
 pub struct PlanlessCount {
     #[diesel(sql_type = Text)]
@@ -114,7 +114,8 @@ pub async fn count_planless(
     product_family_id: ProductFamilyId,
 ) -> DbResult<Vec<PlanlessCount>> {
     diesel::sql_query(format!(
-        "SELECT upper(c.currency) AS currency, {CHURNED} AS churned, count(*) AS customers
+        "SELECT upper(coalesce(c.currency, '')) AS currency, {CHURNED} AS churned,
+                count(*) AS customers
          FROM customer c WHERE {PLANLESS} GROUP BY 1, 2"
     ))
     .bind::<Uuid, _>(tenant_id)
@@ -171,7 +172,7 @@ pub async fn planless_customer_ids(
 ) -> DbResult<Vec<CustomerId>> {
     diesel::sql_query(format!(
         "SELECT c.id FROM customer c WHERE {PLANLESS}
-           AND upper(c.currency) = ANY($3) AND ($4 OR NOT {CHURNED})
+           AND upper(coalesce(c.currency, '')) = ANY($3) AND ($4 OR NOT {CHURNED})
          ORDER BY c.id"
     ))
     .bind::<Uuid, _>(tenant_id)
@@ -204,7 +205,7 @@ pub async fn planless_customer_facts(
 ) -> DbResult<Vec<PlanlessFacts>> {
     diesel::sql_query(format!(
         "SELECT c.billing_address, c.custom_properties FROM customer c WHERE {PLANLESS}
-           AND upper(c.currency) = ANY($3) AND ($4 OR NOT {CHURNED})"
+           AND upper(coalesce(c.currency, '')) = ANY($3) AND ($4 OR NOT {CHURNED})"
     ))
     .bind::<Uuid, _>(tenant_id)
     .bind::<Uuid, _>(product_family_id)

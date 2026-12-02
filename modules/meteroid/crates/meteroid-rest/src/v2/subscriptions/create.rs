@@ -612,18 +612,23 @@ pub(crate) async fn resolve_purchase(
         Some(alias) => Some(option_named(&fp, alias, "/option")?),
         None => None,
     };
-    let (currency, option) = sale(&customer.currency, &fp, named);
+    let (currency, option) = sale(customer.currency.as_deref(), &fp, named);
     if let Some(sent) = asked.currency
         && !sent.trim().eq_ignore_ascii_case(&currency)
     {
         return Err(Problem::field(
             "/currency",
             "invalid",
-            format!(
-                "This subscription is sold in {currency}: a subscription is sold in its \
-                 customer's currency ({}) when the plan sells it, else in the plan's",
-                customer.currency
-            ),
+            match customer.currency.as_deref() {
+                Some(held) => format!(
+                    "This subscription is sold in {currency}: a customer billed in {held} is \
+                     sold only in {held}"
+                ),
+                None => format!(
+                    "This subscription is sold in {currency}: a customer without a currency \
+                     buys in the plan's currency when the plan sells it there"
+                ),
+            },
         ));
     }
     let cells = cells(&fp, option.as_ref(), &currency);

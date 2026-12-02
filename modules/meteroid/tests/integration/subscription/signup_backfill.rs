@@ -74,7 +74,7 @@ async fn customer_in(env: &TestEnv, alias: &str, currency: &str) -> CustomerId {
                 billing_email: Some(format!("{alias}@example.com")),
                 invoicing_emails: vec![],
                 phone: None,
-                currency: currency.to_string(),
+                currency: Some(currency.to_string()),
                 billing_address: None,
                 shipping_address: None,
                 invoicing_entity_id: None,

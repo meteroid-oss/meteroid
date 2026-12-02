@@ -124,7 +124,7 @@ export const CustomerSummaryStrip = ({
 
   const receivables = data?.receivables
   const overdue = receivables ? sumText(receivables.overdue) : ''
-  const converted = !!customer && !!data && customer.currency !== data.reportingCurrency
+  const converted = !!customer?.currency && !!data && customer.currency !== data.reportingCurrency
   const defaultMethod = customer?.paymentMethods.find(
     method => method.id === customer.currentPaymentMethodId
   )

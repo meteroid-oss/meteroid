@@ -798,7 +798,7 @@ async fn seed_sandbox_data(
             billing_email: Some(customer.email.clone()),
             invoicing_emails: customer.invoicing_emails.clone(),
             phone: customer.phone.clone(),
-            currency: customer.currency,
+            currency: Some(customer.currency),
             billing_address: customer.billing_address.clone(),
             force_created_date: created_at.and_hms_opt(0, 0, 0),
             vat_number: customer.vat_number.clone(),

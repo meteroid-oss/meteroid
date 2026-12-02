@@ -1372,6 +1372,23 @@ impl Services {
                         &locks.iter().collect::<Vec<_>>(),
                     )
                     .await?;
+                    let sold: std::collections::BTreeSet<_> = owned_subscriptions
+                        .iter()
+                        .map(|row| (row.customer_id.as_uuid(), row.currency.as_str()))
+                        .collect();
+                    for (customer_id, currency) in sold {
+                        let lock = locks
+                            .iter()
+                            .find(|lock| lock.customer_id().as_uuid() == customer_id)
+                            .ok_or(StoreError::InsertError)?;
+                        crate::repositories::customers::bill_in_customer_currency(
+                            conn,
+                            &*self.store.hooks.credit,
+                            lock,
+                            currency,
+                        )
+                        .await?;
+                    }
                     let metric_ids = processed
                         .iter()
                         .map(|p| (p.subscription.id, p.metric_ids.as_slice()))

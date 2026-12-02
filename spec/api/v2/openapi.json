@@ -3228,7 +3228,7 @@
           "Customers"
         ],
         "summary": "Create a customer",
-        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).",
+        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's, else set by the customer's first subscription, invoice or wallet credit, and fixed\nonce it has one of them; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).",
         "operationId": "create_customer",
         "requestBody": {
           "content": {
@@ -29638,9 +29638,6 @@
       "CreateCustomer": {
         "type": "object",
         "description": "A customer as written: the body of `POST /customers`, and what a merge patch of\n`PATCH /customers/{id_or_external_id}` applies to.",
-        "required": [
-          "currency"
-        ],
         "properties": {
           "acquisition": {
             "oneOf": [
@@ -29665,8 +29662,11 @@
             "description": "The address printed on its invoices; an individual needs one with a `country`."
           },
           "currency": {
-            "type": "string",
-            "description": "One of the tenant's currencies (ISO 4217), read in upper case.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the tenant's currencies (ISO 4217), read in upper case. Omitted: the customer's\nfirst subscription, invoice or wallet credit sets it.",
             "pattern": "^[A-Z]{3}$"
           },
           "custom_properties": {
@@ -32311,7 +32311,6 @@
           "id",
           "type",
           "name",
-          "currency",
           "tax",
           "invoicing",
           "custom_properties",
@@ -32344,7 +32343,7 @@
           },
           "currency": {
             "type": "string",
-            "description": "What the customer is billed in (ISO 4217).",
+            "description": "What the customer is billed in (ISO 4217); absent until its first subscription, invoice\nor wallet credit sets it.",
             "pattern": "^[A-Z]{3}$"
           },
           "custom_properties": {
@@ -46970,7 +46969,7 @@
               "string",
               "null"
             ],
-            "description": "One of the tenant's currencies (ISO 4217).",
+            "description": "One of the tenant's currencies (ISO 4217). Replaced only while the customer has no live\nsubscription, finalized invoice or credits in it; never removed.",
             "pattern": "^[A-Z]{3}$"
           },
           "custom_properties": {

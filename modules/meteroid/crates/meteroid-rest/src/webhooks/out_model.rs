@@ -68,7 +68,8 @@ pub struct WebhookOutCustomerEventData {
     pub billing_email: Option<String>,
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
-    pub currency: String,
+    /// Absent until the customer's first subscription, invoice or wallet credit.
+    pub currency: Option<String>,
     /// User-defined custom property values, keyed by definition key.
     #[schema(value_type = serde_json::Value)]
     pub custom_properties: serde_json::Value,

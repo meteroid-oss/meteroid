@@ -473,8 +473,10 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
         .await
         .unwrap()
         .items;
-    let currencies: std::collections::HashSet<&str> =
-        customers.iter().map(|c| c.currency.as_str()).collect();
+    let currencies: std::collections::HashSet<&str> = customers
+        .iter()
+        .filter_map(|c| c.currency.as_deref())
+        .collect();
     assert!(["USD", "EUR", "BRL"].iter().all(|c| currencies.contains(c)));
     for customer in &customers {
         let subscriptions = setup
@@ -498,7 +500,8 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
         assert!(!subscriptions.is_empty(), "{} subscribes", customer.name);
         for sub in subscriptions {
             assert_eq!(
-                sub.currency, customer.currency,
+                Some(&sub.currency),
+                customer.currency.as_ref(),
                 "{} bills in their currency",
                 customer.name
             );

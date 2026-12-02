@@ -172,9 +172,9 @@ async fn prepare(
             format!("A quote is in its plan's currency, {currency}"),
         ));
     }
-    // Sold in the plan's currency, whatever the customer's.
+    // In the plan's currency, which must be the customer's when it has one (the store refuses).
     let in_plan_currency = meteroid_domain::Customer {
-        currency: currency.clone(),
+        currency: Some(currency.clone()),
         ..customer.clone()
     };
     let purchase = resolve_purchase(

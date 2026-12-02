@@ -51,7 +51,7 @@ pub async fn draft(setup: &MeteroidSetup, lines: Vec<LineItem>) -> TestResult<In
         &setup.store,
         TENANT_ID,
         CUST_UBER_ID,
-        &customer.currency,
+        customer.currency.as_deref().unwrap_or_default(),
         sells_pack,
     )
     .await
@@ -80,7 +80,10 @@ pub async fn draft(setup: &MeteroidSetup, lines: Vec<LineItem>) -> TestResult<In
             customer_id: CUST_UBER_ID,
             subscription_id: None,
             cycle_index: None,
-            currency: customer.currency.clone(),
+            currency: customer
+                .currency
+                .clone()
+                .expect("a test customer has a currency"),
             invoice_number: "draft".to_owned(),
             line_items: lines,
             coupons: Vec::new(),
@@ -231,7 +234,10 @@ pub async fn taxed_draft(
             customer_id: CUST_UBER_ID,
             subscription_id: None,
             cycle_index: None,
-            currency: customer.currency.clone(),
+            currency: customer
+                .currency
+                .clone()
+                .expect("a test customer has a currency"),
             invoice_number: "draft".to_owned(),
             line_items: lines,
             coupons: Vec::new(),

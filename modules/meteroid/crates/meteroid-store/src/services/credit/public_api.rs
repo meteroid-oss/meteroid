@@ -142,9 +142,14 @@ impl ServicesEdge {
             ));
         }
         let customer = CustomerRow::find_by_id(&mut conn, &customer_id, &tenant_id).await?;
-        super::unit_wallets::resolve_unit_sale(&mut conn, &account, &customer.currency, None)
-            .await
-            .map(|_| ())
+        super::unit_wallets::resolve_unit_sale(
+            &mut conn,
+            &account,
+            customer.currency.as_deref(),
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Wallets of every customer, by customer name; `search` matches the name or alias.

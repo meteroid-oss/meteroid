@@ -1082,7 +1082,8 @@ async fn a_promotional_grant_burns_before_a_paid_one_at_equal_priority_and_expir
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .map_err(test_error)?
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let paid = fund_paid_grant(
         &setup.store,
         TENANT_ID,
@@ -1123,7 +1124,8 @@ async fn a_sooner_expiring_paid_grant_burns_before_a_promotional_one_at_equal_pr
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .map_err(test_error)?
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let soon_paid = fund_paid_grant(
         &setup.store,
         TENANT_ID,
@@ -1242,7 +1244,8 @@ async fn a_grant_key_reused_for_another_customer_or_request_is_refused() -> Test
             let currency = store
                 .find_customer_by_id(customer_id, TENANT_ID)
                 .await?
-                .currency;
+                .currency
+                .expect("a test customer has a currency");
             let wallet = store
                 .create_customer_credit_wallet(TENANT_ID, customer_id, &currency)
                 .await?;
@@ -2091,7 +2094,11 @@ async fn sell(
         .map_err(test_error)?;
     let wallet = setup
         .store
-        .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &customer.currency)
+        .create_customer_credit_wallet(
+            TENANT_ID,
+            CUST_UBER_ID,
+            customer.currency.as_deref().unwrap(),
+        )
         .await
         .map_err(test_error)?;
     let sold = setup

@@ -2292,7 +2292,7 @@ async fn create_customer_with_tax(conn: &mut PgConn) -> CustomerId {
         created_at: Some(chrono::Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(serde_json::to_value(&address).unwrap()),
         shipping_address: None,

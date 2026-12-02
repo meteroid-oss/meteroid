@@ -110,37 +110,44 @@ pub fn option_named<'a>(
 }
 
 /// The currency and option a new subscription of `fp` is sold in, as the store picks them
-/// (`SubscriptionCurrency::for_new_subscription`): with an option named, the first of the
-/// customer's currency, the plan's and the others the option sells; else the first of them some
-/// option sells, with its first such option.
+/// (`SubscriptionCurrency::for_new_subscription`): a customer with a currency only in it (the
+/// store refuses a plan not sold there); else, with an option named, the first of the plan's
+/// currency and the others the option sells; else the first of them some option sells, with its
+/// first such option.
 pub fn sale(
-    customer_currency: &str,
+    customer_currency: Option<&str>,
     fp: &FullPlan,
     named: Option<&PlanOption>,
 ) -> (String, Option<PlanOption>) {
     let options = &fp.version.options;
     let components = &fp.price_components;
     let plan_currency = fp.version.currency.trim().to_ascii_uppercase();
+    let held = customer_currency.map(|c| c.trim().to_ascii_uppercase());
     if components.iter().all(|c| c.prices.is_empty()) || options.is_empty() {
-        return (plan_currency, named.or_else(|| options.first()).cloned());
+        return (
+            held.unwrap_or(plan_currency),
+            named.or_else(|| options.first()).cloned(),
+        );
     }
     // A pre-currency price is in the plan's currency only.
     let legacy = components
         .iter()
         .any(|c| c.prices.is_empty() && c.legacy_pricing.is_some());
-    let mut candidates = vec![customer_currency.to_owned(), plan_currency.clone()];
-    candidates.extend(currencies(components));
-    let candidates: Vec<String> = candidates
-        .into_iter()
-        .map(|c| c.trim().to_ascii_uppercase())
-        .filter(|c| !legacy || c.eq_ignore_ascii_case(&plan_currency))
-        .collect();
+    let candidates: Vec<String> = match &held {
+        Some(held) => vec![held.clone()],
+        None => std::iter::once(plan_currency.clone())
+            .chain(currencies(components))
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| !legacy || c.eq_ignore_ascii_case(&plan_currency))
+            .collect(),
+    };
+    let fallback = held.unwrap_or(plan_currency);
     if let Some(option) = named {
         let currency = candidates
             .iter()
             .find(|c| OptionPricing::new(option.id, c).sells(components))
             .cloned()
-            .unwrap_or(plan_currency);
+            .unwrap_or(fallback);
         return (currency, Some(option.clone()));
     }
     for currency in &candidates {
@@ -148,7 +155,7 @@ pub fn sale(
             return (currency.clone(), Some((*option).clone()));
         }
     }
-    (plan_currency, options.first().cloned())
+    (fallback, options.first().cloned())
 }
 
 /// The version's charges as one buying `option` in `currency` gets them: each its cell only.

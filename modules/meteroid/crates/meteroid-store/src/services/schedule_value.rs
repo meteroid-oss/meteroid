@@ -264,7 +264,7 @@ async fn preview_customer_tx(
         tenant_id,
         alias: None,
         phone: None,
-        currency: currency.to_string(),
+        currency: Some(currency.to_string()),
         billing_address: None,
         shipping_address: None,
         invoicing_entity_id: entity.id,

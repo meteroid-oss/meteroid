@@ -39,13 +39,12 @@ async fn currency_or_customers(
 ) -> String {
     match currency {
         Some(currency) => currency.to_owned(),
-        None => {
-            store
-                .find_customer_by_id(customer_id, tenant_id)
-                .await
-                .expect("customer for invoice credit")
-                .currency
-        }
+        None => store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await
+            .expect("customer for invoice credit")
+            .currency
+            .expect("a test customer has a currency"),
     }
 }
 
@@ -591,7 +590,8 @@ pub async fn add_paid(
     let currency = store
         .find_customer_by_id(customer_id, tenant_id)
         .await?
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = store
         .create_customer_credit_wallet(tenant_id, customer_id, &currency)
         .await?;

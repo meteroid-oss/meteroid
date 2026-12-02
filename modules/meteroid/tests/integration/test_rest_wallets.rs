@@ -173,7 +173,8 @@ async fn invoice_wallet(setup: &MeteroidSetup, customer: CustomerId) -> WalletId
         .find_customer_by_id(customer, TENANT_ID)
         .await
         .unwrap()
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     setup
         .store
         .create_customer_credit_wallet(TENANT_ID, customer, &currency)
@@ -648,7 +649,8 @@ async fn admin_credit_nature_decides_before_or_after_tax() {
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .unwrap()
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = client
         .create_wallet(wallets::CreateWalletRequest {
             customer_id: CUST_UBER_ID.as_proto(),
@@ -739,7 +741,8 @@ async fn admin_wallet_rpcs_grant_remove_and_list() {
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .unwrap()
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = client
         .create_wallet(wallets::CreateWalletRequest {
             customer_id: CUST_UBER_ID.as_proto(),

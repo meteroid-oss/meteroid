@@ -92,6 +92,11 @@ impl SignupPlan {
         self.plan_version_id
     }
 
+    /// The currency a customer without one signs up in.
+    pub fn plan_currency(&self) -> &str {
+        &self.plan_currency
+    }
+
     /// As a customer in `currency` takes it: on the journey's option, else the first sold in
     /// that currency. Refused when that option is not sold in it. Its usage-levels charges
     /// start on `levels`, else their lowest.
@@ -175,9 +180,21 @@ impl ServicesEdge {
         currency: &str,
         levels: &[ChosenLevel],
     ) -> StoreResult<SignupOffer> {
-        self.signup_plan(tenant_id, product_family_id)
-            .await?
-            .offer(currency, levels)
+        self.signup_offer_for(tenant_id, product_family_id, Some(currency), levels)
+            .await
+    }
+
+    /// `signup_offer_at_levels` for a customer in `currency`, else in the plan's currency.
+    pub async fn signup_offer_for(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: Option<ProductFamilyId>,
+        currency: Option<&str>,
+        levels: &[ChosenLevel],
+    ) -> StoreResult<SignupOffer> {
+        let plan = self.signup_plan(tenant_id, product_family_id).await?;
+        let currency = currency.unwrap_or(&plan.plan_currency).to_owned();
+        plan.offer(&currency, levels)
     }
 
     /// The sign-up plans that can sign a customer up, one a product line.
@@ -385,10 +402,12 @@ impl ServicesEdge {
         )
         .await?;
         let online = providers.card_provider.is_some() || providers.direct_debit_provider.is_some();
-        if !customer.currency.eq_ignore_ascii_case(&offer.currency) {
+        if let Some(held) = customer.currency.as_deref()
+            && !held.eq_ignore_ascii_case(&offer.currency)
+        {
             return Err(invalid(format!(
-                "The sign-up plan is offered in {}, the customer pays in {}",
-                offer.currency, customer.currency
+                "The sign-up plan is offered in {}, the customer pays in {held}",
+                offer.currency
             )));
         }
         if let Some(rule) = offer.eligibility.as_ref() {

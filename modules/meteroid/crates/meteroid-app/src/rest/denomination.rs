@@ -51,7 +51,7 @@ impl Denomination {
 pub fn requested_code(
     currency: Option<&Currency>,
     credit_unit: Option<&str>,
-    customer_currency: &str,
+    customer_currency: Option<&str>,
 ) -> Result<String, RestApiError> {
     match (currency, credit_unit) {
         (Some(_), Some(_)) => Err(RestApiError::InvalidInput(
@@ -61,7 +61,13 @@ pub fn requested_code(
             .map(CreditUnitCode::into_inner)
             .map_err(|error| RestApiError::InvalidInput(error.current_context().to_string())),
         (Some(currency), None) => Ok(currency.to_string()),
-        (None, None) => Ok(customer_currency.trim().to_ascii_uppercase()),
+        (None, None) => customer_currency
+            .map(|currency| currency.trim().to_ascii_uppercase())
+            .ok_or_else(|| {
+                RestApiError::InvalidInput(
+                    "the customer has no currency yet: set currency or credit_unit".to_owned(),
+                )
+            }),
     }
 }
 
@@ -118,17 +124,18 @@ mod tests {
 
     #[test]
     fn a_request_names_a_currency_or_a_unit_never_both() {
-        assert_eq!(requested_code(None, None, " eur").unwrap(), "EUR");
+        assert_eq!(requested_code(None, None, Some(" eur")).unwrap(), "EUR");
         assert_eq!(
-            requested_code(Some(&Currency::USD), None, "EUR").unwrap(),
+            requested_code(Some(&Currency::USD), None, Some("EUR")).unwrap(),
             "USD"
         );
         assert_eq!(
-            requested_code(None, Some("credits"), "EUR").unwrap(),
+            requested_code(None, Some("credits"), Some("EUR")).unwrap(),
             "CREDITS"
         );
-        assert!(requested_code(Some(&Currency::USD), Some("CREDITS"), "EUR").is_err());
-        assert!(requested_code(None, Some("EUR"), "EUR").is_err());
+        assert!(requested_code(Some(&Currency::USD), Some("CREDITS"), Some("EUR")).is_err());
+        assert!(requested_code(None, Some("EUR"), Some("EUR")).is_err());
+        assert!(requested_code(None, None, None).is_err());
     }
 
     #[test]

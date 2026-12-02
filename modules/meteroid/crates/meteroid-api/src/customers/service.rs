@@ -199,7 +199,12 @@ impl CustomersService for CustomerServiceComponents {
             let currency = customer_new.currency.clone();
             Some(
                 self.service
-                    .signup_offer_at_levels(tenant_id, signup_family, &currency, &signup_levels)
+                    .signup_offer_for(
+                        tenant_id,
+                        signup_family,
+                        currency.as_deref(),
+                        &signup_levels,
+                    )
                     .await
                     .map_err(Into::<CustomerApiError>::into)?,
             )

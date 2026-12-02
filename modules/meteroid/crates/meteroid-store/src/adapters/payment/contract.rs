@@ -196,7 +196,7 @@ fn make_test_customer(connector: &Connector) -> meteroid_domain::Customer {
         billing_email: Some("ct@example.invalid".into()),
         invoicing_emails: vec![],
         phone: None,
-        currency: "USD".into(),
+        currency: Some("USD".into()),
         preferred_locales: Vec::new(),
         billing_address: None,
         shipping_address: None,

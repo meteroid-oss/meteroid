@@ -4,6 +4,7 @@ import {
   Button,
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -131,7 +132,7 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
         billingEmail: values.email || undefined,
         invoicingEmails: values.invoicingEmail ? [values.invoicingEmail] : [],
         phone: values.phone || undefined,
-        currency: values.currency,
+        currency: values.currency || undefined,
         invoicingEntityId: values.invoicingEntity,
         vatNumber: values.vatNumber || undefined,
         legalNumber: values.legalNumber || undefined,
@@ -226,9 +227,7 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
                           name="currency"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>
-                                Account currency <span className="text-destructive">*</span>
-                              </FormLabel>
+                              <FormLabel>Account currency</FormLabel>
                               <Select onValueChange={field.onChange} defaultValue={field.value}>
                                 <FormControl>
                                   <SelectTrigger>
@@ -243,6 +242,10 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
                                   ))}
                                 </SelectContent>
                               </Select>
+                              <FormDescription>
+                                Optional. Set by the first subscription, invoice or wallet credit,
+                                then fixed once the customer is billed.
+                              </FormDescription>
                               <FormMessage />
                             </FormItem>
                           )}

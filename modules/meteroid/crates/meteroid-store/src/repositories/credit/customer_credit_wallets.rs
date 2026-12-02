@@ -928,11 +928,13 @@ async fn fund_wallet(
         account.credit_unit_id,
         command.classification,
     ) {
-        (None, Some(_), GrantClassification::Promotional) => Some(CreditCost::given(
-            &CustomerRow::find_by_id(&mut conn, &command.customer_id, &command.tenant_id)
+        (None, Some(_), GrantClassification::Promotional) => {
+            CustomerRow::find_by_id(&mut conn, &command.customer_id, &command.tenant_id)
                 .await?
-                .currency,
-        )),
+                .currency
+                .as_deref()
+                .map(CreditCost::given)
+        }
         _ => command.cost.clone(),
     };
     let scope = scope.clone().with_products(scope.product_ids);

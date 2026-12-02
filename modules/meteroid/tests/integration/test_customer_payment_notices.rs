@@ -237,7 +237,8 @@ async fn credit_sold_by_invoice_is_emailed_for_payment_once(#[future] test_env: 
         .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
         .await
         .expect("customer")
-        .currency;
+        .currency
+        .expect("a test customer has a currency");
     let wallet = env
         .store()
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, &currency)

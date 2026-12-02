@@ -266,7 +266,7 @@ const CUSTOMER_FIELDS: &[NativeField] = &[
         "(customer.billing_address ->> 'country')",
         NativeType::Country,
     ),
-    field("currency", "customer.currency", NativeType::Currency),
+    nullable("currency", "customer.currency", NativeType::Currency),
     field("created_at", "customer.created_at", NativeType::Timestamp),
     // Invoice credit spendable now in the customer's currency, from the credit ledger.
     field(

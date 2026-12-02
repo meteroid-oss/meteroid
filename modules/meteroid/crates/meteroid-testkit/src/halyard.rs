@@ -481,7 +481,7 @@ impl Halyard {
                     billing_email: Some(format!("billing@{}.test", name.to_lowercase())),
                     invoicing_emails: vec![],
                     phone: None,
-                    currency: "USD".to_owned(),
+                    currency: Some("USD".to_owned()),
                     billing_address: Some(Address {
                         line1: Some("1 Market St".to_owned()),
                         line2: None,

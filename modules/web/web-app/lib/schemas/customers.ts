@@ -108,11 +108,11 @@ export const customerFormSchema = customerFormFields.superRefine(validateCustome
 
 export type CustomerFormSchema = z.infer<typeof customerFormSchema>
 
-// Create schema extends base with required invoicing entity and currency
+// Create schema extends base with required invoicing entity; the currency may come later
 export const createCustomerSchema = customerFormFields
   .extend({
     invoicingEntity: z.string().min(1, 'Invoicing entity is required'),
-    currency: z.string().min(1, 'Currency is required'),
+    currency: z.string().optional(),
     connectedAccountId: z.string().optional(),
     signupProductFamilyId: z.string().optional(),
   })

@@ -2307,7 +2307,7 @@ async fn create_french_b2b_customer(conn: &mut meteroid_store::store::PgConn) ->
         created_at: Some(chrono::Utc::now().naive_utc()),
         tenant_id: TENANT_ID,
         alias: None,
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(serde_json::to_value(&french_address).unwrap()),
         shipping_address: None,

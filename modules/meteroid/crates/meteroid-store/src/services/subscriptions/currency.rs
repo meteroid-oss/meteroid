@@ -176,10 +176,11 @@ impl SubscriptionCurrency {
     }
 
     /// A new subscription buys the option `asked`, else the one billing the `cadences` asked of
-    /// its charges, else the first sold; in its customer's currency when the option is sold there,
-    /// else the plan's, else the first it is sold in. Refused for an option the plan lacks.
+    /// its charges, else the first sold; in its customer's currency, refused when the plan does
+    /// not sell it there. A customer without one buys in the plan's currency, else the first the
+    /// option is sold in. Refused for an option the plan lacks.
     pub fn for_new_subscription(
-        customer_currency: &str,
+        customer_currency: Option<&str>,
         plan_currency: &str,
         options: &[PlanOption],
         components: &[PriceComponent],
@@ -191,8 +192,18 @@ impl SubscriptionCurrency {
             Some(asked) => return Err(invalid(format!("The plan has no option {asked}"))),
             None => None,
         };
+        let not_sold = |held: &str| {
+            invalid(format!(
+                "The customer is billed in {held}: the plan is not sold in {held}"
+            ))
+        };
         // A plan pricing nothing per currency (legacy or extra components only) keeps its own.
         if components.iter().all(|c| c.prices.is_empty()) || options.is_empty() {
+            if let Some(held) = customer_currency
+                && !held.trim().eq_ignore_ascii_case(plan_currency.trim())
+            {
+                return Err(not_sold(held));
+            }
             let option = named.or_else(|| options.first());
             return Ok(Self::of(plan_currency, option));
         }
@@ -200,20 +211,35 @@ impl SubscriptionCurrency {
         let legacy = components
             .iter()
             .any(|c| c.prices.is_empty() && c.legacy_pricing.is_some());
-        let mut candidates = vec![customer_currency.to_owned(), plan_currency.to_owned()];
-        candidates.extend(currencies(components));
+        let candidates: Vec<String> = match customer_currency {
+            Some(held) => vec![held.to_owned()],
+            None => std::iter::once(plan_currency.to_owned())
+                .chain(currencies(components))
+                .collect(),
+        };
         let candidates: Vec<String> = candidates
             .into_iter()
             .map(|c| c.trim().to_ascii_uppercase())
             .filter(|c| !legacy || c.eq_ignore_ascii_case(plan_currency))
             .collect();
+        if let Some(held) = customer_currency
+            && candidates.is_empty()
+        {
+            return Err(not_sold(held));
+        }
 
         if let Some(option) = named {
             let currency = candidates
                 .iter()
-                .find(|c| pricing(option, c).sells(components))
-                .map_or(plan_currency, String::as_str);
-            return Ok(Self::of(currency, Some(option)));
+                .find(|c| pricing(option, c).sells(components));
+            return match (currency, customer_currency) {
+                (Some(currency), _) => Ok(Self::of(currency, Some(option))),
+                (None, Some(held)) => Err(invalid(format!(
+                    "The customer is billed in {held}: {} is not sold in {held}",
+                    option.name
+                ))),
+                (None, None) => Ok(Self::of(plan_currency, Some(option))),
+            };
         }
         for currency in &candidates {
             let sold = sold_options(options, components, currency);
@@ -243,6 +269,9 @@ impl SubscriptionCurrency {
                 "No option of the plan bills its charges on the periods asked: name the option"
                     .to_owned(),
             ));
+        }
+        if let Some(held) = customer_currency {
+            return Err(not_sold(held));
         }
         // Sold nowhere: the plan's currency, where the charge lacking a price is named.
         Ok(Self::of(plan_currency, options.first()))
@@ -373,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn an_option_is_asked_by_alias_and_sold_in_the_plan_currency_as_a_fallback() {
+    fn a_customer_without_a_currency_buys_in_the_plan_currency_as_a_fallback() {
         let monthly = option("Monthly", 0);
         let annual = option("Annual", 1);
         let platform = charge(
@@ -387,7 +416,7 @@ mod tests {
         let options = vec![monthly.clone(), annual.clone()];
         let components = vec![platform];
         let sold = SubscriptionCurrency::for_new_subscription(
-            "EUR",
+            None,
             "USD",
             &options,
             &components,
@@ -395,7 +424,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(sold.currency, "USD", "Annual is not sold in EUR");
+        assert_eq!(sold.currency, "USD");
         assert_eq!(sold.option.as_ref().map(|o| o.id), Some(annual.id));
         assert_eq!(
             sold.cell(&components[0]).unwrap()[0].id,
@@ -403,7 +432,7 @@ mod tests {
         );
 
         let default = SubscriptionCurrency::for_new_subscription(
-            "EUR",
+            Some("EUR"),
             "USD",
             &options,
             &components,
@@ -416,7 +445,7 @@ mod tests {
 
         assert!(
             SubscriptionCurrency::for_new_subscription(
-                "EUR",
+                None,
                 "USD",
                 &options,
                 &components,
@@ -425,6 +454,53 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_customer_is_sold_only_in_its_currency() {
+        let monthly = option("Monthly", 0);
+        let annual = option("Annual", 1);
+        let platform = charge(
+            "Platform",
+            vec![
+                (&monthly, price("USD", BillingPeriodEnum::Monthly, 10)),
+                (&annual, price("USD", BillingPeriodEnum::Annual, 100)),
+                (&monthly, price("EUR", BillingPeriodEnum::Monthly, 9)),
+            ],
+        );
+        let options = vec![monthly, annual];
+        let components = vec![platform];
+        let refused = |customer: &str, asked: Option<&str>| {
+            let asked = asked.map(|a| PlanOptionRef::Alias(a.to_owned()));
+            SubscriptionCurrency::for_new_subscription(
+                Some(customer),
+                "USD",
+                &options,
+                &components,
+                asked.as_ref(),
+                &[],
+            )
+            .map(|sold| sold.currency)
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(refused("EUR", Some("annual")).contains("Annual is not sold in EUR"));
+        assert!(refused("CHF", None).contains("the plan is not sold in CHF"));
+
+        let legacy = PriceComponent {
+            prices: vec![],
+            option_prices: vec![],
+            ..components[0].clone()
+        };
+        let legacy_refused = SubscriptionCurrency::for_new_subscription(
+            Some("EUR"),
+            "USD",
+            &[],
+            &[legacy],
+            None,
+            &[],
+        );
+        assert!(legacy_refused.is_err(), "a pre-currency plan sells its own");
     }
 
     #[test]
@@ -442,7 +518,7 @@ mod tests {
         let id = platform.id;
         let components = vec![platform];
         let sold = SubscriptionCurrency::for_new_subscription(
-            "USD",
+            Some("USD"),
             "USD",
             &options,
             &components,
@@ -452,7 +528,7 @@ mod tests {
         .unwrap();
         assert_eq!(sold.option.map(|o| o.id), Some(annual.id));
         let refused = SubscriptionCurrency::for_new_subscription(
-            "USD",
+            Some("USD"),
             "USD",
             &options,
             &components,

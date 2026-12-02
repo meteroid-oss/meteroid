@@ -79,7 +79,7 @@ impl Services {
             .find_customer_by_id_with_conn(conn, session.customer_id, tenant_id)
             .await?;
         let sold_in = SubscriptionCurrency::for_new_subscription(
-            &customer.currency,
+            customer.currency.as_deref(),
             &plan_version.currency,
             &plan_version.options,
             &price_components,
@@ -405,7 +405,7 @@ impl Services {
             .remove(&sub.plan_version_id)
             .unwrap_or_default();
         let sold_in = SubscriptionCurrency::for_new_subscription(
-            &customer_currency,
+            customer_currency.as_deref(),
             &version_currency,
             &options,
             &price_components,

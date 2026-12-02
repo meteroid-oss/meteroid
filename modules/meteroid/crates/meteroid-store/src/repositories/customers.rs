@@ -39,6 +39,7 @@ use meteroid_domain::{
 };
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
+use std::collections::HashMap;
 
 /// Map the Postgres signal row onto the shared `common_domain::lifecycle` signals so
 /// the badge derives from the same rule as the analytics projection.
@@ -60,9 +61,12 @@ fn signals_from_row(r: CustomerLifecycleSignalRow) -> LifecycleSignals {
 }
 
 fn validate_customer_currency(
-    currency: &str,
+    currency: Option<&str>,
     available_currencies: &[Option<String>],
 ) -> StoreResult<()> {
+    let Some(currency) = currency else {
+        return Ok(());
+    };
     if !available_currencies
         .iter()
         .any(|c| c.as_deref() == Some(currency))
@@ -74,6 +78,83 @@ fn validate_customer_currency(
         .into());
     }
     Ok(())
+}
+
+fn same_currency(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.trim().eq_ignore_ascii_case(b.trim()),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Refuses removing a customer's currency, so it never comes back in another one, and replacing
+/// it once it bills in it (`has_billing_history`).
+pub(crate) async fn ensure_currency_changeable(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> StoreResult<()> {
+    let Some(held) = from else {
+        return Ok(());
+    };
+    if to.is_none() {
+        bail!(StoreError::InvalidArgument(format!(
+            "The customer is billed in {held}: its currency can be replaced, never removed"
+        )));
+    }
+    if same_currency(from, to)
+        || !CustomerRow::has_billing_history(conn, tenant_id, customer_id).await?
+    {
+        return Ok(());
+    }
+    bail!(StoreError::InvalidArgument(format!(
+        "The customer is billed in {held}: its currency can't change once it has a \
+         subscription, a finalized invoice or credits in it"
+    )))
+}
+
+/// The currency the locked customer bills in: its own, else `currency`, which it takes on.
+pub(crate) async fn adopt_customer_currency(
+    conn: &mut PgConn,
+    controls: &dyn CreditControlHooks,
+    lock: &CustomerLock,
+    currency: &str,
+) -> StoreResult<String> {
+    let (tenant_id, customer_id) = (lock.tenant_id(), lock.customer_id());
+    if let Some(held) = CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
+        .await?
+        .currency
+    {
+        return Ok(held);
+    }
+    let held = CustomerRow::adopt_currency(conn, tenant_id, customer_id, currency)
+        .await?
+        .ok_or(StoreError::ValueNotFound("Customer not found".to_string()))?;
+    controls
+        .wallet_price_changed(conn, &[lock], common_clock::now())
+        .await?;
+    Ok(held)
+}
+
+/// `adopt_customer_currency`, refusing a billing object in another currency than the
+/// customer's.
+pub(crate) async fn bill_in_customer_currency(
+    conn: &mut PgConn,
+    controls: &dyn CreditControlHooks,
+    lock: &CustomerLock,
+    currency: &str,
+) -> StoreResult<()> {
+    let held = adopt_customer_currency(conn, controls, lock, currency).await?;
+    if same_currency(Some(&held), Some(currency)) {
+        return Ok(());
+    }
+    bail!(StoreError::InvalidArgument(format!(
+        "The customer is billed in {held}: it can't be sold in {}",
+        currency.trim().to_ascii_uppercase()
+    )))
 }
 
 #[with_conn_delegate]
@@ -746,7 +827,7 @@ impl CustomersInterface for Store {
             let tenant = TenantRow::find_by_id(&mut conn, tenant_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
-            validate_customer_currency(currency, &tenant.available_currencies)?;
+            validate_customer_currency(Some(currency), &tenant.available_currencies)?;
         }
 
         // Enforce the B2C rule against the merged result — a patch can flip the type
@@ -807,6 +888,20 @@ impl CustomersInterface for Store {
                     else {
                         return Ok(None);
                     };
+                    if let Some(currency) = &patch_model.currency {
+                        let held = CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?
+                            .currency;
+                        ensure_currency_changeable(
+                            conn,
+                            tenant_id,
+                            customer_id,
+                            held.as_deref(),
+                            Some(currency),
+                        )
+                        .await?;
+                    }
                     let mut patch_model = patch_model;
                     let mut previous_props = None;
                     if let Some(provided) = &provided_props {
@@ -1026,7 +1121,7 @@ impl CustomersInterface for Store {
         let tenant = TenantRow::find_by_id(&mut conn, tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
+        validate_customer_currency(customer.currency.as_deref(), &tenant.available_currencies)?;
         customer.validate()?;
 
         let by_id_or_alias =
@@ -1130,11 +1225,18 @@ impl CustomersInterface for Store {
                         .pop()
                         .ok_or(StoreError::ValueNotFound("Customer not found".to_string()))?;
                     // Under the lock, so the event reports what this update really replaced.
-                    let previous_props =
-                        CustomerRow::find_by_id(conn, &update_model.id, &tenant_id)
-                            .await
-                            .map_err(Into::<Report<StoreError>>::into)?
-                            .custom_properties;
+                    let previous = CustomerRow::find_by_id(conn, &update_model.id, &tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    ensure_currency_changeable(
+                        conn,
+                        tenant_id,
+                        update_model.id,
+                        previous.currency.as_deref(),
+                        update_model.currency.as_deref(),
+                    )
+                    .await?;
+                    let previous_props = previous.custom_properties;
                     let updated = update_model
                         .update(conn, tenant_id)
                         .await
@@ -1533,8 +1635,15 @@ impl Store {
 
         // Validate all currencies + B2C rules upfront
         for customer in &batch {
-            validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
+            validate_customer_currency(customer.currency.as_deref(), &tenant.available_currencies)?;
             customer.validate()?;
+        }
+        if let Some((_, refused)) = refused_currency_changes(&mut conn, tenant_id, &batch)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(refused);
         }
 
         let invoicing_entities = self.list_invoicing_entities(tenant_id).await?;
@@ -1594,9 +1703,20 @@ impl Store {
 
         let mut valid = Vec::with_capacity(batch.len());
         let mut failures = Vec::new();
+        let refused: HashMap<usize, Report<StoreError>> =
+            refused_currency_changes(&mut conn, tenant_id, &batch)
+                .await?
+                .into_iter()
+                .collect();
 
         for (idx, c) in batch.into_iter().enumerate() {
-            if let Err(e) = validate_customer_currency(&c.currency, &tenant.available_currencies) {
+            if let Some(e) = refused.get(&idx) {
+                failures.push((idx, e.current_context().to_string()));
+                continue;
+            }
+            if let Err(e) =
+                validate_customer_currency(c.currency.as_deref(), &tenant.available_currencies)
+            {
                 failures.push((idx, e.current_context().to_string()));
                 continue;
             }
@@ -1695,6 +1815,52 @@ pub(crate) async fn resolve_customer_filter_ids(
         .map_err(Into::into)
 }
 
+/// The rows of an upsert `batch` (by position) replacing the currency of a customer billed in
+/// it (`ensure_currency_changeable`).
+async fn refused_currency_changes(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    batch: &[CustomerNew],
+) -> StoreResult<Vec<(usize, Report<StoreError>)>> {
+    let aliases: Vec<String> = batch
+        .iter()
+        .filter(|c| c.currency.is_some())
+        .filter_map(|c| c.alias.clone())
+        .collect();
+    if aliases.is_empty() {
+        return Ok(vec![]);
+    }
+    let stored: HashMap<String, (CustomerId, Option<String>)> =
+        CustomerRow::currencies_by_aliases(conn, tenant_id, &aliases)
+            .await?
+            .into_iter()
+            .filter_map(|(id, alias, currency)| alias.map(|alias| (alias, (id, currency))))
+            .collect();
+    let mut refused = vec![];
+    for (idx, row) in batch.iter().enumerate() {
+        let Some((id, held)) = row
+            .alias
+            .as_ref()
+            .filter(|_| row.currency.is_some())
+            .and_then(|alias| stored.get(alias))
+        else {
+            continue;
+        };
+        if let Err(e) = ensure_currency_changeable(
+            conn,
+            tenant_id,
+            *id,
+            held.as_deref(),
+            row.currency.as_deref(),
+        )
+        .await
+        {
+            refused.push((idx, e));
+        }
+    }
+    Ok(refused)
+}
+
 /// Customers an upsert batch just wrote (so already held by its transaction), in id order.
 async fn bump_written_customers(
     conn: &mut PgConn,
@@ -1723,7 +1889,7 @@ impl Store {
         let tenant = TenantRow::find_by_id(&mut conn, tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
+        validate_customer_currency(customer.currency.as_deref(), &tenant.available_currencies)?;
         customer.validate()?;
 
         if let Some(ref ca_id) = customer.connected_account_id {

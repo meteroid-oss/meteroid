@@ -584,7 +584,7 @@ impl Stack {
             created_at: None,
             tenant_id: TENANT_ID,
             alias: None,
-            currency: "EUR".to_owned(),
+            currency: Some("EUR".to_owned()),
             invoicing_entity_id: INVOICING_ENTITY_ID,
             billing_address: None,
             shipping_address: None,

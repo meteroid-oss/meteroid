@@ -307,7 +307,7 @@ impl Engine {
                     billing_email: Some("billing@model.test".to_owned()),
                     invoicing_emails: vec![],
                     phone: None,
-                    currency: currency.code().to_owned(),
+                    currency: Some(currency.code().to_owned()),
                     billing_address: Some(Address {
                         line1: Some("1 Market St".to_owned()),
                         line2: None,

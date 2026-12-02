@@ -4,7 +4,10 @@ import { useState } from 'react'
 import { z } from 'zod'
 
 import { CSVImportDialog } from '@/components/CSVImportDialog'
-import { useBatchJobCreate, CreateBatchJobRequestSchema } from '@/features/batch-jobs/useBatchJobCreate'
+import {
+  useBatchJobCreate,
+  CreateBatchJobRequestSchema,
+} from '@/features/batch-jobs/useBatchJobCreate'
 import { useCustomPropertyImportColumn } from '@/features/customproperties/useCustomPropertyImportColumn'
 import { BatchJobType } from '@/rpc/api/batchjobs/v1/models_pb'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
@@ -16,7 +19,10 @@ import type { ColumnDefinition } from '@/components/csvPreview'
 import type { FunctionComponent } from 'react'
 
 const optionalValid = (re: RegExp, msg: string) =>
-  z.string().refine(v => !v || re.test(v), msg).optional()
+  z
+    .string()
+    .refine(v => !v || re.test(v), msg)
+    .optional()
 
 const toColumnDefinition = ({ name, hint, fields }: CsvColumnSpec): ColumnDefinition => ({
   name,
@@ -38,7 +44,7 @@ const toColumnDefinition = ({ name, hint, fields }: CsvColumnSpec): ColumnDefini
 const customerRowSchema = z.object({
   // Blank for INDIVIDUAL rows (derived from first/last name); a blank COMPANY name is rejected on import.
   name: z.string().optional(),
-  currency: z.string().regex(/^[A-Z]{3}$/, '3-letter ISO code (e.g., USD, EUR)'),
+  currency: optionalValid(/^[A-Z]{3}$/, '3-letter ISO code (e.g., USD, EUR)'),
   customer_type: optionalValid(/^(COMPANY|INDIVIDUAL)$/i, 'Must be COMPANY or INDIVIDUAL'),
   'billing_address.country': optionalValid(/^[A-Z]{2}$/, '2-letter country code (e.g., US, FR)'),
   'shipping_address.country': optionalValid(/^[A-Z]{2}$/, '2-letter country code (e.g., US, FR)'),
@@ -49,7 +55,10 @@ const customerRowSchema = z.object({
     /^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?(\s*,\s*[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?)*$/,
     'Comma-separated BCP-47 codes (e.g., fr-FR,en)'
   ),
-  invoicing_language: optionalValid(/^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/, 'BCP-47 code (e.g., en-US, fr-FR)'),
+  invoicing_language: optionalValid(
+    /^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/,
+    'BCP-47 code (e.g., en-US, fr-FR)'
+  ),
 })
 
 interface CustomersImportModalProps {
@@ -71,23 +80,22 @@ export const CustomersImportModal: FunctionComponent<CustomersImportModalProps> 
   const customPropertyColumn = useCustomPropertyImportColumn(CustomPropertyEntityType.CUSTOMER)
 
   const createMutation = useBatchJobCreate({
-    onSuccess: (jobId) => setBatchJobId(jobId),
+    onSuccess: jobId => setBatchJobId(jobId),
     onDuplicate: () => setDuplicateDetected(true),
   })
 
   const buildRequest = (forceDuplicate = false) => {
     if (!uploadFile) return null
-    return uploadFile.arrayBuffer().then(
-      buffer =>
-        create(CreateBatchJobRequestSchema, {
-          fileData: new Uint8Array(buffer),
-          jobType: BatchJobType.CUSTOMER_CSV_IMPORT,
-          fileName: uploadFile.name,
-          forceDuplicate,
-          params: {
-            delimiter: csvOptions.delimiter,
-          },
-        })
+    return uploadFile.arrayBuffer().then(buffer =>
+      create(CreateBatchJobRequestSchema, {
+        fileData: new Uint8Array(buffer),
+        jobType: BatchJobType.CUSTOMER_CSV_IMPORT,
+        fileName: uploadFile.name,
+        forceDuplicate,
+        params: {
+          delimiter: csvOptions.delimiter,
+        },
+      })
     )
   }
 

@@ -410,6 +410,7 @@ async fn a_card_rates_each_price_in_its_currency_per_its_unit_size() {
     .await;
     let eur = card_plan(&env, card, "EUR").await;
     let usd = card_plan(&env, card, "USD").await;
+    env.set_customer_currency(CUST_SPOTIFY_ID, "USD").await;
     set_usage(
         &usage,
         day(1, 1),
@@ -491,6 +492,7 @@ async fn a_key_without_a_rate_in_the_prices_currency_is_unmatched() {
     .await;
     let eur = card_plan(&env, card, "EUR").await;
     let usd = card_plan(&env, card, "USD").await;
+    env.set_customer_currency(CUST_SPOTIFY_ID, "USD").await;
     set_usage(&usage, day(1, 1), day(2, 1), &[("a/x", 100), ("b", 10)]);
 
     env.set_now(at(1, 1));

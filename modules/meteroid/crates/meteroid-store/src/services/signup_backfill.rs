@@ -49,6 +49,16 @@ pub enum BackfillOutcome {
     NotEligible,
 }
 
+/// The currency `plan` is offered in to the customers counted in `currency`: the plan's own for
+/// those without one (counted in the empty currency).
+fn offered_in<'a>(plan: &'a SignupPlan, currency: &'a str) -> &'a str {
+    if currency.is_empty() {
+        plan.plan_currency()
+    } else {
+        currency
+    }
+}
+
 impl ServicesEdge {
     async fn free_signup_plan(
         &self,
@@ -98,7 +108,7 @@ impl ServicesEdge {
                     continue;
                 }
             }
-            if plan.offer(&count.currency, &[]).is_err() {
+            if plan.offer(offered_in(&plan, &count.currency), &[]).is_err() {
                 preview.not_sold += customers;
             } else {
                 preview.customers += customers;
@@ -150,7 +160,7 @@ impl ServicesEdge {
             .map(|count| count.currency)
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter(|currency| plan.offer(currency, &[]).is_ok())
+            .filter(|currency| plan.offer(offered_in(&plan, currency), &[]).is_ok())
             .collect();
         let customers = planless_customer_ids(
             &mut conn,
@@ -192,7 +202,11 @@ impl ServicesEdge {
         {
             return Ok(BackfillOutcome::NotEligible);
         }
-        let offer = plan.offer(&customer.currency, &[])?;
+        let currency = customer
+            .currency
+            .clone()
+            .unwrap_or_else(|| plan.plan_currency().to_owned());
+        let offer = plan.offer(&currency, &[])?;
         let inserted = self
             .store
             .transaction(|conn| {
