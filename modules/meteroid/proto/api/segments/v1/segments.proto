@@ -2,12 +2,11 @@ syntax = "proto3";
 
 package meteroid.api.segments.v1;
 
+import "api/customers/v1/models.proto";
 import "api/segments/v1/models.proto";
 
 message ListSegmentsRequest {
-  // Resolve each segment's matching-customer count (populates Segment.member_count).
-  // Off by default: only the segment-management view needs it, and resolution runs
-  // one cohort query per segment. Requires the analytics entitlement.
+  // Resolve each segment's member count and reference count.
   bool with_counts = 1;
 }
 
@@ -42,11 +41,37 @@ message UpdateSegmentResponse {
   Segment segment = 1;
 }
 
+// Archives the segment; refused while a rule still reads it.
 message DeleteSegmentRequest {
   string id = 1;
 }
 
 message DeleteSegmentResponse {}
+
+// The customers a definition holds now. Usage rules need Signals.
+message PreviewSegmentRequest {
+  string definition = 1;
+  // Compare with this saved segment's current members.
+  optional string segment_id = 2;
+  // How many customers to return, by name; default 20, at most 100.
+  optional uint32 sample_size = 3;
+}
+
+message PreviewSegmentResponse {
+  uint32 count = 1;
+  repeated meteroid.api.customers.v1.CustomerBrief sample = 2;
+  // Against `segment_id`'s current members, when given.
+  optional uint32 joining = 3;
+  optional uint32 leaving = 4;
+}
+
+message ListSegmentReferencesRequest {
+  string id = 1;
+}
+
+message ListSegmentReferencesResponse {
+  repeated SegmentReference references = 1;
+}
 
 service SegmentsService {
   rpc ListSegments(ListSegmentsRequest) returns (ListSegmentsResponse) {}
@@ -54,4 +79,6 @@ service SegmentsService {
   rpc CreateSegment(CreateSegmentRequest) returns (CreateSegmentResponse) {}
   rpc UpdateSegment(UpdateSegmentRequest) returns (UpdateSegmentResponse) {}
   rpc DeleteSegment(DeleteSegmentRequest) returns (DeleteSegmentResponse) {}
+  rpc PreviewSegment(PreviewSegmentRequest) returns (PreviewSegmentResponse) {}
+  rpc ListSegmentReferences(ListSegmentReferencesRequest) returns (ListSegmentReferencesResponse) {}
 }

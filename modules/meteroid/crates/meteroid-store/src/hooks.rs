@@ -5,7 +5,8 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
     CreditGrantId, CreditUnitId, CustomerId, FeatureId, OrganizationId, ProductId,
-    QuoteAttachmentId, QuoteId, StoredDocumentId, SubscriptionId, TenantId, UserId, WalletId,
+    QuoteAttachmentId, QuoteId, SegmentId, StoredDocumentId, SubscriptionId, TenantId, UserId,
+    WalletId,
 };
 use diesel_models::PgConn;
 use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditOperationRow};
@@ -297,6 +298,40 @@ pub trait SignalHooks: Send + Sync {
 pub struct NoSignalHooks;
 
 impl SignalHooks for NoSignalHooks {}
+
+/// Segments, an Enterprise feature: core rules (audiences, the customer list's `segment`
+/// filter) name one and ask who it holds. Core's own knows none.
+#[async_trait::async_trait]
+pub trait SegmentHooks: Send + Sync {
+    async fn members(
+        &self,
+        _conn: &mut PgConn,
+        _tenant_id: TenantId,
+        _segment_id: SegmentId,
+    ) -> StoreResult<Vec<CustomerId>> {
+        Err(segments_unavailable())
+    }
+
+    /// Refuses a rule naming a segment that is not a live one of the tenant.
+    async fn check_live(
+        &self,
+        _conn: &mut PgConn,
+        _tenant_id: TenantId,
+        _segment_ids: &[SegmentId],
+    ) -> StoreResult<()> {
+        Err(segments_unavailable())
+    }
+}
+
+fn segments_unavailable() -> Report<StoreError> {
+    Report::new(StoreError::InvalidArgument(
+        "Segments are part of Meteroid Enterprise".to_string(),
+    ))
+}
+
+pub struct NoSegmentHooks;
+
+impl SegmentHooks for NoSegmentHooks {}
 
 /// What the edition does when a member leaves an organization.
 #[async_trait::async_trait]
@@ -753,6 +788,7 @@ pub struct StoreHooks {
     pub signals: Arc<dyn SignalHooks>,
     pub members: Arc<dyn MemberHooks>,
     pub credit: Arc<dyn CreditControlHooks>,
+    pub segments: Arc<dyn SegmentHooks>,
     /// Every module's configuration tables, copied after core's.
     pub tenant_copy: Vec<ModuleTenantCopy>,
 }
@@ -772,6 +808,7 @@ impl Default for StoreHooks {
             signals: Arc::new(NoSignalHooks),
             members: Arc::new(NoMemberHooks),
             credit: Arc::new(NoCreditControls),
+            segments: Arc::new(NoSegmentHooks),
             tenant_copy: Vec::new(),
         }
     }

@@ -2,6 +2,7 @@ import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { PlusIcon } from '@radix-ui/react-icons'
 import { useMemo, useState } from 'react'
 
+import { segmentsAvailable } from '@/features/customers/segments'
 import { RuleBuilder } from '@/features/rules/RuleChrome'
 import { parseModel, serializeModel } from '@/features/rules/ruleModel'
 
@@ -16,6 +17,7 @@ import {
   PaymentMethodTypePicker,
   PlanPicker,
   PlanTypePicker,
+  SegmentPicker,
 } from './pickers'
 import { AUDIENCE_ROOT_HELP, type AudienceLeaf, type AudiencePredicate } from './types'
 import { useAudienceNames } from './useAudienceNames'
@@ -41,6 +43,7 @@ type DraftKind =
   | 'customer'
   | 'amount'
   | 'property'
+  | 'segment'
 
 const DRAFT_OPTIONS: { value: DraftKind; label: string; customerLevel: boolean }[] = [
   { value: 'plan_type', label: 'Plan type', customerLevel: false },
@@ -56,12 +59,14 @@ const DRAFT_OPTIONS: { value: DraftKind; label: string; customerLevel: boolean }
 
 const AddLeaf = ({
   plans,
+  segments,
   definitions,
   defaultCurrency,
   customerLevelOnly,
   onAdd,
 }: {
   plans: { id: string; name: string }[]
+  segments: { id: string; name: string }[]
   definitions: Parameters<typeof CustomPropertyPicker>[0]['definitions']
   defaultCurrency?: string
   customerLevelOnly?: boolean
@@ -89,6 +94,8 @@ const AddLeaf = ({
           <PlanPicker plans={plans} onPick={done} />
         ) : draft === 'customer' ? (
           <CustomerPicker onPick={done} />
+        ) : draft === 'segment' ? (
+          <SegmentPicker segments={segments} onPick={done} />
         ) : draft === 'amount' ? (
           <AmountPicker onPick={done} defaultCurrency={defaultCurrency} />
         ) : (
@@ -112,9 +119,7 @@ const AddLeaf = ({
             {o.label}
           </SelectItem>
         ))}
-        <SelectItem value="segment" disabled>
-          Saved segment — coming soon
-        </SelectItem>
+        {segmentsAvailable() && <SelectItem value="segment">Segment</SelectItem>}
       </SelectContent>
     </Select>
   )
@@ -128,7 +133,7 @@ export const AudienceBuilder = ({
   emptyLabel = 'every open invoice',
   help = AUDIENCE_ROOT_HELP,
 }: Props) => {
-  const { plans, definitions, ctx } = useAudienceNames(predicates)
+  const { plans, definitions, segments, ctx } = useAudienceNames(predicates)
   // Archived definitions are kept out of the picker but still label (and flag)
   // the leaves that already reference them.
   const activeDefinitions = definitions.filter(d => !d.archived)
@@ -156,6 +161,7 @@ export const AudienceBuilder = ({
         renderAdd={onAdd => (
           <AddLeaf
             plans={plans}
+            segments={segments}
             definitions={activeDefinitions}
             defaultCurrency={defaultCurrency}
             customerLevelOnly={customerLevelOnly}

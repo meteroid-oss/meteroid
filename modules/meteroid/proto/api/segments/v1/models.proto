@@ -5,13 +5,36 @@ package meteroid.api.segments.v1;
 message Segment {
   string id = 1;
   string name = 2;
-  // JSON-encoded segment definition (a CohortSpec: { predicates: [...] }), owned by
-  // the client. Resolves to a customer set server-side; never widens tenant scope.
+  // JSON-encoded definition: { predicates: [...], window_days? }, the analytics cohort shape.
+  // Usage rules (metric, inactive, delta) look back over `window_days` (default 30).
   string definition = 3;
   string created_at = 4;
   optional string updated_at = 5;
   optional string archived_at = 6;
-  // Matching-customer count over the trailing preview window. Only populated by
-  // ListSegments when `with_counts` is set; unset means "not computed".
+  // Current customers. Only populated by ListSegments when `with_counts` is set.
   optional uint64 member_count = 7;
+  // Holds a usage rule: its members are kept by Signals and refreshed hourly.
+  bool tracked = 8;
+  // When a tracked segment's members were last refreshed; unset until the first refresh.
+  optional string refreshed_at = 9;
+  // Tracked without Signals: its members stay as last refreshed.
+  bool frozen = 10;
+  // Rules reading the segment each time they run. Only populated with `with_counts`.
+  optional uint32 reference_count = 11;
+}
+
+enum SegmentReferenceKind {
+  SEGMENT_REFERENCE_KIND_UNSPECIFIED = 0;
+  SEGMENT_REFERENCE_KIND_PAYMENT_REMINDER_SEQUENCE = 1;
+  SEGMENT_REFERENCE_KIND_EMAIL_KIND_AUDIENCE = 2;
+  SEGMENT_REFERENCE_KIND_SIGNAL = 3;
+}
+
+// A rule that reads the segment each time it runs.
+message SegmentReference {
+  SegmentReferenceKind kind = 1;
+  // The reminder sequence, the invoicing entity of the email rule, or the signal.
+  string owner_id = 2;
+  // The sequence or signal name, or the email kind.
+  string label = 3;
 }

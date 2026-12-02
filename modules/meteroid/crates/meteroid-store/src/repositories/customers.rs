@@ -9,7 +9,7 @@ use crate::repositories::pgmq::PgmqInterface;
 use crate::services::orchestration::payment_transaction_failed::rearm_hard_declined_retries;
 use crate::store::{PgConn, Store, StoreInternal};
 use common_domain::einvoicing::ElectronicAddress;
-use common_domain::ids::{AliasOr, BaseId, ConnectorId, CustomerId, TenantId, UserId};
+use common_domain::ids::{AliasOr, BaseId, ConnectorId, CustomerId, SegmentId, TenantId, UserId};
 use common_domain::lifecycle::{LifecycleSignals, derive_lifecycle_state};
 use common_eventbus::Event;
 use diesel_models::customers::{
@@ -27,7 +27,7 @@ use meteroid_domain::customer_acquisition::Arrival;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::enums::CustomPropertyEntityType;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::filters::Filter;
+use meteroid_domain::filters::{FieldRef, Filter, FilterOperator};
 use meteroid_domain::outbox_event::{OutboxEvent, replaced_custom_properties};
 use meteroid_domain::pgmq::{
     HubspotSyncCustomerDomain, HubspotSyncRequestEvent, PennylaneSyncCustomer,
@@ -41,6 +41,7 @@ use meteroid_domain::{
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
+use std::str::FromStr;
 
 /// Map the Postgres signal row onto the shared `common_domain::lifecycle` signals so
 /// the badge derives from the same rule as the analytics projection.
@@ -1810,15 +1811,57 @@ pub(crate) async fn resolve_customer_filter_ids(
     if filters.is_empty() {
         return Ok(None);
     }
-    let definitions = internal
-        .custom_property_definitions
-        .load_active(conn, tenant_id, CustomPropertyEntityType::Customer)
-        .await?;
-    let resolved = resolve_list_filters(ListEntity::Customer, definitions.as_slice(), filters)?;
-    CustomerRow::list_matching_ids(conn, tenant_id, resolved)
-        .await
-        .map(Some)
-        .map_err(Into::into)
+    let (segments, filters): (Vec<Filter>, Vec<Filter>) = filters
+        .into_iter()
+        .partition(|f| f.field == FieldRef::Native(SEGMENT_FILTER_FIELD.to_string()));
+    let mut matched: Option<std::collections::HashSet<CustomerId>> = None;
+    if !filters.is_empty() {
+        let definitions = internal
+            .custom_property_definitions
+            .load_active(conn, tenant_id, CustomPropertyEntityType::Customer)
+            .await?;
+        let resolved = resolve_list_filters(ListEntity::Customer, definitions.as_slice(), filters)?;
+        let ids = CustomerRow::list_matching_ids(conn, tenant_id, resolved)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        matched = Some(ids.into_iter().collect());
+    }
+    for filter in segments {
+        let in_any =
+            segment_filter_members(internal.segments.as_ref(), conn, tenant_id, &filter).await?;
+        matched = Some(match matched {
+            None => in_any,
+            Some(acc) => acc.intersection(&in_any).copied().collect(),
+        });
+    }
+    Ok(matched.map(|ids| ids.into_iter().collect()))
+}
+
+/// The list filter `segment`: customers in any of the named segments.
+pub const SEGMENT_FILTER_FIELD: &str = "segment";
+
+async fn segment_filter_members(
+    hooks: &dyn crate::hooks::SegmentHooks,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    filter: &Filter,
+) -> StoreResult<std::collections::HashSet<CustomerId>> {
+    if !matches!(filter.op, FilterOperator::Equals | FilterOperator::In) || filter.values.is_empty()
+    {
+        return Err(Report::new(StoreError::InvalidArgument(
+            "The segment filter takes one or more segments".to_string(),
+        )));
+    }
+    let mut members = std::collections::HashSet::new();
+    for raw in &filter.values {
+        let id = SegmentId::from_str(raw).map_err(|_| {
+            Report::new(StoreError::InvalidArgument(format!(
+                "Unknown segment {raw}"
+            )))
+        })?;
+        members.extend(hooks.members(conn, tenant_id, id).await?);
+    }
+    Ok(members)
 }
 
 /// The rows of an upsert `batch` (by position) replacing the currency of a customer billed in

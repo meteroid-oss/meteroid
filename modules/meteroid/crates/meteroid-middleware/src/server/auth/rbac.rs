@@ -213,6 +213,9 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             _ => rw(method, CatalogRead, CatalogManage),
         },
 
+        // Who a rule picks: read with the customers, changed by those who manage them.
+        "SegmentsService" => rw(method, CustomersRead, CustomersManage),
+
         // ---- alerting & Signals ----
         "AlertsService" | "SignalsService" => rw(method, AlertsRead, AlertsManage),
         // Apart from alerts: running monitors does not rewrite the plan. Actuals also need
@@ -235,7 +238,7 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             "HomeAttention" | "HomeOutlook" => RouteAuth::Authenticated,
             _ => RouteAuth::Requires(AnalyticsRead),
         },
-        "AnalyticsService" | "SegmentsService" | "ActivityService" | "SavedViewsService" => {
+        "AnalyticsService" | "ActivityService" | "SavedViewsService" => {
             RouteAuth::Requires(AnalyticsRead)
         }
         // The tenant-wide feed is the audit log: who changed what, governance's to read.

@@ -685,6 +685,17 @@ export interface QuoteViewAttachmentsContext {
 
 /** A tab of the quotes page, after Quotes. */
 /** A tab of a section page modules contribute to (Analytics, Retention, Customers, Developers), each its own route. */
+/** A saved segment rules can name: an audience, the customer list's `segment` filter. */
+export interface CustomerSegment {
+  id: string
+  name: string
+}
+
+/** Where saved segments come from; without one, core offers no segment. */
+export interface CustomerSegmentsSource {
+  useSegments: () => CustomerSegment[]
+}
+
 export interface SectionTab {
   label: string
   /** Under the tenant, e.g. `intelligence/analytics/dashboards`; also the start of the paths the tab stays active on. */
@@ -1011,6 +1022,8 @@ export type Slots = {
   'retention.tabs': SectionTab
   /** Tabs of the Customers pages, after Customers and Wallets. */
   'customers.tabs': SectionTab
+  /** The saved segments the customer filters and audiences offer; the first one is used. */
+  'customers.segments': CustomerSegmentsSource
   /** Tabs of the Metrics pages, after Metrics. */
   'metrics.tabs': SectionTab
   /** Tabs of the Developers pages, after Events, Webhooks and API keys. */

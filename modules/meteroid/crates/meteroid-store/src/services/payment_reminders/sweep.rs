@@ -267,11 +267,16 @@ impl StoreInternal {
                 }
                 Some(audience) => {
                     let compiled = compile(audience)?;
-                    let matched: HashSet<InvoiceId> =
-                        evaluate_audience(conn, rules.tenant_id, &unassigned, &compiled)
-                            .await?
-                            .into_iter()
-                            .collect();
+                    let matched: HashSet<InvoiceId> = evaluate_audience(
+                        conn,
+                        self.segments.as_ref(),
+                        rules.tenant_id,
+                        &unassigned,
+                        &compiled,
+                    )
+                    .await?
+                    .into_iter()
+                    .collect();
                     unassigned.retain(|id| !matched.contains(id));
                     for invoice_id in matched {
                         assigned.insert(

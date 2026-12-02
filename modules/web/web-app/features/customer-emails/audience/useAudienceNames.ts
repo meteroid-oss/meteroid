@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 
+import { useCustomerSegments } from '@/features/customers/segments'
 import { useQuery } from '@/lib/connectrpc'
 import { listCustomersByIds } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { listCustomPropertyDefinitions } from '@/rpc/api/customproperties/v1/customproperties-CustomPropertiesService_connectquery'
@@ -21,6 +22,8 @@ export const useAudienceNames = (predicates: AudiencePredicate[]) => {
   }).data?.definitions
   const definitions = useMemo(() => definitionsData ?? [], [definitionsData])
 
+  const segments = useCustomerSegments()
+
   const customerIds = useMemo(
     () =>
       [
@@ -41,9 +44,10 @@ export const useAudienceNames = (predicates: AudiencePredicate[]) => {
       planNames: new Map(plans.map(p => [p.id, p.name])),
       customerNames: new Map((customersData ?? []).map(c => [c.id, c.name])),
       propertyNames: new Map(definitions.map(d => [d.key, d.name])),
+      segmentNames: new Map(segments.map(s => [s.id, s.name])),
     }),
-    [plans, customersData, definitions]
+    [plans, customersData, definitions, segments]
   )
 
-  return { plans, definitions, ctx }
+  return { plans, definitions, segments, ctx }
 }

@@ -76,6 +76,24 @@ pub async fn resolve_customer_filter_ids(
     .await
 }
 
+/// The customers matching a customer-list filter, the tenant's custom property definitions given:
+/// what a segment's property rule reads.
+pub async fn customers_matching_filter(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    definitions: &[meteroid_domain::custom_property_definitions::CustomPropertyDefinition],
+    filter: Filter,
+) -> StoreResult<Vec<CustomerId>> {
+    let resolved = crate::repositories::filter_resolution::resolve_list_filters(
+        crate::repositories::filter_resolution::ListEntity::Customer,
+        definitions,
+        vec![filter],
+    )?;
+    diesel_models::customers::CustomerRow::list_matching_ids(conn, tenant_id, resolved)
+        .await
+        .map_err(Into::into)
+}
+
 /// Inside the caller's write transaction: see `repositories::organizations::ensure_org_member`.
 pub async fn ensure_org_member(
     conn: &mut PgConn,

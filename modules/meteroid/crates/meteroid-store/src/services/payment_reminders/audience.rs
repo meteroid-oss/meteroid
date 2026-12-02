@@ -1,8 +1,11 @@
 //! Audience JSON → bound-only SQL over the `audience_facts.sql` CTE, plus the save-time
 //! validation of an audience against the tenant's catalog.
 
+use crate::hooks::SegmentHooks;
 use crate::store::PgConn;
-use common_domain::ids::{BaseId, CustomerId, InvoiceId, InvoicingEntityId, PlanId, TenantId};
+use common_domain::ids::{
+    BaseId, CustomerId, InvoiceId, InvoicingEntityId, PlanId, SegmentId, TenantId,
+};
 use diesel::pg::Pg;
 use diesel::query_builder::{BoxedSqlQuery, SqlQuery};
 use diesel::sql_types;
@@ -23,7 +26,7 @@ use meteroid_domain::payment_reminders::{
     Audience, AudienceAttribute, AudiencePredicate, CmpOp, PropertyOp,
 };
 use meteroid_domain::{self as domain, StoreResult};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 pub const MAX_PLAN_IDS: usize = 100;
@@ -45,6 +48,8 @@ pub enum Bind {
     Bool(bool),
     Numeric(String),
     BigInt(i64),
+    /// The segment's current members, read when the predicate runs.
+    SegmentMembers(SegmentId),
 }
 
 /// `sql` references `f.*` columns and `$n` placeholders only; `binds[i]` is `$(i + 3)`.
@@ -56,8 +61,6 @@ pub struct CompiledPredicate {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum AudienceError {
-    #[error("Segment audiences are not supported yet")]
-    Unsupported,
     #[error("{0}")]
     Invalid(String),
 }
@@ -124,7 +127,10 @@ impl Compiler {
                 values,
                 value,
             } => self.property(key, *op, values, value.as_ref())?,
-            AudiencePredicate::Segment { .. } => return Err(AudienceError::Unsupported),
+            AudiencePredicate::Segment { segment_id } => {
+                let bind = self.push(Bind::SegmentMembers(*segment_id));
+                format!("f.customer_id = ANY({bind}::uuid[])")
+            }
             AudiencePredicate::And { children } => self.group(children, " AND ")?,
             AudiencePredicate::Or { children } => self.group(children, " OR ")?,
             AudiencePredicate::Not { child } => format!("(NOT {})", self.predicate(child)?),
@@ -245,12 +251,32 @@ pub fn compile(audience: &Audience) -> Result<CompiledPredicate, AudienceError> 
     })
 }
 
+/// The members of every segment the predicate names, read once per evaluation.
+async fn segment_members_of(
+    conn: &mut PgConn,
+    segments: &dyn SegmentHooks,
+    tenant_id: TenantId,
+    compiled: &CompiledPredicate,
+) -> StoreResult<HashMap<SegmentId, Vec<Uuid>>> {
+    let mut out = HashMap::new();
+    for bind in &compiled.binds {
+        if let Bind::SegmentMembers(id) = bind
+            && !out.contains_key(id)
+        {
+            let members = segments.members(conn, tenant_id, *id).await?;
+            out.insert(*id, members.iter().map(|c| c.as_uuid()).collect());
+        }
+    }
+    Ok(out)
+}
+
 fn bound_query<'a>(
     facts_sql: &str,
     projection: &str,
     tenant_id: TenantId,
     ids: Vec<Uuid>,
     compiled: &CompiledPredicate,
+    segments: &HashMap<SegmentId, Vec<Uuid>>,
 ) -> BoxedSqlQuery<'a, Pg, SqlQuery> {
     let sql = format!(
         "{facts_sql} SELECT {projection} FROM f WHERE {}",
@@ -268,6 +294,9 @@ fn bound_query<'a>(
             Bind::Bool(v) => query.bind::<sql_types::Bool, _>(v),
             Bind::Numeric(v) => query.bind::<sql_types::Text, _>(v),
             Bind::BigInt(v) => query.bind::<sql_types::BigInt, _>(v),
+            Bind::SegmentMembers(id) => query.bind::<sql_types::Array<sql_types::Uuid>, _>(
+                segments.get(&id).cloned().unwrap_or_default(),
+            ),
         };
     }
     query
@@ -276,6 +305,7 @@ fn bound_query<'a>(
 /// The invoices of `ids` (all of `tenant_id`) the predicate matches, over live customer data.
 pub async fn evaluate_audience(
     conn: &mut PgConn,
+    segments: &dyn SegmentHooks,
     tenant_id: TenantId,
     ids: &[InvoiceId],
     compiled: &CompiledPredicate,
@@ -283,12 +313,14 @@ pub async fn evaluate_audience(
     if ids.is_empty() {
         return Ok(vec![]);
     }
+    let segments = segment_members_of(conn, segments, tenant_id, compiled).await?;
     let rows: Vec<AudienceMatchRow> = bound_query(
         AUDIENCE_FACTS_SQL,
         "f.invoice_id",
         tenant_id,
         ids.iter().map(|id| id.as_uuid()).collect(),
         compiled,
+        &segments,
     )
     .get_results(conn)
     .await
@@ -299,6 +331,7 @@ pub async fn evaluate_audience(
 /// Same over customers, for an audience that passed [`check_customer_level`].
 pub async fn evaluate_customer_audience(
     conn: &mut PgConn,
+    segments: &dyn SegmentHooks,
     tenant_id: TenantId,
     ids: &[CustomerId],
     compiled: &CompiledPredicate,
@@ -306,12 +339,14 @@ pub async fn evaluate_customer_audience(
     if ids.is_empty() {
         return Ok(vec![]);
     }
+    let segments = segment_members_of(conn, segments, tenant_id, compiled).await?;
     let rows: Vec<AudienceCustomerMatchRow> = bound_query(
         CUSTOMER_AUDIENCE_FACTS_SQL,
         "f.customer_id",
         tenant_id,
         ids.iter().map(|id| id.as_uuid()).collect(),
         compiled,
+        &segments,
     )
     .get_results(conn)
     .await
@@ -329,6 +364,7 @@ fn invalid(msg: impl Into<String>) -> Report<StoreError> {
 struct Refs<'a> {
     plan_ids: HashSet<PlanId>,
     customer_ids: HashSet<CustomerId>,
+    segment_ids: HashSet<SegmentId>,
     property_keys: Vec<(
         &'a str,
         PropertyOp,
@@ -452,7 +488,9 @@ fn walk<'a>(p: &'a AudiencePredicate, depth: usize, refs: &mut Refs<'a>) -> Stor
             refs.property_keys
                 .push((key.as_str(), *op, values.as_slice(), value.as_ref()));
         }
-        AudiencePredicate::Segment { .. } => return Err(AudienceError::Unsupported.into()),
+        AudiencePredicate::Segment { segment_id } => {
+            refs.segment_ids.insert(*segment_id);
+        }
         AudiencePredicate::And { .. }
         | AudiencePredicate::Or { .. }
         | AudiencePredicate::Not { .. } => {}
@@ -558,9 +596,10 @@ pub fn check_customer_level(audience: &Audience) -> StoreResult<()> {
 }
 
 /// Save-time checks: literal sets, catalog references in the tenant (customers in the
-/// entity), property keys and operators, structural limits, `segment` rejected.
+/// entity), segments, property keys and operators, structural limits.
 pub async fn validate_audience(
     conn: &mut PgConn,
+    segments: &dyn SegmentHooks,
     tenant_id: TenantId,
     invoicing_entity_id: InvoicingEntityId,
     audience: &Audience,
@@ -605,6 +644,10 @@ pub async fn validate_audience(
                 "Audience references a customer of another invoicing entity",
             ));
         }
+    }
+    if !refs.segment_ids.is_empty() {
+        let ids: Vec<SegmentId> = refs.segment_ids.iter().copied().collect();
+        segments.check_live(conn, tenant_id, &ids).await?;
     }
     if !refs.property_keys.is_empty() {
         let definitions = CustomPropertyDefinitionRow::list_active_for_entity(
@@ -783,12 +826,14 @@ mod tests {
     }
 
     #[test]
-    fn compile_rejects_segment() {
-        let err = compile(&audience(json!([
-            { "segment": { "segment_id": common_domain::ids::SegmentId::new().as_base62() } }
+    fn compile_reads_a_segment_from_its_members() {
+        let id = SegmentId::new();
+        let compiled = compile(&audience(json!([
+            { "segment": { "segment_id": id.as_base62() } }
         ])))
-        .unwrap_err();
-        assert_eq!(err, AudienceError::Unsupported);
+        .unwrap();
+        assert_eq!(compiled.sql, "(f.customer_id = ANY($3::uuid[]))");
+        assert_eq!(compiled.binds, vec![Bind::SegmentMembers(id)]);
     }
 
     fn walk_one(predicate: serde_json::Value) -> Result<usize, String> {

@@ -346,9 +346,15 @@ impl StoreInternal {
                         StoreError::SerdeError("Failed to deserialize sequence audience".into(), e)
                     })?;
                     let compiled = compile(&audience)?;
-                    !evaluate_audience(conn, tenant_id, &[invoice_id], &compiled)
-                        .await?
-                        .is_empty()
+                    !evaluate_audience(
+                        conn,
+                        self.segments.as_ref(),
+                        tenant_id,
+                        &[invoice_id],
+                        &compiled,
+                    )
+                    .await?
+                    .is_empty()
                 }
             };
             rows.push(SequenceResolutionRow {

@@ -4434,6 +4434,18 @@ diesel::table! {
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
         archived_at -> Nullable<Timestamp>,
+        tracked -> Bool,
+        refreshed_at -> Nullable<Timestamp>,
+    }
+}
+
+diesel::table! {
+    segment_member (segment_id, customer_id) {
+        segment_id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        entered_at -> Timestamp,
+        left_at -> Nullable<Timestamp>,
     }
 }
 
@@ -5896,6 +5908,9 @@ diesel::joinable!(role -> organization (organization_id));
 diesel::joinable!(sandbox_pool_tenant -> tenant (tenant_id));
 diesel::joinable!(sandbox_seed -> tenant (tenant_id));
 diesel::joinable!(segment -> tenant (tenant_id));
+diesel::joinable!(segment_member -> customer (customer_id));
+diesel::joinable!(segment_member -> segment (segment_id));
+diesel::joinable!(segment_member -> tenant (tenant_id));
 diesel::joinable!(sent_email -> entity_activity (id));
 diesel::joinable!(sent_email -> invoicing_entity (invoicing_entity_id));
 diesel::joinable!(sent_email -> tenant (tenant_id));

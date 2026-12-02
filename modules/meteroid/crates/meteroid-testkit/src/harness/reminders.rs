@@ -494,10 +494,16 @@ impl TestEnv {
     pub async fn matching(&self, audience: &Audience, ids: &[InvoiceId]) -> HashSet<InvoiceId> {
         let compiled = compile(audience).expect("compile audience");
         let mut conn = self.conn().await;
-        evaluate_audience(&mut conn, TENANT_ID, ids, &compiled)
-            .await
-            .expect("evaluate audience")
-            .into_iter()
-            .collect()
+        evaluate_audience(
+            &mut conn,
+            self.store().hooks.segments.as_ref(),
+            TENANT_ID,
+            ids,
+            &compiled,
+        )
+        .await
+        .expect("evaluate audience")
+        .into_iter()
+        .collect()
     }
 }

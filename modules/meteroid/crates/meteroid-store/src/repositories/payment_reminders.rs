@@ -541,7 +541,9 @@ impl StoreInternal {
                 StoreError::SerdeError("Failed to deserialize sequence audience".into(), e)
             })?;
             let compiled: CompiledPredicate = compile(&audience)?;
-            claimed.extend(evaluate_audience(conn, tenant_id, ids, &compiled).await?);
+            claimed.extend(
+                evaluate_audience(conn, self.segments.as_ref(), tenant_id, ids, &compiled).await?,
+            );
         }
         Ok(claimed)
     }
@@ -631,8 +633,14 @@ impl PaymentRemindersInterface for Store {
                         .entity_row(conn, tenant_id, sequence.invoicing_entity_id)
                         .await?;
                     validate_steps(&sequence.steps, &copy_locales(entity))?;
-                    validate_audience(conn, tenant_id, sequence.invoicing_entity_id, audience)
-                        .await?;
+                    validate_audience(
+                        conn,
+                        self.internal.segments.as_ref(),
+                        tenant_id,
+                        sequence.invoicing_entity_id,
+                        audience,
+                    )
+                    .await?;
                     self.internal
                         .ensure_default_sequence(conn, tenant_id, sequence.invoicing_entity_id)
                         .await?;
@@ -751,8 +759,14 @@ impl PaymentRemindersInterface for Store {
                         return Err(invalid("The default sequence cannot receive an audience"));
                     }
                     Some(Some(audience)) => {
-                        validate_audience(conn, tenant_id, current.invoicing_entity_id, audience)
-                            .await?;
+                        validate_audience(
+                            conn,
+                            self.internal.segments.as_ref(),
+                            tenant_id,
+                            current.invoicing_entity_id,
+                            audience,
+                        )
+                        .await?;
                         changes.push("audience");
                         Some(Some(audience_json(audience)?))
                     }
@@ -1011,7 +1025,14 @@ impl PaymentRemindersInterface for Store {
         sample_limit: usize,
     ) -> StoreResult<AudiencePreview> {
         let mut conn = self.get_conn().await?;
-        validate_audience(&mut conn, tenant_id, invoicing_entity_id, audience).await?;
+        validate_audience(
+            &mut conn,
+            self.internal.segments.as_ref(),
+            tenant_id,
+            invoicing_entity_id,
+            audience,
+        )
+        .await?;
         let compiled = compile(audience)?;
 
         let ids = list_open_invoice_ids_for_entity(
@@ -1022,7 +1043,14 @@ impl PaymentRemindersInterface for Store {
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-        let matched = evaluate_audience(&mut conn, tenant_id, &ids, &compiled).await?;
+        let matched = evaluate_audience(
+            &mut conn,
+            self.internal.segments.as_ref(),
+            tenant_id,
+            &ids,
+            &compiled,
+        )
+        .await?;
 
         let live = PaymentReminderSequenceRow::list_by_entity(
             &mut conn,

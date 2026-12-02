@@ -35,7 +35,7 @@ pub use meteroid_rest_common::spec::{EditionSpec, OperationEdition};
 use meteroid_store::clients::pending_usage::PendingUsageSource;
 use meteroid_store::hooks::{
     AnalyticsHook, CreditControlHooks, InstanceEdition, MemberHooks, OrganizationHooks,
-    QuoteDocuments, SignalHooks, StoreHooks, core_instance, no_analytics_hook,
+    QuoteDocuments, SegmentHooks, SignalHooks, StoreHooks, core_instance, no_analytics_hook,
     no_organization_hooks, no_quote_documents,
 };
 use meteroid_store::repositories::revenue_stats::{RevenueStats, postgres_revenue_stats};
@@ -312,6 +312,10 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    fn segment_hooks(&self) -> Option<Arc<dyn SegmentHooks>> {
+        None
+    }
+
     /// The configuration this module keeps per tenant, copied into a tenant started as a copy.
     fn tenant_copy(&self) -> Option<meteroid_store::hooks::ModuleTenantCopy> {
         None
@@ -544,6 +548,11 @@ impl Modules {
                 .iter()
                 .find_map(|module| module.credit_control_hooks())
                 .unwrap_or(core.credit),
+            segments: self
+                .api
+                .iter()
+                .find_map(|module| module.segment_hooks())
+                .unwrap_or(core.segments),
             tenant_copy: self
                 .api
                 .iter()

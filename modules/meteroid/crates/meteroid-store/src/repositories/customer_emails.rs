@@ -615,7 +615,14 @@ impl StoreInternal {
         if kind.customer_level_audience() {
             check_customer_level(audience)?;
         }
-        validate_audience(conn, tenant_id, invoicing_entity_id, audience).await
+        validate_audience(
+            conn,
+            self.segments.as_ref(),
+            tenant_id,
+            invoicing_entity_id,
+            audience,
+        )
+        .await
     }
 
     /// Mode and conditions are separate changes so a conditions-only edit is visible in the log.
@@ -1167,9 +1174,15 @@ impl CustomerEmailsInterface for Store {
             )
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-            let matched = evaluate_customer_audience(&mut conn, tenant_id, &ids, &compiled)
-                .await?
-                .len();
+            let matched = evaluate_customer_audience(
+                &mut conn,
+                self.internal.segments.as_ref(),
+                tenant_id,
+                &ids,
+                &compiled,
+            )
+            .await?
+            .len();
             let receiving = match mode {
                 EmailAudienceMode::Exclude => ids.len() - matched,
                 EmailAudienceMode::Only => matched,
@@ -1190,7 +1203,14 @@ impl CustomerEmailsInterface for Store {
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-        let matched = evaluate_audience(&mut conn, tenant_id, &ids, &compiled).await?;
+        let matched = evaluate_audience(
+            &mut conn,
+            self.internal.segments.as_ref(),
+            tenant_id,
+            &ids,
+            &compiled,
+        )
+        .await?;
         let matched_set: HashSet<InvoiceId> = matched.iter().copied().collect();
         let receiving: Vec<InvoiceId> = ids
             .iter()
@@ -1236,16 +1256,24 @@ impl CustomerEmailsInterface for Store {
             return Ok(false);
         };
         let matched = match subject {
-            AudienceSubject::Invoice(id) => {
-                !evaluate_audience(&mut conn, tenant_id, &[id], &compiled)
-                    .await?
-                    .is_empty()
-            }
-            AudienceSubject::Customer(id) => {
-                !evaluate_customer_audience(&mut conn, tenant_id, &[id], &compiled)
-                    .await?
-                    .is_empty()
-            }
+            AudienceSubject::Invoice(id) => !evaluate_audience(
+                &mut conn,
+                self.internal.segments.as_ref(),
+                tenant_id,
+                &[id],
+                &compiled,
+            )
+            .await?
+            .is_empty(),
+            AudienceSubject::Customer(id) => !evaluate_customer_audience(
+                &mut conn,
+                self.internal.segments.as_ref(),
+                tenant_id,
+                &[id],
+                &compiled,
+            )
+            .await?
+            .is_empty(),
         };
         Ok(rule.mode.suppresses(matched))
     }

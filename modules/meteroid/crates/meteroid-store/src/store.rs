@@ -195,10 +195,20 @@ pub struct StoreConfig {
  * Service => Exact mapping of the API, + validations, setup conn, call repository
  * Repository is often pass-through to `diesel_models` after mapping, but not always (can multiple queries, insert multiple entities, etc)
  */
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct StoreInternal {
     pub(crate) custom_property_definitions:
         Arc<crate::repositories::custom_properties::CustomPropertyDefinitionsCache>,
+    pub(crate) segments: Arc<dyn crate::hooks::SegmentHooks>,
+}
+
+impl Default for StoreInternal {
+    fn default() -> Self {
+        Self {
+            custom_property_definitions: Default::default(),
+            segments: Arc::new(crate::hooks::NoSegmentHooks),
+        }
+    }
 }
 
 pub(crate) async fn pool_conn(pool: &PgPool) -> StoreResult<PgConn> {
@@ -312,7 +322,10 @@ impl Store {
                 portal_legacy_tokens_until: config.portal_legacy_tokens_until,
                 organization_limits: config.organization_limits,
             },
-            internal: StoreInternal::default(),
+            internal: StoreInternal {
+                segments: config.hooks.segments.clone(),
+                ..Default::default()
+            },
             mailer: config.mailer,
             oauth: config.oauth,
             organization_hooks: config.organization_hooks,

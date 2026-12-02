@@ -38,6 +38,7 @@ export interface AudienceLabelContext {
   planNames?: Map<string, string>
   customerNames?: Map<string, string>
   propertyNames?: Map<string, string>
+  segmentNames?: Map<string, string>
 }
 
 const optionLabel = (options: { value: string; label: string }[], value: string) =>
@@ -96,7 +97,7 @@ export const leafLabel = (leaf: AudienceLeaf, ctx: AudienceLabelContext = {}): s
         return `${name} ${CMP_OP_LABEL[op]} ${String(value)}`
     }
   }
-  return 'Saved segment (not supported yet)'
+  return `In segment ${ctx.segmentNames?.get(leaf.segment.segment_id) ?? 'archived segment'}`
 }
 
 /** Whole predicate, groups included, as one line: the card summary and the chips share it. */

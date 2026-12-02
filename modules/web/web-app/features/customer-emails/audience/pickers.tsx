@@ -202,6 +202,25 @@ export const PlanPicker = ({ plans, onPick }: PickProps & { plans: { id: string;
   />
 )
 
+/** A saved segment: its customers, read each time the rule runs. */
+export const SegmentPicker = ({
+  segments,
+  onPick,
+}: PickProps & { segments: { id: string; name: string }[] }) => (
+  <Select onValueChange={id => onPick({ segment: { segment_id: id } })}>
+    <SelectTrigger className="h-7 min-w-[200px] text-xs">
+      <SelectValue placeholder={segments.length ? 'Pick a segment…' : 'No segment yet'} />
+    </SelectTrigger>
+    <SelectContent>
+      {segments.map(s => (
+        <SelectItem key={s.id} value={s.id}>
+          {s.name}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+)
+
 export const CustomerPicker = ({ onPick }: PickProps) => {
   const [ids, setIds] = useState<string[]>([])
   return (

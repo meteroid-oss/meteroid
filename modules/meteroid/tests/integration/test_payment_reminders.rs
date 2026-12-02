@@ -461,7 +461,7 @@ async fn sequence_validation_rejects_bad_steps_copy_locales_and_markdown(
 
 #[rstest]
 #[tokio::test]
-async fn audience_rejects_segment_unknown_property_and_bad_literals(#[future] test_env: TestEnv) {
+async fn audience_rejects_unknown_segment_property_and_bad_literals(#[future] test_env: TestEnv) {
     let env = test_env.await;
     define_property(
         &env,
@@ -488,7 +488,7 @@ async fn audience_rejects_segment_unknown_property_and_bad_literals(#[future] te
             json!([{ "property": { "key": "vip", "op": "eq", "value": "yes" } }]),
         ),
         (
-            "segment",
+            "unknown segment",
             json!([{ "segment": { "segment_id": common_domain::ids::SegmentId::new().as_base62() } }]),
         ),
         (

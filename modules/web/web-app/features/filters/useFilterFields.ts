@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 
+import { segmentsAvailable, useCustomerSegments } from '@/features/customers/segments'
 import { useQuery } from '@/lib/connectrpc'
 import { listCustomPropertyDefinitions } from '@/rpc/api/customproperties/v1/customproperties-CustomPropertiesService_connectquery'
 import {
@@ -76,6 +77,8 @@ export function useFilterFieldsQuery(entityType?: CustomPropertyEntityType): {
     { enabled: entityType !== undefined }
   )
 
+  const segments = useCustomerSegments()
+
   const fields = useMemo(() => {
     const definitions = data?.definitions ?? []
     if (entityType === undefined) return []
@@ -98,8 +101,23 @@ export function useFilterFieldsQuery(entityType?: CustomPropertyEntityType): {
       group: 'Custom',
     }))
 
-    return [...nativeFields, ...customFields]
-  }, [entityType, data])
+    // A module's saved segments, read live: the customers a segment holds now.
+    const segmentFields: ResolvedField[] =
+      entityType === CustomPropertyEntityType.CUSTOMER && segmentsAvailable()
+        ? [
+            {
+              field: 'segment',
+              label: 'Segment',
+              widget: 'select',
+              ops: ['in'],
+              options: segments.map(s => ({ value: s.id, label: s.name })),
+              group: 'Properties',
+            },
+          ]
+        : []
+
+    return [...nativeFields, ...segmentFields, ...customFields]
+  }, [entityType, data, segments])
 
   // On error, fall back to native fields only rather than blocking the list forever.
   return { fields, isLoaded: entityType === undefined || isSuccess || isError }

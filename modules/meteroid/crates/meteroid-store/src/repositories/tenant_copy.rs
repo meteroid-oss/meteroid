@@ -486,8 +486,8 @@ struct Audience {
     rule: String,
 }
 
-/// Audience rules naming customers, which are never copied, or plans, when the catalog is
-/// not: copied as is, they would silently reach someone else.
+/// Audience rules naming customers or segments, which are never copied, or plans, when the
+/// catalog is not: copied as is, they would silently reach someone else.
 async fn refuse_audiences_of_absent_rows(
     conn: &mut PgConn,
     source: TenantId,
@@ -502,6 +502,7 @@ async fn refuse_audiences_of_absent_rows(
            WHERE tenant_id = $1 AND archived_at IS NULL AND audience IS NOT NULL) \
          SELECT rule FROM audiences \
          WHERE jsonb_path_exists(audience, '$.**.customer_ids[*]') \
+            OR jsonb_path_exists(audience, '$.**.segment_id') \
             OR ($2 AND jsonb_path_exists(audience, '$.**.plan_ids[*]'))",
     )
     .bind::<diesel::sql_types::Uuid, _>(source.as_uuid())
@@ -518,8 +519,8 @@ async fn refuse_audiences_of_absent_rows(
         .collect::<Vec<_>>()
         .join(", ");
     Err(StoreError::InvalidArgument(format!(
-        "The audience of {named} names customers{}, which a copy cannot carry: edit it first",
-        if scope.catalog { "" } else { " or plans" }
+        "The audience of {named} names customers or segments{}, which a copy cannot carry: edit it first",
+        if scope.catalog { "" } else { ", or plans" }
     ))
     .into())
 }
