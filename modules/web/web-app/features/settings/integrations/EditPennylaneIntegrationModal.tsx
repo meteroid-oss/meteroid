@@ -39,7 +39,10 @@ import { parseAndFormatDateTime } from '@/utils/date'
 const RESOURCES: Record<SyncResourceType, { label: string; path: string }> = {
   [SyncResourceType.SYNC_RESOURCE_CUSTOMER]: { label: 'Customer', path: 'customers' },
   [SyncResourceType.SYNC_RESOURCE_INVOICE]: { label: 'Invoice', path: 'invoices' },
-  [SyncResourceType.SYNC_RESOURCE_CREDIT_NOTE]: { label: 'Credit note', path: 'credit-notes' },
+  [SyncResourceType.SYNC_RESOURCE_CREDIT_NOTE]: {
+    label: 'Credit note',
+    path: 'invoices/credit-notes',
+  },
 }
 
 export const EditPennylaneIntegrationModal = () => {

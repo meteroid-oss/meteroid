@@ -169,7 +169,7 @@ export const BatchJobsTab: FunctionComponent = () => {
                   <TableRow
                     key={job.id}
                     className="cursor-pointer"
-                    onClick={() => navigate(`${basePath}/developers/batch-jobs/${job.id}`)}
+                    onClick={() => navigate(`${basePath}/settings/batch-jobs/${job.id}`)}
                   >
                     <TableCell className="font-medium">{formatJobType(job.jobType)}</TableCell>
                     <TableCell>

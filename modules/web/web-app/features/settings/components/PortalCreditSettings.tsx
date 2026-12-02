@@ -20,6 +20,7 @@ import {
   portalCreditValues,
 } from '@/features/settings/components/portalCreditForm'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import {
   getInvoicingEntity,
@@ -29,6 +30,7 @@ import {
 
 /** The invoicing entity's switches for what its customers do with their credit in the portal. */
 export const PortalCreditSettings = ({ divided = false }: { divided?: boolean }) => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const { currentEntity } = useInvoicingEntity()
   const methods = useZodForm({ schema: portalCreditSchema })
@@ -83,6 +85,7 @@ export const PortalCreditSettings = ({ divided = false }: { divided?: boolean })
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)}>
         <SettingsSection
+          readOnly={!canManage}
           divided={divided}
           title="Credit"
           description="What customers can do with their credit in the portal."

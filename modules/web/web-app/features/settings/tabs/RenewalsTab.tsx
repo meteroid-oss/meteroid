@@ -148,7 +148,7 @@ const ReminderField = ({
 export const RenewalsTab: FunctionComponent = () => {
   const queryClient = useQueryClient()
   const basePath = useBasePath()
-  const canManage = usePermissions().has('settings:manage')
+  const canManage = usePermissions().has('policies:manage')
   const settings = useQuery(getRenewalSettings, {}).data?.settings
   const update = useMutation(updateRenewalSettings, {
     onSuccess: () => {

@@ -443,4 +443,36 @@ impl StatsService for StatsServiceComponents {
             revenue_by_customer: top_revenue_by_customer,
         }))
     }
+
+    #[tracing::instrument(skip_all)]
+    async fn home_figures(
+        &self,
+        request: Request<grpc::HomeFiguresRequest>,
+    ) -> Result<Response<grpc::HomeFiguresResponse>, Status> {
+        super::home_figures::home_figures(self, request).await
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn home_movers(
+        &self,
+        request: Request<grpc::HomeMoversRequest>,
+    ) -> Result<Response<grpc::HomeMoversResponse>, Status> {
+        super::home_movers::home_movers(self, request).await
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn home_attention(
+        &self,
+        request: Request<grpc::HomeAttentionRequest>,
+    ) -> Result<Response<grpc::HomeAttentionResponse>, Status> {
+        super::home_attention::home_attention(self, request).await
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn home_outlook(
+        &self,
+        request: Request<grpc::HomeOutlookRequest>,
+    ) -> Result<Response<grpc::HomeOutlookResponse>, Status> {
+        super::home_outlook::home_outlook(self, request).await
+    }
 }

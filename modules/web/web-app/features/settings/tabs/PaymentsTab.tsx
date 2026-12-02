@@ -29,6 +29,7 @@ import {
 } from '@/features/settings/components/SettingsSection'
 import { BankAccountsCard } from '@/features/settings/components/bankaccounts'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { listBankAccounts } from '@/rpc/api/bankaccounts/v1/bankaccounts-BankAccountsService_connectquery'
@@ -116,6 +117,7 @@ const PaymentMethodsForm = ({
   paymentProviders,
   bankAccounts,
 }: PaymentMethodsFormProps) => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -159,18 +161,21 @@ const PaymentMethodsForm = ({
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)}>
         <SettingsSection
+          readOnly={!canManage}
           divided={false}
           title="Payment method routing"
           description="Customers linked to this invoicing entity will inherit from this configuration."
           action={
             <div className="flex items-center gap-2">
               <InvoicingEntitySelect />
-              <Button
-                size="sm"
-                disabled={!methods.formState.isDirty || updateInvoicingEntityMut.isPending}
-              >
-                Save changes
-              </Button>
+              {canManage && (
+                <Button
+                  size="sm"
+                  disabled={!methods.formState.isDirty || updateInvoicingEntityMut.isPending}
+                >
+                  Save changes
+                </Button>
+              )}
             </div>
           }
         >

@@ -50,6 +50,7 @@ import {
   useExpressOrganizationState,
   useIsExpressOrganization,
 } from '@/hooks/useIsExpressOrganization'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useTenant } from '@/hooks/useTenant'
 import { EmailDeliveryMode, TenantEnvironmentEnum } from '@/rpc/api/tenants/v1/models_pb'
 
@@ -61,6 +62,8 @@ interface SettingsItem {
   /** The page header, when it differs from the nav label. */
   title?: string
   icon: LucideIcon
+  /** Read permission the tab requires; `null` for every member. */
+  permission: string | null
   show: boolean
   content: ReactNode
   badge?: ReactNode
@@ -128,65 +131,72 @@ export const TenantSettings: FunctionComponent = () => {
 
   const moduleTabs = slotItems('settings.tabs')
   const visibleModuleTabs = useVisibleItems(moduleTabs, undefined)
+  const { has, isLoading: permissionsLoading } = usePermissions()
+  // While permissions load, the tabs show, as the nav does.
+  const canView = (permission: string | null) =>
+    permission === null || permissionsLoading || has(permission)
 
   const sections: SettingsSection[] = [
     {
       title: 'Workspace',
       items: [
-        { value: 'general', label: 'General', icon: Settings2, show: !isExpress, content: <GeneralTab /> },
-        { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, show: editionId() === 'oss', content: <EnterpriseTab /> },
+        { value: 'general', label: 'General', icon: Settings2, permission: 'settings:read', show: !isExpress, content: <GeneralTab /> },
+        { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, permission: null, show: editionId() === 'oss', content: <EnterpriseTab /> },
       ],
     },
     {
       title: 'Invoicing',
       items: [
-        { value: 'merchant', label: 'Merchant', icon: Building2, show: true, content: <CompanyTab /> },
-        { value: 'branding', label: 'Branding', icon: Palette, show: true, content: <BrandingTab /> },
-        { value: 'portal', label: 'Customer portal', icon: AppWindow, show: !isExpress, content: <CustomerPortalTab /> },
-        { value: 'invoices', label: 'Invoices', icon: ReceiptText, show: true, content: <InvoiceTab /> },
-        { value: 'taxes', label: 'Taxes', icon: Landmark, show: true, content: <TaxesTab /> },
-        { value: 'payments', label: 'Payment methods', icon: CreditCard, show: true, content: <PaymentMethodsTab /> },
-        { value: 'emails', label: 'Customer emails', icon: Mail, show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
-        { value: 'renewals', label: 'Renewals', icon: CalendarClock, show: editionId() !== 'oss', content: <RenewalsTab /> },
+        { value: 'merchant', label: 'Merchant', icon: Building2, permission: 'billing:settings:read', show: true, content: <CompanyTab /> },
+        { value: 'branding', label: 'Branding', icon: Palette, permission: 'billing:settings:read', show: true, content: <BrandingTab /> },
+        { value: 'portal', label: 'Customer portal', icon: AppWindow, permission: 'policies:read', show: !isExpress, content: <CustomerPortalTab /> },
+        { value: 'invoices', label: 'Invoices', icon: ReceiptText, permission: 'billing:settings:read', show: true, content: <InvoiceTab /> },
+        { value: 'taxes', label: 'Taxes', icon: Landmark, permission: 'billing:settings:read', show: true, content: <TaxesTab /> },
+        { value: 'payments', label: 'Payment methods', icon: CreditCard, permission: 'billing:settings:read', show: true, content: <PaymentMethodsTab /> },
+        { value: 'emails', label: 'Customer emails', icon: Mail, permission: 'settings:read', show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
+        { value: 'renewals', label: 'Renewals', icon: CalendarClock, permission: 'policies:read', show: editionId() !== 'oss', content: <RenewalsTab /> },
       ],
     },
     {
       title: 'Finance',
       items: [
-        { value: 'credit-units', label: 'Credit', icon: Coins, show: !isExpress, content: <CreditTab /> },
+        { value: 'credit-units', label: 'Credit', icon: Coins, permission: 'billing:settings:read', show: !isExpress, content: <CreditTab /> },
       ],
     },
     {
       title: 'Platform',
       items: [
-        { value: 'integrations', label: 'Integrations', icon: Blocks, show: true, content: <IntegrationsTab /> },
-        { value: 'batch-jobs', label: 'Batch jobs', icon: Layers, show: true, content: <BatchJobsTab /> },
-        { value: 'resource-types', label: 'Resource types', icon: Boxes, show: !isExpress, content: <ResourceTypesTab /> },
+        { value: 'integrations', label: 'Integrations', icon: Blocks, permission: 'developers:read', show: true, content: <IntegrationsTab /> },
+        { value: 'batch-jobs', label: 'Batch jobs', icon: Layers, permission: 'developers:read', show: true, content: <BatchJobsTab /> },
+        { value: 'resource-types', label: 'Resource types', icon: Boxes, permission: 'catalog:read', show: !isExpress, content: <ResourceTypesTab /> },
       ],
     },
     {
       title: 'Organization',
       items: [
-        { value: 'users', label: 'Members', icon: Users, show: !isExpress, content: <UsersTab /> },
-        { value: 'security', label: 'Security', icon: ShieldCheck, show: !isExpress, content: <SecuritySection /> },
+        { value: 'users', label: 'Members', icon: Users, permission: null, show: !isExpress, content: <UsersTab /> },
+        { value: 'security', label: 'Security', icon: ShieldCheck, permission: null, show: !isExpress, content: <SecuritySection /> },
       ],
     },
     {
       title: 'Developers',
       items: [
-        { value: 'api-docs', label: 'API docs', icon: FileText, show: true, content: <ApiDocsTab /> },
+        { value: 'api-docs', label: 'API docs', icon: FileText, permission: null, show: true, content: <ApiDocsTab /> },
       ],
     },
   ]
-  const moduleItems = moduleTabs.map(({ section, value, label, icon, after, Content }) => ({
-    section,
-    value,
-    label,
-    icon,
-    after,
-    show: visibleModuleTabs.some(tab => tab.value === value),
-    content: <Content />,
-  }))
+  const moduleItems = moduleTabs.map(
+    ({ section, value, label, icon, after, permission = null, Content }) => ({
+      section,
+      value,
+      label,
+      icon,
+      after,
+      permission,
+      show: visibleModuleTabs.some(tab => tab.value === value),
+      content: <Content />,
+    })
+  )
 
   const visibleSections = sections
     .map(section => ({
@@ -195,7 +205,7 @@ export const TenantSettings: FunctionComponent = () => {
         section.items,
         moduleItems.filter(item => item.section === section.title),
         item => item.value
-      ).filter(item => item.show),
+      ).filter(item => item.show && canView(item.permission)),
     }))
     .filter(section => section.items.length > 0)
   const visibleItems = visibleSections.flatMap(section => section.items)

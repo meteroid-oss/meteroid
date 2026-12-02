@@ -27,7 +27,7 @@ import {
   deleteOrganization,
   getCurrentOrganizations,
 } from '@/rpc/api/organizations/v1/organizations-OrganizationsService_connectquery'
-import { TenantEnvironmentEnum } from '@/rpc/api/tenants/v1/models_pb'
+import { TenantEnvironmentEnum, TenantStatusEnum } from '@/rpc/api/tenants/v1/models_pb'
 import {
   activeTenant,
   deleteTenant,
@@ -94,7 +94,8 @@ export const DangerZone = () => {
     onError: (err: Error) => toast.error(err.message ?? 'Failed to delete organization'),
   })
 
-  if (!currentTenant) return null
+  // Pending deletion, a tenant opens read-only: it is restored from its banner.
+  if (!currentTenant || currentTenant.status === TenantStatusEnum.PENDING_DELETION) return null
 
   // Reasons a button is disabled (null = enabled). Deleting the last remaining
   // tenant is allowed, but takes the organization down with it (warned about in
@@ -153,8 +154,7 @@ export const DangerZone = () => {
 
   const regenerate: DangerAction = {
     title: 'Regenerate sandbox',
-    description:
-      'A new sandbox edition is available. Replace this sandbox with a fresh one, once per edition.',
+    description: 'A new sandbox edition is available, with the latest example data.',
     buttonLabel: 'Regenerate sandbox',
     disabledReason: regeneration.pending ? 'Regenerating…' : null,
     onConfirm: regeneration.regenerate,

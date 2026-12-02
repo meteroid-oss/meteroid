@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   acceptRateInput,
   changeOf,
+  columnsOf,
   currencySymbol,
   dimensionName,
   emptyDraft,
@@ -10,6 +11,8 @@ import {
   rateCardSummary,
   type Row,
 } from './rateTable'
+
+import type { RateCard } from '@/rpc/api/ratecards/v1/models_pb'
 
 const tokens = { singular: 'token', plural: 'tokens' }
 
@@ -67,6 +70,19 @@ describe('rate card table', () => {
     expect(rateCardSummary(credit, [{ key: ['*'], rate: '1' }], tokens, 'credits')).toBe(
       '1 rate in credits · per token'
     )
+  })
+
+  it('shows a card in one currency those it holds, a price card the tenant currencies too', () => {
+    const card = { creditUnitId: undefined } as RateCard
+    const usd: Row[] = [
+      { id: 'a', key: ['gpt-4o'], anyOther: false, cells: { USD: { rate: '2', scheduled: [] } } },
+    ]
+    expect(columnsOf(card, ['EUR', 'USD'], usd, emptyDraft)).toEqual(['EUR', 'USD'])
+    expect(columnsOf(card, ['EUR', 'USD'], usd, emptyDraft, 'USD')).toEqual(['USD'])
+    expect(columnsOf(card, ['EUR'], usd, emptyDraft, 'EUR')).toEqual(['USD'])
+    expect(columnsOf(card, ['EUR'], [], emptyDraft, 'GBP')).toEqual(['GBP'])
+    const credit = { creditUnitId: 'c' } as RateCard
+    expect(columnsOf(credit, ['EUR'], usd, emptyDraft, 'USD')).toEqual([''])
   })
 
   it('prefixes a rate with its currency symbol', () => {

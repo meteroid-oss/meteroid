@@ -302,24 +302,37 @@ export const FeatureDetailSheet = () => {
                   <TabsContent value="usedBy" className="mt-0">
                     <FeatureUsedBy feature={feature} />
                   </TabsContent>
-                  <TabsContent value="defaults" className="mt-0 flex flex-col gap-6">
-                    <EntitlementRowsEditor
-                      owner={{ case: 'featureEveryoneId', value: feature.id }}
-                      feature={feature}
-                      canEdit={!isArchived && has('catalog:manage')}
-                      title="Default for everyone"
-                      emptyText="No default"
-                    />
+                  <TabsContent value="defaults" className="mt-0">
                     <EntitlementRowsEditor
                       owner={{ case: 'featureId', value: feature.id }}
                       feature={feature}
                       canEdit={!isArchived && has('catalog:manage')}
-                      title={
-                        feature.product
-                          ? `Default where ${feature.product.name} is held`
-                          : 'Default for all customers'
-                      }
+                      title="Defaults"
                       emptyText="No default"
+                      reaches={
+                        feature.product
+                          ? [
+                              {
+                                owner: { case: 'featureEveryoneId', value: feature.id },
+                                label: 'Everyone',
+                              },
+                              {
+                                owner: { case: 'featureId', value: feature.id },
+                                label: 'Holders of this product',
+                              },
+                            ]
+                          : [
+                              {
+                                owner: { case: 'featureId', value: feature.id },
+                                label: 'Everyone',
+                              },
+                              {
+                                owner: { case: 'featureEveryoneId', value: feature.id },
+                                label: 'Everyone',
+                                addable: false,
+                              },
+                            ]
+                      }
                     />
                   </TabsContent>
                 </>

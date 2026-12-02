@@ -9,13 +9,18 @@ use metering_grpc::meteroid::metering::v1::{
     property_filter::FilterOp as MeteringFilterOp,
     query_raw_events_request::SortOrder as MeteringSortOrder,
 };
+use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::events::v1::events_service_server::EventsService;
 use meteroid_grpc::meteroid::api::events::v1::{
-    EventSummary, SearchEventsRequest, SearchEventsResponse,
-    event_property_filter::FilterOp as EventFilterOp, search_events_request::SortOrder,
+    EventSummary, GetRejectedEventsSummaryRequest, GetRejectedEventsSummaryResponse,
+    SearchEventsRequest, SearchEventsResponse, event_property_filter::FilterOp as EventFilterOp,
+    get_rejected_events_summary_response::ReasonCount, search_events_request::SortOrder,
 };
+use meteroid_grpc::meteroid::api::stats::v1::RejectedEventReason as ProtoRejectedEventReason;
 use meteroid_store::Store;
-use meteroid_store::clients::usage::EventSearchOptions;
+use meteroid_store::clients::usage::{
+    EventSearchOptions, RejectedEventReason, RejectedEventsSummary,
+};
 use meteroid_store::repositories::customers::CustomersInterface;
 use std::collections::HashMap;
 use tonic::{Request, Response, Status};
@@ -123,6 +128,51 @@ impl EventsService for EventsServiceComponents {
             .collect();
 
         Ok(Response::new(SearchEventsResponse { events }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn get_rejected_events_summary(
+        &self,
+        request: Request<GetRejectedEventsSummaryRequest>,
+    ) -> Result<Response<GetRejectedEventsSummaryResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let since = common_clock::now() - chrono::Duration::hours(24);
+
+        let summary = match self
+            .usage_client
+            .rejected_events_summary(&tenant_id, since)
+            .await
+        {
+            Ok(summary) => summary,
+            // While metering does not count rejections yet (a rollout), the page shows none.
+            Err(error) if matches!(error.current_context(), StoreError::MeteringNotReady) => {
+                log::warn!("rejected events summary: {error:?}");
+                RejectedEventsSummary::default()
+            }
+            Err(error) => return Err(EventsApiError::from(error).into()),
+        };
+
+        let count = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+        Ok(Response::new(GetRejectedEventsSummaryResponse {
+            total: count(summary.total),
+            reasons: summary
+                .by_reason
+                .into_iter()
+                .map(|(reason, events)| ReasonCount {
+                    reason: proto_reason(reason).into(),
+                    count: count(events),
+                })
+                .collect(),
+        }))
+    }
+}
+
+fn proto_reason(reason: RejectedEventReason) -> ProtoRejectedEventReason {
+    match reason {
+        RejectedEventReason::UnknownCustomer => ProtoRejectedEventReason::UnknownCustomer,
+        RejectedEventReason::InvalidTimestamp => ProtoRejectedEventReason::InvalidTimestamp,
+        RejectedEventReason::InvalidEvent => ProtoRejectedEventReason::InvalidEvent,
+        RejectedEventReason::Other => ProtoRejectedEventReason::Other,
     }
 }
 

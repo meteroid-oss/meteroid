@@ -343,6 +343,9 @@ export const ProductMetricsCreatePanel = ({
           </div>
         ) : (
           <>
+            {!isDuplicating && !metricId && (
+              <Slot name="metricCreate.templates" onDone={() => navigate('..')} />
+            )}
             <SettingsSection
               divided={false}
               title="Basic Information"

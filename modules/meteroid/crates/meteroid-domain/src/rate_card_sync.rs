@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use common_domain::ids::{RateCardId, TenantId};
-use diesel_models::rate_cards::RateCardSyncRow;
+use common_domain::ids::{RateCardId, TenantId, UserId};
+use diesel_models::rate_cards::{RateCardSyncApprovalRow, RateCardSyncRow};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -225,7 +225,8 @@ impl RateCardSync {
             .any(|item| item.pinned && key_matches(&item.key, key))
     }
 
-    fn markup_for(&self, key: &[String]) -> Decimal {
+    /// The markup of `key`: its most specific override's, else the card's.
+    pub fn markup_for(&self, key: &[String]) -> Decimal {
         self.overrides
             .iter()
             .filter(|item| item.markup.is_some() && key_matches(&item.key, key))
@@ -236,7 +237,7 @@ impl RateCardSync {
 
     /// The source rate of each key the card follows: the source's own keys, then those an
     /// override makes follow another, which replace them.
-    fn followed(&self, source: &[SourceRate]) -> BTreeMap<Vec<String>, SourceRate> {
+    pub fn followed(&self, source: &[SourceRate]) -> BTreeMap<Vec<String>, SourceRate> {
         let mut followed: BTreeMap<Vec<String>, SourceRate> = source
             .iter()
             .map(|rate| (rate.key.clone(), rate.clone()))
@@ -274,6 +275,31 @@ impl RateCardSync {
         followed
     }
 
+    /// The rate `key` takes in each currency (none on a credit card) from its source rate per
+    /// unit, as a sync writes it; a conversion not anchored yet writes none.
+    pub fn written_rates(
+        &self,
+        card: &RateCard,
+        key: &[String],
+        source_rate: Decimal,
+    ) -> Vec<(Option<String>, Decimal)> {
+        let base = source_rate * card.unit_size * self.markup_for(key);
+        self.currencies
+            .iter()
+            .filter(|(_, conversion)| conversion.rate > Decimal::ZERO)
+            .map(|(code, conversion)| {
+                let currency = match card.denomination {
+                    RateCardDenomination::Money => Some(code.clone()),
+                    RateCardDenomination::CreditUnit(_) => None,
+                };
+                (
+                    currency,
+                    (base * conversion.rate).round_dp(RATE_DP).normalize(),
+                )
+            })
+            .collect()
+    }
+
     /// The rates the card takes from `source`, each followed key not pinned in each currency
     /// unless the rate in force is already it: a key's first rate from `first_from` (today, or the
     /// day a newly mapped model was first used), a change of a price card's from tomorrow (so no
@@ -309,16 +335,7 @@ impl RateCardSync {
             if self.is_pinned(&key) {
                 continue;
             }
-            let base = followed.rate * card.unit_size * self.markup_for(&key);
-            for (code, conversion) in &self.currencies {
-                if conversion.rate <= Decimal::ZERO {
-                    continue;
-                }
-                let currency = match card.denomination {
-                    RateCardDenomination::Money => Some(code.clone()),
-                    RateCardDenomination::CreditUnit(_) => None,
-                };
-                let rate = (base * conversion.rate).round_dp(RATE_DP).normalize();
+            for (currency, rate) in self.written_rates(card, &key, followed.rate) {
                 let slot = (key.clone(), currency.clone());
                 if in_force.get(&slot) == Some(&rate) {
                     continue;
@@ -390,6 +407,46 @@ impl TryFrom<RateCardSyncRow> for RateCardSync {
             source_version: row.source_version,
         })
     }
+}
+
+/// The source's prices a price card was last approved at, which its sync prices it from: what
+/// the source changed since is held as pending until a user approves it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RateCardSyncApproval {
+    pub rate_card_id: RateCardId,
+    pub tenant_id: TenantId,
+    /// In the source's own format, kept as it is.
+    pub source_rates: serde_json::Value,
+    pub source_version: String,
+    pub approved_at: DateTime<Utc>,
+    /// None when the sync took the source as it was.
+    pub approved_by: Option<UserId>,
+    pub pending_since: Option<DateTime<Utc>>,
+    pub pending_version: Option<String>,
+}
+
+impl From<RateCardSyncApprovalRow> for RateCardSyncApproval {
+    fn from(row: RateCardSyncApprovalRow) -> Self {
+        Self {
+            rate_card_id: row.rate_card_id,
+            tenant_id: row.tenant_id,
+            source_rates: row.source_rates,
+            source_version: row.source_version,
+            approved_at: row.approved_at,
+            approved_by: row.approved_by,
+            pending_since: row.pending_since,
+            pending_version: row.pending_version,
+        }
+    }
+}
+
+/// The metadata of a `rate_card.source_changes_approved` activity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceChangesApproved {
+    pub source: String,
+    pub source_version: String,
+    /// The rates the approval changes or adds.
+    pub changes: u32,
 }
 
 #[cfg(test)]

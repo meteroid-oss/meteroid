@@ -768,6 +768,7 @@ async fn seed_sandbox_data(
     define_customer_properties(store, tenant.id, &scenario.customer_properties).await?;
     let mut customers_to_create = vec![];
 
+    let mut signed_up: HashMap<String, NaiveDate> = HashMap::new();
     for customer in scenario.customers.clone() {
         let earliest_start = match &customer.history {
             Some(history) => {
@@ -783,10 +784,18 @@ async fn seed_sandbox_data(
                 .subscriptions
                 .iter()
                 .map(|s| s.start_date)
+                .chain(
+                    scenario
+                        .quotes
+                        .iter()
+                        .filter(|q| q.customer == customer.name)
+                        .filter_map(|q| q.starts_on),
+                )
                 .min()
                 .unwrap_or(now),
         };
-        let created_at = earliest_start.checked_sub_days(Days::new(1)).unwrap_or(now);
+        let created_at = customer_signed_up(earliest_start, now);
+        signed_up.insert(customer.name.clone(), created_at);
         let custom_taxes = if customer.tax_rates.is_empty() {
             country_vat_taxes(&customer.billing_address)
         } else {
@@ -832,6 +841,14 @@ async fn seed_sandbox_data(
             .into_iter()
             .map(|c| (c.name.clone(), c.id)),
     );
+    record_arrivals(
+        store,
+        tenant.id,
+        &scenario.customers,
+        &customer_map,
+        &signed_up,
+    )
+    .await?;
     // Capture each customer's active window before `scenario.customers` is consumed below. A
     // customer starting later has no usage yet.
     let mut customer_windows: HashMap<String, (NaiveDate, NaiveDate)> = scenario
@@ -916,8 +933,10 @@ async fn seed_sandbox_data(
     // Subscriptions that should churn are created open-ended and then cancelled
     // with a backdated effective date after insertion, so they emit a real Churn
     // MRR movement. A plain `end_date` only completes them, without any churn.
-    let mut cancellations: HashMap<(CustomerId, PlanVersionId, NaiveDate), NaiveDate> =
-        HashMap::new();
+    let mut cancellations: HashMap<
+        (CustomerId, PlanVersionId, NaiveDate),
+        (NaiveDate, Option<&'static str>),
+    > = HashMap::new();
 
     for customer in &scenario.customers {
         let customer_id = customer_map
@@ -936,7 +955,10 @@ async fn seed_sandbox_data(
                 )))?;
 
             if let Some(end) = sub.end_date {
-                cancellations.insert((*customer_id, plan.version.id, sub.start_date), end);
+                cancellations.insert(
+                    (*customer_id, plan.version.id, sub.start_date),
+                    (end, sub.end_reason),
+                );
             }
 
             let subscription = store_domain::SubscriptionNew {
@@ -1059,7 +1081,7 @@ async fn seed_sandbox_data(
                 minimum_override,
                 drop_minimum: false,
                 phases: None,
-                term: Default::default(),
+                term: sub.term.as_ref().map(creation_term).unwrap_or_default(),
             });
         }
     }
@@ -1071,8 +1093,10 @@ async fn seed_sandbox_data(
     // Cancel the scenario's ended subscriptions on their end date: a backdated one emits
     // a real Churn MRR movement, a future one stays a pending scheduled cancellation.
     for cs in &created_subs {
-        if let Some(end) = cancellations.get(&(cs.customer_id, cs.plan_version_id, cs.start_date)) {
-            let reason = Some("Churned (sandbox seed)".to_string());
+        if let Some((end, why)) =
+            cancellations.get(&(cs.customer_id, cs.plan_version_id, cs.start_date))
+        {
+            let reason = Some(why.unwrap_or("Churned (sandbox seed)").to_string());
             let effective_at = CancellationEffectiveAt::Date(*end);
             if *end <= now {
                 // Past churn was requested with the notice pending ones get, not at seed time:
@@ -1197,6 +1221,81 @@ async fn seed_sandbox_data(
     // Past invoices are generated and settled asynchronously by the billing and
     // sandbox-maintenance workers, not here.
 
+    Ok(())
+}
+
+/// The day a customer signed up: the day before it signed its first subscription, which a
+/// seeded sandbox dates a week ahead of the start (`backdate_sandbox_signatures`); never after
+/// today, so a customer starting later already exists.
+fn customer_signed_up(earliest_start: NaiveDate, today: NaiveDate) -> NaiveDate {
+    let signed = earliest_start
+        .checked_sub_days(Days::new(SIGNED_DAYS_AHEAD))
+        .unwrap_or(earliest_start)
+        .min(today);
+    signed.checked_sub_days(Days::new(1)).unwrap_or(signed)
+}
+
+/// How far ahead of its start a seeded subscription is signed.
+const SIGNED_DAYS_AHEAD: u64 = 7;
+
+fn creation_term(term: &scenarios::domain::TermSpec) -> store_domain::CreationTerm {
+    store_domain::CreationTerm::Own(store_domain::subscription_phases::QuoteTerm {
+        term_months: term.months,
+        auto_renew: term.auto_renew,
+        renewal_months: term.renewal_months,
+        notice_days: term.notice_days,
+        uplift_percent: term.uplift_percent,
+        cancellation: Default::default(),
+    })
+}
+
+/// Each customer's arrival as its acquisition: the channel, the first touch before it signed
+/// up, and the motion or partner where they were told.
+async fn record_arrivals(
+    store: &Store,
+    tenant_id: TenantId,
+    customers: &[scenarios::domain::Customer],
+    ids: &HashMap<String, CustomerId>,
+    signed_up: &HashMap<String, NaiveDate>,
+) -> StoreResult<()> {
+    use meteroid_domain::customer_acquisition::{AcquisitionInput, Arrival, FirstTouch};
+    use meteroid_store::repositories::customer_acquisition::CustomerAcquisitionInterface;
+    for customer in customers {
+        let Some(spec) = &customer.acquisition else {
+            continue;
+        };
+        let customer_id = *ids.get(&customer.name).ok_or_else(|| {
+            StoreError::ValueNotFound(format!("Customer was not found {}", customer.name))
+        })?;
+        let touched_at = signed_up
+            .get(&customer.name)
+            .and_then(|day| day.checked_sub_days(Days::new(u64::from(spec.touched_days_before))))
+            .and_then(|day| day.and_hms_opt(10, 0, 0));
+        let text = |value: Option<&'static str>| value.map(str::to_string);
+        store
+            .record_customer_arrival(
+                tenant_id,
+                customer_id,
+                Arrival {
+                    via: spec.via,
+                    acquisition: AcquisitionInput {
+                        touch: FirstTouch {
+                            source: text(spec.source),
+                            medium: text(spec.medium),
+                            campaign: text(spec.campaign),
+                            content: text(spec.content),
+                            term: text(spec.term),
+                            landing_page: text(spec.landing_page),
+                            referrer: text(spec.referrer),
+                            touched_at,
+                        },
+                        motion: spec.motion,
+                        partner: text(spec.partner),
+                    },
+                },
+            )
+            .await?;
+    }
     Ok(())
 }
 
@@ -2565,6 +2664,25 @@ mod tests {
         NaiveDate::from_ymd_opt(ymd.0, ymd.1, ymd.2).unwrap()
     }
 
+    /// A customer signs up the day before its first subscription is signed, a week ahead of its
+    /// start; one starting later already exists today.
+    #[test]
+    fn a_customer_signs_up_before_it_signs_and_never_after_today() {
+        let today = date((2026, 12, 1));
+        assert_eq!(
+            customer_signed_up(date((2026, 6, 10)), today),
+            date((2026, 6, 2))
+        );
+        assert_eq!(
+            customer_signed_up(date((2026, 12, 3)), today),
+            date((2026, 11, 25))
+        );
+        assert_eq!(
+            customer_signed_up(date((2026, 12, 20)), today),
+            date((2026, 11, 30))
+        );
+    }
+
     fn customer_id(name: &str) -> CustomerId {
         let hash = name
             .bytes()
@@ -2618,7 +2736,7 @@ mod tests {
         }
     }
 
-    /// LLM events carry a model and a token type, all of the card's rows used; tracked events
+    /// LLM events carry a model and a token class, all of the card's rows used; tracked events
     /// keep the default sample.
     #[test]
     fn sampled_llm_events_carry_the_rate_cards_dimensions() {
@@ -2656,14 +2774,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{key} on every event"))
         };
         let mut models = std::collections::BTreeSet::new();
-        let mut token_types = std::collections::BTreeSet::new();
+        let mut token_classes = std::collections::BTreeSet::new();
         let mut total = 0u64;
         for event in &events {
             let tokens: u64 = property(event, "tokens").parse().expect("whole tokens");
             assert!((1_000..=20_000).contains(&tokens), "{tokens}");
             total += tokens;
             models.insert(property(event, "model"));
-            token_types.insert(property(event, "token_type"));
+            token_classes.insert(property(event, "token_class"));
             assert!(event.properties.iter().all(|(k, _)| k != "region"));
         }
         assert_eq!(
@@ -2671,7 +2789,7 @@ mod tests {
             vec!["claude-sonnet", "gpt-4o", "gpt-4o-mini", "llama-3-70b"]
         );
         assert_eq!(
-            token_types.into_iter().collect::<Vec<_>>(),
+            token_classes.into_iter().collect::<Vec<_>>(),
             vec!["input", "output"]
         );
         assert!(

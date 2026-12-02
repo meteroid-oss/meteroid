@@ -86,7 +86,7 @@ export const CreditNote = () => {
 
   return (
     <DetailPageLayout
-      section={{ label: 'Credit notes', to: `${basePath}/credit-notes` }}
+      section={{ label: 'Credit notes', to: `${basePath}/invoices/credit-notes` }}
       title={
         data ? (
           <span className="flex items-center gap-2">
@@ -280,7 +280,7 @@ const CreditNoteView = ({ creditNote, creditNoteId }: Props) => {
           cardinality: 'finite',
         }),
       })
-      navigate(`${basePath}/credit-notes`)
+      navigate(`${basePath}/invoices/credit-notes`)
     },
     onError: error => {
       toast.error(`Failed to delete credit note: ${error.message}`)

@@ -48,6 +48,15 @@ pub struct TenantLimits {
     pub workspace: Option<u32>,
 }
 
+/// A sandbox set aside for its replacement: its name and slug as they were, and the other
+/// sandboxes then active, to tell a sandbox restored while the replacement is made.
+#[derive(Clone, Debug)]
+pub struct SetAsideSandbox {
+    pub name: String,
+    pub slug: String,
+    pub other_active_sandboxes: Vec<TenantId>,
+}
+
 #[derive(Clone, Debug)]
 pub struct TenantNew {
     pub name: String,

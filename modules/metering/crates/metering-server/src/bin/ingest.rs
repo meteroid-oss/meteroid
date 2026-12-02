@@ -3,7 +3,6 @@
 //! The default `metering-api` bin runs ingest + query together.
 
 use envconfig::Envconfig;
-use tokio::signal;
 
 use common_build_info::BuildInfo;
 use common_logging::telemetry;
@@ -27,14 +26,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let server = start_server_with(config, ServerMode::Ingest, ExtraRoutes::default());
 
-    let exit = signal::ctrl_c();
-
-    tokio::select! {
-        result = server => result?,
-        _ = exit => {
-            log::info!("Interrupted");
-        }
-    }
-
-    Ok(())
+    // Stops on SIGINT or SIGTERM, after writing what it still holds.
+    server.await
 }

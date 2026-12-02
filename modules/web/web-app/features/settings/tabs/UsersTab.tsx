@@ -39,6 +39,11 @@ import { CopyToClipboardButton } from '@/components/CopyToClipboard'
 import { SimpleTable } from '@/components/table/SimpleTable'
 import { DangerZone } from '@/features/settings/components/DangerZone'
 import { SettingsSection } from '@/features/settings/components/SettingsSection'
+import {
+  BUILTIN_MEMBER_ROLE_ID,
+  BUILTIN_OWNER_ROLE_ID,
+  canGrantRole,
+} from '@/features/settings/roleGrants'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
@@ -114,7 +119,8 @@ export const UsersTab = () => {
   const usersData = usersQueryData?.users
   const isAdmin = usersData?.find(u => u.id === currentUserId)?.role === OrganizationUserRole.ADMIN
   // Owner implies members:manage; custom governance roles can hold it without being Owner.
-  const canManageMembers = usePermissions().has('members:manage')
+  const { has } = usePermissions()
+  const canManageMembers = has('members:manage')
   const { data: pendingInvitesQueryData, refetch: refetchInvites, isFetching: isFetchingInvites } = useQuery(listPendingInvites, canManageMembers ? undefined : skipToken)
   const pendingInvitesData = pendingInvitesQueryData?.invites
   const isRefreshing = isFetchingUsers || isFetchingInvites
@@ -126,6 +132,20 @@ export const UsersTab = () => {
   const { data: rolesData } = useQuery(listRoles, canManageMembers ? undefined : skipToken)
   const customRoles = rolesData?.roles.filter(r => !r.isSystem) ?? []
   const roleNameById = new Map(customRoles.map(r => [r.id, r.name]))
+
+  // A role is offered only when it holds no permission the actor lacks; a member holding
+  // more than the actor is out of reach. The server enforces both.
+  const roleForValue = (value: string) => {
+    const id =
+      value === OWNER_VALUE
+        ? BUILTIN_OWNER_ROLE_ID
+        : value === MEMBER_VALUE
+          ? BUILTIN_MEMBER_ROLE_ID
+          : value.slice(CUSTOM_PREFIX.length)
+    return rolesData?.roles.find(r => r.id === id)
+  }
+  const canGrantValue = (value: string) => canGrantRole(roleForValue(value), has)
+  const canChangeMember = (user: UserWithRole) => canGrantValue(currentRoleValue(user))
 
   // A custom role fully replaces the MEMBER tier's permissions, so show its name
   // instead of the tier. Owner/plain Member fall back to the built-in label.
@@ -252,7 +272,7 @@ export const UsersTab = () => {
       ? [{
         id: 'actions',
         cell: ({ row }: { row: { original: UserWithRole } }) => {
-          if (row.original.id === currentUserId) return null
+          if (row.original.id === currentUserId || !canChangeMember(row.original)) return null
           return (
             <div className="flex justify-end">
               <DropdownMenu>
@@ -417,6 +437,7 @@ export const UsersTab = () => {
           }
         }}
         confirmText={inviteUrl ? 'Done' : mailerEnabled ? 'Send invite' : 'Create invite'}
+        confirmDisabled={!inviteUrl && !canGrantValue(inviteRoleValue)}
       >
         {inviteUrl ? (
           <div className="p-6 space-y-3">
@@ -440,10 +461,18 @@ export const UsersTab = () => {
                 <Select value={inviteRoleValue} onValueChange={setInviteRoleValue}>
                   <SelectTrigger><SelectValue/></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={MEMBER_VALUE}>Member</SelectItem>
-                    <SelectItem value={OWNER_VALUE}>Owner</SelectItem>
+                    <SelectItem value={MEMBER_VALUE} disabled={!canGrantValue(MEMBER_VALUE)}>
+                      Member
+                    </SelectItem>
+                    <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
+                      Owner
+                    </SelectItem>
                     {rbacEnabled && customRoles.map(role => (
-                      <SelectItem key={role.id} value={customValue(role.id)}>
+                      <SelectItem
+                        key={role.id}
+                        value={customValue(role.id)}
+                        disabled={!canGrantValue(customValue(role.id))}
+                      >
                         {role.name}
                       </SelectItem>
                     ))}
@@ -500,7 +529,7 @@ export const UsersTab = () => {
         header={<>Change role</>}
         onConfirm={submitAssign}
         confirmText="Save"
-        confirmDisabled={assignRoleMut.isPending}
+        confirmDisabled={assignRoleMut.isPending || !canGrantValue(assignValue)}
         loading={assignRoleMut.isPending}
       >
         <div className="p-6 space-y-4">
@@ -512,10 +541,21 @@ export const UsersTab = () => {
             <Select value={assignValue} onValueChange={setAssignValue}>
               <SelectTrigger><SelectValue/></SelectTrigger>
               <SelectContent>
-                <SelectItem value={OWNER_VALUE}>Owner</SelectItem>
-                <SelectItem value={MEMBER_VALUE} disabled={isAssignLastOwner}>Member</SelectItem>
+                <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
+                  Owner
+                </SelectItem>
+                <SelectItem
+                  value={MEMBER_VALUE}
+                  disabled={isAssignLastOwner || !canGrantValue(MEMBER_VALUE)}
+                >
+                  Member
+                </SelectItem>
                 {rbacEnabled && customRoles.map(role => (
-                  <SelectItem key={role.id} value={customValue(role.id)} disabled={isAssignLastOwner}>
+                  <SelectItem
+                    key={role.id}
+                    value={customValue(role.id)}
+                    disabled={isAssignLastOwner || !canGrantValue(customValue(role.id))}
+                  >
                     {role.name}
                   </SelectItem>
                 ))}

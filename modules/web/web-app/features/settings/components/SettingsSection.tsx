@@ -13,6 +13,7 @@ export const SettingsSection = ({
   children,
   className,
   divided = true,
+  readOnly = false,
 }: {
   /** An anchor an in-page nav scrolls to. */
   id?: string
@@ -26,6 +27,8 @@ export const SettingsSection = ({
   // section of a tab. A prop (not a CSS `:first-child`) so it also works when
   // consecutive sections live in separate <form> wrappers.
   divided?: boolean
+  /** Disables every control of the body, for a caller who may view but not change it. */
+  readOnly?: boolean
 }) => (
   <section
     id={id}
@@ -40,7 +43,13 @@ export const SettingsSection = ({
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    {children}
+    {readOnly ? (
+      <fieldset disabled className="contents">
+        {children}
+      </fieldset>
+    ) : (
+      children
+    )}
   </section>
 )
 

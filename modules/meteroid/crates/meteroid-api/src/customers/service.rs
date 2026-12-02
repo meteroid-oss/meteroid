@@ -13,6 +13,7 @@ use common_domain::rbac::{Permission, RolePermissions};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::{gates, tenant_gate_open};
+use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::customer_signals::OpenSignals;
 use meteroid_domain::customer_summary::SummaryParts;
 use meteroid_domain::errors::StoreError;
@@ -212,15 +213,26 @@ impl CustomersService for CustomerServiceComponents {
             None
         };
 
+        // The dashboard is a member's; another caller of this API is an integration.
+        let arrival = Arrival::via(match &actor_typed {
+            common_domain::actor::Actor::User { .. } => AcquisitionCapture::App,
+            _ => AcquisitionCapture::Api,
+        });
         let created = match signup_offer {
             Some(offer) => {
                 self.service
-                    .create_customer_on_signup(actor_typed, tenant_id, customer_new, offer)
+                    .create_customer_on_signup(
+                        actor_typed,
+                        tenant_id,
+                        customer_new,
+                        offer,
+                        Some(arrival),
+                    )
                     .await
             }
             None => {
                 self.store
-                    .insert_customer(actor_typed, customer_new, tenant_id)
+                    .insert_customer_via(actor_typed, customer_new, tenant_id, arrival)
                     .await
             }
         }

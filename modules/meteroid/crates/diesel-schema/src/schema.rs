@@ -1036,6 +1036,19 @@ diesel::table! {
         reported_group_by -> Array<Nullable<Text>>,
         attributed_metric_id -> Nullable<Uuid>,
         updated_at -> Timestamptz,
+        category_id -> Nullable<Uuid>,
+    }
+}
+
+diesel::table! {
+    cost_category (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        name -> Text,
+        kind -> Text,
+        code -> Nullable<Text>,
+        created_at -> Timestamptz,
+        archived_at -> Nullable<Timestamptz>,
     }
 }
 
@@ -1058,6 +1071,7 @@ diesel::table! {
         effective_from -> Date,
         created_at -> Timestamptz,
         archived_at -> Nullable<Timestamptz>,
+        category_id -> Nullable<Uuid>,
     }
 }
 
@@ -1373,6 +1387,7 @@ diesel::table! {
         created_at -> Timestamp,
         updated_at -> Timestamp,
         store_committed_at -> Timestamptz,
+        created_via -> Nullable<Text>,
     }
 }
 
@@ -2161,6 +2176,18 @@ diesel::table! {
         subscription_id -> Uuid,
         cancel_at -> Timestamp,
         attempts -> Int4,
+    }
+}
+
+diesel::table! {
+    invoice_finalize_failure (invoice_id) {
+        invoice_id -> Uuid,
+        tenant_id -> Uuid,
+        reason -> Text,
+        error -> Text,
+        attempts -> Int4,
+        first_failed_at -> Timestamptz,
+        last_failed_at -> Timestamptz,
     }
 }
 
@@ -4087,6 +4114,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    rate_card_sync_approval (rate_card_id) {
+        rate_card_id -> Uuid,
+        tenant_id -> Uuid,
+        source_rates -> Jsonb,
+        source_version -> Text,
+        approved_at -> Timestamptz,
+        approved_by -> Nullable<Uuid>,
+        pending_since -> Nullable<Timestamptz>,
+        pending_version -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
     renewal_settings (tenant_id) {
         tenant_id -> Uuid,
         checkpoints -> Array<Nullable<Int4>>,
@@ -5468,6 +5508,7 @@ diesel::joinable!(connect_refresh_token -> connect_access_token (access_token_id
 diesel::joinable!(connector -> tenant (tenant_id));
 diesel::joinable!(connector_sync_issue -> connector (connector_id));
 diesel::joinable!(connector_sync_issue -> tenant (tenant_id));
+diesel::joinable!(cost_category -> tenant (tenant_id));
 diesel::joinable!(coupon -> tenant (tenant_id));
 diesel::joinable!(coupon -> trial_offer (offer_id));
 diesel::joinable!(coupon_add_on -> add_on (add_on_id));
@@ -5596,6 +5637,8 @@ diesel::joinable!(invoice_dunning_cancel -> customer (customer_id));
 diesel::joinable!(invoice_dunning_cancel -> invoice (invoice_id));
 diesel::joinable!(invoice_dunning_cancel -> subscription (subscription_id));
 diesel::joinable!(invoice_dunning_cancel -> tenant (tenant_id));
+diesel::joinable!(invoice_finalize_failure -> invoice (invoice_id));
+diesel::joinable!(invoice_finalize_failure -> tenant (tenant_id));
 diesel::joinable!(invoice_payment_reminder -> invoice (invoice_id));
 diesel::joinable!(invoice_payment_reminder -> payment_reminder_sequence (sequence_id));
 diesel::joinable!(invoice_payment_reminder -> tenant (tenant_id));
@@ -5819,6 +5862,7 @@ diesel::joinable!(quote_view -> tenant (tenant_id));
 diesel::joinable!(rate_card -> billable_metric (metric_id));
 diesel::joinable!(rate_card -> credit_unit (credit_unit_id));
 diesel::joinable!(rate_card -> tenant (tenant_id));
+diesel::joinable!(rate_card_sync_approval -> tenant (tenant_id));
 diesel::joinable!(renewal_settings -> tenant (tenant_id));
 diesel::joinable!(resource -> customer (customer_id));
 diesel::joinable!(resource -> resource_type (resource_type_id));

@@ -1,3 +1,4 @@
+use crate::domain::RejectionReason;
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use clickhouse::Row;
 use common_domain::ids::{CustomerId, TenantId};
@@ -57,6 +58,7 @@ impl From<RawEvent> for RawEventRow {
 pub struct FailedEvent {
     pub event: Event,
     pub reason: String,
+    pub kind: RejectionReason,
 }
 
 /// Inserts name their columns; reads select these columns explicitly.

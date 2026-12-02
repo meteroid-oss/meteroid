@@ -1295,7 +1295,8 @@ fn card_expiry(as_of: NaiveDateTime, months: i32) -> (i32, i32) {
     (at.month() as i32, at.year())
 }
 
-pub(super) async fn set_default_payment_method(
+/// Makes `method` the customer's default card, as the customer would in the portal.
+pub async fn set_default_payment_method(
     store: &Store,
     tenant_id: TenantId,
     customer_id: CustomerId,

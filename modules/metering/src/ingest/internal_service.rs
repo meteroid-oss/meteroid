@@ -11,6 +11,7 @@ use tonic::{Request, Response, Status};
 
 use crate::ingest::common::{EventProcessor, validate_timestamp};
 use crate::ingest::domain::{EventKind, RawEvent};
+use crate::ingest::rejections::RejectionCounter;
 use crate::ingest::sinks::Sink;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, TenantId};
@@ -25,9 +26,10 @@ impl InternalEventsService {
     pub fn new(
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
+        rejections: Arc<RejectionCounter>,
     ) -> Self {
         InternalEventsService {
-            processor: Arc::new(EventProcessor::new(internal_client, sink)),
+            processor: Arc::new(EventProcessor::new(internal_client, sink, rejections)),
         }
     }
 }

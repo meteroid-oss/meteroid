@@ -1,6 +1,6 @@
 import { Button } from '@md/ui'
 import { useCallback, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { EmptyState } from '@/components/empty-state/EmptyState'
@@ -38,7 +38,19 @@ const textSerde = {
 const paymentStatusSerde = enumSerde(InvoicePaymentStatus)
 const flagSerde = {
   serialize: (value: boolean) => (value ? 'true' : ''),
-  deserialize: (value: string) => value === 'true',
+  deserialize: (value: string) => value === 'true' || value === '1',
+}
+const daysSerde = {
+  serialize: (value: number | undefined) => (value === undefined ? '' : String(value)),
+  deserialize: (value: string) => (/^\d+$/.test(value) ? Number(value) : undefined),
+}
+const OVERDUE_KEYS = ['overdue', 'overdue_min_days', 'overdue_max_days']
+
+const overdueLabel = (minDays: number | undefined, maxDays: number | undefined) => {
+  if (minDays !== undefined && maxDays !== undefined) return `${minDays}–${maxDays} days overdue`
+  if (minDays !== undefined) return `${minDays}+ days overdue`
+  if (maxDays !== undefined) return `Up to ${maxDays} days overdue`
+  return 'Overdue'
 }
 
 const DEFAULT_SORTING: SortingState = [{ id: 'billing_period_start', desc: true }]
@@ -91,8 +103,29 @@ export const Invoices = () => {
     undefined,
     textSerde
   )
-  // Set by a subscription's Outstanding amount.
-  const [overdue, setOverdue] = useQueryState<boolean>('overdue', false, flagSerde)
+  // Set by a subscription's Outstanding amount, and with its age by Home.
+  const [overdue] = useQueryState<boolean>('overdue', false, flagSerde)
+  const [overdueMinDays] = useQueryState<number | undefined>(
+    'overdue_min_days',
+    undefined,
+    daysSerde
+  )
+  const [overdueMaxDays] = useQueryState<number | undefined>(
+    'overdue_max_days',
+    undefined,
+    daysSerde
+  )
+  const [, setSearchParams] = useSearchParams()
+  // One update: setters called in a row would each start from the same params.
+  const clearOverdue = () =>
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      OVERDUE_KEYS.forEach(key => next.delete(key))
+      return next
+    })
+  // Set by Home.
+  const [blocked, setBlocked] = useQueryState<boolean>('blocked', false, flagSerde)
+  const [inRecovery, setInRecovery] = useQueryState<boolean>('in_recovery', false, flagSerde)
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING)
 
   const debouncedText = useDebounceValue(text, 400)
@@ -120,6 +153,10 @@ export const Invoices = () => {
     paymentStatus,
     subscription,
     overdue,
+    overdueMinDays,
+    overdueMaxDays,
+    blocked,
+    inRecovery,
     filters,
   ])
 
@@ -142,6 +179,10 @@ export const Invoices = () => {
       paymentStatus,
       subscriptionId: subscription,
       overdue: overdue || undefined,
+      overdueMinDays: overdue ? overdueMinDays : undefined,
+      overdueMaxDays: overdue ? overdueMaxDays : undefined,
+      blocked: blocked || undefined,
+      inRecovery: inRecovery || undefined,
       filters: requestFilters.protoFilters,
       pagination: {
         perPage: pagination.pageSize,
@@ -162,6 +203,8 @@ export const Invoices = () => {
     paymentStatus !== undefined ||
     !!subscription ||
     overdue ||
+    blocked ||
+    inRecovery ||
     filters.length > 0 ||
     !!savedViews.activeView
   const isEmpty =
@@ -220,9 +263,23 @@ export const Invoices = () => {
           )}
           {overdue && (
             <ContextChip
-              label="Overdue"
-              onRemove={() => setOverdue(false)}
+              label={overdueLabel(overdueMinDays, overdueMaxDays)}
+              onRemove={clearOverdue}
               removeLabel="Show invoices whether overdue or not"
+            />
+          )}
+          {blocked && (
+            <ContextChip
+              label="Can't be issued"
+              onRemove={() => setBlocked(false)}
+              removeLabel="Show invoices whether they can be issued or not"
+            />
+          )}
+          {inRecovery && (
+            <ContextChip
+              label="Payment retrying"
+              onRemove={() => setInRecovery(false)}
+              removeLabel="Show invoices whether a payment is retrying or not"
             />
           )}
         </>

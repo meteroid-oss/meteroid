@@ -3,7 +3,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Flex,
@@ -13,7 +12,7 @@ import {
   useSidebar,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { PlusIcon, Undo2Icon } from 'lucide-react'
+import { PlusIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -24,10 +23,6 @@ import {
   SIDEBAR_MENU_ITEM_CURRENT,
   SIDEBAR_MENU_SEPARATOR,
 } from '@/components/layouts/shared/sidebarMenuStyles'
-import {
-  useCancelTenantDeletion,
-  usePendingDeletionTenants,
-} from '@/features/settings/PendingDeletionTenants'
 import { CreateTenantModal } from '@/features/tenants/CreateTenant'
 import { useOrganizationSlug } from '@/hooks/useOrganization'
 import { useTenant } from '@/hooks/useTenant'
@@ -52,8 +47,6 @@ export const TenantDropdown = () => {
   const queryClient = useQueryClient()
 
   const tenants = useQuery(listTenants).data?.tenants ?? []
-  const pendingDeletion = usePendingDeletionTenants()
-  const restoreMut = useCancelTenantDeletion({ openOnSuccess: true })
 
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -124,30 +117,6 @@ export const TenantDropdown = () => {
             <PlusIcon size={16} strokeWidth={1.5} className="shrink-0" />
             Create new tenant
           </DropdownMenuItem>
-          {pendingDeletion.length > 0 && (
-            <>
-              <DropdownMenuSeparator className={SIDEBAR_MENU_SEPARATOR} />
-              <DropdownMenuLabel className="px-2 py-1 text-[11px] font-normal text-muted-foreground">
-                Pending deletion
-              </DropdownMenuLabel>
-              {pendingDeletion.map(
-                ({ tenant: deleted }) =>
-                  deleted && (
-                    <DropdownMenuItem
-                      key={deleted.id}
-                      className={SIDEBAR_MENU_ITEM}
-                      disabled={restoreMut.isPending}
-                      onSelect={() => restoreMut.mutate({ tenantId: deleted.id })}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{deleted.name}</span>
-                      <span className="flex shrink-0 items-center gap-1 text-xs">
-                        <Undo2Icon size={12} /> Restore
-                      </span>
-                    </DropdownMenuItem>
-                  )
-              )}
-            </>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
     )

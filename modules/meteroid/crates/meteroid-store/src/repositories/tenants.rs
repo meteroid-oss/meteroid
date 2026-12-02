@@ -1,8 +1,8 @@
 use cached::{Cached, TimedSizedCache};
 use error_stack::Report;
 use meteroid_domain::{
-    InvoicingEntityNew, OrganizationWithTenants, Tenant, TenantEnvironmentEnum, TenantLimits,
-    TenantNew, TenantUpdate, TenantWithOrganization,
+    InvoicingEntityNew, OrganizationWithTenants, SetAsideSandbox, Tenant, TenantEnvironmentEnum,
+    TenantLimits, TenantNew, TenantUpdate, TenantWithOrganization,
 };
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
@@ -27,6 +27,9 @@ use meteroid_domain::{self as domain, StoreResult};
 
 /// Tenants hard-deleted per transaction, to bound each cascading delete's size.
 const TENANT_HARD_DELETE_CHUNK: usize = 25;
+
+/// Why a sandbox is not restored: an organization holds one active sandbox.
+pub const SANDBOX_RESTORE_BLOCKED: &str = "Delete the active sandbox first";
 
 /// How long after its deletion an admin can still restore a tenant.
 pub const TENANT_RESTORE_WINDOW: chrono::TimeDelta = chrono::TimeDelta::hours(24);
@@ -157,19 +160,35 @@ pub trait TenantInterface {
 
     /// Schedules the deletion of an active sandbox about to be replaced, renamed out of the way so
     /// its replacement takes its name and slug. Locked, so the same sandbox is set aside once.
-    /// Returns its name and slug as they were.
     async fn set_aside_sandbox(
         &self,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-    ) -> StoreResult<(String, String)>;
+    ) -> StoreResult<SetAsideSandbox>;
 
-    /// Undoes `set_aside_sandbox` when its replacement could not be made.
+    /// Keeps the replacement of a set-aside sandbox unless a sandbox was restored meanwhile, in
+    /// which case the replacement is discarded, keeping one sandbox. Returns whether it was kept.
+    async fn keep_replacement_sandbox(
+        &self,
+        organization_id: OrganizationId,
+        replacement: TenantId,
+        set_aside: &SetAsideSandbox,
+    ) -> StoreResult<bool>;
+
+    /// The organization's sandboxes neither archived nor pending deletion, oldest first.
+    async fn list_active_sandboxes(
+        &self,
+        organization_id: OrganizationId,
+    ) -> StoreResult<Vec<Tenant>>;
+
+    /// Undoes `set_aside_sandbox` when its replacement could not be made, unless, with
+    /// `one_sandbox`, another sandbox was restored meanwhile.
     async fn restore_set_aside_sandbox(
         &self,
+        organization_id: OrganizationId,
         tenant_id: TenantId,
-        name: String,
-        slug: String,
+        set_aside: &SetAsideSandbox,
+        one_sandbox: bool,
     ) -> StoreResult<()>;
 
     /// Tenants of the organization deleted within the restore window, most recent first.
@@ -178,12 +197,14 @@ pub trait TenantInterface {
         organization_id: OrganizationId,
     ) -> StoreResult<Vec<Tenant>>;
 
-    /// Bring a tenant deleted within the restore window back to ACTIVE.
+    /// Bring a tenant deleted within the restore window back to the status it had. With
+    /// `one_sandbox`, a sandbox is refused while the organization has another active one.
     async fn cancel_tenant_deletion(
         &self,
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
+        one_sandbox: bool,
         request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Tenant>;
 
@@ -941,7 +962,7 @@ impl TenantInterface for Store {
         &self,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-    ) -> StoreResult<(String, String)> {
+    ) -> StoreResult<SetAsideSandbox> {
         let now = common_clock::now().naive_utc();
         let previous = self
             .transaction_bumping_tenant(tenant_id, |conn| {
@@ -961,6 +982,21 @@ impl TenantInterface for Store {
                             "only an active sandbox can be replaced".to_string(),
                         )));
                     }
+                    // Tenant, then organization: the order every sandbox restore locks them in.
+                    OrganizationRow::get_by_id_for_no_key_update(conn, organization_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let other_active_sandboxes =
+                        TenantRow::list_active_sandboxes_by_organization_id(
+                            conn,
+                            organization_id,
+                            Some(tenant_id),
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?
+                        .into_iter()
+                        .map(|t| t.id)
+                        .collect();
                     let names = TenantRow::list_names_by_organization_id(conn, organization_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
@@ -976,7 +1012,11 @@ impl TenantInterface for Store {
                     TenantRow::mark_pending_deletion(conn, tenant_id, now)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-                    Ok((row.name, row.slug))
+                    Ok(SetAsideSandbox {
+                        name: row.name,
+                        slug: row.slug,
+                        other_active_sandboxes,
+                    })
                 }
                 .scope_boxed()
             })
@@ -985,18 +1025,95 @@ impl TenantInterface for Store {
         Ok(previous)
     }
 
+    async fn keep_replacement_sandbox(
+        &self,
+        organization_id: OrganizationId,
+        replacement: TenantId,
+        set_aside: &SetAsideSandbox,
+    ) -> StoreResult<bool> {
+        let before = &set_aside.other_active_sandboxes;
+        let now = common_clock::now().naive_utc();
+        let kept = self
+            .transaction_bumping_tenant(replacement, |conn| {
+                async move {
+                    TenantRow::find_by_id_for_update(conn, replacement)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    OrganizationRow::get_by_id_for_no_key_update(conn, organization_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let restored_meanwhile = TenantRow::list_active_sandboxes_by_organization_id(
+                        conn,
+                        organization_id,
+                        Some(replacement),
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .iter()
+                    .any(|t| !before.contains(&t.id));
+                    if restored_meanwhile {
+                        TenantRow::set_status(
+                            conn,
+                            replacement,
+                            diesel_models::enums::TenantStatusEnum::PendingDeletion,
+                            now,
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    }
+                    Ok(!restored_meanwhile)
+                }
+                .scope_boxed()
+            })
+            .await?;
+        self.invalidate_tenant_cache(&replacement);
+        Ok(kept)
+    }
+
+    async fn list_active_sandboxes(
+        &self,
+        organization_id: OrganizationId,
+    ) -> StoreResult<Vec<Tenant>> {
+        let mut conn = self.get_conn().await?;
+        TenantRow::list_active_sandboxes_by_organization_id(&mut conn, organization_id, None)
+            .await
+            .map_err(Into::into)
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+    }
+
     async fn restore_set_aside_sandbox(
         &self,
+        organization_id: OrganizationId,
         tenant_id: TenantId,
-        name: String,
-        slug: String,
+        set_aside: &SetAsideSandbox,
+        one_sandbox: bool,
     ) -> StoreResult<()> {
         self.transaction_bumping_tenant(tenant_id, |conn| {
             async move {
+                TenantRow::find_by_id_for_update(conn, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                OrganizationRow::get_by_id_for_no_key_update(conn, organization_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                if one_sandbox {
+                    let restored_meanwhile = TenantRow::list_active_sandboxes_by_organization_id(
+                        conn,
+                        organization_id,
+                        Some(tenant_id),
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .iter()
+                    .any(|t| !set_aside.other_active_sandboxes.contains(&t.id));
+                    if restored_meanwhile {
+                        return Ok(());
+                    }
+                }
                 TenantRow::restore_from_deletion(conn, tenant_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
-                TenantRow::rename(conn, tenant_id, &name, &slug)
+                TenantRow::rename(conn, tenant_id, &set_aside.name, &set_aside.slug)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                 Ok(())
@@ -1029,6 +1146,7 @@ impl TenantInterface for Store {
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
+        one_sandbox: bool,
         request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Tenant> {
         // Admin authorization is enforced at the gRPC layer (require_admin).
@@ -1049,9 +1167,28 @@ impl TenantInterface for Store {
                             "this tenant can no longer be restored".to_string(),
                         )));
                     }
-                    let organization = OrganizationRow::get_by_id(conn, organization_id)
+                    // Tenant, then organization, as a regeneration locks them: the organization
+                    // serializes the restores and replacements of its sandboxes.
+                    let organization =
+                        OrganizationRow::get_by_id_for_no_key_update(conn, organization_id)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?;
+                    if one_sandbox
+                        && row.environment == diesel_models::enums::TenantEnvironmentEnum::Sandbox
+                    {
+                        let others = TenantRow::list_active_sandboxes_by_organization_id(
+                            conn,
+                            organization_id,
+                            Some(tenant_id),
+                        )
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                        if !others.is_empty() {
+                            return Err(Report::new(StoreError::FailedPrecondition(
+                                SANDBOX_RESTORE_BLOCKED.to_string(),
+                            )));
+                        }
+                    }
                     if let Some(org_archived_at) = organization.archived_at {
                         // Deleting the last tenant archived the organization at the same
                         // instant; deleting the organization itself leaves no previous status.
@@ -1374,9 +1511,12 @@ type SlugCache = TimedSizedCache<SlugKey, (OrganizationId, Option<TenantId>)>;
 
 /// Organization and tenant ids by their slugs, as the auth layer resolves request contexts.
 /// Held by its store, never process-wide: stores sharing a process each read their own database.
+/// A slug can move to another tenant (a regenerated sandbox takes the previous one's), so every
+/// tenant change clears it, and a lookup begun before the clear does not write back what it read.
 #[derive(Clone)]
 pub struct SlugIds {
     cache: Arc<Mutex<SlugCache>>,
+    generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl SlugIds {
@@ -1386,7 +1526,20 @@ impl SlugIds {
                 1_000,
                 Duration::from_secs(86_400),
             ))),
+            generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
+    }
+
+    /// Taken before reading the database; passed back to [`Self::insert`].
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn clear(&self) {
+        let mut entries = self.entries();
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        entries.cache_clear();
     }
 
     fn entries(
@@ -1409,9 +1562,12 @@ impl SlugIds {
         organization_slug: String,
         tenant_slug: Option<String>,
         ids: (OrganizationId, Option<TenantId>),
+        generation: u64,
     ) {
-        self.entries()
-            .cache_set((organization_slug, tenant_slug), ids);
+        let mut entries = self.entries();
+        if self.generation() == generation {
+            entries.cache_set((organization_slug, tenant_slug), ids);
+        }
     }
 
     pub fn remove(&self, organization_slug: &str, tenant_slug: &str) {

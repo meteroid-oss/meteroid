@@ -50,7 +50,7 @@ use meteroid_grpc_mapping::utils::caller_permissions;
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::subscriptions::{
-    CancellationEffectiveAt, SubscriptionInterfaceAuto,
+    CancellationEffectiveAt, SubscriptionInterfaceAuto, SubscriptionListFilter,
 };
 
 fn added_component_to_grpc(
@@ -549,14 +549,19 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         };
         let res = self
             .store
-            .list_subscriptions_by_trial(
+            .list_subscriptions_filtered(
                 tenant_id,
-                customer_id,
-                plan_id,
-                (status_requested || !status_filter.is_empty()).then_some(status_filter),
-                trial,
-                inner.search,
-                meteroid_grpc_mapping::filters::map_filters(inner.filters)?,
+                SubscriptionListFilter {
+                    customer_id,
+                    plan_id,
+                    status: (status_requested || !status_filter.is_empty())
+                        .then_some(status_filter),
+                    trial,
+                    cancelling: inner.cancelling,
+                    plan_change_scheduled: inner.plan_change_scheduled,
+                    search: inner.search,
+                    filters: meteroid_grpc_mapping::filters::map_filters(inner.filters)?,
+                },
                 inner.order_by,
                 inner.pagination.into_domain(),
             )

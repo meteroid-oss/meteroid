@@ -375,7 +375,7 @@ export const MetricPreview = ({
 
   const exploreLink =
     exploreLinkKey && hasIntelligence && !isExpress
-      ? `${basePath}/analytics/reports/insights/${exploreLinkKey}${
+      ? `${basePath}/intelligence/analytics/reports/insights/${exploreLinkKey}${
           breakdown ? `?split=${breakdown}` : ''
         }`
       : undefined

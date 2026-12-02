@@ -9,7 +9,10 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::cache::CUSTOMER_ID_CACHE;
+use crate::domain::RejectionReason;
 use crate::ingest::domain::{EventKind, FailedEvent, RawEvent};
+use crate::ingest::errors::IngestError;
+use crate::ingest::rejections::RejectionCounter;
 use crate::ingest::sinks::Sink;
 use common_grpc::middleware::client::LayeredClientService;
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
@@ -24,16 +27,19 @@ pub struct IngestResult {
 pub struct EventProcessor {
     pub internal_client: InternalServiceClient<LayeredClientService>,
     pub sink: Arc<dyn Sink + Send + Sync>,
+    rejections: Arc<RejectionCounter>,
 }
 
 impl EventProcessor {
     pub fn new(
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
+        rejections: Arc<RejectionCounter>,
     ) -> Self {
         Self {
             internal_client,
             sink,
+            rejections,
         }
     }
 
@@ -101,6 +107,7 @@ impl EventProcessor {
                         Err(e) => failed_events.push(FailedEvent {
                             event,
                             reason: e.to_string(),
+                            kind: RejectionReason::UnknownCustomer,
                         }),
                     },
                     ProtoCustomerId::ExternalCustomerAlias(alias) => {
@@ -118,10 +125,11 @@ impl EventProcessor {
                         }
                     }
                 },
-                Err(e) => {
+                Err((kind, reason)) => {
                     failed_events.push(FailedEvent {
                         event,
-                        reason: e.to_string(),
+                        reason,
+                        kind,
                     });
                 }
             }
@@ -129,7 +137,7 @@ impl EventProcessor {
 
         if fail_on_error && !failed_events.is_empty() {
             return Ok(IngestResult {
-                failures: into_failures(failed_events),
+                failures: self.reject(tenant_id, now, failed_events),
             });
         }
 
@@ -183,6 +191,7 @@ impl EventProcessor {
                         failed_events.push(FailedEvent {
                             event,
                             reason: format!("Unable to resolve customer alias: {unresolved_alias}"),
+                            kind: RejectionReason::UnknownCustomer,
                         });
                     }
                 }
@@ -218,13 +227,14 @@ impl EventProcessor {
                     failed_events.push(FailedEvent {
                         event,
                         reason: format!("Customer alias not found in resolution response: {alias}"),
+                        kind: RejectionReason::UnknownCustomer,
                     });
                 }
             }
 
             if fail_on_error && !failed_events.is_empty() {
                 return Ok(IngestResult {
-                    failures: into_failures(failed_events),
+                    failures: self.reject(tenant_id, now, failed_events),
                 });
             }
         }
@@ -251,8 +261,13 @@ impl EventProcessor {
                     .clone()
             })?;
 
-        let mut failures = into_failures(failed_events);
+        let mut failures = self.reject(tenant_id, now, failed_events);
         let sink_failures = sink_result.len();
+        self.rejections.record(
+            tenant_id,
+            now,
+            sink_result.iter().map(|rec| sink_rejection(&rec.error)),
+        );
         failures.extend(sink_result.into_iter().map(|rec| IngestFailure {
             event_id: rec.event.id,
             reason: rec.error.to_string(),
@@ -285,16 +300,33 @@ impl EventProcessor {
             None => Ok(()),
         }
     }
+
+    /// Counts the refused events, then reports them to the caller.
+    fn reject(
+        &self,
+        tenant_id: TenantId,
+        now: DateTime<Utc>,
+        events: Vec<FailedEvent>,
+    ) -> Vec<IngestFailure> {
+        self.rejections
+            .record(tenant_id, now, events.iter().map(|e| e.kind));
+        events
+            .into_iter()
+            .map(|e| IngestFailure {
+                event_id: e.event.id,
+                reason: e.reason,
+            })
+            .collect()
+    }
 }
 
-fn into_failures(events: Vec<FailedEvent>) -> Vec<IngestFailure> {
-    events
-        .into_iter()
-        .map(|e| IngestFailure {
-            event_id: e.event.id,
-            reason: e.reason,
-        })
-        .collect()
+fn sink_rejection(error: &IngestError) -> RejectionReason {
+    match error {
+        IngestError::EventTooBig => RejectionReason::InvalidEvent,
+        IngestError::RetryableSinkError | IngestError::NonRetryableSinkError => {
+            RejectionReason::Other
+        }
+    }
 }
 
 /// `ingested_at` is `now` plus the event's position in the request, so copies sent in one
@@ -332,15 +364,21 @@ pub fn validate_event(
     event: &Event,
     now: &DateTime<Utc>,
     allow_backfill: bool,
-) -> Result<(ProtoCustomerId, DateTime<Utc>), String> {
-    validate_code(&event.code).map_err(|e| e.to_string())?;
+) -> Result<(ProtoCustomerId, DateTime<Utc>), (RejectionReason, String)> {
+    validate_code(&event.code).map_err(|e| (RejectionReason::InvalidEvent, e.to_string()))?;
 
-    let customer = event.customer_id.as_ref().ok_or("No customer provided")?;
+    let customer = event.customer_id.as_ref().ok_or_else(|| {
+        (
+            RejectionReason::InvalidEvent,
+            "No customer provided".to_string(),
+        )
+    })?;
 
     let ts = if event.timestamp.is_empty() {
         *now
     } else {
-        validate_timestamp(&event.timestamp, now, allow_backfill)?
+        validate_timestamp(&event.timestamp, now, allow_backfill)
+            .map_err(|e| (RejectionReason::InvalidTimestamp, e))?
     };
 
     Ok((customer.clone(), ts))
@@ -540,7 +578,7 @@ mod tests {
     #[tokio::test]
     async fn events_reach_the_sink_in_request_order_across_alias_resolution() {
         let sink = Arc::new(CapturingSink::default());
-        let processor = EventProcessor::new(internal_client(), sink.clone());
+        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default());
         let direct =
             || ProtoCustomerId::MeteroidCustomerId(CustomerId::from(Uuid::from_u128(8)).as_proto());
         let alias = || ProtoCustomerId::ExternalCustomerAlias(Uuid::now_v7().to_string());
@@ -580,7 +618,7 @@ mod tests {
     #[tokio::test]
     async fn a_stripe_id_held_as_an_alias_names_its_customer_and_an_unknown_id_is_kept() {
         let sink = Arc::new(CapturingSink::default());
-        let processor = EventProcessor::new(internal_client(), sink.clone());
+        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default());
         let unknown = CustomerId::from(Uuid::from_u128(8));
         let events = vec![
             event(
@@ -614,6 +652,56 @@ mod tests {
             [
                 ("stripe", CustomerId::from(Uuid::from_u128(7))),
                 ("id", unknown)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn refused_events_are_counted_by_reason() {
+        let sink = Arc::new(CapturingSink::default());
+        let rejections = Arc::new(RejectionCounter::default());
+        let processor = EventProcessor::new(internal_client(), sink.clone(), rejections.clone());
+        let tenant_id = TenantId::from(Uuid::from_u128(3));
+        let direct =
+            || ProtoCustomerId::MeteroidCustomerId(CustomerId::from(Uuid::from_u128(8)).as_proto());
+        let events = vec![
+            event("ok", direct()),
+            Event {
+                code: String::new(),
+                ..event("no-code", direct())
+            },
+            Event {
+                timestamp: "yesterday".to_string(),
+                ..event("bad-timestamp", direct())
+            },
+            event(
+                "bad-id",
+                ProtoCustomerId::MeteroidCustomerId("not-an-id".to_string()),
+            ),
+        ];
+
+        let result = processor
+            .process_events(events, tenant_id, false, false, false)
+            .await
+            .unwrap();
+        assert_eq!(result.failures.len(), 3);
+        assert_eq!(sink.0.lock().await.len(), 1);
+
+        let mut counted: Vec<(RejectionReason, u64)> = rejections
+            .take()
+            .into_iter()
+            .map(|((tenant, _, reason), count)| {
+                assert_eq!(tenant, tenant_id);
+                (reason, count)
+            })
+            .collect();
+        counted.sort();
+        assert_eq!(
+            counted,
+            [
+                (RejectionReason::UnknownCustomer, 1),
+                (RejectionReason::InvalidTimestamp, 1),
+                (RejectionReason::InvalidEvent, 1),
             ]
         );
     }

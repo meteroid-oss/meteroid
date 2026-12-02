@@ -19,6 +19,21 @@ pub struct TenantEventScan {
     pub from: Option<NaiveDateTime>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RejectedEventReason {
+    UnknownCustomer,
+    InvalidTimestamp,
+    InvalidEvent,
+    Other,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RejectedEventsSummary {
+    pub total: u64,
+    /// Most frequent first.
+    pub by_reason: Vec<(RejectedEventReason, u64)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct UsageData {
     pub data: Vec<GroupedUsageData>,
@@ -574,6 +589,16 @@ pub trait UsageClient: Send + Sync {
         _query: &UsageThresholdLookup,
     ) -> StoreResult<Vec<CustomerFirstIngestedEvent>> {
         Ok(vec![])
+    }
+
+    /// Events refused at ingestion since `since`. Default impl is empty; the metering-backed
+    /// client overrides it.
+    async fn rejected_events_summary(
+        &self,
+        _tenant_id: &TenantId,
+        _since: chrono::DateTime<chrono::Utc>,
+    ) -> StoreResult<RejectedEventsSummary> {
+        Ok(RejectedEventsSummary::default())
     }
 }
 

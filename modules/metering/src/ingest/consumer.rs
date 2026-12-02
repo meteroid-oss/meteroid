@@ -1,9 +1,12 @@
 use crate::config::{ClickhouseConfig, ConsumerConfig, KafkaConfig};
 use crate::connectors::clickhouse::event_rows::{self, LookupKey, StoredRow};
+use crate::domain::RejectionReason;
 use crate::ingest::domain::{EventKind, RawEvent, RawEventRow};
+use crate::ingest::rejections::RejectionCounter;
 use chrono::{TimeZone, Utc};
 use clickhouse::sql::Identifier;
 use clickhouse::{Client, Row};
+use common_domain::ids::TenantId;
 use kafka::consumer::create_kafka_consumer_with_context;
 use rdkafka::consumer::{BaseConsumer, CommitMode, Consumer, ConsumerContext, Rebalance};
 use rdkafka::message::Message;
@@ -29,9 +32,12 @@ pub async fn run(
     kafka_config: &KafkaConfig,
     clickhouse_config: &ClickhouseConfig,
     consumer_config: &ConsumerConfig,
+    rejections: &RejectionCounter,
 ) {
     loop {
-        if let Err(e) = run_inner(kafka_config, clickhouse_config, consumer_config).await {
+        if let Err(e) =
+            run_inner(kafka_config, clickhouse_config, consumer_config, rejections).await
+        {
             log::error!(
                 "Kafka consumer error, restarting in {}s: {e:?}",
                 RESTART_DELAY.as_secs()
@@ -103,6 +109,8 @@ struct Batch {
     /// Amends and voids, in Kafka order; they apply once the batch's events are stored.
     changes: Vec<RawEvent>,
     offsets: Offsets,
+    /// Tenants of the messages that could not be read, counted once their offsets are committed.
+    unreadable: Vec<TenantId>,
 }
 
 impl Batch {
@@ -129,6 +137,12 @@ impl Batch {
     }
 }
 
+/// Messages are keyed `{tenant_id}:{event id}` (`RawEvent::key`).
+fn key_tenant(key: Option<&[u8]>) -> Option<TenantId> {
+    let (tenant, _) = std::str::from_utf8(key?).ok()?.split_once(':')?;
+    tenant.parse().ok()
+}
+
 fn key(event: &RawEvent) -> EventKey {
     (*event.tenant_id, *event.customer_id, event.id.clone())
 }
@@ -142,6 +156,7 @@ async fn run_inner(
     kafka_config: &KafkaConfig,
     clickhouse_config: &ClickhouseConfig,
     consumer_config: &ConsumerConfig,
+    rejections: &RejectionCounter,
 ) -> Result<(), ConsumerError> {
     check_timing(consumer_config)?;
     let rebalanced = Arc::new(AtomicBool::new(false));
@@ -192,19 +207,23 @@ async fn run_inner(
                 let msg = msg_result?;
                 let position = (msg.topic().to_string(), msg.partition());
                 let next_offset = Offset::Offset(msg.offset() + 1);
-                let event = msg.payload().and_then(|payload| {
-                    serde_json::from_slice::<RawEvent>(payload)
-                        .inspect_err(|e| log::warn!("Failed to deserialize event at partition={} and offset={}, skipping: {e:?}", msg.partition(), msg.offset()))
-                        .ok()
-                });
+                let (event, unreadable) = match msg.payload().map(serde_json::from_slice::<RawEvent>) {
+                    Some(Ok(event)) => (Some(event), None),
+                    Some(Err(e)) => {
+                        log::warn!("Failed to deserialize event at partition={} and offset={}, skipping: {e:?}", msg.partition(), msg.offset());
+                        (None, key_tenant(msg.key()))
+                    }
+                    None => (None, None),
+                };
                 drop(msg);
 
                 if rebalanced.swap(false, Ordering::SeqCst) {
                     batch.discard();
                 }
 
+                batch.unreadable.extend(unreadable);
                 if batch.push(event, position, next_offset) {
-                    flush(&client, cluster, consumer_config, &mut batch, commit).await?;
+                    flush(&client, cluster, consumer_config, &mut batch, commit, rejections).await?;
                 }
             }
 
@@ -212,7 +231,7 @@ async fn run_inner(
                 if rebalanced.swap(false, Ordering::SeqCst) {
                     batch.discard();
                 } else {
-                    flush(&client, cluster, consumer_config, &mut batch, commit).await?;
+                    flush(&client, cluster, consumer_config, &mut batch, commit, rejections).await?;
                 }
             }
         }
@@ -255,6 +274,7 @@ async fn flush(
     config: &ConsumerConfig,
     batch: &mut Batch,
     commit: impl FnOnce(Offsets) -> Result<(), ConsumerError>,
+    rejections: &RejectionCounter,
 ) -> Result<(), ConsumerError> {
     if batch.offsets.is_empty() {
         return Ok(());
@@ -264,6 +284,7 @@ async fn flush(
         events,
         changes,
         offsets,
+        unreadable,
     } = std::mem::take(batch);
     let mut budget = InsertBudget::new(config);
     let received = events.len();
@@ -288,6 +309,11 @@ async fn flush(
     }
 
     commit(offsets)?;
+
+    let now = Utc::now();
+    for tenant_id in unreadable {
+        rejections.record(tenant_id, now, [RejectionReason::Other]);
+    }
 
     log::info!(
         "Flushed {} raw events and {} changes to ClickHouse, dropped {} duplicates",
@@ -688,8 +714,8 @@ mod tests {
     fn pending(events: Vec<RawEvent>) -> Batch {
         Batch {
             events,
-            changes: vec![],
             offsets: HashMap::from([(("raw".to_string(), 0), Offset::Offset(2))]),
+            ..Batch::default()
         }
     }
 
@@ -701,15 +727,67 @@ mod tests {
 
         for mut batch in [looked_up, inserted_only] {
             let mut committed = None;
-            let result = flush(&client, "meteroid", &config, &mut batch, |offsets| {
-                committed = Some(offsets);
-                Ok(())
-            })
+            let rejections = RejectionCounter::default();
+            let result = flush(
+                &client,
+                "meteroid",
+                &config,
+                &mut batch,
+                |offsets| {
+                    committed = Some(offsets);
+                    Ok(())
+                },
+                &rejections,
+            )
             .await;
 
             assert!(result.is_err());
             assert!(committed.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_message_is_counted_once_committed() {
+        let (client, config) = unreachable_clickhouse();
+        let tenant_id = TenantId::from(Uuid::from_u128(100));
+        let key = format!("{tenant_id}:e");
+        assert_eq!(key_tenant(Some(key.as_bytes())), Some(tenant_id));
+        assert_eq!(key_tenant(Some(b"no-tenant".as_slice())), None);
+
+        let rejections = RejectionCounter::default();
+        let mut refused = pending(vec![]);
+        refused.unreadable.push(tenant_id);
+        let result = flush(
+            &client,
+            "meteroid",
+            &config,
+            &mut refused,
+            |_| Err(ConsumerError::Config("commit refused".to_string())),
+            &rejections,
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(rejections.take().is_empty());
+
+        let mut committed = pending(vec![]);
+        committed.unreadable.push(tenant_id);
+        flush(
+            &client,
+            "meteroid",
+            &config,
+            &mut committed,
+            |_| Ok(()),
+            &rejections,
+        )
+        .await
+        .unwrap();
+        let counted: Vec<_> = rejections.take().into_iter().collect();
+        assert_eq!(counted.len(), 1);
+        let ((tenant, _, reason), count) = counted[0];
+        assert_eq!(
+            (tenant, reason, count),
+            (tenant_id, RejectionReason::Other, 1)
+        );
     }
 
     #[test]
@@ -748,11 +826,13 @@ mod tests {
     #[test]
     fn a_rebalance_drops_the_batch_and_its_offsets() {
         let mut batch = pending(vec![event(1, "a", "v", false)]);
+        batch.unreadable.push(TenantId::from(Uuid::from_u128(100)));
 
         batch.discard();
 
         assert!(batch.events.is_empty());
         assert!(batch.offsets.is_empty());
+        assert!(batch.unreadable.is_empty());
     }
 
     #[tokio::test]

@@ -2,9 +2,9 @@
 //! areas type-check in parallel; this crate only re-exports them.
 
 pub use diesel_models_billing::{
-    billing_controller, credit_notes, customer_payment_methods, invoices, payments,
-    subscription_add_ons, subscription_adjustments, subscription_components, subscription_events,
-    subscription_facts, subscriptions,
+    billing_controller, credit_notes, customer_payment_methods, invoice_finalize_failures,
+    invoices, payments, subscription_add_ons, subscription_adjustments, subscription_components,
+    subscription_events, subscription_facts, subscriptions,
 };
 pub use diesel_models_catalog::{
     add_ons, billable_metrics, contract_milestones, credit_units, managed_quantities,
@@ -27,6 +27,7 @@ pub use diesel_models_dunning::{
 pub use diesel_models_offers::{
     applied_coupons, coupon_add_ons, coupon_plans, coupons, offers, trial_offers,
 };
+pub use diesel_models_ops::home_figures;
 pub use diesel_models_ops::{
     accounting, batch_jobs, bi, custom_property_definitions, dunning_policy, email_kind_audience,
     email_send_claim, entity_activity, entity_list_views, historical_rates_from_usd,
@@ -47,10 +48,10 @@ pub use diesel_models_quotes::{
 
 pub mod query {
     pub use diesel_models_billing::query::{
-        billing_controller, credit_forecast, credit_notes, customer_payment_methods, invoices,
-        payment_transactions, subscription_add_ons, subscription_adjustments,
-        subscription_components, subscription_events, subscription_facts, subscriptions,
-        subscriptions_lifecycle,
+        billing_controller, credit_forecast, credit_notes, customer_payment_methods,
+        invoice_finalize_failures, invoices, payment_transactions, subscription_add_ons,
+        subscription_adjustments, subscription_components, subscription_events, subscription_facts,
+        subscriptions, subscriptions_lifecycle,
     };
     pub use diesel_models_catalog::query::{
         add_ons, billable_metrics, catalog_codes, contract_milestones, credit_units, eligibility,
@@ -75,6 +76,8 @@ pub mod query {
     pub use diesel_models_offers::query::{
         applied_coupons, coupon_add_ons, coupon_plans, coupons, offers, trial_offers,
     };
+    pub use diesel_models_ops::query::home_attention;
+    pub use diesel_models_ops::query::home_figures;
     pub use diesel_models_ops::query::{
         account_signals, accounting, alert_settings, batch_jobs, bi, custom_property_definitions,
         dunning_policy, email_kind_audience, email_send_claim, entity_activity, entity_display,
@@ -95,5 +98,6 @@ pub mod query {
         quote_lifecycle, quote_offers, quote_recipient_engagement, quote_revisions, quote_signing,
         quote_views, quotes,
     };
+    pub mod home_outlook;
     pub mod portal_credit;
 }

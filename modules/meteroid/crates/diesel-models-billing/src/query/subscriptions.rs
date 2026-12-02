@@ -304,6 +304,7 @@ impl SubscriptionRow {
         plan_id_param_opt: Option<PlanId>,
         status_opt: Option<Vec<crate::enums::SubscriptionStatusEnum>>,
         trial_opt: Option<TrialListFilter>,
+        scheduled: ScheduledListFilter,
         param_search: Option<String>,
         filters: Vec<ListFilter>,
         order_by: Option<&str>,
@@ -339,6 +340,29 @@ impl SubscriptionRow {
 
         if let Some(trial) = trial_opt {
             query = query.filter(id.eq_any(trial.subscription_ids(*tenant_id_param)));
+        }
+
+        if scheduled.cancelling_after.is_some() || scheduled.plan_change_scheduled {
+            query = query.filter(status.eq_any(ScheduledListFilter::live_statuses()));
+        }
+
+        if let Some(after) = scheduled.cancelling_after {
+            query = query
+                .filter(id.eq_any(ScheduledListFilter::cancelling_ids(*tenant_id_param, after)));
+        }
+
+        if scheduled.plan_change_scheduled {
+            // Applied once a Switch event names it (as `list_pending` reads it), matched by anti-join.
+            query = query.filter(
+                diesel::dsl::sql::<diesel::sql_types::Bool>(
+                    "subscription.id IN (SELECT c.subscription_id FROM subscription_change c \
+                     LEFT JOIN subscription_event ev ON ev.subscription_id = c.subscription_id \
+                       AND ev.event_type = 'SWITCH' AND ev.details ->> 'event' = c.id::text \
+                     WHERE c.tenant_id = ",
+                )
+                .bind::<diesel::sql_types::Uuid, _>(*tenant_id_param)
+                .sql(" AND c.kind = 'PLAN_CHANGE' AND c.withdrawn_at IS NULL AND ev.id IS NULL)"),
+            );
         }
 
         if let Some(param_search) = param_search
@@ -652,6 +676,45 @@ pub async fn subscription_activity(
         .await
         .attach("Error while reading when subscriptions last changed")
         .into_db_result()
+}
+
+/// The changes still to come a subscription list narrows to, of live subscriptions only, each
+/// matched in an uncorrelated subselect.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScheduledListFilter {
+    /// A cancellation dated after this instant.
+    pub cancelling_after: Option<chrono::NaiveDateTime>,
+    /// A plan change neither withdrawn nor applied.
+    pub plan_change_scheduled: bool,
+}
+
+impl ScheduledListFilter {
+    fn live_statuses() -> Vec<crate::enums::SubscriptionStatusEnum> {
+        use crate::enums::SubscriptionStatusEnum as S;
+        vec![
+            S::PendingActivation,
+            S::TrialActive,
+            S::Active,
+            S::TrialExpired,
+        ]
+    }
+
+    fn cancelling_ids(
+        tenant_id: TenantId,
+        after: chrono::NaiveDateTime,
+    ) -> crate::schema::subscription_ending::BoxedQuery<
+        'static,
+        diesel::pg::Pg,
+        diesel::sql_types::Uuid,
+    > {
+        use crate::schema::subscription_ending::dsl as e;
+        e::subscription_ending
+            .filter(e::tenant_id.eq(tenant_id))
+            .filter(e::kind.eq(crate::subscription_facts::ENDING_CANCEL))
+            .filter(e::at.gt(after))
+            .select(e::subscription_id)
+            .into_boxed()
+    }
 }
 
 /// The trials a subscription list narrows to, matched in an uncorrelated subselect of

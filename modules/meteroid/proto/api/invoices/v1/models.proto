@@ -5,6 +5,15 @@ package meteroid.api.invoices.v1;
 import "api/customers/v1/models.proto";
 import "api/connectors/v1/models.proto";
 
+enum InvoiceFinalizeFailureReason {
+  INVOICE_FINALIZE_FAILURE_REASON_OTHER = 0;
+  // Usage could not be recomputed, or recomputed to nothing where lines were billed.
+  INVOICE_FINALIZE_FAILURE_REASON_USAGE = 1;
+  INVOICE_FINALIZE_FAILURE_REASON_TAX = 2;
+  // Credit could not be settled against the invoice.
+  INVOICE_FINALIZE_FAILURE_REASON_CREDIT = 3;
+}
+
 enum InvoiceStatus {
   DRAFT = 0;
   FINALIZED = 1;
@@ -188,6 +197,18 @@ message DetailedInvoice {
   // `previous_balance` less a debt carried out, included in `amount_due`:
   // amount_due = total + carried_balance - applied_credits - paid.
   int64 carried_balance = 73;
+  // Why this draft could not be issued, while it still cannot. Set by GetInvoice only.
+  optional InvoiceFinalizeFailure finalize_failure = 74;
+}
+
+message InvoiceFinalizeFailure {
+  InvoiceFinalizeFailureReason reason = 1;
+  // Failed attempts since the first one.
+  int32 attempts = 2;
+  string first_failed_at = 3;
+  string last_failed_at = 4;
+  // The last attempt's error, as the system reported it.
+  string error = 5;
 }
 
 message CarriedBalance {

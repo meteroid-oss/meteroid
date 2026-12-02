@@ -28,7 +28,7 @@ impl CustomerAcquisitionRow {
     }
 
     /// The first touch is kept as a whole once recorded, unless `overwrite_touch`; motion and
-    /// partner take the new value when one is given.
+    /// partner take the new value when one is given; `created_via` only goes in with the row.
     pub async fn upsert(
         &self,
         conn: &mut PgConn,
@@ -50,6 +50,7 @@ impl CustomerAcquisitionRow {
             .bind::<diesel::sql_types::Text, _>(&self.captured_via)
             .bind::<diesel::sql_types::Timestamp, _>(self.updated_at)
             .bind::<Bool, _>(overwrite_touch)
+            .bind::<diesel::sql_types::Nullable<diesel::sql_types::Text>, _>(&self.created_via)
             .get_result(conn)
             .await
             .attach("Error while recording customer acquisition")

@@ -1,7 +1,7 @@
 import { Button } from '@md/ui'
 import { FileUpIcon } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { EmptyState } from '@/components/empty-state/EmptyState'
@@ -10,6 +10,7 @@ import { ListPageLayout, ListToolbarSearch, RefreshButton } from '@/components/l
 import { Slot, hasSlot } from '@/edition'
 import { useCustomPropertyColumns } from '@/features/customproperties/useCustomPropertyColumns'
 import { FilterBar, optionField } from '@/features/filters/FilterBar'
+import { ContextChip } from '@/features/filters/FilterChip'
 import { useEntityFilters } from '@/features/filters/useEntityFilters'
 import { useRequestFilters } from '@/features/filters/useRequestFilters'
 import { ViewsBar } from '@/features/listviews/ViewsBar'
@@ -17,7 +18,14 @@ import { useSavedViews } from '@/features/listviews/useSavedViews'
 import { SubscriptionsTable } from '@/features/subscriptions'
 import { SubscriptionsImportModal } from '@/features/subscriptions/modals/SubscriptionsImportModal'
 import { SubscriptionListTabs } from '@/features/subscriptions/renewals/SubscriptionListTabs'
-import { parseTrialView, trialListFilter } from '@/features/subscriptions/trial/trialList'
+import {
+  TRIALS_ENDING_DAYS,
+  TRIAL_DAYS_SERDE,
+  parseTrialView,
+  trialEndingChipLabel,
+  trialEndingTabLabel,
+  trialListFilter,
+} from '@/features/subscriptions/trial/trialList'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { ALL_OR_LIST_SERDE, useQueryState } from '@/hooks/useQueryState'
@@ -47,7 +55,15 @@ const sameValues = (a: string[], b: string[]) =>
   a.length === b.length && a.every(value => b.includes(value))
 const DEFAULT_SORTING: SortingState = []
 // URL params captured by saved views as quick filters.
-const QUICK_KEYS = ['status', 'trial']
+const QUICK_KEYS = ['status', 'trial', 'trial_days', 'cancelling', 'plan_change']
+const cancellingSerde = {
+  serialize: (value: boolean) => (value ? '1' : ''),
+  deserialize: (value: string) => value === '1' || value === 'true',
+}
+const planChangeSerde = {
+  serialize: (value: boolean) => (value ? 'scheduled' : ''),
+  deserialize: (value: string) => value === 'scheduled',
+}
 
 export const Subscriptions = () => {
   const isExpress = useIsExpressOrganization()
@@ -62,10 +78,36 @@ export const Subscriptions = () => {
     DEFAULT_STATUSES,
     ALL_OR_LIST_SERDE
   )
-  const [trialParam, setTrialParam] = useQueryState('trial', 'all')
+  const [, setSearchParams] = useSearchParams()
+  const [trialParam] = useQueryState('trial', 'all')
   const trialView = parseTrialView(trialParam)
-  // A trial view lists every status: awaiting payment is a status the default selection hides.
-  const byStatus = trialView === 'all'
+  const [trialDaysParam, setTrialDays] = useQueryState(
+    'trial_days',
+    TRIALS_ENDING_DAYS,
+    TRIAL_DAYS_SERDE
+  )
+  const trialDays = trialView === 'ending' ? trialDaysParam : TRIALS_ENDING_DAYS
+  const [cancelling, setCancelling] = useQueryState('cancelling', false, cancellingSerde)
+  const [planChangeScheduled, setPlanChangeScheduled] = useQueryState(
+    'plan_change',
+    false,
+    planChangeSerde
+  )
+  // A trial or pending-change view lists every status it matches, some of which (trial expired)
+  // the default selection hides.
+  const byStatus = trialView === 'all' && !cancelling && !planChangeScheduled
+  // The window belongs to the ending view: one URL update, so switching views drops it.
+  const selectTrialView = useCallback(
+    (value: string) =>
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev)
+        if (value === 'all') next.delete('trial')
+        else next.set('trial', value)
+        next.delete('trial_days')
+        return next
+      }),
+    [setSearchParams]
+  )
   const [filters, setFilters] = useEntityFilters()
   const requestFilters = useRequestFilters(CustomPropertyEntityType.SUBSCRIPTION, filters)
   const { hiddenIds: cpHiddenIds } = useCustomPropertyColumns(CustomPropertyEntityType.SUBSCRIPTION)
@@ -81,7 +123,15 @@ export const Subscriptions = () => {
   })
   const queryEnabled = savedViews.ready && requestFilters.ready
 
-  useResetPageOnChange(setPagination, [debouncedSearch, statusFilter, trialView, filters])
+  useResetPageOnChange(setPagination, [
+    debouncedSearch,
+    statusFilter,
+    trialView,
+    trialDays,
+    cancelling,
+    planChangeScheduled,
+    filters,
+  ])
 
   const handleSortingChange = useCallback(
     (updaterOrValue: SortingState | ((old: SortingState) => SortingState)) => {
@@ -101,7 +151,9 @@ export const Subscriptions = () => {
         page: pagination.pageIndex,
       },
       status: byStatus ? statusFilter.map(mapSubscriptionStatusToGrpc) : [],
-      trial: trialListFilter(trialView),
+      trial: trialListFilter(trialView, trialDays),
+      cancelling,
+      planChangeScheduled,
       search: debouncedSearch.length > 0 ? debouncedSearch : undefined,
       orderBy: sortingStateToOrderBy(sorting),
       filters: requestFilters.protoFilters,
@@ -138,7 +190,13 @@ export const Subscriptions = () => {
   return (
     <ListPageLayout
       title="Subscriptions"
-      tabs={<SubscriptionListTabs value={trialView} onTrialView={setTrialParam} />}
+      tabs={
+        <SubscriptionListTabs
+          value={trialView}
+          onTrialView={selectTrialView}
+          trialEndingLabel={trialEndingTabLabel(trialDays)}
+        />
+      }
       actions={
         isExpress ? undefined : (
           <>
@@ -174,6 +232,27 @@ export const Subscriptions = () => {
             }
             entityGroup="Properties"
           />
+          {trialDays !== TRIALS_ENDING_DAYS && (
+            <ContextChip
+              label={trialEndingChipLabel(trialDays)}
+              onRemove={() => setTrialDays(TRIALS_ENDING_DAYS)}
+              removeLabel={`Show trials ending in ${TRIALS_ENDING_DAYS} days`}
+            />
+          )}
+          {cancelling && (
+            <ContextChip
+              label="Cancelling"
+              onRemove={() => setCancelling(false)}
+              removeLabel="Show subscriptions whether cancelling or not"
+            />
+          )}
+          {planChangeScheduled && (
+            <ContextChip
+              label="Plan change scheduled"
+              onRemove={() => setPlanChangeScheduled(false)}
+              removeLabel="Show subscriptions whether a plan change is scheduled or not"
+            />
+          )}
         </>
       }
       toolbarTrailing={
@@ -211,7 +290,7 @@ export const Subscriptions = () => {
           isLoading={isLoading}
           sorting={sorting}
           onSortingChange={handleSortingChange}
-          trialColumns={!byStatus}
+          trialColumns={trialView !== 'all'}
           chart={
             hasSlot('listPage.metricStrip') ? (
               <Slot name="listPage.metricStrip" metricKey="active_subscriptions" />

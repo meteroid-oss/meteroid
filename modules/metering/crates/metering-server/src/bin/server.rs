@@ -1,5 +1,4 @@
 use envconfig::Envconfig;
-use tokio::signal;
 
 use common_build_info::BuildInfo;
 use common_logging::telemetry;
@@ -22,14 +21,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let server = metering_server::server::start_server(config);
 
-    let exit = signal::ctrl_c();
-
-    tokio::select! {
-        result = server => result?,
-        _ = exit => {
-            log::info!("Interrupted");
-        }
-    }
-
-    Ok(())
+    // Stops on SIGINT or SIGTERM, after writing what it still holds.
+    server.await
 }

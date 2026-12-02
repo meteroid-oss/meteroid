@@ -92,6 +92,8 @@ pub mod entity_list_views;
 pub mod feature_filters;
 mod filter_resolution;
 pub mod historical_rates;
+pub mod home_attention;
+pub mod home_figures;
 pub mod instance_telemetry;
 pub mod invoicing_entities;
 pub mod legacy_plan_versions;

@@ -511,6 +511,15 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         title: <>{entityRef(entry, 'Rate card', 'Rate card')} rates changed</>,
         subtitle: rateCardChangeSubtitle(md),
       }
+    case 'rate_card.source_changes_approved':
+      return {
+        icon: <CheckCircle2 className="h-4 w-4 text-success" />,
+        title: <>{entityRef(entry, 'Rate card', 'Rate card')} provider prices approved</>,
+        subtitle:
+          typeof md.changes === 'number'
+            ? `${md.changes} ${md.changes === 1 ? 'rate' : 'rates'}`
+            : undefined,
+      }
 
     case 'subscription.created':
       return {
@@ -1261,7 +1270,7 @@ export const ActivityEntryRow = ({ entry, compact = false, timeline = false }: P
                 </Button>
               )}
               {rendered.sendAgain && (
-                <Gate perm="billing:invoices:manage">
+                <Gate perm="billing:invoices:send">
                   <SendAgainButton
                     activityId={rendered.sendAgain.activityId}
                     kind={rendered.sendAgain.kind}

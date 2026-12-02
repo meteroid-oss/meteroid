@@ -152,7 +152,7 @@ export const MetricCustomersCard = ({ metricId, aggregationType }: MetricCustome
           {hasIntelligence && !isExpress && (
             <Button variant="secondary" size="sm" className="h-7 mt-0 text-xs" asChild>
               <Link
-                to={`${basePath}/analytics/reports/insights/bm:${metricId}?split=${CUSTOMER_DIMENSION}`}
+                to={`${basePath}/intelligence/analytics/reports/insights/bm:${metricId}?split=${CUSTOMER_DIMENSION}`}
               >
                 <ExternalLink size={14} className="mr-1" />
                 Explore

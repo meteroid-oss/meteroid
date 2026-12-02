@@ -132,5 +132,5 @@ async fn test_pre_rc4_history_keeps_its_usage_events() {
         .fetch_all()
         .await
         .expect("history");
-    assert_eq!(versions, (1..=11).collect::<Vec<_>>());
+    assert_eq!(versions, (1..=12).collect::<Vec<_>>());
 }

@@ -7,7 +7,9 @@ use egress_http::Url;
 use meteroid_domain::webhooks_out::{
     WebhookEndpointNew, WebhookEndpointPatch, WebhookOutMessageNew, WebhookOutMessageVersion,
 };
-use meteroid_grpc::meteroid::api::webhooks::out::v1::webhooks_service_server::WebhooksService;
+use meteroid_grpc::meteroid::api::webhooks::out::v1::webhooks_service_server::{
+    self, WebhooksService,
+};
 use meteroid_grpc::meteroid::api::webhooks::out::v1::{
     ArchiveWebhookEndpointRequest, ArchiveWebhookEndpointResponse, CreateWebhookEndpointRequest,
     CreateWebhookEndpointResponse, GetWebhookDeliveryRequest, GetWebhookDeliveryResponse,
@@ -21,8 +23,8 @@ use meteroid_grpc::meteroid::api::webhooks::out::v1::{
     RotateWebhookEndpointSecretResponse, SendTestWebhookRequest, SendTestWebhookResponse,
     UpdateWebhookEndpointRequest, UpdateWebhookEndpointResponse,
     UpgradeWebhookEndpointApiVersionRequest, UpgradeWebhookEndpointApiVersionResponse,
-    WebhookDailyStats, WebhookDeliveryStatusEnum, WebhookEndpointStats, WebhookEventField,
-    WebhookEventType,
+    WebhookDailyStats, WebhookDeliveryStatusEnum, WebhookEndpoint, WebhookEndpointStats,
+    WebhookEventField, WebhookEventType,
 };
 use meteroid_rest_common::api_versions::{self, receives_v2_payloads, webhook_envelope};
 use meteroid_rest_common::datetime::ApiDateTime;
@@ -35,7 +37,9 @@ use crate::webhooksout::mapping::webhooks as mapping;
 use meteroid_app::services::webhooks_out::{
     check_endpoint_input, check_headers, check_rate_limit, description_patch, tenant_max_in_flight,
 };
-use meteroid_grpc_mapping::utils::PaginationExt;
+use meteroid_grpc_mapping::redaction::secret_hint;
+use meteroid_grpc_mapping::utils::{PaginationExt, caller_permissions};
+use meteroid_middleware::server::auth::route_access::permits;
 
 const TEST_EVENT_TYPE: &str = "webhook.test";
 
@@ -85,6 +89,21 @@ fn test_payload(id: EventId, endpoint_id: WebhookEndpointId) -> serde_json::Valu
     })
 }
 
+/// Endpoint URLs in full for the callers who may edit an endpoint, by that route's answer.
+fn endpoint_mapping<T>(
+    request: &Request<T>,
+) -> fn(&meteroid_domain::webhooks_out::WebhookEndpoint) -> WebhookEndpoint {
+    if permits(
+        &caller_permissions(request),
+        webhooks_service_server::SERVICE_NAME,
+        "UpdateWebhookEndpoint",
+    ) {
+        mapping::endpoint_to_server
+    } else {
+        mapping::redacted_endpoint_to_server
+    }
+}
+
 #[tonic::async_trait]
 impl WebhooksService for WebhooksServiceComponents {
     #[tracing::instrument(skip_all)]
@@ -93,6 +112,7 @@ impl WebhooksService for WebhooksServiceComponents {
         request: Request<ListWebhookEndpointsRequest>,
     ) -> Result<Response<ListWebhookEndpointsResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let to_server = endpoint_mapping(&request);
 
         let endpoints = self
             .store
@@ -101,7 +121,7 @@ impl WebhooksService for WebhooksServiceComponents {
             .map_err(Into::<WebhookApiError>::into)?;
 
         Ok(Response::new(ListWebhookEndpointsResponse {
-            endpoints: endpoints.iter().map(mapping::endpoint_to_server).collect(),
+            endpoints: endpoints.iter().map(to_server).collect(),
         }))
     }
 
@@ -111,6 +131,7 @@ impl WebhooksService for WebhooksServiceComponents {
         request: Request<GetWebhookEndpointRequest>,
     ) -> Result<Response<GetWebhookEndpointResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let to_server = endpoint_mapping(&request);
         let req = request.into_inner();
 
         let id = WebhookEndpointId::from_proto(&req.id)?;
@@ -122,7 +143,7 @@ impl WebhooksService for WebhooksServiceComponents {
             .map_err(Into::<WebhookApiError>::into)?;
 
         Ok(Response::new(GetWebhookEndpointResponse {
-            endpoint: Some(mapping::endpoint_to_server(&endpoint)),
+            endpoint: Some(to_server(&endpoint)),
         }))
     }
 
@@ -198,10 +219,21 @@ impl WebhooksService for WebhooksServiceComponents {
         request: Request<UpdateWebhookEndpointRequest>,
     ) -> Result<Response<UpdateWebhookEndpointResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let req = request.into_inner();
+        let mut req = request.into_inner();
 
         let id = WebhookEndpointId::from_proto(&req.id)?;
         let event_types = req.event_types.map(|list| list.event_types);
+        // The hint a read showed, sent back, leaves the URL unchanged.
+        if let Some(url) = &req.url {
+            let stored = self
+                .store
+                .get_webhook_endpoint(tenant_id, id)
+                .await
+                .map_err(Into::<WebhookApiError>::into)?;
+            if *url != stored.url && *url == secret_hint(&stored.url) {
+                req.url = None;
+            }
+        }
 
         check_endpoint_input(
             req.url.as_deref(),

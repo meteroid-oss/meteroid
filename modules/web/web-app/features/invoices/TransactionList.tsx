@@ -187,7 +187,7 @@ const TransactionRow = ({
         </div>
         {isRefund && transaction.creditNoteId && (
           <Link
-            to={`${basePath}/credit-notes/${transaction.creditNoteId}`}
+            to={`${basePath}/invoices/credit-notes/${transaction.creditNoteId}`}
             className="text-[11px] text-brand hover:underline"
           >
             Credit note

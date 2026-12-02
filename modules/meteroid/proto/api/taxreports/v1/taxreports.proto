@@ -8,6 +8,8 @@ service TaxReportsService {
   rpc ExportTaxReport(ExportTaxReportRequest) returns (ExportTaxReportResponse) {}
   // A cursor-paginated page of the report's transaction trail, for the on-screen table.
   rpc ListTaxReportTransactions(ListTaxReportTransactionsRequest) returns (ListTaxReportTransactionsResponse) {}
+  // One report of an invoicing entity's months as a CSV file, for Finance › Exports.
+  rpc ExportTaxReportFile(ExportTaxReportFileRequest) returns (ExportTaxReportFileResponse) {}
 }
 
 // All amounts are minor units (cents) in each row's own currency; rows never sum
@@ -93,4 +95,25 @@ message ListTaxReportTransactionsResponse {
   repeated TaxTransactionRow transactions = 1;
   // Absent when the last page has been reached.
   optional string next_cursor = 2;
+}
+
+enum TaxReportFile {
+  TAX_REPORT_FILE_UNSPECIFIED = 0;
+  TAX_REPORT_FILE_VAT_RETURN = 1;
+  TAX_REPORT_FILE_EC_SALES_LIST = 2;
+  TAX_REPORT_FILE_SALES_BY_RATE = 3;
+}
+
+message ExportTaxReportFileRequest {
+  TaxReportFile report = 1;
+  string invoicing_entity_id = 2;
+  // Any day of the first and the last month (YYYY-MM-DD), both included.
+  string from = 3;
+  string to = 4;
+}
+
+// Amounts are in major units of each row's currency, rates in percent.
+message ExportTaxReportFileResponse {
+  string filename = 1;
+  string csv = 2;
 }

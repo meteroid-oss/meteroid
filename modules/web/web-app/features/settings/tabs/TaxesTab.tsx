@@ -40,6 +40,7 @@ import {
   SettingsSection,
 } from '@/features/settings/components/SettingsSection'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import {
@@ -258,6 +259,7 @@ const TaxDecisionPopover = ({
 }
 
 export const TaxesTab = () => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const { selectedEntityId: invoiceEntityId, entities, isLoading } = useInvoicingEntity()
 
@@ -587,22 +589,25 @@ export const TaxesTab = () => {
       <Form {...methods}>
         <form onSubmit={methods.handleSubmit(onSubmit)}>
           <SettingsSection
+            readOnly={!canManage}
             divided={false}
             title="Tax calculation"
             description="How tax is calculated for this invoicing entity's invoices."
             action={
               <div className="flex items-center gap-2">
                 <InvoicingEntitySelect />
-                <Button
-                  size="sm"
-                  disabled={
-                    !methods.formState.isValid ||
-                    !methods.formState.isDirty ||
-                    updateInvoicingEntityMut.isPending
-                  }
-                >
-                  Save changes
-                </Button>
+                {canManage && (
+                  <Button
+                    size="sm"
+                    disabled={
+                      !methods.formState.isValid ||
+                      !methods.formState.isDirty ||
+                      updateInvoicingEntityMut.isPending
+                    }
+                  >
+                    Save changes
+                  </Button>
+                )}
               </div>
             }
           >
@@ -668,6 +673,7 @@ export const TaxesTab = () => {
         <>
           {/* Custom rates / overrides */}
           <SettingsSection
+            readOnly={!canManage}
             title={
               <span className="flex items-center gap-1.5">
                 {customRatesTitle}
@@ -678,10 +684,12 @@ export const TaxesTab = () => {
             }
             description={customRatesOneLiner}
             action={
-              <Button size="sm" variant="outline" onClick={openCreateRate}>
-                <PlusIcon className="h-4 w-4 mr-2" />
-                Add {rateDialogNoun}
-              </Button>
+              canManage && (
+                <Button size="sm" variant="outline" onClick={openCreateRate}>
+                  <PlusIcon className="h-4 w-4 mr-2" />
+                  Add {rateDialogNoun}
+                </Button>
+              )
             }
           >
               {listTaxRatesQuery.isLoading ? (
@@ -750,6 +758,7 @@ export const TaxesTab = () => {
 
           {/* Product tax categories */}
           <SettingsSection
+            readOnly={!canManage}
             title={
               <span className="flex items-center gap-1.5">
                 Product tax categories
@@ -762,10 +771,12 @@ export const TaxesTab = () => {
             }
             description="Classify what your products are for tax purposes."
             action={
-              <Button size="sm" variant="outline" onClick={openCreateCategory}>
-                <PlusIcon className="h-4 w-4 mr-2" />
-                Add category
-              </Button>
+              canManage && (
+                <Button size="sm" variant="outline" onClick={openCreateCategory}>
+                  <PlusIcon className="h-4 w-4 mr-2" />
+                  Add category
+                </Button>
+              )
             }
           >
               {listTaxCategoriesQuery.isLoading ? (

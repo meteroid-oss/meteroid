@@ -11,3 +11,4 @@ pub mod lifecycle;
 pub mod locale;
 pub mod pgmq;
 pub mod rbac;
+pub mod role_grants;

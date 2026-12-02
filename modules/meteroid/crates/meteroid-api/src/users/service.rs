@@ -27,8 +27,11 @@ use meteroid_grpc::meteroid::api::users::v1::{
     StartMfaChallengeResponse, StartPasskeyLoginRequest, StartPasskeyLoginResponse,
     StartPasskeyRegistrationRequest, StartPasskeyRegistrationResponse,
 };
+use meteroid_grpc_mapping::rbac::delegation::{ensure_can_grant, ensure_covers};
+use meteroid_grpc_mapping::utils::caller_permissions;
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_member_access_cache;
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_user_active_cache;
+use meteroid_store::repositories::RolesInterface;
 use meteroid_store::repositories::organizations::OrganizationsInterface;
 use meteroid_store::repositories::passkeys::PasskeyInterface;
 use meteroid_store::repositories::users::UserInterface;
@@ -704,6 +707,7 @@ impl UsersService for UsersServiceComponents {
         // middleware, so custom governance roles can invite too — not just admins.
         let actor = request.actor_user()?;
         let org_id = request.organization()?;
+        let actor_permissions = caller_permissions(&request);
         let request_context = security_context::from_request(&request);
         let req = request.into_inner();
 
@@ -724,6 +728,12 @@ impl UsersService for UsersServiceComponents {
                 "Custom roles are not enabled for this organization.",
             ));
         }
+        let granted = self
+            .store
+            .permissions_of_assignment(org_id, role, custom_role_id)
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+        ensure_can_grant(&actor_permissions, &granted)?;
 
         let invite = self
             .store
@@ -841,10 +851,17 @@ impl UsersService for UsersServiceComponents {
     ) -> Result<Response<RemoveMemberResponse>, Status> {
         let actor = request.actor_user()?;
         let org_id = request.organization()?;
+        let actor_permissions = caller_permissions(&request);
         let request_context = security_context::from_request(&request);
         let req = request.into_inner();
 
         let target_user_id = UserId::from_proto(&req.user_id)?;
+        let target = self
+            .store
+            .resolve_member_access(target_user_id, org_id)
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+        ensure_covers(&actor_permissions, &target.permissions, "this member")?;
 
         self.store
             .remove_member(actor, target_user_id, org_id, request_context)

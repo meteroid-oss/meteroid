@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { AutocompleteTags, type AutocompleteItem } from '@/components/form/Autocomplete'
+import { Slot } from '@/edition'
 import { slugifyCode } from '@/features/entitlements/utils'
 import { useCreditUnit } from '@/features/pricing/CreditUnitPriceFields'
 import { useZodForm } from '@/hooks/useZodForm'
@@ -198,6 +199,17 @@ export const NewRateCardDialog = ({
             {from ? 'Save as a rate card' : `New ${(title ?? 'Rate card').toLowerCase()}`}
           </DialogTitle>
         </DialogHeader>
+        {!from && (
+          <Slot
+            name="rateCardCreate.templates"
+            metricId={metricId}
+            // Only the cost cards are created through a module's API.
+            purpose={createCard ? 'cost' : 'price'}
+            creditUnitId={creditUnitId}
+            onCreated={onCreated}
+            onClose={onClose}
+          />
+        )}
         <Form {...methods}>
           <form
             className="space-y-4"

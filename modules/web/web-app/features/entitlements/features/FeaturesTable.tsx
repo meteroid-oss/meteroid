@@ -117,24 +117,9 @@ export const FeaturesTable = ({
             } satisfies ColumnDef<Feature>,
           ]),
       {
-        id: 'everyone',
-        header: 'Everyone',
-        cell: ({ row }) => (
-          <DefaultCell feature={row.original} rows={defaultRows(row.original, 'everyone')} />
-        ),
-      },
-      {
         id: 'default',
-        header: 'Where held',
-        cell: ({ row }) => (
-          <DefaultCell
-            feature={row.original}
-            rows={defaultRows(row.original, 'held')}
-            emptyText={
-              defaultRows(row.original, 'everyone').length === 0 ? 'Granted by plans' : '—'
-            }
-          />
-        ),
+        header: 'Default',
+        cell: ({ row }) => <DefaultCell feature={row.original} />,
       },
       {
         id: 'status',
@@ -254,19 +239,34 @@ const defaultRows = (feature: Feature, reach: 'everyone' | 'held') =>
     r => (r.entity?.EntityId.case === 'featureEveryoneId') === (reach === 'everyone')
   )
 
-/** Default rows as one line: the value, or how many conditioned rows there are. */
-const DefaultCell = ({
-  feature,
-  rows,
-  emptyText = '—',
-}: {
-  feature: Feature
-  rows: Entitlement[]
-  emptyText?: string
-}) => {
-  if (rows.length === 0) return <span className="text-sm text-muted-foreground">{emptyText}</span>
-  const plain = rows.find(r => Object.keys(clausesOf(r.condition)).length === 0)
-  const text = plain ? plainValue(plain.value, feature) : `${rows.length} conditioned`
-  const more = plain && rows.length > 1 ? ` +${rows.length - 1}` : ''
-  return <span className="text-sm">{text + more}</span>
+/** A feature's defaults as one line: everyone's value, then its product's holders', then how
+ * many more rows conditions narrow; "Granted by plans" without any. */
+const DefaultCell = ({ feature }: { feature: Feature }) => {
+  const plain = (rows: Entitlement[]) =>
+    rows.find(r => Object.keys(clausesOf(r.condition)).length === 0)
+  const everyone = defaultRows(feature, 'everyone')
+  const held = defaultRows(feature, 'held')
+  if (everyone.length + held.length === 0)
+    return <span className="text-sm text-muted-foreground">Granted by plans</span>
+  const everyoneValue = plain(everyone)
+  const heldValue = plain(held)
+  const parts = [
+    everyoneValue && plainValue(everyoneValue.value, feature),
+    heldValue &&
+      (feature.product
+        ? `${plainValue(heldValue.value, feature)} for holders`
+        : plainValue(heldValue.value, feature)),
+  ].filter(Boolean)
+  const conditioned = everyone.length + held.length - parts.length
+  return (
+    <span className="text-sm">
+      {parts.join(' · ') || '—'}
+      {conditioned > 0 && (
+        <span className="text-muted-foreground">
+          {parts.length ? ' · ' : ''}
+          {conditioned} by environment
+        </span>
+      )}
+    </span>
+  )
 }

@@ -1,6 +1,6 @@
 use crate::errors::IntoDbResult;
 use crate::invoices::{
-    ConsolidatedMemberLinesRow, DetailedInvoiceRow, InvoiceLockRow, InvoiceRow,
+    ConsolidatedMemberLinesRow, DetailedInvoiceRow, InvoiceListFlags, InvoiceLockRow, InvoiceRow,
     InvoiceRowLinesPatch, InvoiceRowNew, InvoiceWithCustomerRow, UnsettledInvoiceRow,
 };
 
@@ -329,7 +329,7 @@ impl InvoiceRow {
         param_status: Option<InvoiceStatusEnum>,
         param_payment_status: Option<InvoicePaymentStatus>,
         param_einvoicing_status: Option<EInvoicingStatusEnum>,
-        param_overdue_at: Option<NaiveDateTime>,
+        flags: InvoiceListFlags,
         param_issued_only: bool,
         param_query: Option<String>,
         filters: Vec<ListFilter>,
@@ -338,9 +338,16 @@ impl InvoiceRow {
     ) -> DbResult<PaginatedVec<InvoiceWithCustomerRow>> {
         use crate::schema::customer::dsl as c_dsl;
         use crate::schema::invoice::dsl as i_dsl;
+        use crate::schema::invoice_finalize_failure::dsl as f_dsl;
 
+        // Joined on its key and read only by `blocked`: unused, the planner drops the join.
         let mut query = i_dsl::invoice
             .inner_join(c_dsl::customer.on(i_dsl::customer_id.eq(c_dsl::id)))
+            .left_join(
+                f_dsl::invoice_finalize_failure.on(f_dsl::invoice_id
+                    .eq(i_dsl::id)
+                    .and(f_dsl::tenant_id.eq(i_dsl::tenant_id))),
+            )
             .filter(i_dsl::tenant_id.eq(param_tenant_id))
             .select(InvoiceWithCustomerRow::as_select())
             .into_boxed();
@@ -379,7 +386,7 @@ impl InvoiceRow {
         }
 
         // Overdue as the receivables count it: finalized, still owed, due before the day of `at`.
-        if let Some(at) = param_overdue_at {
+        if let Some(at) = flags.overdue_at {
             query = query
                 .filter(i_dsl::status.eq(InvoiceStatusEnum::Finalized))
                 .filter(i_dsl::payment_status.eq_any([
@@ -392,6 +399,37 @@ impl InvoiceRow {
                 .filter(i_dsl::marked_as_uncollectible_at.is_null())
                 .filter(i_dsl::consolidated_into_invoice_id.is_null())
                 .filter(i_dsl::due_at.lt(at.date().and_time(chrono::NaiveTime::MIN)));
+            // floor((at - due_at) / 1 day) >= min, and <= max: due_at <= at - min, > at - (max + 1).
+            if let Some(min_days) = flags.overdue_min_days {
+                query = query
+                    .filter(i_dsl::due_at.le(at - chrono::Duration::days(i64::from(min_days))));
+            }
+            if let Some(max_days) = flags.overdue_max_days {
+                query = query
+                    .filter(i_dsl::due_at.gt(at - chrono::Duration::days(i64::from(max_days) + 1)));
+            }
+        }
+
+        if flags.blocked {
+            query = query
+                .filter(i_dsl::status.eq(InvoiceStatusEnum::Draft))
+                .filter(f_dsl::invoice_id.nullable().is_not_null());
+        }
+
+        // In payment recovery: a failed payment whose retry is scheduled, the invoice still owed.
+        if flags.in_recovery {
+            query = query
+                .filter(i_dsl::status.eq(InvoiceStatusEnum::Finalized))
+                .filter(i_dsl::payment_status.eq_any([
+                    InvoicePaymentStatus::Unpaid,
+                    InvoicePaymentStatus::PartiallyPaid,
+                    InvoicePaymentStatus::Errored,
+                ]))
+                .filter(i_dsl::amount_due.gt(0))
+                .filter(i_dsl::voided_at.is_null())
+                .filter(i_dsl::marked_as_uncollectible_at.is_null())
+                .filter(i_dsl::consolidated_into_invoice_id.is_null())
+                .filter(i_dsl::next_payment_attempt_at.is_not_null());
         }
 
         // "Issued" = anything a customer should see: everything except a not-yet-finalized Draft or

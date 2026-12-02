@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 
-const MESSAGE = 'Test mode – Not a real document'
+const MESSAGE = 'Test mode'
 
 const PILL: CSSProperties = {
   position: 'fixed',

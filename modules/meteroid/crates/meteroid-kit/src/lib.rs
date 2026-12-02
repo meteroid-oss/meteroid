@@ -30,6 +30,7 @@ use meteroid_grpc::meteroid::portal::customer::v1::{
 #[cfg(feature = "api")]
 use meteroid_middleware::server::auth::SharedSupportGrantReader;
 pub use meteroid_middleware::server::auth::rbac::{RouteAuth, RoutePolicy};
+pub use meteroid_middleware::server::auth::route_access;
 pub use meteroid_rest_common::spec::{EditionSpec, OperationEdition};
 use meteroid_store::clients::pending_usage::PendingUsageSource;
 use meteroid_store::hooks::{
@@ -253,6 +254,13 @@ pub trait ApiModule: Send + Sync {
     /// The access callers need on the gRPC services whose protos this module owns; core
     /// classifies every service of a core proto.
     fn route_policies(&self) -> &'static [RoutePolicy] {
+        &[]
+    }
+
+    #[cfg(feature = "api")]
+    /// The encoded descriptor sets of the protos this module owns, so the edition checks that
+    /// `route_policies` classifies every one of their RPCs.
+    fn grpc_descriptor_sets(&self) -> &'static [&'static [u8]] {
         &[]
     }
 

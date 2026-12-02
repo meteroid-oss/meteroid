@@ -4,7 +4,7 @@ use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use tap::TapFallible;
 
-use common_domain::ids::{OrganizationId, OrganizationInviteId};
+use common_domain::ids::{OrganizationId, OrganizationInviteId, RoleId};
 
 use crate::errors::IntoDbResult;
 use crate::organization_invites::{OrganizationInviteRow, OrganizationInviteRowNew};
@@ -175,6 +175,50 @@ impl OrganizationInviteRow {
             .get_results(conn)
             .await
             .attach("Error listing pending invites with inviter")
+            .into_db_result()
+    }
+
+    /// Invites neither accepted nor revoked, per (tier, custom role).
+    pub async fn count_pending_by_role(
+        conn: &mut PgConn,
+        org_id: OrganizationId,
+    ) -> DbResult<Vec<(crate::enums::OrganizationUserRole, Option<RoleId>, i64)>> {
+        use crate::schema::organization_invite::dsl as oi_dsl;
+        use diesel::dsl::count_star;
+        let query = oi_dsl::organization_invite
+            .filter(oi_dsl::organization_id.eq(org_id))
+            .filter(oi_dsl::accepted_at.is_null())
+            .filter(oi_dsl::revoked_at.is_null())
+            .group_by((oi_dsl::role, oi_dsl::role_id))
+            .select((oi_dsl::role, oi_dsl::role_id, count_star()));
+        let query = crate::debug_sql(query);
+        query
+            .load(conn)
+            .await
+            .attach("Error counting pending invites per role")
+            .into_db_result()
+    }
+
+    /// Points the invites neither accepted nor revoked that grant `from` at another role.
+    pub async fn reassign_pending_custom_role(
+        conn: &mut PgConn,
+        org_id: OrganizationId,
+        from: RoleId,
+        new_role: crate::enums::OrganizationUserRole,
+        new_role_id: Option<RoleId>,
+    ) -> DbResult<usize> {
+        use crate::schema::organization_invite::dsl as oi_dsl;
+        let query = diesel::update(oi_dsl::organization_invite)
+            .filter(oi_dsl::organization_id.eq(org_id))
+            .filter(oi_dsl::role_id.eq(from))
+            .filter(oi_dsl::accepted_at.is_null())
+            .filter(oi_dsl::revoked_at.is_null())
+            .set((oi_dsl::role.eq(new_role), oi_dsl::role_id.eq(new_role_id)));
+        let query = crate::debug_sql(query);
+        query
+            .execute(conn)
+            .await
+            .attach("Error reassigning the pending invites of a role")
             .into_db_result()
     }
 

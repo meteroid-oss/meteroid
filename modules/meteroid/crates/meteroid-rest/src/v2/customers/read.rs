@@ -32,6 +32,7 @@ pub(crate) async fn render(
         .list_customer_acquisitions(tenant_id, &[id])
         .await?
         .pop()
+        .filter(|a| !a.records_nothing())
         .map(Into::into);
     Ok(customer)
 }
@@ -96,7 +97,10 @@ pub async fn list_customers(
             .map(|item| {
                 let id = item.customer.id;
                 let mut customer = Customer::new(item.customer, item.updated_at);
-                customer.acquisition = acquisitions.remove(&id).map(Into::into);
+                customer.acquisition = acquisitions
+                    .remove(&id)
+                    .filter(|a| !a.records_nothing())
+                    .map(Into::into);
                 customer
             })
             .into(),

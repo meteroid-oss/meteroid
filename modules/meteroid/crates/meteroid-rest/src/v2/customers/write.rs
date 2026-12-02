@@ -21,7 +21,9 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
-use meteroid_domain::customer_acquisition::{AcquisitionCapture, AcquisitionInput, FirstTouch};
+use meteroid_domain::customer_acquisition::{
+    AcquisitionCapture, AcquisitionInput, Arrival, FirstTouch,
+};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_domain::{self as domain, CustomerNew, CustomerUpdate};
@@ -60,7 +62,7 @@ fn acquisition_input(
     }))
 }
 
-/// Recorded after the customer is written: a committed write never answers an error, so a
+/// Recorded after the customer is updated: a committed write never answers an error, so a
 /// failure here is logged and the customer returned without it.
 async fn record_acquisition(
     state: &AppState,
@@ -293,7 +295,7 @@ pub async fn create_customer(
     let acquisition = acquisition_input(&body.acquisition)?;
     let created = state
         .store
-        .insert_customer(
+        .insert_customer_via(
             auth.as_actor(),
             CustomerNew {
                 name: written.name,
@@ -321,10 +323,13 @@ pub async fn create_customer(
                 last_name: text(&body.last_name),
             },
             auth.tenant_id,
+            Arrival {
+                via: AcquisitionCapture::Api,
+                acquisition: acquisition.unwrap_or_default(),
+            },
         )
         .await
         .map_err(external_id_taken(written.external_id))?;
-    record_acquisition(&state, auth.tenant_id, created.id, acquisition).await;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
 }
 

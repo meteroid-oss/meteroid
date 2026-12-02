@@ -29,6 +29,7 @@ import {
 } from '@/features/settings/components/SettingsSection'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useOrganizationSlug } from '@/hooks/useOrganization'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { generalSettingsSchema, type GeneralSettingsSchema } from '@/lib/schemas/settings'
@@ -47,6 +48,7 @@ const currencySchema = z.object({
 })
 
 export const GeneralTab = () => {
+  const canManage = usePermissions().has('settings:manage')
   const activeTenantQuery = useQuery(activeTenant)
   const activeTenantData = activeTenantQuery.data
 
@@ -199,13 +201,19 @@ export const GeneralTab = () => {
       <Form {...methods}>
         <form onSubmit={methods.handleSubmit(onSubmit)}>
           <SettingsSection
+            readOnly={!canManage}
             divided={false}
             title="Organization"
             description="Your company identity and where reporting figures roll up."
             action={
-              <Button size="sm" disabled={!methods.formState.isDirty || updateTenantMut.isPending}>
-                Save
-              </Button>
+              canManage && (
+                <Button
+                  size="sm"
+                  disabled={!methods.formState.isDirty || updateTenantMut.isPending}
+                >
+                  Save
+                </Button>
+              )
             }
           >
             <div className="space-y-4">
@@ -297,18 +305,21 @@ export const GeneralTab = () => {
       <Form {...currencyMethods}>
         <form onSubmit={currencyMethods.handleSubmit(onSubmitCurrencies)}>
           <SettingsSection
+            readOnly={!canManage}
             title="Currencies"
             description="Currencies customers can be billed in. Once linked to a customer, a currency can’t be removed."
             action={
-              <Button
-                size="sm"
-                disabled={
-                  currencyMethods.getValues().selectedCurrencies.length === 0 ||
-                  updateTenantCurrencyMut.isPending
-                }
-              >
-                Save
-              </Button>
+              canManage && (
+                <Button
+                  size="sm"
+                  disabled={
+                    currencyMethods.getValues().selectedCurrencies.length === 0 ||
+                    updateTenantCurrencyMut.isPending
+                  }
+                >
+                  Save
+                </Button>
+              )
             }
           >
             <MultiSelectFormField

@@ -33,6 +33,7 @@ pub mod evaluate;
 pub mod facts;
 pub mod fx;
 pub mod grant_notices;
+pub mod home_outlook;
 pub(crate) mod intelligence_support;
 pub mod invoice_lines;
 pub(crate) mod invoices;

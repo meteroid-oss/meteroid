@@ -16,10 +16,11 @@ use metering_grpc::meteroid::metering::v1::{
     PollUsageActivityRequest, PollUsageActivityResponse, ProfileEventPropertiesRequest,
     ProfileEventPropertiesResponse, PropertyNumericStats, PropertyProfile, PropertyValueCount,
     PurgeTenantsRequest, PurgeTenantsResponse, QueryMeterRequest, QueryMeterResponse,
-    QueryRawEventsRequest, QueryRawEventsResponse, list_customer_first_events_response,
-    list_customer_usage_thresholds_response, list_tenant_first_events_response,
-    lookup_event_response, poll_usage_activity_response, property_filter,
-    query_raw_events_request::SortOrder,
+    QueryRawEventsRequest, QueryRawEventsResponse, RejectedEventReason,
+    RejectedEventsSummaryRequest, RejectedEventsSummaryResponse,
+    list_customer_first_events_response, list_customer_usage_thresholds_response,
+    list_tenant_first_events_response, lookup_event_response, poll_usage_activity_response,
+    property_filter, query_raw_events_request::SortOrder, rejected_events_summary_response,
 };
 use tonic::{Request, Response, Status};
 
@@ -29,8 +30,8 @@ use metering::connectors::Connector;
 use metering::domain::{
     ActivityPosition, AttributionSegment, EventAttribution, EventClaim, EventCursor, EventMatch,
     EventSortOrder, OriginFilter, PropertyFilter, PropertyFilterOp, QueryMeterParams,
-    QueryRawEventsParams, SegmentationFilter, TenantEventScan, Usage, UsageActivityParams,
-    UsageThresholdQuery, WindowSize,
+    QueryRawEventsParams, RejectionReason, SegmentationFilter, TenantEventScan, Usage,
+    UsageActivityParams, UsageThresholdQuery, WindowSize, checked_instant,
 };
 use metering::error::MeteringApiError;
 use metering::utils::{datetime_to_timestamp, rfc3339_to_datetime, timestamp_to_datetime};
@@ -621,6 +622,44 @@ impl UsageQueryServiceGrpc for UsageQueryService {
             .collect();
 
         Ok(Response::new(LookupEventResponse { events }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn rejected_events_summary(
+        &self,
+        request: Request<RejectedEventsSummaryRequest>,
+    ) -> Result<Response<RejectedEventsSummaryResponse>, Status> {
+        let req = request.into_inner();
+        let tenant_id = TenantId::from_proto(req.tenant_id)?;
+        let since = req
+            .since
+            .and_then(|since| checked_instant(since.seconds, since.nanos))
+            .ok_or_else(|| Status::invalid_argument("A valid since is required"))?;
+
+        let counts = self
+            .connector
+            .rejected_events(&tenant_id, since)
+            .await
+            .map_err(Into::<MeteringApiError>::into)?;
+
+        let reasons: Vec<rejected_events_summary_response::ReasonCount> = counts
+            .into_iter()
+            .map(|c| rejected_events_summary_response::ReasonCount {
+                reason: match c.reason {
+                    RejectionReason::UnknownCustomer => RejectedEventReason::UnknownCustomer,
+                    RejectionReason::InvalidTimestamp => RejectedEventReason::InvalidTimestamp,
+                    RejectionReason::InvalidEvent => RejectedEventReason::InvalidEvent,
+                    RejectionReason::Other => RejectedEventReason::Other,
+                }
+                .into(),
+                count: c.count,
+            })
+            .collect();
+
+        Ok(Response::new(RejectedEventsSummaryResponse {
+            total: reasons.iter().map(|r| r.count).sum(),
+            reasons,
+        }))
     }
 
     #[tracing::instrument(skip_all)]

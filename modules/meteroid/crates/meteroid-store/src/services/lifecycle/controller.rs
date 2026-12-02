@@ -552,31 +552,35 @@ impl Services {
         of: StepOf,
     ) -> StoreResult<bool> {
         let mut conn = self.store.get_conn().await?;
-        self.transaction_reading_usage_first(&mut conn, |services, conn| {
-            async move {
-                let lock = SubscriptionRow::lock_customer_of(conn, subscription_id)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                let stepped = services
-                    .step_subscription_tx(
-                        conn,
-                        &common_domain::actor::Actor::System,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                        Issue::AfterGrace,
-                    )
-                    .await?;
-                let bumped = match of {
-                    StepOf::Request => bump_customer(conn, &lock).await,
-                    StepOf::Controller => bump_customer_inputs(conn, &lock).await,
-                };
-                bumped.map_err(Into::<Report<StoreError>>::into)?;
-                Ok(stepped.is_some_and(|stepped| stepped.took_work()))
-            }
-            .scope_boxed()
-        })
-        .await
+        let stepped = self
+            .transaction_reading_usage_first(&mut conn, |services, conn| {
+                async move {
+                    let lock = SubscriptionRow::lock_customer_of(conn, subscription_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let stepped = services
+                        .step_subscription_tx(
+                            conn,
+                            &common_domain::actor::Actor::System,
+                            tenant_id,
+                            subscription_id,
+                            common_clock::now(),
+                            Issue::AfterGrace,
+                        )
+                        .await?;
+                    let bumped = match of {
+                        StepOf::Request => bump_customer(conn, &lock).await,
+                        StepOf::Controller => bump_customer_inputs(conn, &lock).await,
+                    };
+                    bumped.map_err(Into::<Report<StoreError>>::into)?;
+                    Ok(stepped.is_some_and(|stepped| stepped.took_work()))
+                }
+                .scope_boxed()
+            })
+            .await;
+        drop(conn);
+        // A step issuing a draft that existed before it (a period billed with no grace).
+        self.recording_finalize_failure(stepped).await
     }
 
     /// The customer's drafts whose grace ended, finalized (merged with their same-day siblings
@@ -783,33 +787,41 @@ impl Services {
         invoice_id: InvoiceId,
     ) -> StoreResult<()> {
         let mut conn = self.store.get_conn().await?;
-        self.transaction_reading_usage_first(&mut conn, |services, conn| {
-            async move {
-                let lock = InvoiceRow::lock_customer_of(conn, tenant_id, invoice_id)
+        let finalized = self
+            .transaction_reading_usage_first(&mut conn, |services, conn| {
+                async move {
+                    let lock = InvoiceRow::lock_customer_of(conn, tenant_id, invoice_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    // Another run may have taken it since it was listed.
+                    if !InvoiceRow::take_due_finalization(
+                        conn,
+                        tenant_id,
+                        invoice_id,
+                        common_clock::now().naive_utc(),
+                    )
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                // Another run may have taken it since it was listed.
-                if !InvoiceRow::take_due_finalization(
-                    conn,
-                    tenant_id,
-                    invoice_id,
-                    common_clock::now().naive_utc(),
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?
-                {
-                    return Ok(());
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    {
+                        return Ok(());
+                    }
+                    services
+                        .consolidate_and_finalize(conn, tenant_id, invoice_id)
+                        .await?;
+                    bump_customer_inputs(conn, &lock)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)
                 }
-                services
-                    .consolidate_and_finalize(conn, tenant_id, invoice_id)
-                    .await?;
-                bump_customer_inputs(conn, &lock)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)
-            }
-            .scope_boxed()
-        })
-        .await
+                .scope_boxed()
+            })
+            .await;
+        drop(conn);
+        // Recorded on the draft that was due, also when it failed merged with its siblings.
+        if let Err(error) = &finalized {
+            self.record_finalize_failure(tenant_id, invoice_id, error)
+                .await;
+        }
+        finalized
     }
 
     /// Dunning: collects again an invoice whose previous payment failed, through the same

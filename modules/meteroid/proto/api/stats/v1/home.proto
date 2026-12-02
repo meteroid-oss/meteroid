@@ -1,0 +1,274 @@
+syntax = "proto3";
+
+package meteroid.api.stats.v1;
+
+import "google/protobuf/timestamp.proto";
+import "common/v1/date.proto";
+import "api/stats/v1/models.proto";
+import "api/invoices/v1/models.proto";
+
+// Every amount is in the tenant's reporting currency, in minor units.
+
+enum HomeRange {
+  HOME_RANGE_30D = 0;
+  HOME_RANGE_7D = 1;
+  HOME_RANGE_90D = 2;
+  HOME_RANGE_12M = 3;
+}
+
+enum HomeGrain {
+  HOME_GRAIN_DAY = 0;
+  HOME_GRAIN_WEEK = 1;
+  HOME_GRAIN_MONTH = 2;
+}
+
+// A level (value now, comparison at the start of the range) or a flow (value over the range,
+// comparison over the previous range of the same length).
+message HomeFigure {
+  int64 value = 1;
+  int64 comparison = 2;
+  // One point per bucket: the level at the bucket's end, or the flow within it.
+  repeated int64 series = 3;
+}
+
+message HomeFiguresRequest {
+  HomeRange range = 1;
+}
+
+message HomeFiguresResponse {
+  string currency = 1;
+  common.v1.Date from = 2;
+  common.v1.Date to = 3;
+  common.v1.Date previous_from = 4;
+  common.v1.Date previous_to = 5;
+  HomeGrain grain = 6;
+  // The first day of each bucket, in order; every series has one point per bucket.
+  repeated common.v1.Date buckets = 7;
+
+  HomeFigure mrr = 8;
+  HomeFigure net_new_mrr = 9;
+  // Movements over the range.
+  MRRBreakdown net_new_breakdown = 10;
+  // Movements within each bucket; total_net_mrr is the MRR at the bucket's end.
+  repeated MRRBreakdown mrr_buckets = 11;
+  // Usage charges invoiced over the range.
+  HomeFigure usage_revenue = 12;
+  HomeFigure paying_customers = 13;
+  HomeFigure cash_collected = 14;
+  // Invoiced over the range, tax included: what cash_collected is measured against.
+  HomeFigure invoiced = 15;
+  // Net of tax, as the revenue chart.
+  HomeFigure billed = 16;
+  HomeFigure overdue = 17;
+  int64 overdue_invoices = 18;
+}
+
+enum HomeMoveReason {
+  HOME_MOVE_REASON_NEW = 0;
+  HOME_MOVE_REASON_REACTIVATION = 1;
+  HOME_MOVE_REASON_UPGRADE = 2;
+  HOME_MOVE_REASON_DOWNGRADE = 3;
+  // Same plan, more (or less) of it: seats, quantities, add-ons, prices.
+  HOME_MOVE_REASON_EXPANSION = 4;
+  HOME_MOVE_REASON_CONTRACTION = 5;
+  HOME_MOVE_REASON_CHURN = 6;
+}
+
+message HomeMover {
+  string customer_id = 1;
+  string customer_name = 2;
+  // Net MRR change over the range.
+  int64 change = 3;
+  // The movement that weighs most in the change.
+  HomeMoveReason reason = 4;
+  // The plan moved to; for a churn, the plan left.
+  optional string plan_name = 5;
+  // The customer's MRR at the end of each bucket of the range.
+  repeated int64 trend = 6;
+}
+
+message HomeMoversRequest {
+  HomeRange range = 1;
+  // Per side; at most 10.
+  uint32 limit = 2;
+}
+
+message HomeMoversResponse {
+  string currency = 1;
+  repeated HomeMover gains = 2;
+  repeated HomeMover losses = 3;
+}
+
+enum RejectedEventReason {
+  REJECTED_EVENT_REASON_OTHER = 0;
+  REJECTED_EVENT_REASON_UNKNOWN_CUSTOMER = 1;
+  REJECTED_EVENT_REASON_INVALID_TIMESTAMP = 2;
+  REJECTED_EVENT_REASON_INVALID_EVENT = 3;
+}
+
+// A row of Needs attention. Each reads one area's data: a caller without its read permission
+// gets the row withheld.
+enum HomeAttentionRowKey {
+  HOME_ATTENTION_ROW_KEY_AT_STAKE = 0;
+  HOME_ATTENTION_ROW_KEY_FAILED_PAYMENTS = 1;
+  HOME_ATTENTION_ROW_KEY_OVERDUE = 2;
+  HOME_ATTENTION_ROW_KEY_BLOCKED_DRAFTS = 3;
+  HOME_ATTENTION_ROW_KEY_REJECTED_EVENTS = 4;
+  HOME_ATTENTION_ROW_KEY_FAILING_WEBHOOKS = 5;
+  HOME_ATTENTION_ROW_KEY_QUOTES_AWAITING_SIGNATURE = 6;
+  HOME_ATTENTION_ROW_KEY_TRIALS_ENDING = 7;
+  HOME_ATTENTION_ROW_KEY_CANCELLING = 8;
+}
+
+message HomeAttentionRequest {
+}
+
+message HomeAttentionResponse {
+  string currency = 1;
+  // Unpaid on the invoices overdue or in payment recovery, each counted once.
+  int64 at_stake = 2;
+  FailedPayments failed_payments = 3;
+  Overdue overdue = 4;
+  BlockedDrafts blocked_drafts = 5;
+  RejectedEvents rejected_events = 6;
+  FailingWebhooks failing_webhooks = 7;
+  QuotesAwaitingSignature quotes_awaiting_signature = 8;
+  TrialsEnding trials_ending = 9;
+  Cancelling cancelling = 10;
+  // Not read for this caller: left unset (at_stake 0).
+  repeated HomeAttentionRowKey withheld = 11;
+
+  // Invoices whose payment failed and is being retried.
+  message FailedPayments {
+    int64 invoices = 1;
+    int64 amount = 2;
+    optional google.protobuf.Timestamp next_retry_at = 3;
+  }
+  message Overdue {
+    int64 invoices = 1;
+    int64 amount = 2;
+    repeated AgeBucket buckets = 3;
+  }
+  // Days past due, max_days included; the last bucket has none.
+  message AgeBucket {
+    uint32 min_days = 1;
+    optional uint32 max_days = 2;
+    int64 invoices = 3;
+    int64 amount = 4;
+  }
+  message BlockedDrafts {
+    int64 invoices = 1;
+    repeated BlockedReason reasons = 2;
+  }
+  message BlockedReason {
+    meteroid.api.invoices.v1.InvoiceFinalizeFailureReason reason = 1;
+    int64 invoices = 2;
+  }
+  // Over the last 24 hours.
+  message RejectedEvents {
+    int64 events = 1;
+    optional RejectedEventReason top_reason = 2;
+    int64 top_reason_events = 3;
+  }
+  message FailingWebhooks {
+    int64 endpoints = 1;
+    optional google.protobuf.Timestamp failing_since = 2;
+    optional string endpoint_id = 3;
+    optional string endpoint_url = 4;
+  }
+  message QuotesAwaitingSignature {
+    int64 quotes = 1;
+    int64 arr = 2;
+    optional google.protobuf.Timestamp oldest_sent_at = 3;
+  }
+  message TrialsEnding {
+    uint32 within_days = 1;
+    int64 subscriptions = 2;
+    int64 without_payment_method = 3;
+  }
+  // Cancellations taking effect at a future date.
+  message Cancelling {
+    int64 subscriptions = 1;
+    int64 mrr = 2;
+  }
+}
+
+// A row of the next 30 days, withheld as HomeAttentionRowKey.
+enum HomeOutlookRowKey {
+  HOME_OUTLOOK_ROW_KEY_INVOICING = 0;
+  HOME_OUTLOOK_ROW_KEY_RENEWALS = 1;
+  HOME_OUTLOOK_ROW_KEY_ENDING = 2;
+  HOME_OUTLOOK_ROW_KEY_PLAN_CHANGES = 3;
+  HOME_OUTLOOK_ROW_KEY_TRIALS_CONVERTING = 4;
+  HOME_OUTLOOK_ROW_KEY_COMMITMENTS = 5;
+  HOME_OUTLOOK_ROW_KEY_DISCOUNTS_ENDING = 6;
+}
+
+message HomeOutlookRequest {
+}
+
+// The next 30 days, from today included.
+message HomeOutlookResponse {
+  string currency = 1;
+  common.v1.Date from = 2;
+  common.v1.Date to = 3;
+  ScheduledInvoicing invoicing = 4;
+  Renewals renewals = 5;
+  Ending ending = 6;
+  PlanChanges plan_changes = 7;
+  TrialsConverting trials_converting = 8;
+  Commitments commitments = 9;
+  DiscountsEnding discounts_ending = 10;
+  // Not read for this caller: left unset.
+  repeated HomeOutlookRowKey withheld = 11;
+
+  // Committed fees only: no usage billed in arrears, coupons, tax or proration.
+  message ScheduledInvoicing {
+    int64 total = 1;
+    // Every day of the window, in order.
+    repeated Day days = 2;
+  }
+  message Day {
+    common.v1.Date date = 1;
+    int64 amount = 2;
+    int64 subscriptions = 3;
+    optional Customer top_customer = 4;
+  }
+  message Customer {
+    string id = 1;
+    string name = 2;
+    int64 amount = 3;
+  }
+  message Renewals {
+    int64 subscriptions = 1;
+    int64 arr = 2;
+    int64 with_price_change = 3;
+  }
+  // Ending without renewal: contract terms and end dates, not cancellations.
+  message Ending {
+    int64 subscriptions = 1;
+    int64 mrr = 2;
+    repeated Customer customers = 3;
+  }
+  message PlanChanges {
+    int64 subscriptions = 1;
+    int64 mrr_change = 2;
+  }
+  message TrialsConverting {
+    int64 subscriptions = 1;
+    // If every one converts.
+    int64 mrr = 2;
+  }
+  // Prepaid credit expiring with some left, and minimums ending.
+  message Commitments {
+    int64 credit_grants = 1;
+    int64 granted = 2;
+    int64 remaining = 3;
+    int64 minimums_ending = 4;
+    repeated Customer customers = 5;
+  }
+  message DiscountsEnding {
+    int64 subscriptions = 1;
+    int64 mrr_increase = 2;
+  }
+}

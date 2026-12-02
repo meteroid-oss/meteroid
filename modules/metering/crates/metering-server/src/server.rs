@@ -10,6 +10,7 @@ use metering::auth::ExternalApiAuthLayer;
 use metering::config::Config;
 use metering::connectors::clickhouse::ClickhouseConnector;
 use metering::ingest;
+use metering::ingest::rejections::{RejectionCounter, RejectionFlusher, RejectionWriter};
 use metering::ingest::sinks::kafka::KafkaSink;
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
 use tonic::service::{Routes, RoutesBuilder};
@@ -68,13 +69,15 @@ pub async fn start_server(config: Config) -> Result<(), Box<dyn Error>> {
     start_server_with(config, ServerMode::Combined, ExtraRoutes::default()).await
 }
 
+/// Returns on SIGINT or SIGTERM, once the requests in flight are answered and the rejected-event
+/// counts are written.
 pub async fn start_server_with(
     config: Config,
     mode: ServerMode,
     extra: ExtraRoutes,
 ) -> Result<(), Box<dyn Error>> {
     let incoming = bind(&config)?;
-    start_server_on_with(config, mode, extra, incoming).await
+    serve(config, mode, extra, incoming, shutdown_signal()).await
 }
 
 /// Serves on a socket bound by the caller, before the migrations run: connections wait in its
@@ -87,13 +90,29 @@ pub async fn start_server_on(
     start_server_on_with(config, mode, ExtraRoutes::default(), incoming).await
 }
 
+/// Serves until dropped.
 pub async fn start_server_on_with(
     config: Config,
     mode: ServerMode,
     extra: ExtraRoutes,
     incoming: TcpIncoming,
 ) -> Result<(), Box<dyn Error>> {
+    serve(config, mode, extra, incoming, std::future::pending()).await
+}
+
+async fn serve(
+    config: Config,
+    mode: ServerMode,
+    extra: ExtraRoutes,
+    incoming: TcpIncoming,
+    shutdown: impl Future<Output = ()> + Send,
+) -> Result<(), Box<dyn Error>> {
     let internal_client = create_meteroid_internal_client(&config).await;
+
+    let rejections = Arc::new(RejectionCounter::default());
+    let flusher = mode.serves_ingest().then(|| {
+        RejectionFlusher::spawn(rejections.clone(), RejectionWriter::new(&config.clickhouse))
+    });
 
     // The ingest plane owns the Kafka -> ClickHouse consumer. It writes to tables the query
     // plane migrates: it waits for those migrations when this server runs them.
@@ -102,10 +121,11 @@ pub async fn start_server_on_with(
         let kafka_cfg = config.kafka.clone();
         let ch_cfg = config.clickhouse.clone();
         let consumer_cfg = config.consumer.clone();
+        let rejections = rejections.clone();
         tokio::spawn(async move {
             // A closed channel means the start failed: the tables may not be there.
             if wait_migrated.await.is_ok() {
-                ingest::consumer::run(&kafka_cfg, &ch_cfg, &consumer_cfg).await;
+                ingest::consumer::run(&kafka_cfg, &ch_cfg, &consumer_cfg, &rejections).await;
             }
         });
     }
@@ -117,11 +137,16 @@ pub async fn start_server_on_with(
         extra,
         incoming,
         migrated,
+        rejections,
+        flusher,
+        shutdown,
     )
     .await
     .inspect_err(|e| log::error!("Error starting API server: {e:?}"))
 }
 
+/// Dropping the flusher still writes its last counts, in the background.
+#[allow(clippy::too_many_arguments)]
 async fn start_api_server(
     config: Config,
     internal_client: InternalServiceClient<LayeredClientService>,
@@ -129,6 +154,9 @@ async fn start_api_server(
     extra: ExtraRoutes,
     incoming: TcpIncoming,
     migrated: tokio::sync::oneshot::Sender<()>,
+    rejections: Arc<RejectionCounter>,
+    flusher: Option<RejectionFlusher>,
+    shutdown: impl Future<Output = ()> + Send,
 ) -> Result<(), Box<dyn Error>> {
     log::info!(
         "Starting Metering API grpc server ({:?}) on port {}",
@@ -182,8 +210,8 @@ async fn start_api_server(
     let ingest_services = if mode.serves_ingest() {
         let sink = Arc::new(KafkaSink::new(&config.kafka)?);
         Some((
-            ingest::service(internal_client.clone(), sink.clone()),
-            ingest::internal_service(internal_client.clone(), sink),
+            ingest::service(internal_client.clone(), sink.clone(), rejections.clone()),
+            ingest::internal_service(internal_client.clone(), sink, rejections),
         ))
     } else {
         None
@@ -224,9 +252,44 @@ async fn start_api_server(
             .add_service(internal_event_service);
     }
 
-    router.serve_with_incoming(incoming).await?;
+    let served = router
+        .serve_with_incoming_shutdown(incoming, shutdown)
+        .await;
+    if let Some(flusher) = flusher {
+        flusher.shutdown().await;
+    }
+    served?;
 
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let interrupt = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            log::error!("Could not listen for SIGINT: {e}");
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(e) => {
+                log::error!("Could not listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = interrupt => {}
+        _ = terminate => {}
+    }
+    log::info!("Shutting down the metering server");
 }
 
 // Before the migrations, so a taken port fails the start at once.

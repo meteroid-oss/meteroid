@@ -407,6 +407,34 @@ message LookupEventResponse {
   }
 }
 
+enum RejectedEventReason {
+  REJECTED_EVENT_REASON_UNSPECIFIED = 0;
+  // The customer id or alias names no customer.
+  REJECTED_EVENT_REASON_UNKNOWN_CUSTOMER = 1;
+  // Unparseable, or outside the accepted window.
+  REJECTED_EVENT_REASON_INVALID_TIMESTAMP = 2;
+  // No code or no customer, or too large.
+  REJECTED_EVENT_REASON_INVALID_EVENT = 3;
+  REJECTED_EVENT_REASON_OTHER = 4;
+}
+
+message RejectedEventsSummaryRequest {
+  string tenant_id = 1;
+  // Counted by the hour of refusal: the hour holding `since` counts in full.
+  google.protobuf.Timestamp since = 2;
+}
+
+message RejectedEventsSummaryResponse {
+  uint64 total = 1;
+  // Most frequent first.
+  repeated ReasonCount reasons = 2;
+
+  message ReasonCount {
+    RejectedEventReason reason = 1;
+    uint64 count = 2;
+  }
+}
+
 // Metering query plane: raw-event meters and event search. The analytics/explore
 // plane (semantic metrics, segments, momentum, retention) lives in the separate
 // meteroid.analytics.v1.AnalyticsQueryService served by analytics-api.
@@ -440,4 +468,6 @@ service UsageQueryService {
   rpc ProfileEventProperties(ProfileEventPropertiesRequest) returns (ProfileEventPropertiesResponse);
   // Internal: the live copies of one event, checked before an amend or a void (ADR-0012).
   rpc LookupEvent(LookupEventRequest) returns (LookupEventResponse);
+  // Events refused at ingestion since a time, by reason.
+  rpc RejectedEventsSummary(RejectedEventsSummaryRequest) returns (RejectedEventsSummaryResponse);
 }

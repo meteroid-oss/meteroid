@@ -172,6 +172,7 @@ async fn seed_and_warm(
         }
         return;
     };
+    let edition = scenario.edition_warmup.clone();
     // A failure is recorded on the seed, for the user to see.
     if presets::seed_queued(store, services, tenant_id, scenario, analytics.as_ref())
         .await
@@ -179,7 +180,9 @@ async fn seed_and_warm(
     {
         return;
     }
-    if let Err(e) = warmup::warm_up_sandbox(store, services, analytics, tenant_id).await {
+    if let Err(e) =
+        warmup::warm_up_sandbox(store, services, analytics, tenant_id, edition.as_deref()).await
+    {
         tracing::warn!("sandbox warmup failed for tenant {tenant_id}: {e:?}");
     }
 }

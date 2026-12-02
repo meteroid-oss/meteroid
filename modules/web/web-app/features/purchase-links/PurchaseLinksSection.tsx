@@ -32,6 +32,7 @@ import {
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
+  TagIcon,
 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -45,6 +46,7 @@ import {
   usePlanWithVersion,
 } from '@/features/plans/hooks/usePlan'
 import { PurchaseLinkDialog } from '@/features/purchase-links/PurchaseLinkDialog'
+import { UtmLinkDialog } from '@/features/purchase-links/UtmLinkDialog'
 import { invalidatePurchaseLinks } from '@/features/purchase-links/utils'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -60,6 +62,7 @@ import { parseAndFormatDate } from '@/utils/date'
 
 type OpenDialog =
   | { kind: 'edit'; link?: PurchaseLink }
+  | { kind: 'utm'; link: PurchaseLink }
   | { kind: 'regenerate'; link: PurchaseLink }
   | { kind: 'archive'; link: PurchaseLink }
 
@@ -201,10 +204,22 @@ const PurchaseLinks = ({
                     {link.archivedAt ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
-                      <CopyToClipboardButton
-                        text={link.url}
-                        className="inline-block max-w-[240px] font-mono"
-                      />
+                      <div className="flex items-center gap-1">
+                        <CopyToClipboardButton
+                          text={link.url}
+                          className="inline-block max-w-[240px] font-mono"
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0"
+                          title="Copy with UTM parameters"
+                          aria-label={`Copy ${link.name} with UTM parameters`}
+                          onClick={() => setDialog({ kind: 'utm', link })}
+                        >
+                          <TagIcon size={14} className="text-muted-foreground" />
+                        </Button>
+                      </div>
                     )}
                   </TableCell>
                   <TableCell className="text-right text-sm tabular-nums">
@@ -276,6 +291,10 @@ const PurchaseLinks = ({
           </div>
         )}
       </div>
+
+      {dialog?.kind === 'utm' && (
+        <UtmLinkDialog url={dialog.link.url} name={dialog.link.name} onClose={close} />
+      )}
 
       {dialog?.kind === 'edit' && (
         <PurchaseLinkDialog

@@ -301,6 +301,11 @@ pub enum ActivityType {
     #[strum(serialize = "rate_card.rates_changed")]
     #[serde(rename = "rate_card.rates_changed")]
     RateCardRatesChanged,
+    /// A price card's pending changes from its price source, approved: `metadata` is a
+    /// [`crate::rate_card_sync::SourceChangesApproved`].
+    #[strum(serialize = "rate_card.source_changes_approved")]
+    #[serde(rename = "rate_card.source_changes_approved")]
+    RateCardSourceChangesApproved,
 
     #[strum(serialize = "add_on.created")]
     #[serde(rename = "add_on.created")]

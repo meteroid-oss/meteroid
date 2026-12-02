@@ -10,7 +10,9 @@ import {
 import {
   TRIALS_ENDING_DAYS,
   onFileLabel,
+  parseTrialDays,
   parseTrialView,
+  trialEndingChipLabel,
   trialListFilter,
   trialPaymentMethod,
 } from './trialList'
@@ -21,6 +23,24 @@ describe('parseTrialView', () => {
     expect(parseTrialView('ending')).toBe('ending')
     expect(parseTrialView('nonsense')).toBe('all')
     expect(parseTrialView('')).toBe('all')
+  })
+})
+
+describe('parseTrialDays', () => {
+  it('reads whole days from 1 to 90 and falls back to the default window', () => {
+    expect(parseTrialDays('30')).toBe(30)
+    expect(parseTrialDays('1')).toBe(1)
+    expect(parseTrialDays('90')).toBe(90)
+    expect(parseTrialDays('0')).toBe(TRIALS_ENDING_DAYS)
+    expect(parseTrialDays('91')).toBe(TRIALS_ENDING_DAYS)
+    expect(parseTrialDays('7.5')).toBe(TRIALS_ENDING_DAYS)
+    expect(parseTrialDays('-3')).toBe(TRIALS_ENDING_DAYS)
+    expect(parseTrialDays('')).toBe(TRIALS_ENDING_DAYS)
+  })
+
+  it('names the window', () => {
+    expect(trialEndingChipLabel(30)).toBe('Trial ending in 30 days')
+    expect(trialEndingChipLabel(1)).toBe('Trial ending in 1 day')
   })
 })
 
@@ -37,6 +57,15 @@ describe('trialListFilter', () => {
       kind: { case: 'awaitingDecision', value: true },
     })
     expect(trialListFilter('awaiting_payment')).toEqual({
+      kind: { case: 'awaitingPayment', value: true },
+    })
+  })
+
+  it('sends the window of the ending view', () => {
+    expect(trialListFilter('ending', 30)).toEqual({
+      kind: { case: 'endingWithinDays', value: 30 },
+    })
+    expect(trialListFilter('awaiting_payment', 30)).toEqual({
       kind: { case: 'awaitingPayment', value: true },
     })
   })

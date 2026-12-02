@@ -189,6 +189,7 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
             entry: vec![SCALE],
             heavy_usage: 5000,
         },
+        edition_warmup: None,
     }
 }
 

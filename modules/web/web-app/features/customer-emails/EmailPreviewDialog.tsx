@@ -146,7 +146,7 @@ export const EmailPreviewDialog = ({ sentEmailId, open, onOpenChange }: EmailPre
                   · resent from {email.resentFrom.slice(0, 8)}…
                 </span>
               )}
-              <Gate perm="billing:invoices:manage">
+              <Gate perm="billing:invoices:send">
                 <Button
                   type="button"
                   variant="outline"

@@ -377,7 +377,7 @@ const LedgerDescription = ({ row, basePath }: { row: CustomerLedgerEntry; basePa
     </Link>
   )
   const creditNote = entry.creditNoteId && (
-    <Link className="underline" to={`${basePath}/credit-notes/${entry.creditNoteId}`}>
+    <Link className="underline" to={`${basePath}/invoices/credit-notes/${entry.creditNoteId}`}>
       {row.creditNoteNumber ?? 'credit note'}
     </Link>
   )

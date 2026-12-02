@@ -21,7 +21,9 @@ use meteroid_store::Store;
 use meteroid_store::clients::pending_usage::{
     OriginFilter, PendingUsageRequest, PendingUsageSource,
 };
-use meteroid_store::clients::usage::{EventSearchOptions, UsageClient, UsageData};
+use meteroid_store::clients::usage::{
+    EventSearchOptions, RejectedEventReason, UsageClient, UsageData,
+};
 use meteroid_store::repositories::TenantInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use rust_decimal::Decimal;
@@ -372,6 +374,63 @@ async fn test_metering_ingestion() {
 
     assert_raw_events_eq(&unique_events, &grpc_events);
     log::info!("Raw events via gRPC validated!");
+
+    // ---- Rejected events: counted per reason, written by the ingest plane every 10 s ----
+    let refused = metering_clients
+        .events
+        .ingest(Request::new(IngestRequest {
+            events: vec![
+                Event {
+                    id: Uuid::now_v7().to_string(),
+                    code: "api_calls".to_string(),
+                    customer_id: Some(event::CustomerId::ExternalCustomerAlias(
+                        "no-such-customer".to_string(),
+                    )),
+                    timestamp: now.to_rfc3339(),
+                    properties: Default::default(),
+                },
+                Event {
+                    id: Uuid::now_v7().to_string(),
+                    code: "api_calls".to_string(),
+                    customer_id: Some(event::CustomerId::MeteroidCustomerId(
+                        customer_1.to_string(),
+                    )),
+                    timestamp: "not a timestamp".to_string(),
+                    properties: Default::default(),
+                },
+            ],
+            allow_backfilling: false,
+        }))
+        .await
+        .expect("Could not ingest events")
+        .into_inner();
+    assert_eq!(refused.failures.len(), 2, "{:?}", refused.failures);
+
+    let rejected = (|| async {
+        let summary = metering_client
+            .rejected_events_summary(&ids::TENANT_ID, now - chrono::Duration::hours(1))
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        if summary.total == 2 {
+            Ok(summary)
+        } else {
+            Err(anyhow::anyhow!("{} rejected events so far", summary.total))
+        }
+    })
+    .retry(
+        backon::ConstantBuilder::default()
+            .with_delay(Duration::from_millis(500))
+            .with_max_times(60),
+    )
+    .await
+    .expect("the rejected events are counted");
+    assert_eq!(
+        rejected.by_reason,
+        vec![
+            (RejectedEventReason::UnknownCustomer, 1),
+            (RejectedEventReason::InvalidTimestamp, 1),
+        ]
+    );
 
     log::info!("Validating clickhouse usage data...");
 

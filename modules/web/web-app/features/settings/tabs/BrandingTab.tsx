@@ -24,6 +24,7 @@ import { UnsavedChangesBar } from '@/features/settings/components/UnsavedChanges
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { localeLabel } from '@/features/settings/utils/localeRecord'
 import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -85,6 +86,7 @@ const customerDefault = (customerLocale?: string, entity?: InvoicingEntity) =>
     : entity?.effectiveDocumentLanguage || undefined
 
 export const BrandingTab = () => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const {
     selectedEntityId: invoiceEntityId,
@@ -194,6 +196,7 @@ export const BrandingTab = () => {
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="flex max-w-3xl flex-col gap-6">
         <SettingsSection
+          readOnly={!canManage}
           divided={false}
           title="Portal & invoice branding"
           description="Defaults for the hosted customer portal, checkout and invoice payment pages. Applied per invoicing entity; non-default entities inherit blank values from your default."
@@ -263,6 +266,7 @@ export const BrandingTab = () => {
         </SettingsSection>
 
         <SettingsSection
+          readOnly={!canManage}
           title="Customer-facing language"
           description="The language of emails and the customer portal. The invoice PDF keeps the invoice language."
         >

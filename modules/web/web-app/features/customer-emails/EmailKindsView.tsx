@@ -365,7 +365,8 @@ export const EmailKindsView = ({ onOpenView }: { onOpenView: (view: string) => v
   const queryClient = useQueryClient()
   const groups = listedGroups()
   const { selectedEntityId: entityId, currentEntity } = useInvoicingEntity()
-  const canManage = usePermissions().has('settings:manage')
+  const { has } = usePermissions()
+  const canManage = has('settings:manage')
   const [selectedKind, setSelectedKind] = useState<EmailKind>(EmailKind.INVOICE_READY)
   const [audienceKind, setAudienceKind] = useState<EmailKind | null>(null)
   const [audienceOpen, setAudienceOpen] = useState(false)
@@ -438,7 +439,9 @@ export const EmailKindsView = ({ onOpenView }: { onOpenView: (view: string) => v
               {group.kinds.map(meta => {
                 const serverInfo = kindInfo(meta.kind)
                 const info = serverInfo ?? meta
-                const scheduleView = scheduleViewOf(meta.kind)
+                const view = scheduleViewOf(meta.kind)
+                const scheduleView =
+                  view && (!view.permission || has(view.permission)) ? view : undefined
                 return (
                   <KindRow
                     key={meta.kind}

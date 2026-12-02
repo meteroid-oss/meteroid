@@ -92,6 +92,16 @@ fn is_older_edition(seed: Option<&SandboxSeed>, current: SandboxTemplate) -> boo
 }
 
 impl TenantServiceComponents {
+    /// Without `admin_sandboxes`, an organization holds one active sandbox: restoring another
+    /// waits for its deletion.
+    async fn one_sandbox(&self, organization_id: common_domain::ids::OrganizationId) -> bool {
+        !self
+            .feature_resolver
+            .resolve(organization_id)
+            .await
+            .is_enabled(gates::ADMIN_SANDBOXES)
+    }
+
     /// Once per edition: none once the organization has a sandbox of the current one.
     async fn sandbox_upgrade_available(
         &self,
@@ -160,21 +170,22 @@ impl TenantsService for TenantServiceComponents {
             ));
         }
 
-        let (name, slug) = self
+        let set_aside = self
             .store
             .set_aside_sandbox(organization_id, tenant_id)
             .await
             .map_err(Into::<TenantApiError>::into)?;
+        let one_sandbox = self.one_sandbox(organization_id).await;
         let created = match self
             .sandboxes
-            .provision_default(organization_id, name.clone())
+            .provision_default(organization_id, set_aside.name.clone())
             .await
         {
             Ok(created) => created,
             Err(e) => {
                 if let Err(restore) = self
                     .store
-                    .restore_set_aside_sandbox(tenant_id, name, slug)
+                    .restore_set_aside_sandbox(organization_id, tenant_id, &set_aside, one_sandbox)
                     .await
                 {
                     log::error!(
@@ -184,11 +195,26 @@ impl TenantsService for TenantServiceComponents {
                 return Err(TenantApiError::from(e).into());
             }
         };
+        let kept = if one_sandbox {
+            self.store
+                .keep_replacement_sandbox(organization_id, created.id, &set_aside)
+                .await
+                .map_err(Into::<TenantApiError>::into)?
+        } else {
+            true
+        };
         // Already marked: this records the deletion in the security log.
         self.store
             .schedule_tenant_deletion(actor, organization_id, tenant_id, request_context)
             .await
             .map_err(Into::<TenantApiError>::into)?;
+        // The new sandbox took the previous one's slug; the notification clears other replicas.
+        self.store.slug_ids.clear();
+        if !kept {
+            return Err(Status::aborted(
+                "A sandbox was restored meanwhile, so the regenerated one was discarded.",
+            ));
+        }
         let previous = self
             .store
             .find_tenant_by_id_and_organization(tenant_id, organization_id)
@@ -577,18 +603,37 @@ impl TenantsService for TenantServiceComponents {
         request.require_admin()?;
         let organization_id = request.organization()?;
 
-        let tenants = self
+        let restorable = self
             .store
             .list_restorable_tenants(organization_id)
             .await
-            .map_err(Into::<TenantApiError>::into)?
+            .map_err(Into::<TenantApiError>::into)?;
+        let active_sandbox = if self.one_sandbox(organization_id).await
+            && restorable
+                .iter()
+                .any(|t| t.environment == TenantEnvironmentEnum::Sandbox)
+        {
+            self.store
+                .list_active_sandboxes(organization_id)
+                .await
+                .map_err(Into::<TenantApiError>::into)?
+                .into_iter()
+                .next()
+        } else {
+            None
+        };
+        let tenants = restorable
             .into_iter()
             .filter_map(|tenant| {
                 let deleted_at = tenant.archived_at?;
+                let blocked_by = active_sandbox
+                    .clone()
+                    .filter(|_| tenant.environment == TenantEnvironmentEnum::Sandbox);
                 Some(PendingDeletionTenant {
                     deleted_at: deleted_at.as_proto(),
                     restorable_until: (deleted_at + TENANT_RESTORE_WINDOW).as_proto(),
                     tenant: Some(mapping::tenants::domain_to_server(tenant)),
+                    active_sandbox: blocked_by.map(mapping::tenants::domain_to_server),
                 })
             })
             .collect();
@@ -609,9 +654,16 @@ impl TenantsService for TenantServiceComponents {
         let request_context = meteroid_app::security_context::from_request(&request);
         let tenant_id = TenantId::from_proto(request.into_inner().tenant_id)?;
 
+        let one_sandbox = self.one_sandbox(organization_id).await;
         let tenant = self
             .store
-            .cancel_tenant_deletion(actor, organization_id, tenant_id, request_context)
+            .cancel_tenant_deletion(
+                actor,
+                organization_id,
+                tenant_id,
+                one_sandbox,
+                request_context,
+            )
             .await
             .map_err(Into::<TenantApiError>::into)?;
 

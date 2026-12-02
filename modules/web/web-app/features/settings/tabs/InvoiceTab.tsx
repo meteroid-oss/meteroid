@@ -50,6 +50,7 @@ import {
   visibleFooterLocales,
 } from '@/features/settings/utils/footerTranslations'
 import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { majorToMinorUnit, minorToMajorUnit } from '@/lib/utils/numbers'
 import {
@@ -97,6 +98,7 @@ const footerLocaleLabel = (value: string): string =>
   INVOICE_LANGUAGE_OPTIONS.find(o => o.value === value)?.label ?? value
 
 export const InvoiceTab = () => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const { selectedEntityId: invoiceEntityId, isLoading, currentEntity } = useInvoicingEntity()
 
@@ -275,22 +277,25 @@ export const InvoiceTab = () => {
       <Form {...methods}>
         <form onSubmit={methods.handleSubmit(onSubmit)}>
           <SettingsSection
+            readOnly={!canManage}
             divided={false}
             title="Invoice settings"
             description="How invoices are numbered and when they're due."
             action={
               <div className="flex items-center gap-2">
                 <InvoicingEntitySelect />
-                <Button
-                  size="sm"
-                  disabled={
-                    !methods.formState.isValid ||
-                    !methods.formState.isDirty ||
-                    updateInvoicingEntityMut.isPending
-                  }
-                >
-                  Save changes
-                </Button>
+                {canManage && (
+                  <Button
+                    size="sm"
+                    disabled={
+                      !methods.formState.isValid ||
+                      !methods.formState.isDirty ||
+                      updateInvoicingEntityMut.isPending
+                    }
+                  >
+                    Save changes
+                  </Button>
+                )}
               </div>
             }
           >
@@ -407,6 +412,7 @@ export const InvoiceTab = () => {
           </SettingsSection>
 
           <SettingsSection
+            readOnly={!canManage}
             title="Structured e-invoicing"
             description="Issue every invoice as a machine-readable document alongside the PDF, under the EN 16931 standard: Factur-X / ZUGFeRD, or XRechnung for Germany."
             className="mt-6"
@@ -437,6 +443,7 @@ export const InvoiceTab = () => {
           </SettingsSection>
 
           <SettingsSection
+            readOnly={!canManage}
             title="Invoice footer"
             description="Information appended to the bottom of every invoice, per language."
             className="mt-6"

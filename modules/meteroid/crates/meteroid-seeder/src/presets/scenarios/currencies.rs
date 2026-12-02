@@ -10,7 +10,7 @@
 //!
 //! Seats come with three included; tracked events come with a million included each month,
 //! billed per event past them. Pro and Business bill the LLM tokens their AI assistant uses by a
-//! rate card per 1M tokens, by model and token type, Business at 20% off it.
+//! rate card per 1M tokens, by model and token class, Business at 20% off it.
 
 use super::common::{customer, metric, org};
 use super::domain::{
@@ -49,7 +49,7 @@ const LLM_TOKENS: &str = "LLM tokens";
 const LLM_METRIC: &str = "llm_tokens";
 const LLM_CARD: &str = "llm-tokens";
 const MODEL: &str = "model";
-const TOKEN_TYPE: &str = "token_type";
+const TOKEN_CLASS: &str = "token_class";
 const PER_MILLION: Decimal = dec!(1000000);
 
 const SEATS_INCLUDED: &str = "seats_included";
@@ -145,7 +145,7 @@ fn events(per_event: Decimal) -> PriceComponent {
     }
 }
 
-/// Requests to the AI assistant, by model and token type, of 1k to 20k tokens each. `llama-3-70b`
+/// Requests to the AI assistant, by model and token class, of 1k to 20k tokens each. `llama-3-70b`
 /// has no rate of its own: the card's `*` row rates it.
 fn llm_usage() -> UsageSample {
     UsageSample {
@@ -162,7 +162,7 @@ fn llm_usage() -> UsageSample {
                 ],
             },
             EventProperty {
-                key: TOKEN_TYPE,
+                key: TOKEN_CLASS,
                 values: vec![("input", 75), ("output", 25)],
             },
         ],
@@ -185,26 +185,26 @@ fn llm_tokens(multiplier: Option<Decimal>) -> PriceComponent {
 /// A key's rate per 1M tokens in USD, EUR and BRL.
 fn llm_rate(
     model: &'static str,
-    token_type: &'static str,
+    token_class: &'static str,
     label: &'static str,
     rates: [Decimal; 3],
 ) -> RateSpec {
     let [usd, eur, brl] = rates;
     RateSpec {
-        key: vec![model, token_type],
+        key: vec![model, token_class],
         label: Some(label),
         rates: vec![(USD, usd), (EUR, eur), (BRL, brl)],
     }
 }
 
-/// Rates per 1M tokens by model and token type; anything no other key rates falls to `*`.
+/// Rates per 1M tokens by model and token class; anything no other key rates falls to `*`.
 fn llm_rate_card(effective_from: NaiveDate) -> RateCardSpec {
     RateCardSpec {
         code: LLM_CARD,
         name: "LLM tokens",
         purpose: RateCardPurpose::Price,
         metric_code: LLM_METRIC,
-        dimensions: vec![MODEL, TOKEN_TYPE],
+        dimensions: vec![MODEL, TOKEN_CLASS],
         unit_size: PER_MILLION,
         effective_from,
         rates: vec![
@@ -615,6 +615,7 @@ pub fn currencies_scenario(now: NaiveDate) -> Scenario {
             entry: vec![],
             heavy_usage: 5000,
         },
+        edition_warmup: None,
     }
 }
 

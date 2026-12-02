@@ -464,3 +464,102 @@ impl crate::rate_cards::RateCardSyncRow {
             .map(|n| n > 0)
     }
 }
+
+impl crate::rate_cards::RateCardSyncApprovalRow {
+    pub async fn find(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+    ) -> DbResult<Option<Self>> {
+        use crate::schema::rate_card_sync_approval::dsl as a;
+
+        a::rate_card_sync_approval
+            .filter(a::tenant_id.eq(tenant_id))
+            .filter(a::rate_card_id.eq(rate_card_id))
+            .select(Self::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while reading rate card sync approval")
+            .into_db_result()
+    }
+
+    pub async fn list_by_tenant(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<Vec<Self>> {
+        use crate::schema::rate_card_sync_approval::dsl as a;
+
+        a::rate_card_sync_approval
+            .filter(a::tenant_id.eq(tenant_id))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while listing rate card sync approvals")
+            .into_db_result()
+    }
+
+    /// Inserts the row unless the card has one already, which is then left as it is.
+    pub async fn insert_if_absent(&self, conn: &mut PgConn) -> DbResult<()> {
+        use crate::schema::rate_card_sync_approval::dsl as a;
+
+        let query = diesel::insert_into(a::rate_card_sync_approval)
+            .values(self)
+            .on_conflict(a::rate_card_id)
+            .do_nothing();
+        crate::debug_sql(&query);
+        query
+            .execute(conn)
+            .await
+            .attach("Error while adopting rate card sync approval")
+            .into_db_result()
+            .map(|_| ())
+    }
+
+    pub async fn upsert(&self, conn: &mut PgConn) -> DbResult<Self> {
+        use crate::schema::rate_card_sync_approval::dsl as a;
+
+        let query = diesel::insert_into(a::rate_card_sync_approval)
+            .values(self)
+            .on_conflict(a::rate_card_id)
+            .do_update()
+            .set((
+                a::source_rates.eq(&self.source_rates),
+                a::source_version.eq(&self.source_version),
+                a::approved_at.eq(self.approved_at),
+                a::approved_by.eq(self.approved_by),
+                a::pending_since.eq(self.pending_since),
+                a::pending_version.eq(&self.pending_version),
+            ))
+            .returning(Self::as_returning());
+        crate::debug_sql(&query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while writing rate card sync approval")
+            .into_db_result()
+    }
+
+    /// Sets what is pending, unless the card was approved again since `approved_at`.
+    pub async fn set_pending(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+        approved_at: chrono::DateTime<chrono::Utc>,
+        pending_since: Option<chrono::DateTime<chrono::Utc>>,
+        pending_version: Option<&str>,
+    ) -> DbResult<()> {
+        use crate::schema::rate_card_sync_approval::dsl as a;
+
+        diesel::update(a::rate_card_sync_approval)
+            .filter(a::tenant_id.eq(tenant_id))
+            .filter(a::rate_card_id.eq(rate_card_id))
+            .filter(a::approved_at.eq(approved_at))
+            .set((
+                a::pending_since.eq(pending_since),
+                a::pending_version.eq(pending_version),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while marking rate card sync changes pending")
+            .into_db_result()
+            .map(|_| ())
+    }
+}

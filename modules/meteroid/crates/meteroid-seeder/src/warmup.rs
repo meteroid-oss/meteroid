@@ -37,6 +37,7 @@ use rust_decimal::Decimal;
 
 use crate::presets::STAGED_USAGE_CUSTOMERS;
 use crate::presets::credit_traffic::TOKENS_METRIC;
+use crate::presets::scenarios::domain::EditionWarmup;
 use crate::usage;
 
 const PAGE_SIZE: u32 = 100;
@@ -179,18 +180,21 @@ pub fn spawn_sandbox_warmup(
     tenant_id: TenantId,
 ) {
     tokio::spawn(async move {
-        if let Err(e) = warm_up_sandbox(&store, &services, &analytics, tenant_id).await {
+        if let Err(e) = warm_up_sandbox(&store, &services, &analytics, tenant_id, None).await {
             log::warn!("sandbox warmup failed for tenant {tenant_id}: {e:?}");
         }
     });
 }
 
+/// `edition` adds the edition's part once the history is billed, before it is settled; a roll
+/// forward of a sandbox already warmed passes none.
 #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id))]
 pub async fn warm_up_sandbox(
     store: &Arc<Store>,
     services: &Arc<Services>,
     analytics: &Arc<dyn AnalyticsHook>,
     tenant_id: TenantId,
+    edition: Option<&dyn EditionWarmup>,
 ) -> StoreResult<()> {
     const POLL: Duration = Duration::from_secs(5);
     const MAX_ATTEMPTS: usize = 180; // ~15 min ceiling
@@ -224,6 +228,15 @@ pub async fn warm_up_sandbox(
 
     let today = Utc::now().naive_utc().date();
     let tenant = store.find_tenant_by_id(tenant_id).await?.tenant;
+    if let Some(edition) = edition
+        && tenant.status == TenantStatusEnum::Active
+        && matches!(
+            store.get_sandbox_seed(tenant_id).await,
+            Ok(Some(seed)) if seed.status == SandboxSeedStatus::Completed
+        )
+    {
+        edition.warm(store, services, tenant_id, today).await;
+    }
     finalize_tenant(store, services, &tenant, today, Some(analytics), false).await;
 
     analytics

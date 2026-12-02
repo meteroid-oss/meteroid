@@ -241,7 +241,7 @@ export const Subscription = () => {
   const { hasTypes: hasResourceTypes } = useResourceTypes()
   const { has } = usePermissions()
   const canManageSubscriptions = has('billing:subscriptions:manage')
-  const canManageCredit = has('billing:invoices:manage')
+  const canManageCredit = has('billing:payments:manage')
   const canViewInvoices = has('billing:invoices:read')
 
   const [showSyncHubspotModal, setShowSyncHubspotModal] = useState(false)

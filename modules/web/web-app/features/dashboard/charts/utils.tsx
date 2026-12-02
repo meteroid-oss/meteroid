@@ -1,39 +1,7 @@
 import { ComputedDatum, ComputedSeries, LineCustomSvgLayerProps, LineSeries } from '@nivo/line'
-import dayjs from 'dayjs'
 import { useRef } from 'react'
 
 const DEFAULT_PADDING = 8
-
-export type ChartInterval =
-  | '1D'
-  | '1W'
-  | '1M'
-  | '3M'
-  | '6M'
-  | '1Y'
-  | '2Y'
-  | '3Y'
-  | 'WTD'
-  | 'YTD'
-  | 'All'
-  | 'Custom'
-
-export const getTooltipFormat = (interval: ChartInterval) => {
-  switch (interval) {
-    case '1D':
-      return 'MMM D, h:mm A'
-    default:
-      return 'MMM D, YYYY'
-  }
-}
-
-export const keepWithinRange = (value: number, range: { min: number; max: number }) => {
-  return Math.min(Math.max(value, range.min), range.max)
-}
-
-export const formatDate = (date: Date, interval: ChartInterval): string => {
-  return dayjs(date).format(getTooltipFormat(interval))
-}
 
 interface ActiveSerieLayerProps extends LineCustomSvgLayerProps<LineSeries> {
   setSerie: React.Dispatch<React.SetStateAction<ComputedSeries<LineSeries>[]>>

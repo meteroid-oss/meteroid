@@ -3,7 +3,7 @@ use crate::organization_members::OrganizationMemberRow;
 
 use crate::{DbResult, PgConn};
 
-use common_domain::ids::{OrganizationId, UserId};
+use common_domain::ids::{OrganizationId, RoleId, UserId};
 use diesel::ExpressionMethods;
 use diesel::QueryDsl;
 use error_stack::ResultExt;
@@ -193,6 +193,63 @@ impl OrganizationMemberRow {
             .load(conn)
             .await
             .attach("Error while listing memberships of user")
+            .into_db_result()
+    }
+
+    /// Members per (tier, custom role).
+    pub async fn count_by_role(
+        conn: &mut PgConn,
+        org_id_param: OrganizationId,
+    ) -> DbResult<Vec<(crate::enums::OrganizationUserRole, Option<RoleId>, i64)>> {
+        use crate::schema::organization_member::dsl::{
+            organization_id, organization_member, role, role_id,
+        };
+        use diesel::dsl::count_star;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = organization_member
+            .filter(organization_id.eq(org_id_param))
+            .group_by((role, role_id))
+            .select((role, role_id, count_star()));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .load(conn)
+            .await
+            .attach("Error while counting organization members per role")
+            .into_db_result()
+    }
+
+    /// Moves the members holding `from` on the MEMBER tier to another role. An Owner keeps
+    /// their tier: a custom role they still reference grants them nothing.
+    pub async fn reassign_custom_role(
+        conn: &mut PgConn,
+        org_id_param: OrganizationId,
+        from: RoleId,
+        new_role: crate::enums::OrganizationUserRole,
+        new_role_id: Option<RoleId>,
+    ) -> DbResult<usize> {
+        use crate::enums::OrganizationUserRole;
+        use crate::schema::organization_member::dsl::{
+            organization_id, organization_member, role, role_id,
+        };
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = diesel::update(
+            organization_member
+                .filter(organization_id.eq(org_id_param))
+                .filter(role_id.eq(from))
+                .filter(role.eq(OrganizationUserRole::Member)),
+        )
+        .set((role.eq(new_role), role_id.eq(new_role_id)));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while reassigning the members of a role")
             .into_db_result()
     }
 

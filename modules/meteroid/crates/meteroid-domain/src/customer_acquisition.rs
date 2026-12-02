@@ -17,13 +17,59 @@ pub enum AcquisitionMotion {
     Partner,
 }
 
+/// A channel a customer comes through: what recorded its acquisition, and how it was created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum AcquisitionCapture {
     Api,
     Checkout,
     Import,
+    /// A member, in the dashboard.
     App,
+}
+
+/// A customer's motion as it is read: the recorded one, else inferred; `Unknown` when no fact
+/// tells. Its labels are the ones the activation filters and groups by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Display, EnumString)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+pub enum MotionReading {
+    SelfServe,
+    Sales,
+    Partner,
+    Unknown,
+}
+
+impl From<AcquisitionMotion> for MotionReading {
+    fn from(motion: AcquisitionMotion) -> Self {
+        match motion {
+            AcquisitionMotion::SelfServe => Self::SelfServe,
+            AcquisitionMotion::Sales => Self::Sales,
+            AcquisitionMotion::Partner => Self::Partner,
+        }
+    }
+}
+
+impl MotionReading {
+    /// Without a recorded motion: a partner, then a quote or a creation in the dashboard, then a
+    /// creation by a checkout. The activation's ClickHouse reads apply the same order.
+    pub fn of(
+        recorded: Option<AcquisitionMotion>,
+        has_partner: bool,
+        has_quote: bool,
+        created_via: Option<AcquisitionCapture>,
+    ) -> Self {
+        if let Some(motion) = recorded {
+            motion.into()
+        } else if has_partner {
+            Self::Partner
+        } else if has_quote || created_via == Some(AcquisitionCapture::App) {
+            Self::Sales
+        } else if created_via == Some(AcquisitionCapture::Checkout) {
+            Self::SelfServe
+        } else {
+            Self::Unknown
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -110,11 +156,13 @@ impl AcquisitionInput {
         self.touch.is_empty() && self.motion.is_none() && self.partner.is_none()
     }
 
+    /// `created_via` is kept only when the write creates the row.
     pub fn into_row(
         self,
         tenant_id: TenantId,
         customer_id: CustomerId,
         via: AcquisitionCapture,
+        created_via: Option<AcquisitionCapture>,
         now: NaiveDateTime,
     ) -> CustomerAcquisitionRow {
         let touch = self.touch.normalized();
@@ -138,6 +186,24 @@ impl AcquisitionInput {
             captured_via: via.to_string(),
             created_at: now,
             updated_at: now,
+            created_via: created_via.map(|c| c.to_string()),
+        }
+    }
+}
+
+/// How a customer arrives, recorded with it when it is created: the channel, and what it came
+/// with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub via: AcquisitionCapture,
+    pub acquisition: AcquisitionInput,
+}
+
+impl Arrival {
+    pub fn via(via: AcquisitionCapture) -> Self {
+        Arrival {
+            via,
+            acquisition: AcquisitionInput::default(),
         }
     }
 }
@@ -149,7 +215,25 @@ pub struct CustomerAcquisition {
     pub motion: Option<AcquisitionMotion>,
     pub partner: Option<String>,
     pub captured_via: AcquisitionCapture,
+    /// None for customers created before it was recorded, or by a channel that records none.
+    pub created_via: Option<AcquisitionCapture>,
     pub updated_at: NaiveDateTime,
+}
+
+impl CustomerAcquisition {
+    /// Nothing but how the customer was created: no touch, motion or partner.
+    pub fn records_nothing(&self) -> bool {
+        self.touch.is_empty() && self.motion.is_none() && self.partner.is_none()
+    }
+
+    pub fn motion_reading(&self, has_quote: bool) -> MotionReading {
+        MotionReading::of(
+            self.motion,
+            self.partner.is_some(),
+            has_quote,
+            self.created_via,
+        )
+    }
 }
 
 impl From<CustomerAcquisitionRow> for CustomerAcquisition {
@@ -169,6 +253,7 @@ impl From<CustomerAcquisitionRow> for CustomerAcquisition {
             motion: row.motion.and_then(|m| m.parse().ok()),
             partner: row.partner,
             captured_via: row.captured_via.parse().unwrap_or(AcquisitionCapture::Api),
+            created_via: row.created_via.and_then(|c| c.parse().ok()),
             updated_at: row.updated_at,
         }
     }
@@ -213,9 +298,45 @@ mod tests {
             TenantId::new(),
             CustomerId::new(),
             AcquisitionCapture::Api,
+            None,
             now,
         );
         assert_eq!(row.touched_at, Some(now));
         assert_eq!(row.captured_via, "API");
+        assert_eq!(row.created_via, None);
+    }
+
+    #[test]
+    fn a_recorded_motion_wins_over_every_fact() {
+        let read = MotionReading::of(
+            Some(AcquisitionMotion::SelfServe),
+            true,
+            true,
+            Some(AcquisitionCapture::App),
+        );
+        assert_eq!(read, MotionReading::SelfServe);
+    }
+
+    #[test]
+    fn the_motion_is_inferred_partner_then_sales_then_self_serve() {
+        use AcquisitionCapture::{Api, App, Checkout, Import};
+        let read = |partner, quote, via| MotionReading::of(None, partner, quote, via);
+        assert_eq!(read(true, true, Some(App)), MotionReading::Partner);
+        assert_eq!(read(false, true, Some(Checkout)), MotionReading::Sales);
+        assert_eq!(read(false, false, Some(App)), MotionReading::Sales);
+        assert_eq!(read(false, false, Some(Checkout)), MotionReading::SelfServe);
+        assert_eq!(read(false, false, Some(Api)), MotionReading::Unknown);
+        assert_eq!(read(false, false, Some(Import)), MotionReading::Unknown);
+        assert_eq!(read(false, false, None), MotionReading::Unknown);
+    }
+
+    #[test]
+    fn motion_labels_are_the_analytics_ones() {
+        assert_eq!(MotionReading::Unknown.to_string(), "UNKNOWN");
+        assert_eq!(MotionReading::SelfServe.to_string(), "SELF_SERVE");
+        assert_eq!(
+            MotionReading::from(AcquisitionMotion::Partner).to_string(),
+            AcquisitionMotion::Partner.to_string()
+        );
     }
 }

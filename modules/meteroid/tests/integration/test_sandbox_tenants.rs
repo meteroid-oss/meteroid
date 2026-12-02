@@ -34,8 +34,8 @@ async fn await_seeded(setup: &MeteroidSetup, tenant_id: TenantId) {
     panic!("the default sandbox seed did not complete");
 }
 
-/// Core's default sandbox, Beacon Core: no credit units nor credit, phases, minimums, spend limits,
-/// quote templates or cost cards.
+/// Core's default sandbox, Beacon Core: no credit units nor credit, phases, contract terms,
+/// minimums, spend limits, saved cards, quote templates or cost cards.
 async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id: TenantId) {
     use common_domain::ids::BaseId;
     use diesel_models::run::RunQueryDsl;
@@ -49,7 +49,9 @@ async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id:
     let tenant_scoped = [
         "credit_unit",
         "plan_version_phase",
+        "subscription_term",
         "customer_credit_grant",
+        "customer_payment_method",
         "spend_limit",
         "quote_template",
     ]
@@ -384,7 +386,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
         panic!("one rate card, got {}", cards.len());
     };
     assert_eq!(card.code, "llm-tokens");
-    assert_eq!(card.dimensions, vec!["model", "token_type"]);
+    assert_eq!(card.dimensions, vec!["model", "token_class"]);
     assert_eq!(card.unit_size, dec!(1000000), "per 1M tokens");
     let (_, entries) = setup.store.get_rate_card(tenant_id, card.id).await.unwrap();
     let in_force = rates_at(&entries, chrono::Utc::now().date_naive());
@@ -686,6 +688,159 @@ async fn a_sandbox_of_an_older_edition_is_regenerated_once() {
         tonic::Code::FailedPrecondition,
         "a sandbox is regenerated once"
     );
+}
+
+/// Without `admin_sandboxes` an organization holds one active sandbox: a sandbox pending deletion
+/// is restored only once no other is active, and a regeneration losing a race to such a restore
+/// discards its replacement.
+#[tokio::test]
+async fn a_sandbox_is_restored_only_while_no_other_is_active() {
+    use crate::data::ids;
+    use api::tenants::v1::{
+        CancelTenantDeletionRequest, DeleteTenantRequest, ListPendingDeletionTenantsRequest,
+        TenantStatusEnum,
+    };
+    use meteroid_domain::org_security_audit_log::SecurityRequestContext;
+    use meteroid_store::repositories::tenants::{SANDBOX_RESTORE_BLOCKED, TenantInterface};
+
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let tenants = clients.tenants.clone();
+    let create_sandbox = |name: &str| {
+        let mut tenants = tenants.clone();
+        let name = name.to_string();
+        async move {
+            tenants
+                .create_tenant(api::tenants::v1::CreateTenantRequest {
+                    name,
+                    environment: TenantEnvironmentEnum::Sandbox as i32,
+                    disable_emails: None,
+                    email_delivery_mode: None,
+                    sandbox_preset: SandboxPreset::Default as i32,
+                    copy_from: None,
+                    sandbox_template: None,
+                })
+                .await
+                .unwrap()
+                .into_inner()
+                .tenant
+                .unwrap()
+        }
+    };
+    let delete = |tenant_id: String| {
+        let mut tenants = tenants.clone();
+        async move {
+            tenants
+                .delete_tenant(DeleteTenantRequest { tenant_id })
+                .await
+                .unwrap();
+        }
+    };
+    let restore = |tenant_id: String| {
+        let mut tenants = tenants.clone();
+        async move {
+            tenants
+                .cancel_tenant_deletion(CancelTenantDeletionRequest { tenant_id })
+                .await
+                .map(|r| r.into_inner().tenant.unwrap())
+        }
+    };
+    let pending = || {
+        let mut tenants = tenants.clone();
+        async move {
+            tenants
+                .list_pending_deletion_tenants(ListPendingDeletionTenantsRequest {})
+                .await
+                .unwrap()
+                .into_inner()
+                .tenants
+        }
+    };
+
+    let first = create_sandbox("Demo").await;
+    delete(first.id.clone()).await;
+    let second = create_sandbox("Second").await;
+
+    let listed = pending().await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed[0].active_sandbox.as_ref().map(|t| t.id.as_str()),
+        Some(second.id.as_str()),
+        "the listing names the sandbox to delete first"
+    );
+    let refused = restore(first.id.clone()).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(refused.message(), SANDBOX_RESTORE_BLOCKED);
+
+    delete(second.id.clone()).await;
+    assert!(pending().await.iter().all(|p| p.active_sandbox.is_none()));
+    let restored = restore(first.id.clone())
+        .await
+        .expect("no other sandbox is active");
+    assert_eq!(restored.status(), TenantStatusEnum::Active);
+    assert_eq!(restored.slug, first.slug);
+    assert_eq!(
+        restore(second.id.clone()).await.unwrap_err().code(),
+        tonic::Code::FailedPrecondition,
+        "the restored sandbox is now the active one"
+    );
+
+    // A regeneration sets `first` aside; `second` is restored before the replacement is kept.
+    let first_id = TenantId::from_proto(first.id.as_str()).unwrap();
+    let second_id = TenantId::from_proto(second.id.as_str()).unwrap();
+    let set_aside = setup
+        .store
+        .set_aside_sandbox(ORGANIZATION_ID, first_id)
+        .await
+        .unwrap();
+    assert!(set_aside.other_active_sandboxes.is_empty());
+    setup
+        .store
+        .cancel_tenant_deletion(
+            ids::USER_ID,
+            ORGANIZATION_ID,
+            second_id,
+            true,
+            SecurityRequestContext::default(),
+        )
+        .await
+        .expect("no sandbox is active while the replacement is made");
+    let replacement = setup
+        .store
+        .insert_tenant(
+            meteroid_domain::TenantNew {
+                name: set_aside.name.clone(),
+                environment: meteroid_domain::TenantEnvironmentEnum::Sandbox,
+                email_delivery_mode: None,
+                invoicing_entity: None,
+            },
+            ORGANIZATION_ID,
+        )
+        .await
+        .unwrap();
+    let kept = setup
+        .store
+        .keep_replacement_sandbox(ORGANIZATION_ID, replacement.id, &set_aside)
+        .await
+        .unwrap();
+    assert!(!kept, "a sandbox was restored meanwhile");
+    let active: Vec<TenantId> = setup
+        .store
+        .list_active_sandboxes(ORGANIZATION_ID)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(active, vec![second_id], "one sandbox stays active");
 }
 
 /// A queued seed of a template the edition no longer has fails, with a reason the user sees.

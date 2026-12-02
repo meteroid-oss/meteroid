@@ -11,6 +11,8 @@ pub mod entity_activity;
 pub mod entity_display;
 pub mod entity_list_views;
 pub mod historical_rates_from_usd;
+pub mod home_attention;
+pub mod home_figures;
 pub mod invoice_annex_templates;
 pub mod promo_code_attempts;
 pub mod resources;

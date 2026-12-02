@@ -85,6 +85,15 @@ const CATALOG: &[CopiedTable] = &[
         ..table("rate_card_sync", OF_TENANT)
     },
     CopiedTable {
+        mapped: &["rate_card_id"],
+        set: &[
+            ("approved_by", "NULL"),
+            ("pending_since", "NULL"),
+            ("pending_version", "NULL"),
+        ],
+        ..table("rate_card_sync_approval", OF_TENANT)
+    },
+    CopiedTable {
         mapped: &["product_id", "credit_unit_id", "supersedes"],
         ..table("price", OF_TENANT)
     },
@@ -311,6 +320,8 @@ pub const NOT_COPIED: &[&str] = &[
     "offer_application_item",
     "invoice",
     "invoice_carry_forward",
+    // Why a draft could not be issued: the drafts are not copied.
+    "invoice_finalize_failure",
     "invoice_payment_reminder",
     "payment_reversal_movement",
     "payment_transaction",

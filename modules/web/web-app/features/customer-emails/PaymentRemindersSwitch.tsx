@@ -15,7 +15,7 @@ import {
 export const PaymentRemindersSwitch = () => {
   const queryClient = useQueryClient()
   const { selectedEntityId: entityId } = useInvoicingEntity()
-  const canManage = usePermissions().has('settings:manage')
+  const canManage = usePermissions().has('policies:manage')
 
   const query = useQuery(
     getPaymentRemindersEnabled,

@@ -1,5 +1,11 @@
+import { skipToken } from '@connectrpc/connect-query'
+
+import { grants } from '@/features/settings/permissions'
 import { useQuery } from '@/lib/connectrpc'
+import { useTypedParams } from '@/lib/utils/params'
 import { getCurrentOrganizations } from '@/rpc/api/organizations/v1/organizations-OrganizationsService_connectquery'
+import { TenantStatusEnum } from '@/rpc/api/tenants/v1/models_pb'
+import { activeTenant } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
 /**
  * The calling user's effective permission codes in the current organization.
@@ -10,18 +16,16 @@ import { getCurrentOrganizations } from '@/rpc/api/organizations/v1/organization
  */
 export const usePermissions = () => {
   const { data, isLoading } = useQuery(getCurrentOrganizations)
+  const { tenantSlug } = useTypedParams()
+  const tenant = useQuery(activeTenant, tenantSlug ? undefined : skipToken).data?.tenant
+  // A tenant pending deletion opens read-only, as the backend serves it.
+  const readOnly = tenant?.status === TenantStatusEnum.PENDING_DELETION
   const permissions = data?.permissions ?? []
   return {
     permissions,
     isLoading,
-    // Manage is a superset of view: holding `x:manage` implies `x:read`. Mirrors
-    // the backend `RolePermissions::contains` implication, which stays authoritative.
-    has: (code: string) => {
-      if (permissions.includes(code)) return true
-      if (code.endsWith(':read')) {
-        return permissions.includes(`${code.slice(0, -':read'.length)}:manage`)
-      }
-      return false
-    },
+    // Manage is a superset of view, and sending invoices implies reading them. Mirrors the
+    // backend `RolePermissions::contains` implication, which stays authoritative.
+    has: (code: string) => (!readOnly || code.endsWith(':read')) && grants(permissions, code),
   }
 }

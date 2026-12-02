@@ -21,4 +21,5 @@ pub struct CustomerAcquisitionRow {
     pub captured_via: String,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
+    pub created_via: Option<String>,
 }

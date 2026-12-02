@@ -91,7 +91,7 @@ export const CreditNotesTable = ({
             <PopoverContent className="p-0 pl-4 text-sm w-36 " side="bottom" align="end">
               <Link
                 className="flex items-center h-10 w-full "
-                to={`${basePath}/credit-notes/${row.original.id}`}
+                to={`${basePath}/invoices/credit-notes/${row.original.id}`}
               >
                 View credit note
               </Link>
@@ -122,7 +122,7 @@ export const CreditNotesTable = ({
       totalCount={totalCount}
       isLoading={isLoading}
       defaultHidden={customPropertyHiddenIds}
-      rowLink={row => `${basePath}/credit-notes/${row.original.id}`}
+      rowLink={row => `${basePath}/invoices/credit-notes/${row.original.id}`}
     />
   )
 }

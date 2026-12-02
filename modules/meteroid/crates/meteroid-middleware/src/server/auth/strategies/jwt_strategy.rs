@@ -10,7 +10,7 @@ use common_grpc::middleware::server::auth::{
 use http::HeaderMap;
 use jsonwebtoken::DecodingKey;
 use meteroid_domain::TenantEnvironmentEnum;
-use meteroid_domain::enums::OrganizationUserRole;
+use meteroid_domain::enums::{OrganizationUserRole, TenantStatusEnum};
 use meteroid_domain::roles::MemberAccess;
 use meteroid_domain::users::UserSessionState;
 use meteroid_store::Store;
@@ -74,6 +74,7 @@ async fn resolve_slugs(
     {
         return Ok(ids);
     }
+    let generation = store.slug_ids.generation();
     let ids = if let Some(tenant_slug) = &tenant_slug {
         let res = store
             .find_tenant_by_slug_and_organization_slug(
@@ -98,7 +99,9 @@ async fn resolve_slugs(
 
         (org_id, None)
     };
-    store.slug_ids.insert(organization_slug, tenant_slug, ids);
+    store
+        .slug_ids
+        .insert(organization_slug, tenant_slug, ids, generation);
 
     Ok(ids)
 }
@@ -205,9 +208,13 @@ pub async fn authorize_user(
     };
     let role = access.role;
 
+    let mut permissions = access.permissions;
     // if we have a tenant header, we resolve role via tenant (validating tenant access at the same time)
     let (_role, state) = if let Some(tenant_id) = tenant_id {
-        let tenant_env = get_tenant_env(store, tenant_id).await?;
+        let (tenant_env, pending_deletion) = get_tenant_env(store, tenant_id).await?;
+        if pending_deletion {
+            permissions = pending_deletion_permissions(role, &gm, permissions)?;
+        }
         (
             role,
             AuthorizedState::Tenant(AuthorizedAsTenant {
@@ -236,9 +243,32 @@ pub async fn authorize_user(
             },
         )
     };
-    rbac::enforce_with(&gm, &access.permissions, module_policies)?;
+    rbac::enforce_with(&gm, &permissions, module_policies)?;
 
-    Ok((state, access.permissions))
+    Ok((state, permissions))
+}
+
+const RESTORE_TENANT: (&str, &str) = (
+    "meteroid.api.tenants.v1.TenantsService",
+    "CancelTenantDeletion",
+);
+
+/// A tenant pending deletion opens read-only, for the admins who may restore it.
+fn pending_deletion_permissions(
+    role: OrganizationUserRole,
+    gm: &GrpcServiceMethod,
+    permissions: RolePermissions,
+) -> Result<RolePermissions, Status> {
+    if role != OrganizationUserRole::Admin {
+        return Err(Status::permission_denied(
+            "This tenant is pending deletion.",
+        ));
+    }
+    if (gm.service.as_str(), gm.method.as_str()) == RESTORE_TENANT {
+        Ok(permissions)
+    } else {
+        Ok(RolePermissions::read_only())
+    }
 }
 
 /// A platform admin can reach an org they're not a member of, at the granted level,
@@ -265,15 +295,18 @@ async fn resolve_support_access(
     Some(mode.member_access())
 }
 
-async fn get_tenant_env(store: &Store, tenant_id: TenantId) -> Result<TenantEnv, Status> {
+/// The tenant's environment, and whether it is pending deletion.
+async fn get_tenant_env(store: &Store, tenant_id: TenantId) -> Result<(TenantEnv, bool), Status> {
     let tenant = store
         // this one is cached already
         .find_tenant_by_id(tenant_id)
         .await
         .map_err(|_| Status::permission_denied(format!("Failed to retrieve tenant {tenant_id}")))?;
 
-    match tenant.tenant.environment {
-        TenantEnvironmentEnum::Production => Ok(TenantEnv::Production),
-        _ => Ok(TenantEnv::NonProduction),
-    }
+    let pending_deletion = tenant.tenant.status == TenantStatusEnum::PendingDeletion;
+    let env = match tenant.tenant.environment {
+        TenantEnvironmentEnum::Production => TenantEnv::Production,
+        _ => TenantEnv::NonProduction,
+    };
+    Ok((env, pending_deletion))
 }

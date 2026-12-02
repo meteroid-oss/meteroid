@@ -66,6 +66,21 @@ pub enum CancellationEffectiveAt {
     Immediate,
 }
 
+/// What the subscription list is narrowed to.
+#[derive(Debug, Clone, Default)]
+pub struct SubscriptionListFilter {
+    pub customer_id: Option<CustomerId>,
+    pub plan_id: Option<PlanId>,
+    pub status: Option<Vec<meteroid_domain::enums::SubscriptionStatusEnum>>,
+    pub trial: Option<meteroid_domain::trials::TrialListFilter>,
+    /// Live, with a cancellation at a later date.
+    pub cancelling: bool,
+    /// Live, with a scheduled plan change not yet applied.
+    pub plan_change_scheduled: bool,
+    pub search: Option<String>,
+    pub filters: Vec<meteroid_domain::filters::Filter>,
+}
+
 #[with_conn_delegate]
 pub trait SubscriptionInterface {
     #[delegated]
@@ -119,6 +134,14 @@ pub trait SubscriptionInterface {
         trial: Option<meteroid_domain::trials::TrialListFilter>,
         search: Option<String>,
         filters: Vec<meteroid_domain::filters::Filter>,
+        order_by: Option<String>,
+        pagination: PaginationRequest,
+    ) -> StoreResult<PaginatedVec<Subscription>>;
+
+    async fn list_subscriptions_filtered(
+        &self,
+        tenant_id: TenantId,
+        filter: SubscriptionListFilter,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>>;
@@ -307,11 +330,49 @@ impl SubscriptionInterface for Store {
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>> {
+        self.list_subscriptions_filtered(
+            tenant_id,
+            SubscriptionListFilter {
+                customer_id,
+                plan_id,
+                status,
+                trial,
+                search,
+                filters,
+                ..Default::default()
+            },
+            order_by,
+            pagination,
+        )
+        .await
+    }
+
+    async fn list_subscriptions_filtered(
+        &self,
+        tenant_id: TenantId,
+        filter: SubscriptionListFilter,
+        order_by: Option<String>,
+        pagination: PaginationRequest,
+    ) -> StoreResult<PaginatedVec<Subscription>> {
+        let SubscriptionListFilter {
+            customer_id,
+            plan_id,
+            status,
+            trial,
+            cancelling,
+            plan_change_scheduled,
+            search,
+            filters,
+        } = filter;
         let mut conn = self.get_conn().await?;
 
         let status_filter = status.map(|s| s.into_iter().map(|x| x.into()).collect());
-        let today = common_clock::now().date_naive();
-        let trial_filter = trial.map(|trial| trial.row_filter(today));
+        let now = common_clock::now();
+        let trial_filter = trial.map(|trial| trial.row_filter(now.date_naive()));
+        let scheduled = diesel_models::query::subscriptions::ScheduledListFilter {
+            cancelling_after: cancelling.then_some(now.naive_utc()),
+            plan_change_scheduled,
+        };
 
         let cp_filters = if filters.is_empty() {
             vec![]
@@ -339,6 +400,7 @@ impl SubscriptionInterface for Store {
             plan_id,
             status_filter,
             trial_filter,
+            scheduled,
             search,
             cp_filters,
             order_by.as_deref(),

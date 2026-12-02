@@ -1,12 +1,13 @@
 //! Rate cards kept in sync with a price source (`domain::rate_card_sync`). The module owning the
 //! source reads it and applies it here; core keeps the settings and pins what users set by hand.
 use chrono::NaiveDate;
-use common_domain::ids::{RateCardId, TenantId};
-use diesel_models::rate_cards::{RateCardRow, RateCardSyncRow};
+use common_domain::ids::{BaseId, RateCardId, TenantId};
+use diesel_models::rate_cards::{RateCardRow, RateCardSyncApprovalRow, RateCardSyncRow};
 use error_stack::Report;
+use scoped_futures::ScopedFutureExt;
 
 use meteroid_domain::StoreResult;
-use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
@@ -17,7 +18,8 @@ use crate::repositories::historical_rates::HistoricalRatesInterface;
 use crate::store::Store;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::rate_card_sync::{
-    CREDITS, RateCardSync, RateCardSyncSettings, SourceRate, SyncCurrency,
+    CREDITS, RateCardSync, RateCardSyncApproval, RateCardSyncSettings, SourceChangesApproved,
+    SourceRate, SyncCurrency,
 };
 use meteroid_domain::rate_cards::{
     RateCard, RateCardDenomination, RateCardEntry, RateCardRatesSet, RateCardUpsert,
@@ -63,6 +65,13 @@ pub trait RateCardSyncInterface {
         first_from: NaiveDate,
     ) -> StoreResult<(RateCard, Vec<RateCardEntry>, Vec<RateCardRatesSet>)>;
 
+    /// The sync with its conversions at today's market, as its next sync writes with them.
+    async fn anchor_rate_card_sync(
+        &self,
+        card: &RateCard,
+        sync: RateCardSync,
+    ) -> StoreResult<RateCardSync>;
+
     /// Writes what `source` changes (as the system, so nothing is pinned) and records the
     /// version synced. A first rate starting before today that another key's past usage refuses
     /// starts today instead.
@@ -75,6 +84,57 @@ pub trait RateCardSyncInterface {
         today: NaiveDate,
         first_from: NaiveDate,
     ) -> StoreResult<RateCardUpsert>;
+
+    async fn get_rate_card_sync_approval(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+    ) -> StoreResult<Option<RateCardSyncApproval>>;
+
+    async fn list_rate_card_sync_approvals(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<Vec<RateCardSyncApproval>>;
+
+    /// Takes `source_rates` as approved unless the card has an approval: a card synced before
+    /// approvals existed. The card's approval either way.
+    async fn adopt_rate_card_sync_approval(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+    ) -> StoreResult<RateCardSyncApproval>;
+
+    /// Replaces what the card was approved at, nothing left pending: a user starting to follow
+    /// the source, or following more of it.
+    async fn set_rate_card_sync_approval(
+        &self,
+        actor: &Actor,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+    ) -> StoreResult<RateCardSyncApproval>;
+
+    /// Approves the source's pending changes, `changes` rates, recorded in the card's activity.
+    async fn approve_rate_card_sync_changes(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+        changes: u32,
+    ) -> StoreResult<RateCardSyncApproval>;
+
+    /// Whether the source differs from `approval`, last seen at `pending_version`; left alone
+    /// once the card was approved again.
+    async fn set_rate_card_sync_pending(
+        &self,
+        approval: &RateCardSyncApproval,
+        pending_version: Option<&str>,
+    ) -> StoreResult<()>;
 }
 
 #[async_trait::async_trait]
@@ -168,6 +228,14 @@ impl RateCardSyncInterface for Store {
         Ok((card, entries, planned))
     }
 
+    async fn anchor_rate_card_sync(
+        &self,
+        card: &RateCard,
+        sync: RateCardSync,
+    ) -> StoreResult<RateCardSync> {
+        self.anchored(card, sync).await
+    }
+
     async fn apply_rate_card_sync(
         &self,
         tenant_id: TenantId,
@@ -230,6 +298,162 @@ impl RateCardSyncInterface for Store {
         .await?;
         Ok(upsert)
     }
+
+    async fn get_rate_card_sync_approval(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+    ) -> StoreResult<Option<RateCardSyncApproval>> {
+        let mut conn = self.get_conn().await?;
+        Ok(RateCardSyncApprovalRow::find(&mut conn, tenant_id, id)
+            .await?
+            .map(Into::into))
+    }
+
+    async fn list_rate_card_sync_approvals(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<Vec<RateCardSyncApproval>> {
+        let mut conn = self.get_conn().await?;
+        Ok(
+            RateCardSyncApprovalRow::list_by_tenant(&mut conn, tenant_id)
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        )
+    }
+
+    async fn adopt_rate_card_sync_approval(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+    ) -> StoreResult<RateCardSyncApproval> {
+        let mut conn = self.get_conn().await?;
+        approval_row(&Actor::System, tenant_id, id, source_rates, source_version)
+            .insert_if_absent(&mut conn)
+            .await?;
+        RateCardSyncApprovalRow::find(&mut conn, tenant_id, id)
+            .await?
+            .map(Into::into)
+            .ok_or_else(|| {
+                Report::new(StoreError::ValueNotFound(format!(
+                    "rate card sync approval {id}"
+                )))
+            })
+    }
+
+    async fn set_rate_card_sync_approval(
+        &self,
+        actor: &Actor,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+    ) -> StoreResult<RateCardSyncApproval> {
+        let mut conn = self.get_conn().await?;
+        Ok(
+            approval_row(actor, tenant_id, id, source_rates, source_version)
+                .upsert(&mut conn)
+                .await?
+                .into(),
+        )
+    }
+
+    async fn approve_rate_card_sync_changes(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        id: RateCardId,
+        source_rates: serde_json::Value,
+        source_version: &str,
+        changes: u32,
+    ) -> StoreResult<RateCardSyncApproval> {
+        self.transaction(|conn| {
+            let actor = &actor;
+            async move {
+                let sync: RateCardSync = RateCardSyncRow::find_for_update(conn, tenant_id, id)
+                    .await?
+                    .ok_or_else(|| {
+                        Report::new(StoreError::ValueNotFound(format!("rate card sync {id}")))
+                    })?
+                    .try_into()?;
+                let approval: RateCardSyncApproval =
+                    approval_row(actor, tenant_id, id, source_rates, source_version)
+                        .upsert(conn)
+                        .await?
+                        .into();
+                let metadata = serialized(
+                    &SourceChangesApproved {
+                        source: sync.source,
+                        source_version: source_version.to_owned(),
+                        changes,
+                    },
+                    "an approval of a source's changes",
+                )?;
+                let activity = Activity::new(
+                    ActivityType::RateCardSourceChangesApproved,
+                    EntityType::RateCard,
+                    id.as_uuid(),
+                )
+                .with_metadata(metadata);
+                self.internal
+                    .record_audit_tx(conn, tenant_id, actor, AuditInput::Activity(activity))
+                    .await?;
+                Ok(approval)
+            }
+            .scope_boxed()
+        })
+        .await
+    }
+
+    async fn set_rate_card_sync_pending(
+        &self,
+        approval: &RateCardSyncApproval,
+        pending_version: Option<&str>,
+    ) -> StoreResult<()> {
+        let pending_since =
+            pending_version.map(|_| approval.pending_since.unwrap_or_else(common_clock::now));
+        if pending_since == approval.pending_since
+            && pending_version == approval.pending_version.as_deref()
+        {
+            return Ok(());
+        }
+        let mut conn = self.get_conn().await?;
+        Ok(RateCardSyncApprovalRow::set_pending(
+            &mut conn,
+            approval.tenant_id,
+            approval.rate_card_id,
+            approval.approved_at,
+            pending_since,
+            pending_version,
+        )
+        .await?)
+    }
+}
+
+fn approval_row(
+    actor: &Actor,
+    tenant_id: TenantId,
+    id: RateCardId,
+    source_rates: serde_json::Value,
+    source_version: &str,
+) -> RateCardSyncApprovalRow {
+    RateCardSyncApprovalRow {
+        rate_card_id: id,
+        tenant_id,
+        source_rates,
+        source_version: source_version.to_owned(),
+        approved_at: common_clock::now(),
+        approved_by: match actor {
+            Actor::User { id } => Some(*id),
+            _ => None,
+        },
+        pending_since: None,
+        pending_version: None,
+    }
 }
 
 /// The source's currency: the catalogs Meteroid syncs with price in it.
@@ -237,7 +461,7 @@ const SOURCE_CURRENCY: &str = "USD";
 
 fn no_rate(to: &str) -> Report<StoreError> {
     Report::new(StoreError::InvalidArgument(format!(
-        "no exchange rate from {SOURCE_CURRENCY} to {to} yet: give the card a fixed rate"
+        "No exchange rate from {SOURCE_CURRENCY} to {to} yet: give the card a fixed rate"
     )))
 }
 
@@ -280,7 +504,7 @@ impl Store {
                     .or_else(|| prices.first())
                     .ok_or_else(|| {
                         Report::new(StoreError::InvalidArgument(
-                            "the card's credit unit has no price: a synced credit card converts through it"
+                            "The card's credit unit has no price to convert provider prices with"
                                 .to_owned(),
                         ))
                     })?;

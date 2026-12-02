@@ -10,7 +10,7 @@ use meteroid_domain::checkout_sessions::{
     CheckoutSession, CheckoutSessionStatus, CheckoutType, CreateCheckoutSession,
 };
 use meteroid_domain::customer_acquisition::{
-    AcquisitionCapture, AcquisitionInput, AcquisitionMotion, FirstTouch,
+    AcquisitionCapture, AcquisitionInput, AcquisitionMotion, Arrival, FirstTouch,
 };
 use meteroid_domain::eligibility::{self, CustomerFacts};
 use meteroid_domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
@@ -30,7 +30,6 @@ use meteroid_domain::{
     is_complete_billing_information,
 };
 use meteroid_store::Store;
-use meteroid_store::repositories::CustomerAcquisitionInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;
@@ -491,6 +490,7 @@ impl PurchaseLinks {
                     coupon_code.as_deref(),
                     &levels,
                     installation,
+                    &input.attribution,
                 )
                 .await
             }
@@ -567,15 +567,14 @@ impl PurchaseLinks {
         let tenant_id = link.link.tenant_id;
         let customer = self
             .store
-            .insert_customer(
+            .insert_customer_via(
                 Actor::System,
                 new_customer(buyer, &sold.pricing.currency),
                 tenant_id,
+                checkout_arrival(attribution),
             )
             .await
             .map_err(refused_or_internal)?;
-        self.record_first_touch(tenant_id, customer.id, attribution)
-            .await;
         let checkout = match self
             .create_checkout(link, sold, customer.id, coupon_code, levels)
             .await
@@ -618,6 +617,7 @@ impl PurchaseLinks {
 
     /// The attempt's checkout closed unpaid: a new checkout, for the same customer unless the
     /// cleanup archived it.
+    #[allow(clippy::too_many_arguments)]
     async fn restart(
         &self,
         link: &LivePurchaseLink,
@@ -628,6 +628,7 @@ impl PurchaseLinks {
         coupon_code: Option<&str>,
         levels: &[ComponentParameterization],
         installation: Option<(InstanceId, String)>,
+        attribution: &std::collections::BTreeMap<String, String>,
     ) -> Result<StartedPurchase, PurchaseError> {
         let tenant_id = link.link.tenant_id;
         let reuses_customer = attempt.cleaned_up_at.is_none();
@@ -637,10 +638,11 @@ impl PurchaseLinks {
             attempt.customer_id
         } else {
             self.store
-                .insert_customer(
+                .insert_customer_via(
                     Actor::System,
                     new_customer(buyer, &sold.pricing.currency),
                     tenant_id,
+                    checkout_arrival(attribution),
                 )
                 .await
                 .map_err(refused_or_internal)?
@@ -739,34 +741,6 @@ impl PurchaseLinks {
                 resource_id: None,
             })
             .await?)
-    }
-
-    /// Best effort: a purchase is never refused for its attribution.
-    async fn record_first_touch(
-        &self,
-        tenant_id: TenantId,
-        customer_id: CustomerId,
-        attribution: &std::collections::BTreeMap<String, String>,
-    ) {
-        let metadata = serde_json::to_value(attribution).unwrap_or_default();
-        let input = AcquisitionInput {
-            touch: FirstTouch::from_metadata(&metadata),
-            motion: Some(AcquisitionMotion::SelfServe),
-            partner: None,
-        };
-        if let Err(e) = self
-            .store
-            .record_customer_acquisition(
-                tenant_id,
-                customer_id,
-                input,
-                AcquisitionCapture::Checkout,
-                false,
-            )
-            .await
-        {
-            log::warn!("Failed to record the first touch of customer {customer_id}: {e:?}");
-        }
     }
 
     async fn update_customer(
@@ -1067,6 +1041,20 @@ fn same_levels(
         key
     };
     key(checkout) == key(asked)
+}
+
+/// The customer a purchase creates: self-serve, with the `utm_*` and referrer of the page; values
+/// are cleaned and cut to length, so none can refuse the purchase.
+fn checkout_arrival(attribution: &std::collections::BTreeMap<String, String>) -> Arrival {
+    let metadata = serde_json::to_value(attribution).unwrap_or_default();
+    Arrival {
+        via: AcquisitionCapture::Checkout,
+        acquisition: AcquisitionInput {
+            touch: FirstTouch::from_metadata(&metadata),
+            motion: Some(AcquisitionMotion::SelfServe),
+            partner: None,
+        },
+    }
 }
 
 fn new_customer(buyer: &ValidatedBuyer, currency: &str) -> CustomerNew {

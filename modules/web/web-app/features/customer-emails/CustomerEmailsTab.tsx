@@ -6,6 +6,7 @@ import { placeAfter, slotItems } from '@/edition'
 import { InvoicingEntitySelect } from '@/features/settings/components/InvoicingEntitySelect'
 import { SettingsSection } from '@/features/settings/components/SettingsSection'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from '@/hooks/useQueryState'
 
 import { DeliveryView } from './DeliveryView'
@@ -24,7 +25,10 @@ export const CustomerEmailsTab = () => {
   const [requestedView, setView] = useQueryState('view', 'emails', { replace: true })
   const [fullscreen, setFullscreen] = useState(false)
 
-  const moduleViews = slotItems('customerEmails.views')
+  const { has } = usePermissions()
+  const moduleViews = slotItems('customerEmails.views').filter(
+    view => !view.permission || has(view.permission)
+  )
   const tabList = placeAfter<{ value: string; label: string; after?: string }>(
     CORE_VIEWS,
     moduleViews,

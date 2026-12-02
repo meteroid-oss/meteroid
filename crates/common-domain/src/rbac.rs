@@ -10,8 +10,8 @@ use crate::auth::OrgMemberRole;
 use serde::{Deserialize, Serialize};
 
 /// A single capability. Grouped by product area, split read vs. manage where a
-/// read-only role is meaningful. Stored and transmitted as the stable
-/// [`Permission::code`] string — never the discriminant.
+/// read-only role is meaningful. Transmitted as the stable [`Permission::code`]
+/// string and stored as [`Permission::stored_code`] — never the discriminant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Permission {
     CustomersRead,
@@ -24,12 +24,20 @@ pub enum Permission {
     // Invoices and credit notes (credit notes are invoice corrections).
     InvoicesRead,
     InvoicesManage,
+    // Resending invoice emails and running an invoice's payment reminders. Apart from manage so
+    // support can chase a customer without editing invoices; implies reading them.
+    InvoicesSend,
+    // Manual payments, refunds, and adjustments of a customer's credit.
+    PaymentsManage,
     QuotesRead,
     QuotesManage,
+    // Finance configuration: invoicing entities, bank accounts, taxes, credit units, annexes.
+    BillingSettingsRead,
+    BillingSettingsManage,
     // Plans, prices, products, add-ons, coupons, schedules, metrics, entitlements.
     CatalogRead,
     CatalogManage,
-    // Stats, segments, activity feed, saved views.
+    // Stats, segments, customer activity, saved views.
     AnalyticsRead,
     // Intelligence > SQL: read-only SQL over every billing table (customers,
     // invoices, payments, usage events), so it spans the per-area read
@@ -37,41 +45,52 @@ pub enum Permission {
     SqlQuery,
     // Raw usage/metering events explorer (EventsService). Read-only in-app:
     // ingestion and CSV import go through the metering pipeline and batch jobs,
-    // not this capability. Kept separate from settings so a role can inspect
-    // usage events without seeing connectors, webhooks or API tokens.
+    // not this capability. Kept separate from developers so a role can inspect
+    // usage events without seeing connectors, webhooks or API keys.
     EventsRead,
+    // Signals and monitors (the `alerts:` codes predate the Signals name and are stored).
     AlertsRead,
     AlertsManage,
     // Targets and the plan: reading them, and setting them. Apart from alerts, so a role that
     // runs monitors does not rewrite the plan the board reads.
     TargetsRead,
     TargetsManage,
-    // The books: chart of accounts, posting settings, journals; closing months and approving
-    // manual entries. Apart from settings, so a controller closes without touching integrations.
+    // The books: chart of accounts, posting settings, journals, tax reports; closing months and
+    // approving manual entries. Apart from settings, so a controller closes without integrations.
     AccountingRead,
     AccountingManage,
-    // Invoicing entities, bank accounts, taxes, tenants, connectors, webhooks,
-    // notification channels, api tokens, events, batch jobs.
+    // Operational policies: payment reminders and dunning, renewal notices, quote approval
+    // rules, the activation definition and its milestones.
+    PoliciesRead,
+    PoliciesManage,
+    // API keys, webhooks, connectors, data pipeline, workflows, batch jobs, event corrections.
+    DevelopersRead,
+    DevelopersManage,
+    // The workspace itself: tenants, customer emails, notification channels, custom properties.
     SettingsRead,
     SettingsManage,
     // Invite/remove members, assign roles.
     MembersManage,
     // Create/edit/delete custom roles.
     RolesManage,
-    // Org settings, MFA policy, security & audit configuration.
+    // Org settings, MFA policy, SSO, the security and audit logs.
     OrganizationManage,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 24] = [
+    pub const ALL: [Permission; 32] = [
         Permission::CustomersRead,
         Permission::CustomersManage,
         Permission::SubscriptionsRead,
         Permission::SubscriptionsManage,
         Permission::InvoicesRead,
         Permission::InvoicesManage,
+        Permission::InvoicesSend,
+        Permission::PaymentsManage,
         Permission::QuotesRead,
         Permission::QuotesManage,
+        Permission::BillingSettingsRead,
+        Permission::BillingSettingsManage,
         Permission::CatalogRead,
         Permission::CatalogManage,
         Permission::AnalyticsRead,
@@ -83,6 +102,10 @@ impl Permission {
         Permission::TargetsManage,
         Permission::AccountingRead,
         Permission::AccountingManage,
+        Permission::PoliciesRead,
+        Permission::PoliciesManage,
+        Permission::DevelopersRead,
+        Permission::DevelopersManage,
         Permission::SettingsRead,
         Permission::SettingsManage,
         Permission::MembersManage,
@@ -98,8 +121,8 @@ impl Permission {
         Permission::OrganizationManage,
     ];
 
-    /// Stable wire/storage identifier. Changing these is a breaking change to
-    /// persisted custom roles.
+    /// Stable wire identifier, what the API lists and takes. Changing these is a
+    /// breaking change to persisted custom roles.
     pub const fn code(self) -> &'static str {
         match self {
             Permission::CustomersRead => "customers:read",
@@ -108,8 +131,12 @@ impl Permission {
             Permission::SubscriptionsManage => "billing:subscriptions:manage",
             Permission::InvoicesRead => "billing:invoices:read",
             Permission::InvoicesManage => "billing:invoices:manage",
+            Permission::InvoicesSend => "billing:invoices:send",
+            Permission::PaymentsManage => "billing:payments:manage",
             Permission::QuotesRead => "billing:quotes:read",
             Permission::QuotesManage => "billing:quotes:manage",
+            Permission::BillingSettingsRead => "billing:settings:read",
+            Permission::BillingSettingsManage => "billing:settings:manage",
             Permission::CatalogRead => "catalog:read",
             Permission::CatalogManage => "catalog:manage",
             Permission::AnalyticsRead => "analytics:read",
@@ -121,6 +148,10 @@ impl Permission {
             Permission::TargetsManage => "targets:manage",
             Permission::AccountingRead => "accounting:read",
             Permission::AccountingManage => "accounting:manage",
+            Permission::PoliciesRead => "policies:read",
+            Permission::PoliciesManage => "policies:manage",
+            Permission::DevelopersRead => "developers:read",
+            Permission::DevelopersManage => "developers:manage",
             Permission::SettingsRead => "settings:read",
             Permission::SettingsManage => "settings:manage",
             Permission::MembersManage => "members:manage",
@@ -129,29 +160,75 @@ impl Permission {
         }
     }
 
+    /// The code a role row stores. The codes whose meaning narrowed in a split keep
+    /// their old meaning in storage (see [`Permission::expand_stored_code`]), so the
+    /// narrowed permission is stored under a code no older binary knows.
+    pub const fn stored_code(self) -> &'static str {
+        match self {
+            Permission::SettingsRead => "settings:read:v2",
+            Permission::SettingsManage => "settings:manage:v2",
+            Permission::InvoicesManage => "billing:invoices:manage:v2",
+            _ => self.code(),
+        }
+    }
+
     pub fn from_code(code: &str) -> Option<Permission> {
         Permission::ALL.into_iter().find(|p| p.code() == code)
     }
 
-    /// Parse a *stored* code, also accepting the pre-split umbrella codes
-    /// (`billing:read`/`billing:manage`) which expand to every billing
-    /// sub-area. A migration rewrites stored rows; this covers rows written
-    /// before it ran so a role never silently loses billing access. API input
-    /// goes through the strict [`Permission::from_code`] instead.
+    /// Parse a *stored* code. Legacy codes keep the meaning they had when written:
+    /// `billing:read|manage` expand to every billing sub-area, `settings:read|manage`
+    /// to settings, developers, finance configuration and policies, and
+    /// `billing:invoices:manage` also to payments and sending. Codes unknown to this
+    /// binary are dropped. API input goes through the strict [`Permission::from_code`].
     pub fn expand_stored_code(code: &str) -> Vec<Permission> {
+        use Permission::*;
         match code {
-            "billing:read" => vec![
-                Permission::SubscriptionsRead,
-                Permission::InvoicesRead,
-                Permission::QuotesRead,
-            ],
+            "billing:read" => vec![SubscriptionsRead, InvoicesRead, QuotesRead],
             "billing:manage" => vec![
-                Permission::SubscriptionsManage,
-                Permission::InvoicesManage,
-                Permission::QuotesManage,
+                SubscriptionsManage,
+                InvoicesManage,
+                InvoicesSend,
+                PaymentsManage,
+                QuotesManage,
             ],
-            _ => Permission::from_code(code).into_iter().collect(),
+            "billing:invoices:manage" => vec![InvoicesManage, InvoicesSend, PaymentsManage],
+            "settings:read" => vec![
+                SettingsRead,
+                DevelopersRead,
+                BillingSettingsRead,
+                PoliciesRead,
+            ],
+            "settings:manage" => vec![
+                SettingsManage,
+                DevelopersManage,
+                BillingSettingsManage,
+                PoliciesManage,
+            ],
+            _ => Permission::ALL
+                .into_iter()
+                .find(|p| p.stored_code() == code)
+                .into_iter()
+                .collect(),
         }
+    }
+
+    /// Parse a role row's codes, legacy ones expanded, without duplicates.
+    pub fn parse_stored<I, S>(codes: I) -> Vec<Permission>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut permissions = Vec::new();
+        for permission in codes
+            .into_iter()
+            .flat_map(|c| Permission::expand_stored_code(c.as_ref()))
+        {
+            if !permissions.contains(&permission) {
+                permissions.push(permission);
+            }
+        }
+        permissions
     }
 
     /// The manage capability that subsumes this read capability, if any. Manage
@@ -164,18 +241,28 @@ impl Permission {
             Permission::SubscriptionsRead => Some(Permission::SubscriptionsManage),
             Permission::InvoicesRead => Some(Permission::InvoicesManage),
             Permission::QuotesRead => Some(Permission::QuotesManage),
+            Permission::BillingSettingsRead => Some(Permission::BillingSettingsManage),
             Permission::CatalogRead => Some(Permission::CatalogManage),
             Permission::AlertsRead => Some(Permission::AlertsManage),
             Permission::TargetsRead => Some(Permission::TargetsManage),
             Permission::AccountingRead => Some(Permission::AccountingManage),
+            Permission::PoliciesRead => Some(Permission::PoliciesManage),
+            Permission::DevelopersRead => Some(Permission::DevelopersManage),
             Permission::SettingsRead => Some(Permission::SettingsManage),
             _ => None,
         }
     }
+
+    /// Whether holding `self` also grants `other`: its manage counterpart, and for
+    /// invoice reads, sending invoices.
+    pub fn is_implied_by(self, other: Permission) -> bool {
+        self.implied_by_manage() == Some(other)
+            || (self == Permission::InvoicesRead && other == Permission::InvoicesSend)
+    }
 }
 
 // ALL must list every variant; bump this when adding a permission.
-const _: () = assert!(Permission::ALL.len() == 24);
+const _: () = assert!(Permission::ALL.len() == 32);
 
 /// A resolved set of capabilities for an actor in an organization.
 ///
@@ -198,10 +285,7 @@ impl RolePermissions {
         match self {
             RolePermissions::All => true,
             RolePermissions::Set(set) => {
-                set.contains(&permission)
-                    || permission
-                        .implied_by_manage()
-                        .is_some_and(|manage| set.contains(&manage))
+                set.contains(&permission) || set.iter().any(|held| permission.is_implied_by(*held))
             }
         }
     }
@@ -241,20 +325,15 @@ impl RolePermissions {
         }
     }
 
-    /// Parse a stored set of permission codes. Legacy umbrella codes expand
-    /// via [`Permission::expand_stored_code`]; any other code no longer known
-    /// to the current binary (removed/renamed) is silently dropped.
+    /// Parse a stored set of permission codes. Legacy codes expand via
+    /// [`Permission::expand_stored_code`]; any other code no longer known to the
+    /// current binary (removed/renamed) is silently dropped.
     pub fn from_codes<I, S>(codes: I) -> RolePermissions
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        RolePermissions::Set(
-            codes
-                .into_iter()
-                .flat_map(|c| Permission::expand_stored_code(c.as_ref()))
-                .collect(),
-        )
+        RolePermissions::Set(Permission::parse_stored(codes))
     }
 
     pub fn to_codes(&self) -> Vec<String> {
@@ -267,22 +346,18 @@ impl RolePermissions {
         }
     }
 
-    /// Codes for the client, expanded so a held `manage` also lists its `read`
-    /// (mirrors [`RolePermissions::contains`]'s implication rule). Keeps the
-    /// frontend's `has("billing:invoices:read")` true when only
-    /// `billing:invoices:manage` was stored, so one rule governs both
-    /// enforcement and UI gating.
+    /// Codes for the client, expanded with what the held ones imply (mirrors
+    /// [`RolePermissions::contains`]). Keeps the frontend's
+    /// `has("billing:invoices:read")` true when only `billing:invoices:manage` or
+    /// `billing:invoices:send` was stored, so one rule governs enforcement and UI gating.
     pub fn to_effective_codes(&self) -> Vec<String> {
         match self {
             RolePermissions::All => self.to_codes(),
             RolePermissions::Set(set) => {
                 let mut perms = set.clone();
-                for read in Permission::ALL {
-                    if let Some(manage) = read.implied_by_manage()
-                        && set.contains(&manage)
-                        && !perms.contains(&read)
-                    {
-                        perms.push(read);
+                for implied in Permission::ALL {
+                    if !perms.contains(&implied) && self.contains(implied) {
+                        perms.push(implied);
                     }
                 }
                 perms.iter().map(|p| p.code().to_string()).collect()
@@ -417,6 +492,139 @@ mod tests {
         assert!(reader.contains(Permission::TargetsRead));
         assert!(!reader.contains(Permission::TargetsManage));
         assert!(RolePermissions::from_codes(["targets:manage"]).contains(Permission::TargetsRead));
+    }
+
+    #[test]
+    fn legacy_settings_codes_keep_their_meaning() {
+        // A role stored before the split holds every piece settings was split into.
+        let manage = RolePermissions::from_codes(["settings:manage"]);
+        for p in [
+            Permission::SettingsManage,
+            Permission::DevelopersManage,
+            Permission::BillingSettingsManage,
+            Permission::PoliciesManage,
+            Permission::SettingsRead,
+            Permission::DevelopersRead,
+            Permission::BillingSettingsRead,
+            Permission::PoliciesRead,
+        ] {
+            assert!(manage.contains(p), "{p:?}");
+        }
+        assert!(!manage.contains(Permission::AccountingRead));
+        let read = RolePermissions::from_codes(["settings:read"]);
+        for p in [
+            Permission::SettingsRead,
+            Permission::DevelopersRead,
+            Permission::BillingSettingsRead,
+            Permission::PoliciesRead,
+        ] {
+            assert!(read.contains(p), "{p:?}");
+        }
+        for p in [
+            Permission::SettingsManage,
+            Permission::DevelopersManage,
+            Permission::BillingSettingsManage,
+            Permission::PoliciesManage,
+        ] {
+            assert!(!read.contains(p), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn legacy_invoices_manage_keeps_payments_and_sending() {
+        let legacy = RolePermissions::from_codes(["billing:invoices:manage"]);
+        for p in [
+            Permission::InvoicesManage,
+            Permission::PaymentsManage,
+            Permission::InvoicesSend,
+            Permission::InvoicesRead,
+        ] {
+            assert!(legacy.contains(p), "{p:?}");
+        }
+        let legacy_billing = RolePermissions::from_codes(["billing:manage"]);
+        assert!(legacy_billing.contains(Permission::PaymentsManage));
+        assert!(legacy_billing.contains(Permission::InvoicesSend));
+    }
+
+    #[test]
+    fn a_role_written_now_reads_back_exactly() {
+        // The narrowed permissions are stored apart from the legacy codes, so a role saved
+        // with settings alone does not read back with developers, finance or policies.
+        for p in Permission::ALL {
+            assert_eq!(
+                Permission::parse_stored([p.stored_code()]),
+                vec![p],
+                "{p:?}"
+            );
+        }
+        let stored: std::collections::HashSet<_> =
+            Permission::ALL.iter().map(|p| p.stored_code()).collect();
+        assert_eq!(stored.len(), Permission::ALL.len());
+        for legacy in [
+            "billing:read",
+            "billing:manage",
+            "billing:invoices:manage",
+            "settings:read",
+            "settings:manage",
+        ] {
+            assert!(
+                !stored.contains(legacy),
+                "{legacy} is stored with its old meaning"
+            );
+        }
+        let settings_only = RolePermissions::from_codes([Permission::SettingsManage.stored_code()]);
+        assert!(settings_only.contains(Permission::SettingsRead));
+        assert!(!settings_only.contains(Permission::DevelopersRead));
+        assert!(!settings_only.contains(Permission::BillingSettingsRead));
+        assert!(!settings_only.contains(Permission::PoliciesRead));
+        let invoices_only = RolePermissions::from_codes([Permission::InvoicesManage.stored_code()]);
+        assert!(!invoices_only.contains(Permission::PaymentsManage));
+        assert!(!invoices_only.contains(Permission::InvoicesSend));
+    }
+
+    #[test]
+    fn parsing_stored_codes_drops_duplicates() {
+        let parsed = Permission::parse_stored(["settings:manage", "developers:manage"]);
+        assert_eq!(
+            parsed
+                .iter()
+                .filter(|p| **p == Permission::DevelopersManage)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn sending_invoices_implies_reading_them_only() {
+        let send = RolePermissions::Set(vec![Permission::InvoicesSend]);
+        assert!(send.contains(Permission::InvoicesRead));
+        assert!(!send.contains(Permission::InvoicesManage));
+        assert!(!send.contains(Permission::PaymentsManage));
+        let codes = send.to_effective_codes();
+        assert!(codes.contains(&"billing:invoices:read".to_string()));
+        assert!(!codes.contains(&"billing:invoices:manage".to_string()));
+        // Paying and editing are apart from sending.
+        let payments = RolePermissions::Set(vec![Permission::PaymentsManage]);
+        assert!(!payments.contains(Permission::InvoicesManage));
+        assert!(!payments.contains(Permission::InvoicesSend));
+        let manage = RolePermissions::Set(vec![Permission::InvoicesManage]);
+        assert!(!manage.contains(Permission::InvoicesSend));
+        assert!(!manage.contains(Permission::PaymentsManage));
+    }
+
+    #[test]
+    fn read_only_includes_the_split_reads() {
+        let ro = RolePermissions::read_only();
+        for p in [
+            Permission::DevelopersRead,
+            Permission::BillingSettingsRead,
+            Permission::PoliciesRead,
+            Permission::SettingsRead,
+        ] {
+            assert!(ro.contains(p), "{p:?}");
+        }
+        assert!(!ro.contains(Permission::InvoicesSend));
+        assert!(!ro.contains(Permission::PaymentsManage));
     }
 
     #[test]

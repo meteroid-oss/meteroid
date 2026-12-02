@@ -31,6 +31,7 @@ import {
   stringifyProperties,
 } from '@/features/events/EventDetails'
 import { EventsImportModal } from '@/features/events/EventsImportModal'
+import { RejectedEventsNotice } from '@/features/events/RejectedEventsNotice'
 import { FilterBar, optionField } from '@/features/filters/FilterBar'
 import { ResolvedField } from '@/features/filters/useFilterFields'
 import { useListPagination } from '@/hooks/useTablePreferences'
@@ -291,8 +292,8 @@ export const EventsPage: FunctionComponent = () => {
       breadcrumbs={[DEVELOPERS_CRUMB]}
       tabs={<DeveloperTabs />}
       actions={
-        // Import runs as a batch job (settings:manage); events:read alone only views.
-        <Gate perm="settings:manage">
+        // Import runs as a batch job (developers:manage); events:read alone only views.
+        <Gate perm="developers:manage">
           <Button variant="secondary" size="sm" onClick={() => setIsUploadOpen(true)}>
             <FileUpIcon className="h-4 w-4 mr-2" />
             Import CSV
@@ -362,14 +363,15 @@ export const EventsPage: FunctionComponent = () => {
         </>
       }
     >
+      <RejectedEventsNotice />
       {isEmpty ? (
         <EmptyState
           title="No events yet"
           description="Send usage events from your app and they show up here as they arrive."
           scene="events"
           actions={
-            // Import runs as a batch job (settings:manage), as in the header.
-            <Gate perm="settings:manage">
+            // Import runs as a batch job (developers:manage), as in the header.
+            <Gate perm="developers:manage">
               <Button size="sm" variant="secondary" onClick={() => setIsUploadOpen(true)}>
                 Import CSV
               </Button>

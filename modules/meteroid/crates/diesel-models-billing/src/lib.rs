@@ -10,6 +10,7 @@ use diesel_models_core::{
 pub mod billing_controller;
 pub mod credit_notes;
 pub mod customer_payment_methods;
+pub mod invoice_finalize_failures;
 pub mod invoices;
 pub mod payments;
 pub mod query;

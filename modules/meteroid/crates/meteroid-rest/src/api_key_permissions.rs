@@ -46,6 +46,7 @@ const CATALOG: &[&str] = &[
     "pricing-pages",
     "offers",
     "cost-cards",
+    "cost-categories",
 ];
 
 /// Routes only an unrestricted key reaches, on purpose: they act on (workflows, connected

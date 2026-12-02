@@ -114,6 +114,7 @@ async fn a_signup_is_refused_by_the_plans_country_rule() {
             TENANT_ID,
             signing_up("signup-fr", "FR"),
             offer.clone(),
+            None,
         )
         .await
         .expect_err("France is not in the rule");
@@ -130,6 +131,7 @@ async fn a_signup_is_refused_by_the_plans_country_rule() {
             TENANT_ID,
             signing_up("signup-pt", "PT"),
             offer,
+            None,
         )
         .await
         .expect("Portugal is");

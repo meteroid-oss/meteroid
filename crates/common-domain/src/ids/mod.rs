@@ -62,6 +62,8 @@ id_type!(SlotTransactionId, "slot_tx_");
 id_type!(ManagedQuantityId, "mq_");
 id_type!(RateCardId, "rc_");
 id_type!(RateCardEntryId, "rce_");
+// What a cost reports under in unit economics (Infrastructure, AI models…).
+id_type!(CostCategoryId, "ccat_");
 id_type!(CustomTaxId, "tax_");
 id_type!(TaxCategoryId, "txc_");
 id_type!(CheckoutSessionId, "che_");

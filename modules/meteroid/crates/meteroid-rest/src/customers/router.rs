@@ -17,6 +17,7 @@ use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain::api_key_permissions::ApiResource;
+use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_domain::resources::ResourceInput;
 use meteroid_rest_common::error::RestErrorResponse;
@@ -202,16 +203,18 @@ pub async fn create_customer(
                     authorized_state.tenant_id,
                     customer_new,
                     offer,
+                    Some(Arrival::via(AcquisitionCapture::Api)),
                 )
                 .await
         }
         None => {
             app_state
                 .store
-                .insert_customer(
+                .insert_customer_via(
                     authorized_state.as_actor(),
                     customer_new,
                     authorized_state.tenant_id,
+                    Arrival::via(AcquisitionCapture::Api),
                 )
                 .await
         }

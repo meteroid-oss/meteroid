@@ -1,4 +1,4 @@
-import { Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
+import { Button } from '@md/ui'
 import { SortingState } from '@tanstack/react-table'
 import { FunctionComponent, useCallback, useState } from 'react'
 import { Outlet, useNavigate } from 'react-router'
@@ -7,13 +7,26 @@ import { Gate } from '@/components/Gate'
 import { EmptyState } from '@/components/empty-state/EmptyState'
 import { AddIcon } from '@/components/icons/AppIcons'
 import { ListPageLayout, ListToolbarSearch, RefreshButton } from '@/components/layouts'
+import { FilterBar, optionField } from '@/features/filters/FilterBar'
+import { MetricsTabs } from '@/features/productCatalog/metrics/MetricsTabs'
 import { BillableMetricTable } from '@/features/productCatalog/metrics/ProductMetricsTable'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
+import { useQueryState } from '@/hooks/useQueryState'
 import { useListPagination, useResetPageOnChange } from '@/hooks/useTablePreferences'
 import { useQuery } from '@/lib/connectrpc'
 import { sortingStateToOrderBy } from '@/lib/utils/sorting'
 import { listBillableMetrics } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
+
+const STATUS_FIELD = optionField(
+  'status',
+  'Status',
+  [
+    { label: 'Active', value: 'active' },
+    { label: 'Archived', value: 'archived' },
+  ],
+  { multi: false }
+)
 
 export const ProductMetrics: FunctionComponent = () => {
   const navigate = useNavigate()
@@ -22,7 +35,8 @@ export const ProductMetrics: FunctionComponent = () => {
   const debouncedSearch = useDebounceValue(search, 400)
 
   const [pagination, setPagination] = useListPagination()
-  const [statusFilter, setStatusFilter] = useState<'active' | 'archived'>('active')
+  const [status, setStatus] = useQueryState<string | undefined>('status', undefined)
+  const statusFilter = status === 'archived' ? 'archived' : 'active'
   const [sorting, setSorting] = useState<SortingState>([])
 
   useResetPageOnChange(setPagination, [statusFilter, debouncedSearch])
@@ -50,7 +64,7 @@ export const ProductMetrics: FunctionComponent = () => {
   const totalCount = productMetricsQuery?.data?.paginationMeta?.totalItems ?? 0
   const isLoading = productMetricsQuery.isLoading
   const data = productMetricsQuery.data?.billableMetrics ?? []
-  // No metric at all gets the empty state: the Active tab empty, and no archived metric either.
+  // No metric at all gets the empty state: no active one, and no archived one either.
   const activeTabEmpty =
     statusFilter === 'active' &&
     !debouncedSearch &&
@@ -74,18 +88,7 @@ export const ProductMetrics: FunctionComponent = () => {
   return (
     <ListPageLayout
       title="Metrics"
-      // The metrics' state, as tabs in the top bar like the other catalogue lists.
-      tabs={
-        <Tabs
-          value={statusFilter}
-          onValueChange={value => setStatusFilter(value as 'active' | 'archived')}
-        >
-          <TabsList variant="ghost">
-            <TabsTrigger value="active">Active</TabsTrigger>
-            <TabsTrigger value="archived">Archived</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      }
+      tabs={<MetricsTabs />}
       actions={
         isExpress ? undefined : (
           <Gate perm="catalog:manage">
@@ -95,7 +98,21 @@ export const ProductMetrics: FunctionComponent = () => {
           </Gate>
         )
       }
-      toolbar={<ListToolbarSearch value={search} onChange={setSearch} placeholder="Search metrics" />}
+      toolbar={
+        <>
+          <ListToolbarSearch value={search} onChange={setSearch} placeholder="Search metrics" />
+          <FilterBar
+            local={[
+              // Active is the baseline, no chip.
+              {
+                field: STATUS_FIELD,
+                values: statusFilter === 'archived' ? ['archived'] : [],
+                set: ([value]) => setStatus(value === 'archived' ? value : undefined),
+              },
+            ]}
+          />
+        </>
+      }
       toolbarTrailing={<RefreshButton isLoading={isLoading} onClick={refetch} />}
     >
       {isEmpty ? (

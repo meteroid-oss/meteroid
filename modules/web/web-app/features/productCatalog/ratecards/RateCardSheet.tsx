@@ -4,6 +4,7 @@ import {
   useTransport,
 } from '@connectrpc/connect-query'
 import {
+  Badge,
   Button,
   DatePicker,
   Dialog,
@@ -15,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
   Sheet,
@@ -34,14 +36,20 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   cn,
 } from '@md/ui'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { MoreHorizontalIcon, PlusIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ListToolbarSearch } from '@/components/layouts/ListPageLayout'
+import { Slot } from '@/edition'
+import { FilterBar, optionField } from '@/features/filters/FilterBar'
 import { useCreditUnit } from '@/features/pricing/CreditUnitPriceFields'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
@@ -78,7 +86,9 @@ import {
   type Draft,
   type Row,
 } from './rateTable'
+import { BADGE_VARIANTS, filterRows, groupRows, isNarrowed, type RowQuery } from './rowNotes'
 import { coreRateCards, type RateCardService } from './service'
+import { useRowNotes } from './useRowNotes'
 
 const isoDay = (date: Date) => format(date, 'yyyy-MM-dd')
 
@@ -138,6 +148,7 @@ export const RateCardSheet = ({
   const queryClient = useQueryClient()
   // The cell whose last keystroke was refused, to say why it did nothing.
   const [refused, setRefused] = useState<string>()
+  const [query, setQuery] = useState<RowQuery>({ search: '', chosen: {} })
 
   const rows = useMemo(
     () =>
@@ -145,13 +156,50 @@ export const RateCardSheet = ({
     [card, cardQuery.data, today]
   )
   const shown = draftRows(rows, draft)
-  const columns = card ? columnsOf(card, tenantCurrencies ?? [], rows, draft) : []
+  // A cost card is in one currency: its columns are those it holds rates in.
+  const only =
+    service.purpose === 'cost' ? (cardQuery.data?.currency ?? tenantCurrencies?.[0]) : undefined
+  const columns = card ? columnsOf(card, tenantCurrencies ?? [], rows, draft, only) : []
   const change = useMemo(() => changeOf(rows, draft), [rows, draft])
   const count = change.rates.length + change.remove.length
   const invalid = Object.keys(change.errors).length > 0
   const backdated = from !== undefined && isoDay(from) < today
   const staged = count > 0 || invalid || draft.added.length > 0 || draft.removed.length > 0
   const empty = !shown.some(row => row.added || Object.keys(row.cells).length > 0)
+
+  const onRatesChanged = () => {
+    cardQuery.refetch()
+    queryClient.invalidateQueries({ queryKey: service.changesKey })
+  }
+  const notes = useRowNotes({
+    cardId: id,
+    purpose: service.purpose,
+    card,
+    rates: cardQuery.data?.rates ?? [],
+    onRatesChanged,
+  })
+  const noted = new Map<string, ReturnType<typeof notes.note>>()
+  const noteOf = (key: string[]) => {
+    const at = key.join('\u0001')
+    if (!noted.has(at)) noted.set(at, notes.note(key))
+    return noted.get(at)
+  }
+  const inDraft = (row: Row) =>
+    !!row.added || draft.removed.includes(row.id) || draft.edits[row.id] !== undefined
+  const keyed = rows.filter(row => !row.anyOther).length
+  const narrowed = isNarrowed(query)
+  const visible = filterRows(shown, query, notes.filters, noteOf, inDraft)
+  const matched = visible.filter(row => !row.anyOther && !row.added).length
+  const groups = groupRows(visible, row => noteOf(row.key)?.group, notes.groups)
+  const width = (card?.dimensions.length ?? 0) + columns.length + 1
+  const localFilters = notes.filters.map(filter => ({
+    field: optionField(filter.id, filter.label, filter.options, {
+      multi: filter.options.length > 1,
+    }),
+    values: query.chosen[filter.id] ?? [],
+    set: (values: string[]) =>
+      setQuery(q => ({ ...q, chosen: { ...q.chosen, [filter.id]: values } })),
+  }))
 
   const save = service.useSetRates({
     onSuccess: result => {
@@ -241,6 +289,168 @@ export const RateCardSheet = ({
       ? 'Leave it empty to leave that usage unbilled.'
       : 'Leave it empty to hold the invoice until you price it.'
 
+  const renderRow = (row: Row) => {
+    if (!card) return null
+    const removed = draft.removed.includes(row.id)
+    // A stored row with rates has a history; one added in the draft none.
+    const rated = !row.added && Object.keys(row.cells).length > 0
+    const label = Object.values(row.cells).find(c => c.label)?.label
+    const note = row.added ? undefined : noteOf(row.key)
+    const actions = removed ? [] : (note?.actions ?? [])
+    const badges = note?.badges.map(badge => {
+      const shown = (
+        <Badge variant={BADGE_VARIANTS[badge.tone]} size="sm">
+          {badge.label}
+        </Badge>
+      )
+      return (
+        <span key={badge.label} className="ml-2 inline-flex align-middle">
+          {badge.tooltip ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">{shown}</span>
+              </TooltipTrigger>
+              <TooltipContent>{badge.tooltip}</TooltipContent>
+            </Tooltip>
+          ) : (
+            shown
+          )}
+        </span>
+      )
+    })
+    const asides = note?.asides.map((aside, i) => (
+      <div key={i} className="text-[11px] text-muted-foreground">
+        {aside}
+      </div>
+    ))
+    return (
+      <TableRow
+        key={row.id}
+        className={cn(removed && 'opacity-50', row.anyOther && 'border-t-2 bg-muted/30')}
+      >
+        {row.anyOther ? (
+          <TableCell colSpan={card.dimensions.length} className="align-top">
+            <span className={cn('font-medium', removed && 'line-through')}>Anything else</span>
+            {badges}
+            <p className="text-[11px] text-muted-foreground">
+              Usage no row above matches. {unmatchedHint}
+            </p>
+            {asides}
+          </TableCell>
+        ) : row.added ? (
+          card.dimensions.map((dimension, i) => (
+            <TableCell key={dimension} className="align-top">
+              <Input
+                className="h-8 font-mono"
+                placeholder={`any${sample(dimension) ? ` (e.g. ${sample(dimension)})` : ''}`}
+                list={`rate-card-values-${dimension}`}
+                value={row.key[i]}
+                onChange={event => setKey(row.id, i, event.target.value)}
+                autoFocus={i === 0}
+              />
+              {i === 0 && change.errors[row.id] && (
+                <p className="mt-1 text-[11px] text-destructive">{change.errors[row.id]}</p>
+              )}
+            </TableCell>
+          ))
+        ) : (
+          row.key.map((pattern, i) => (
+            <TableCell key={i} className="align-top">
+              {pattern === '*' ? (
+                <span className={cn('text-muted-foreground', removed && 'line-through')}>any</span>
+              ) : (
+                <span className={cn('font-mono', removed && 'line-through')}>{pattern}</span>
+              )}
+              {i === 0 && badges}
+              {i === 0 && label && <p className="text-[11px] text-muted-foreground">{label}</p>}
+              {i === 0 && asides}
+            </TableCell>
+          ))
+        )}
+        {columns.map(column => {
+          const cellId = `${row.id}/${column}`
+          const cell = row.cells[column]
+          const typed = draft.edits[row.id]?.[column]
+          const value = typed ?? cell?.rate ?? ''
+          const changed = typed !== undefined && !sameRate(typed.trim() || undefined, cell?.rate)
+          const error = refused === cellId ? 'Not a number' : change.errors[cellId]
+          const symbol = column === CREDITS ? '' : currencySymbol(column)
+          return (
+            <TableCell key={column} className="align-top">
+              <div className="relative ml-auto w-32">
+                {symbol && (
+                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                    {symbol}
+                  </span>
+                )}
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label={`${columnLabel(column)} ${per}`}
+                  className={cn(
+                    'h-8 text-right font-mono tabular-nums',
+                    symbol && (symbol.length > 1 ? 'pl-10' : 'pl-6'),
+                    changed && 'border-primary',
+                    error && 'border-destructive'
+                  )}
+                  placeholder="—"
+                  value={value}
+                  disabled={!canEdit || removed}
+                  onChange={event => edit(row.id, column, event.target.value)}
+                  onBlur={() => refused === cellId && setRefused(undefined)}
+                />
+              </div>
+              {error && <p className="mt-1 text-right text-[11px] text-destructive">{error}</p>}
+              {cell?.scheduled.map(s => (
+                <p key={s.from} className="mt-1 text-right text-[11px] text-muted-foreground">
+                  → {s.rate === undefined ? 'removed' : amount(s.rate, column)} from{' '}
+                  {shortDay(s.from)}
+                </p>
+              ))}
+              {note?.cells[column]?.map((aside, i) => (
+                <div key={i} className="mt-1 text-right text-[11px] text-muted-foreground">
+                  {aside}
+                </div>
+              ))}
+            </TableCell>
+          )
+        })}
+        <TableCell className="align-top">
+          {(rated || actions.length > 0 || (canEdit && (removed || row.added))) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Row actions">
+                  <MoreHorizontalIcon className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {rated && (
+                  <DropdownMenuItem onClick={() => showHistory(row.key)}>History</DropdownMenuItem>
+                )}
+                {actions.map(action => (
+                  <DropdownMenuItem
+                    key={action.label}
+                    disabled={action.disabled}
+                    onClick={action.onSelect}
+                  >
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+                {canEdit && actions.length > 0 && <DropdownMenuSeparator />}
+                {canEdit &&
+                  (removed ? (
+                    <DropdownMenuItem onClick={() => restore(row)}>Restore</DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onClick={() => remove(row)}>Remove</DropdownMenuItem>
+                  ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </TableCell>
+      </TableRow>
+    )
+  }
+
   return (
     <Sheet open onOpenChange={open => !open && close()}>
       <SheetContent size="large" className="flex flex-col gap-0 p-0">
@@ -295,9 +505,25 @@ export const RateCardSheet = ({
                     {seen[dimension]?.map(value => <option key={value} value={value} />)}
                   </datalist>
                 ))}
+                <Slot name="rateCardSheet.sections" card={card} onRatesChanged={onRatesChanged} />
                 <p className="mb-3 text-sm">
                   {rateCardHeading(card, metric?.unitLabel, creditName)}
                 </p>
+                {!empty && (keyed > 12 || narrowed) && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <ListToolbarSearch
+                      value={query.search}
+                      onChange={search => setQuery(q => ({ ...q, search }))}
+                      placeholder="Search rows"
+                    />
+                    {localFilters.length > 0 && <FilterBar local={localFilters} />}
+                    {narrowed && (
+                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                        {matched} of {keyed}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {empty ? (
                   <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
                     <p className="text-sm text-muted-foreground">{emptyText()}</p>
@@ -326,158 +552,34 @@ export const RateCardSheet = ({
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {shown.map(row => {
-                          const removed = draft.removed.includes(row.id)
-                          // A stored row with rates has a history; one added in the draft none.
-                          const rated = !row.added && Object.keys(row.cells).length > 0
-                          const label = Object.values(row.cells).find(c => c.label)?.label
-                          return (
-                            <TableRow
-                              key={row.id}
-                              className={cn(
-                                removed && 'opacity-50',
-                                row.anyOther && 'border-t-2 bg-muted/30'
-                              )}
-                            >
-                              {row.anyOther ? (
-                                <TableCell colSpan={card.dimensions.length} className="align-top">
-                                  <span className={cn('font-medium', removed && 'line-through')}>
-                                    Anything else
+                        {groups.map((group, index) => (
+                          <Fragment key={group.label ?? `rows-${index}`}>
+                            {group.label && (
+                              <TableRow className="hover:bg-transparent">
+                                <TableCell
+                                  colSpan={width}
+                                  className="bg-muted/40 py-1.5 text-xs font-medium text-muted-foreground"
+                                >
+                                  {group.label}
+                                  <span className="ml-1.5 font-normal tabular-nums">
+                                    {group.rows.length}
                                   </span>
-                                  <p className="text-[11px] text-muted-foreground">
-                                    Usage no row above matches. {unmatchedHint}
-                                  </p>
                                 </TableCell>
-                              ) : row.added ? (
-                                card.dimensions.map((dimension, i) => (
-                                  <TableCell key={dimension} className="align-top">
-                                    <Input
-                                      className="h-8 font-mono"
-                                      placeholder={`any${sample(dimension) ? ` (e.g. ${sample(dimension)})` : ""}`}
-                                      list={`rate-card-values-${dimension}`}
-                                      value={row.key[i]}
-                                      onChange={event => setKey(row.id, i, event.target.value)}
-                                      autoFocus={i === 0}
-                                    />
-                                    {i === 0 && change.errors[row.id] && (
-                                      <p className="mt-1 text-[11px] text-destructive">
-                                        {change.errors[row.id]}
-                                      </p>
-                                    )}
-                                  </TableCell>
-                                ))
-                              ) : (
-                                row.key.map((pattern, i) => (
-                                  <TableCell key={i} className="align-top">
-                                    {pattern === '*' ? (
-                                      <span
-                                        className={cn(
-                                          'text-muted-foreground',
-                                          removed && 'line-through'
-                                        )}
-                                      >
-                                        any
-                                      </span>
-                                    ) : (
-                                      <span className={cn('font-mono', removed && 'line-through')}>
-                                        {pattern}
-                                      </span>
-                                    )}
-                                    {i === 0 && label && (
-                                      <p className="text-[11px] text-muted-foreground">{label}</p>
-                                    )}
-                                  </TableCell>
-                                ))
-                              )}
-                              {columns.map(column => {
-                                const cellId = `${row.id}/${column}`
-                                const cell = row.cells[column]
-                                const typed = draft.edits[row.id]?.[column]
-                                const value = typed ?? cell?.rate ?? ''
-                                const changed =
-                                  typed !== undefined &&
-                                  !sameRate(typed.trim() || undefined, cell?.rate)
-                                const error =
-                                  refused === cellId ? 'Not a number' : change.errors[cellId]
-                                const symbol = column === CREDITS ? '' : currencySymbol(column)
-                                return (
-                                  <TableCell key={column} className="align-top">
-                                    <div className="relative ml-auto w-32">
-                                      {symbol && (
-                                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                                          {symbol}
-                                        </span>
-                                      )}
-                                      <Input
-                                        type="text"
-                                        inputMode="decimal"
-                                        aria-label={`${columnLabel(column)} ${per}`}
-                                        className={cn(
-                                          'h-8 text-right font-mono tabular-nums',
-                                          symbol && (symbol.length > 1 ? 'pl-10' : 'pl-6'),
-                                          changed && 'border-primary',
-                                          error && 'border-destructive'
-                                        )}
-                                        placeholder="—"
-                                        value={value}
-                                        disabled={!canEdit || removed}
-                                        onChange={event => edit(row.id, column, event.target.value)}
-                                        onBlur={() => refused === cellId && setRefused(undefined)}
-                                      />
-                                    </div>
-                                    {error && (
-                                      <p className="mt-1 text-right text-[11px] text-destructive">
-                                        {error}
-                                      </p>
-                                    )}
-                                    {cell?.scheduled.map(s => (
-                                      <p
-                                        key={s.from}
-                                        className="mt-1 text-right text-[11px] text-muted-foreground"
-                                      >
-                                        → {s.rate === undefined ? 'removed' : amount(s.rate, column)}{' '}
-                                        from {shortDay(s.from)}
-                                      </p>
-                                    ))}
-                                  </TableCell>
-                                )
-                              })}
-                              <TableCell className="align-top">
-                                {(rated || (canEdit && (removed || row.added))) && (
-                                  <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-8 w-8"
-                                          aria-label="Row actions"
-                                        >
-                                          <MoreHorizontalIcon className="h-4 w-4" />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        {rated && (
-                                          <DropdownMenuItem onClick={() => showHistory(row.key)}>
-                                            History
-                                          </DropdownMenuItem>
-                                        )}
-                                        {canEdit &&
-                                          (removed ? (
-                                            <DropdownMenuItem onClick={() => restore(row)}>
-                                              Restore
-                                            </DropdownMenuItem>
-                                          ) : (
-                                            <DropdownMenuItem onClick={() => remove(row)}>
-                                              Remove
-                                            </DropdownMenuItem>
-                                          ))}
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  )}
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })}
+                              </TableRow>
+                            )}
+                            {group.rows.map(renderRow)}
+                          </Fragment>
+                        ))}
+                        {narrowed && matched === 0 && (
+                          <TableRow className="hover:bg-transparent">
+                            <TableCell
+                              colSpan={width}
+                              className="py-6 text-center text-sm text-muted-foreground"
+                            >
+                              No rows match
+                            </TableCell>
+                          </TableRow>
+                        )}
                       </TableBody>
                     </Table>
                     {canEdit && (
@@ -569,6 +671,9 @@ export const RateCardSheet = ({
           </div>
         )}
 
+        {notes.dialogs.map((dialog, index) => (
+          <Fragment key={index}>{dialog}</Fragment>
+        ))}
         {importing && card && (
           <ImportDialog
             card={card}

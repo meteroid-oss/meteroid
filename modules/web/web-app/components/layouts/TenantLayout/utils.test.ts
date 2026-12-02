@@ -62,13 +62,13 @@ describe('getFilteredSidebarItems', () => {
       () => true,
       [],
       [],
-      ['developers/webhooks', 'developers/api-keys', 'workflows']
+      ['developers/webhooks', 'developers/api-keys', 'developers/workflows']
     )
 
     expect(mainNav.at(-1)).toMatchObject({
       title: 'Developers',
       url: 'developers/webhooks',
-      also: ['developers/api-keys', 'workflows', 'developers'],
+      also: ['developers/api-keys', 'developers/workflows', 'developers'],
     })
   })
 
@@ -157,5 +157,19 @@ describe('getFilteredSidebarItems', () => {
       'Catalog',
       'Developers',
     ])
+  })
+
+  it('shows Settings to a holder of any of its areas or of governance, and only then', () => {
+    const settingsShown = (held: string[]) =>
+      titles(getFilteredSidebarItems(false, code => held.includes(code)).navSecondary).includes(
+        'Settings'
+      )
+
+    expect(settingsShown([])).toBe(false)
+    expect(settingsShown(['customers:read', 'billing:invoices:read'])).toBe(false)
+    expect(settingsShown(['policies:read'])).toBe(true)
+    expect(settingsShown(['developers:read'])).toBe(true)
+    expect(settingsShown(['billing:settings:read'])).toBe(true)
+    expect(settingsShown(['organization:manage'])).toBe(true)
   })
 })

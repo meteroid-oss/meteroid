@@ -412,6 +412,12 @@ impl Services {
             InvoiceRow::mark_consolidated_into(conn, tenant_id, &child_ids, parent.id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
+            // Merged, they are issued through the parent: a failure recorded on one is moot.
+            diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow::clear(
+                conn, tenant_id, &child_ids,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
             SlotTransactionRow::repoint_invoice(conn, tenant_id, &child_ids, parent.id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;

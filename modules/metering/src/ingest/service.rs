@@ -7,6 +7,7 @@ use tonic::{Request, Response, Status};
 
 use crate::auth::TenantIngestSettings;
 use crate::ingest::common::EventProcessor;
+use crate::ingest::rejections::RejectionCounter;
 use crate::ingest::sinks::Sink;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
@@ -20,9 +21,10 @@ impl EventsService {
     pub fn new(
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
+        rejections: Arc<RejectionCounter>,
     ) -> Self {
         EventsService {
-            processor: Arc::new(EventProcessor::new(internal_client, sink)),
+            processor: Arc::new(EventProcessor::new(internal_client, sink, rejections)),
         }
     }
 }

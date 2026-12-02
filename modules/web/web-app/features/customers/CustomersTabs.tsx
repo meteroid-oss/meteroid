@@ -12,7 +12,7 @@ const useWalletsVisible = () => {
 
 const TABS: SectionTab[] = [
   { label: 'Customers', path: 'customers' },
-  { label: 'Wallets', path: 'wallets', useVisible: useWalletsVisible },
+  { label: 'Wallets', path: 'customers/wallets', useVisible: useWalletsVisible },
 ]
 
 /** Customers, Wallets, then the tabs modules add (`customers.tabs`), each its own page. */

@@ -25,7 +25,7 @@ const ROUTE_FOR: Record<string, string | null> = {
   customer: 'customers',
   subscription: 'subscriptions',
   invoice: 'invoices',
-  credit_note: 'credit-notes',
+  credit_note: 'invoices/credit-notes',
   quote: 'quotes',
   plan: 'plans',
   product: 'products',

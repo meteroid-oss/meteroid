@@ -88,6 +88,14 @@ pub mod webhooks {
         }
     }
 
+    /// An endpoint as a caller who may not edit it sees it: its URL can be a bearer secret.
+    pub fn redacted_endpoint_to_server(value: &domain::WebhookEndpoint) -> server::WebhookEndpoint {
+        server::WebhookEndpoint {
+            url: meteroid_grpc_mapping::redaction::secret_hint(&value.url),
+            ..endpoint_to_server(value)
+        }
+    }
+
     pub fn header_to_server(value: &domain::WebhookEndpointHeader) -> server::WebhookHeader {
         server::WebhookHeader {
             name: value.name.clone(),

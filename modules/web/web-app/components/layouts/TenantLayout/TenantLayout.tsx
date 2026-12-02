@@ -1,3 +1,4 @@
+import { Button } from '@md/ui'
 import {
   cn,
   DropdownMenu,
@@ -47,7 +48,6 @@ import { getFilteredSidebarItems } from '@/components/layouts/TenantLayout/utils
 import { EnvironmentBanner } from '@/components/layouts/shared/EnvironmentBanner'
 import { TenantDropdown } from '@/components/layouts/shared/LayoutHeader/TenantDropdown'
 import { SeedingBanner } from '@/components/layouts/shared/SeedingBanner'
-import { TenantStatusBanner } from '@/components/layouts/shared/TenantStatusBanner'
 import {
   SIDEBAR_MENU_CONTENT,
   SIDEBAR_MENU_ITEM,
@@ -176,7 +176,7 @@ export const TenantLayoutOutlet = () => {
   const orgResponse = useQuery(getCurrentOrganizations)?.data
   const organizationData = orgResponse?.organization
   const getInstanceQuery = useQuery(getInstance)
-  const { tenant } = useTenant()
+  const { tenant, error: tenantError } = useTenant()
 
   // Seed the currency-precision cache from the backend (single source of truth) so the money
   // formatting helpers use server-authoritative minor-unit precision.
@@ -197,7 +197,7 @@ export const TenantLayoutOutlet = () => {
 
   const isExpress = organizationData?.isExpress ?? false
   const { has, isLoading: permsLoading } = usePermissions()
-  const canManageSettings = !permsLoading && has('settings:manage')
+  const canManageSettings = !permsLoading && has('billing:settings:manage')
   const workspaceLogoUrl = useWorkspaceLogoUrl()
   // While permissions load, show everything to avoid a flash of empty nav.
   const canView = (code: string) => permsLoading || has(code)
@@ -213,7 +213,9 @@ export const TenantLayoutOutlet = () => {
   )
 
   // `~` opens Developers › Events, as in Stripe's Workbench.
-  const developersHome = developerPaths.includes('events') ? 'events' : developerPaths[0]
+  const developersHome = developerPaths.includes('developers/events')
+    ? 'developers/events'
+    : developerPaths[0]
   useEffect(() => {
     if (!developersHome) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -334,6 +336,12 @@ export const TenantLayoutOutlet = () => {
       </DropdownMenuItem>
       <DropdownMenuItem
         className={SIDEBAR_MENU_ITEM}
+        onClick={() => navigate(`${basePath}/account`)}
+      >
+        Account
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        className={SIDEBAR_MENU_ITEM}
         // Switching keeps the menu open, so the change shows in place.
         onSelect={e => {
           e.preventDefault()
@@ -396,9 +404,25 @@ export const TenantLayoutOutlet = () => {
     navigate('/onboarding/user')
   }
 
+  // A slug that names no tenant of the organization: nothing under it can load.
+  if (tenantError && !tenant) {
+    return (
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-3">
+        <div className="text-sm font-medium">Tenant not found</div>
+        <Button size="sm" variant="secondary" onClick={() => navigate(`/${organizationSlug}`)}>
+          Go to {organizationData?.tradeName || 'organization'}
+        </Button>
+      </div>
+    )
+  }
+
   return (
     <>
-      <EnvironmentBanner environment={tenant?.environment} />
+      <EnvironmentBanner
+        environment={tenant?.environment}
+        tenantId={tenant?.id}
+        status={tenant?.status}
+      />
       <Sidebar
         collapsible="icon"
         className="border-sidebar-border !top-(--env-banner-height) !h-auto [@media(max-height:900px)]:[&_[data-sidebar=menu-button]]:h-7 [@media(max-height:900px)]:[&_[data-sidebar=menu-button]]:py-1 [@media(max-height:900px)]:[&_[data-sidebar=menu-button]]:text-[13px]"
@@ -522,7 +546,6 @@ export const TenantLayoutOutlet = () => {
           <SandboxUpgradePrompt />
           <div className="pointer-events-none absolute top-0 left-0 right-0 z-30 flex flex-col">
             <Slot name="layout.banners" />
-            <TenantStatusBanner tenantId={tenant?.id} status={tenant?.status} />
           </div>
           <OverlayOutlet />
           {SHOW_LAUNCH_PAD && !isExpress && <LaunchPad />}

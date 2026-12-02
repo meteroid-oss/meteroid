@@ -11,6 +11,8 @@ enum Motion {
   MOTION_SELF_SERVE = 1;
   MOTION_SALES = 2;
   MOTION_PARTNER = 3;
+  // None recorded and no fact to infer one from; read only, never recorded.
+  MOTION_UNKNOWN = 4;
 }
 
 enum StepKind {
@@ -107,11 +109,13 @@ message Acquisition {
   optional string referrer = 7;
   optional string touched_at = 8;
   Motion motion = 9;
-  // No motion recorded: read from quotes.
+  // No motion recorded: inferred from the partner, quotes and how the customer was created.
   bool motion_inferred = 10;
   optional string partner = 11;
-  // API, CHECKOUT, IMPORT or APP; absent when nothing is recorded.
+  // What recorded the first touch: API, CHECKOUT, IMPORT or APP; absent when nothing is recorded.
   optional string captured_via = 12;
+  // How the customer was created: API, CHECKOUT, IMPORT or APP; absent when not recorded.
+  optional string created_via = 13;
 }
 
 message Overview {

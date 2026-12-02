@@ -312,7 +312,12 @@ pub async fn start_api_server_with_incoming(
             preview_rendering,
             feature_resolver.clone(),
         ))
-        .add_service(api::stats::service(store.clone(), revenue_stats))
+        .add_service(api::stats::service(
+            store.clone(),
+            services.clone(),
+            revenue_stats,
+            feature_resolver.clone(),
+        ))
         .add_service(api::listviews::service(store.clone()))
         .add_service(api::users::service(
             store.clone(),

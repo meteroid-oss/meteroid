@@ -1,7 +1,7 @@
-import { Navigate, RouteObject } from 'react-router'
+import { RouteObject } from 'react-router'
 
+import { LegacyRedirect } from '@/components/LegacyRedirect'
 import { StandardOnly } from '@/components/StandardOnly'
-import { NotFound } from '@/features/NotFound'
 import { RenewalsPage } from '@/features/subscriptions/renewals/RenewalsPage'
 import { BillingOutlet } from '@/pages/tenants/billing'
 import { CreditNote, CreditNotes } from '@/pages/tenants/creditnote'
@@ -13,15 +13,10 @@ import { AmendSubscriptionWizard } from '@/pages/tenants/subscription/amend/Amen
 import { ChangePlanWizard } from '@/pages/tenants/subscription/changePlan/ChangePlanWizard'
 import { Subscription } from '@/pages/tenants/subscription/subscription'
 import { SubscriptionCreate } from '@/pages/tenants/subscription/subscriptionCreate'
-import { Wallets } from '@/pages/tenants/wallets'
 
 export const billingRoutes: RouteObject = {
   element: <BillingOutlet />,
   children: [
-    {
-      index: true,
-      element: <Navigate to="subscriptions" replace />,
-    },
     {
       path: 'invoices',
       children: [
@@ -31,6 +26,18 @@ export const billingRoutes: RouteObject = {
           element: <StandardOnly />,
           children: [
             { path: 'create', element: <InvoiceCreate />, handle: { title: 'New invoice' } },
+            {
+              // A tab of Invoices; static, it ranks before `:invoiceId`.
+              path: 'credit-notes',
+              children: [
+                { index: true, element: <CreditNotes />, handle: { title: 'Credit notes' } },
+                {
+                  path: ':creditNoteId',
+                  element: <CreditNote />,
+                  handle: { title: 'Credit note' },
+                },
+              ],
+            },
           ],
         },
       ],
@@ -75,20 +82,10 @@ export const billingRoutes: RouteObject = {
             { path: ':quoteId/edit', element: <EditQuote />, handle: { title: 'Edit quote' } },
           ],
         },
-        {
-          path: 'credit-notes',
-          children: [
-            { index: true, element: <CreditNotes />, handle: { title: 'Credit notes' } },
-            {
-              path: ':creditNoteId',
-              element: <CreditNote />,
-              handle: { title: 'Credit note' },
-            },
-          ],
-        },
-        { path: 'wallets', element: <Wallets />, handle: { title: 'Wallets' } },
       ],
     },
-    { path: '*', element: <NotFound /> },
+    // Moved under their section: older links keep working.
+    { path: 'credit-notes/*', element: <LegacyRedirect to="invoices/credit-notes" /> },
+    { path: 'wallets', element: <LegacyRedirect to="customers/wallets" /> },
   ],
 }

@@ -15,6 +15,7 @@ use diesel_models::customers::CustomerRow;
 use diesel_models::enums::{MrrMovementType, SubscriptionEventType, SubscriptionStatusEnum};
 use diesel_models::extend::connection_metadata;
 use diesel_models::invoice_carry_forward::InvoiceCarryForwardRow;
+use diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowNew};
 use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::stored_object::StoredObjectRowNew;
@@ -45,6 +46,44 @@ use std::collections::HashMap;
 use tracing_log::log;
 use uuid::Uuid;
 
+/// The invoice list's narrowings beyond its columns' values, each the list a dashboard links to.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InvoiceListFlags {
+    /// Finalized, still owed and past its due date, as receivables count it.
+    pub overdue: bool,
+    /// With `overdue`: days past due (whole days since the due date), both bounds included.
+    pub overdue_min_days: Option<u32>,
+    pub overdue_max_days: Option<u32>,
+    /// Drafts whose last attempt at being issued failed.
+    pub blocked: bool,
+    /// Finalized and still owed, a retry of a failed payment scheduled.
+    pub in_recovery: bool,
+}
+
+impl InvoiceListFlags {
+    fn to_row(self) -> StoreResult<diesel_models::invoices::InvoiceListFlags> {
+        if !self.overdue && (self.overdue_min_days.is_some() || self.overdue_max_days.is_some()) {
+            bail!(StoreError::InvalidArgument(
+                "days past due narrow the overdue invoices: set overdue with them".to_owned()
+            ));
+        }
+        if let (Some(min), Some(max)) = (self.overdue_min_days, self.overdue_max_days)
+            && min > max
+        {
+            bail!(StoreError::InvalidArgument(format!(
+                "overdue_min_days ({min}) is above overdue_max_days ({max})"
+            )));
+        }
+        Ok(diesel_models::invoices::InvoiceListFlags {
+            overdue_at: self.overdue.then(|| common_clock::now().naive_utc()),
+            overdue_min_days: self.overdue_min_days,
+            overdue_max_days: self.overdue_max_days,
+            blocked: self.blocked,
+            in_recovery: self.in_recovery,
+        })
+    }
+}
+
 /// Shared body for the paginated invoice listings. `issued_only` excludes Draft/Closed in SQL so
 /// pagination is correct; see [`InvoiceInterface::list_issued_invoices`].
 #[allow(clippy::too_many_arguments)]
@@ -56,13 +95,14 @@ async fn list_invoices_paginated(
     status: Option<domain::enums::InvoiceStatusEnum>,
     payment_status: Option<domain::enums::InvoicePaymentStatus>,
     einvoicing_status: Option<domain::einvoicing::EInvoicingStatus>,
-    overdue: bool,
+    flags: InvoiceListFlags,
     issued_only: bool,
     query: Option<String>,
     filters: Vec<domain::filters::Filter>,
     order_by: Option<String>,
     pagination: PaginationRequest,
 ) -> StoreResult<PaginatedVec<InvoiceWithCustomer>> {
+    let flags = flags.to_row()?;
     let mut conn = store.get_conn().await?;
 
     let cp_filters = if filters.is_empty() {
@@ -92,7 +132,7 @@ async fn list_invoices_paginated(
         status.map(Into::into),
         payment_status.map(Into::into),
         einvoicing_status.map(Into::into),
-        overdue.then(|| common_clock::now().naive_utc()),
+        flags,
         issued_only,
         query,
         cp_filters,
@@ -200,6 +240,30 @@ pub trait InvoiceInterface {
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<InvoiceWithCustomer>>;
+
+    /// [`InvoiceInterface::list_invoices`] with every narrowing of [`InvoiceListFlags`].
+    #[allow(clippy::too_many_arguments)]
+    async fn list_invoices_flagged(
+        &self,
+        tenant_id: TenantId,
+        customer_id: Option<CustomerId>,
+        subscription_id: Option<SubscriptionId>,
+        status: Option<domain::enums::InvoiceStatusEnum>,
+        payment_status: Option<domain::enums::InvoicePaymentStatus>,
+        einvoicing_status: Option<domain::einvoicing::EInvoicingStatus>,
+        flags: InvoiceListFlags,
+        query: Option<String>,
+        filters: Vec<domain::filters::Filter>,
+        order_by: Option<String>,
+        pagination: PaginationRequest,
+    ) -> StoreResult<PaginatedVec<InvoiceWithCustomer>>;
+
+    /// Why the draft could not be issued, while it still cannot.
+    async fn get_invoice_finalize_failure(
+        &self,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+    ) -> StoreResult<Option<domain::invoice_finalize_failures::InvoiceFinalizeFailure>>;
 
     /// Like [`InvoiceInterface::list_invoices`] but returns only *issued* invoices — Draft and
     /// Closed are excluded in SQL (via `finalized_at`), so pagination stays correct. Use for
@@ -534,7 +598,10 @@ impl InvoiceInterface for Store {
             status,
             payment_status,
             einvoicing_status,
-            overdue,
+            InvoiceListFlags {
+                overdue,
+                ..InvoiceListFlags::default()
+            },
             false,
             query,
             filters,
@@ -542,6 +609,51 @@ impl InvoiceInterface for Store {
             pagination,
         )
         .await
+    }
+
+    async fn list_invoices_flagged(
+        &self,
+        tenant_id: TenantId,
+        customer_id: Option<CustomerId>,
+        subscription_id: Option<SubscriptionId>,
+        status: Option<domain::enums::InvoiceStatusEnum>,
+        payment_status: Option<domain::enums::InvoicePaymentStatus>,
+        einvoicing_status: Option<domain::einvoicing::EInvoicingStatus>,
+        flags: InvoiceListFlags,
+        query: Option<String>,
+        filters: Vec<domain::filters::Filter>,
+        order_by: Option<String>,
+        pagination: PaginationRequest,
+    ) -> StoreResult<PaginatedVec<InvoiceWithCustomer>> {
+        list_invoices_paginated(
+            self,
+            tenant_id,
+            customer_id,
+            subscription_id,
+            status,
+            payment_status,
+            einvoicing_status,
+            flags,
+            false,
+            query,
+            filters,
+            order_by,
+            pagination,
+        )
+        .await
+    }
+
+    async fn get_invoice_finalize_failure(
+        &self,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+    ) -> StoreResult<Option<domain::invoice_finalize_failures::InvoiceFinalizeFailure>> {
+        let mut conn = self.get_conn().await?;
+        InvoiceFinalizeFailureRow::find(&mut conn, tenant_id, invoice_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .map(TryInto::try_into)
+            .transpose()
     }
 
     async fn list_issued_invoices(
@@ -564,7 +676,7 @@ impl InvoiceInterface for Store {
             status,
             payment_status,
             einvoicing_status,
-            false,
+            InvoiceListFlags::default(),
             true,
             query,
             vec![],
@@ -960,6 +1072,9 @@ impl InvoiceInterface for Store {
                         ));
                     }
                     InvoiceRow::waive(conn, id, tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    InvoiceFinalizeFailureRow::clear(conn, tenant_id, &[id])
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
                     let closed: Invoice = InvoiceRow::find_by_id(conn, tenant_id, id)

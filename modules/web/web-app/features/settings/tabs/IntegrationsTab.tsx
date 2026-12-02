@@ -46,6 +46,7 @@ import {
   SettingsRowIcon,
   SettingsSection,
 } from '@/features/settings/components/SettingsSection'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from "@/hooks/useQueryState";
 import { useTenant } from '@/hooks/useTenant'
 import { useQuery } from '@/lib/connectrpc'
@@ -85,6 +86,7 @@ interface Section {
 }
 
 export const IntegrationsTab = () => {
+  const canManage = usePermissions().has('developers:manage')
   const [success] = useQueryState<boolean | undefined>('success', undefined)
 
   useEffect(() => {
@@ -253,22 +255,26 @@ export const IntegrationsTab = () => {
                   {integration.disabled ? (
                     <span className="text-xs text-muted-foreground">Coming soon</span>
                   ) : connectorsQuery.isLoading ? null : !integration.data?.length ? (
-                    <Button size="sm" variant="primary" asChild>
-                      <Link to={integration.link ?? '#'}>Connect</Link>
-                    </Button>
+                    canManage && (
+                      <Button size="sm" variant="primary" asChild>
+                        <Link to={integration.link ?? '#'}>Connect</Link>
+                      </Button>
+                    )
                   ) : integration.paymentProvider ? (
-                    <Button size="sm" variant="secondary" hasIcon asChild>
-                      <Link to={integration.link ?? '#'}>
-                        <PlusIcon size={14} />
-                        Add connection
-                      </Link>
-                    </Button>
+                    canManage && (
+                      <Button size="sm" variant="secondary" hasIcon asChild>
+                        <Link to={integration.link ?? '#'}>
+                          <PlusIcon size={14} />
+                          Add connection
+                        </Link>
+                      </Button>
+                    )
                   ) : (
                     <>
                       <span className="flex items-center gap-1.5 text-xs text-success">
                         <CheckCircle2 className="h-4 w-4" /> Connected
                       </span>
-                      {integration.multiConnectionsDisabled ? (
+                      {!canManage ? null : integration.multiConnectionsDisabled ? (
                         <Button size="icon" variant="ghost" className="font-semibold" disabled>
                           <PlusIcon size={16} />
                         </Button>
@@ -284,32 +290,34 @@ export const IntegrationsTab = () => {
                           <span className="text-xs">
                             <CopyToClipboardButton text={connector.alias} />
                           </span>
-                          <Popover>
-                            <PopoverTrigger className="w-9">
-                              <MoreVerticalIcon size={16} className="cursor-pointer" />
-                            </PopoverTrigger>
-                            <PopoverContent className="w-32 p-0" side="bottom" align="end">
-                              {integration.editLink && (
-                                <Link
-                                  to={`${integration.editLink}/${connector.id}`}
+                          {canManage && (
+                            <Popover>
+                              <PopoverTrigger className="w-9">
+                                <MoreVerticalIcon size={16} className="cursor-pointer" />
+                              </PopoverTrigger>
+                              <PopoverContent className="w-32 p-0" side="bottom" align="end">
+                                {integration.editLink && (
+                                  <Link
+                                    to={`${integration.editLink}/${connector.id}`}
+                                    className="w-full text-xs"
+                                  >
+                                    <Button type="button" variant="ghost" className="w-full text-xs">
+                                      <Edit2Icon size={14} className="mr-1" />
+                                      Edit
+                                    </Button>
+                                  </Link>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="destructiveGhost"
                                   className="w-full text-xs"
+                                  onClick={() => removeConnection(connector.id)}
                                 >
-                                  <Button type="button" variant="ghost" className="w-full text-xs">
-                                    <Edit2Icon size={14} className="mr-1" />
-                                    Edit
-                                  </Button>
-                                </Link>
-                              )}
-                              <Button
-                                type="button"
-                                variant="destructiveGhost"
-                                className="w-full text-xs"
-                                onClick={() => removeConnection(connector.id)}
-                              >
-                                <UnplugIcon size={14} className="mr-1" /> Disconnect
-                              </Button>
-                            </PopoverContent>
-                          </Popover>
+                                  <UnplugIcon size={14} className="mr-1" /> Disconnect
+                                </Button>
+                              </PopoverContent>
+                            </Popover>
+                          )}
                         </React.Fragment>
                       ))}
                     </>
@@ -321,6 +329,7 @@ export const IntegrationsTab = () => {
                       key={connector.id}
                       connector={connector}
                       lifecycle={lifecycle}
+                      canManage={canManage}
                     />
                   ))}
               </React.Fragment>
@@ -338,9 +347,11 @@ export const IntegrationsTab = () => {
 const PaymentConnectionRow = ({
   connector,
   lifecycle,
+  canManage,
 }: {
   connector: Connector
   lifecycle: ReturnType<typeof useConnectorLifecycle>
+  canManage: boolean
 }) => {
   const paths = useConnectorPaths()
   const isDraft = connector.status === ConnectorStatusEnum.DRAFT
@@ -362,7 +373,7 @@ const PaymentConnectionRow = ({
         <MethodChips chips={methodChips(connector)} className={cn(isDisabled && 'opacity-60')} />
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {isDraft ? (
+        {!canManage ? null : isDraft ? (
           <>
             <Button size="sm" variant="secondary" asChild>
               <Link to={paths.resume(connector)}>Resume setup</Link>

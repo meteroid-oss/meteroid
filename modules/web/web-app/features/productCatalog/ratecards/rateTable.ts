@@ -86,19 +86,25 @@ export function buildRows(
   )
 }
 
-/** The rate columns: a money card's currencies (the tenant's first), or the credit column. */
+/**
+ * The rate columns: a money card's currencies (the tenant's first), or the credit column. A card
+ * in one currency (`only`) shows those it holds rates in, that one first, or it alone.
+ */
 export function columnsOf(
   card: RateCard,
   tenantCurrencies: string[],
   rows: Row[],
-  draft: Draft
+  draft: Draft,
+  only?: string
 ): string[] {
   if (!isMoney(card)) return [CREDITS]
-  const columns = [...tenantCurrencies]
   const extra = new Set<string>()
   for (const r of rows) Object.keys(r.cells).forEach(c => extra.add(c))
   for (const edits of Object.values(draft.edits)) Object.keys(edits).forEach(c => extra.add(c))
-  return [...columns, ...[...extra].filter(c => c && !columns.includes(c)).sort()]
+  const held = [...extra].filter(Boolean).sort()
+  const columns = only === undefined ? [...tenantCurrencies] : [only]
+  if (only !== undefined && held.length && !held.includes(only)) return held
+  return [...columns, ...held.filter(c => !columns.includes(c))]
 }
 
 /** The table as shown: the card's rows, then the draft's, Any other kept last. */

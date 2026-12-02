@@ -1,15 +1,23 @@
 import { Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { Link } from 'react-router'
 
-import { slotItems } from '@/edition'
+import { slotItems, useVisibleItems } from '@/edition'
 import { useBasePath } from '@/hooks/useBasePath'
 
 const QUOTES = 'quotes'
 
-/** Quotes, then the tabs modules add (`quoteList.tabs`); nothing when no module adds one. */
+const alwaysVisible = () => true
+
+/** Quotes, then the tabs modules add (`quoteList.tabs`); nothing when none shows. */
 export const QuoteListTabs = ({ active }: { active?: string }) => {
   const basePath = useBasePath()
-  const tabs = slotItems('quoteList.tabs')
+  const tabs = useVisibleItems(
+    slotItems('quoteList.tabs').map(tab => ({
+      ...tab,
+      useVisible: tab.useVisible ?? alwaysVisible,
+    })),
+    undefined
+  )
   if (tabs.length === 0) return null
 
   return (

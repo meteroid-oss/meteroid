@@ -15,20 +15,25 @@
 //! welcome credit, a credit pack topped up by card and a spend limit. Every built-in account signal has a
 //! staged example: an account near its AI limit and one past it, a usage collapse, a minimum short,
 //! a notice given, a failed payment, the Starter accounts on v1, and one gone dark.
+//!
+//! Renewals ahead: the anchor's annual agreement with an uplift, two six-month commitments and a
+//! pilot ending unrenewed. Each customer came through a channel, most from one of the year's
+//! campaigns. Enterprise adds the cancel flow and the cards its payment recovery charges.
 
 use std::sync::Arc;
 
 use crate::presets::scenarios::common::{add_on, customer, metric, org};
 use crate::presets::scenarios::domain::{
-    AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, Collection, CouponSpec, CreditUnitSpec,
-    Customer, CustomerPropertySpec, EventProperty, FeatureKind, FeatureSpec, FeeType,
-    HighlightSpec, OfferSpec, PhaseSpec, Plan, PriceComponent, PromoCodeSpec, QuoteSpec,
-    QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec, Scenario, SpendLimitSpec,
-    Subscription, UnitLabel, UnitPricing, UsageSample,
+    AcquisitionSpec, AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, Collection,
+    CouponSpec, CreditUnitSpec, Customer, CustomerPropertySpec, EventProperty, FeatureKind,
+    FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhaseSpec, Plan, PriceComponent, PromoCodeSpec,
+    QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec, Scenario,
+    SpendLimitSpec, Subscription, TermSpec, UnitLabel, UnitPricing, UsageSample,
 };
 use crate::presets::scenarios::timeline::{Action, Event, When};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
 use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
+use meteroid_domain::customer_acquisition::{AcquisitionCapture as Via, AcquisitionMotion};
 use meteroid_domain::eligibility::{Eligibility, PropertyMatch};
 use meteroid_domain::enums::TaxResolverEnum;
 use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
@@ -47,9 +52,9 @@ use HighlightSpec::{Feature, Text};
 /// The template's code, as the tenant API names it.
 pub const HYBRID_SAAS: &str = "hybrid_saas";
 /// Bump the version when the seed changes enough to offer existing sandboxes a fresh one.
-pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 1);
+pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 2);
 /// Beacon without what Enterprise gates: core's default sandbox.
-pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 1);
+pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 2);
 const USD: &str = "USD";
 
 pub const STARTER: &str = "Starter";
@@ -73,7 +78,7 @@ pub const PRICE_CARD: &str = "api-token-prices";
 pub const COST_CARD: &str = "llm-costs";
 pub const RESOLUTION_COST_CARD: &str = "resolution-costs";
 const MODEL: &str = "model";
-const TOKEN_TYPE: &str = "token_type";
+const TOKEN_CLASS: &str = "token_class";
 const PER_MILLION: Decimal = dec!(1000000);
 
 pub const AI_CREDITS: &str = "BEACON_CREDITS";
@@ -92,6 +97,8 @@ const APPROVED: &str = "approved";
 const APPLIED: &str = "applied";
 const SWITCH_CODE: &str = "SWITCH25";
 const WELCOME_CODE: &str = "WELCOME100";
+/// What the cancel flow offers a customer leaving over price.
+pub const STAY_CODE: &str = "STAY25";
 
 pub const ENTERPRISE_AGREEMENT: &str = "Enterprise annual agreement";
 pub const GROWTH_ROLLOUT: &str = "Growth team rollout";
@@ -187,7 +194,7 @@ fn resolutions_usage() -> UsageSample {
     }
 }
 
-/// API calls by model and token type. `mistral-small` has no rate of its own: the `*` row
+/// API calls by model and token class. `mistral-small` has no rate of its own: the `*` row
 /// prices it, and the cost card leaves it uncosted.
 fn llm_usage() -> UsageSample {
     UsageSample {
@@ -205,16 +212,16 @@ fn llm_usage() -> UsageSample {
                 ],
             },
             EventProperty {
-                key: TOKEN_TYPE,
+                key: TOKEN_CLASS,
                 values: vec![("input", 70), ("output", 30)],
             },
         ],
     }
 }
 
-fn token_rate(model: &'static str, token_type: &'static str, rate: Decimal) -> RateSpec {
+fn token_rate(model: &'static str, token_class: &'static str, rate: Decimal) -> RateSpec {
     RateSpec {
-        key: vec![model, token_type],
+        key: vec![model, token_class],
         label: None,
         rates: vec![(USD, rate)],
     }
@@ -227,7 +234,7 @@ fn price_card(effective_from: NaiveDate) -> RateCardSpec {
         name: "API token prices",
         purpose: RateCardPurpose::Price,
         metric_code: LLM_METRIC,
-        dimensions: vec![MODEL, TOKEN_TYPE],
+        dimensions: vec![MODEL, TOKEN_CLASS],
         unit_size: PER_MILLION,
         effective_from,
         rates: vec![
@@ -251,7 +258,7 @@ fn cost_card(effective_from: NaiveDate) -> RateCardSpec {
         name: "LLM costs",
         purpose: RateCardPurpose::Cost,
         metric_code: LLM_METRIC,
-        dimensions: vec![MODEL, TOKEN_TYPE],
+        dimensions: vec![MODEL, TOKEN_CLASS],
         unit_size: PER_MILLION,
         effective_from,
         rates: vec![
@@ -455,17 +462,31 @@ fn plans() -> Vec<Plan> {
 }
 
 fn coupons(now: NaiveDate) -> Vec<CouponSpec> {
-    vec![CouponSpec {
-        code: SWITCH_CODE,
-        name: "Switch from another help desk",
-        percent_off: dec!(25),
-        plans: vec![GROWTH],
-        months: Some(3),
-        eligibility: None,
-        valid_from: now.checked_sub_days(Days::new(365)),
-        expires_on: None,
-        redemption_limit: Some(200),
-    }]
+    let a_year_ago = now.checked_sub_days(Days::new(365));
+    vec![
+        CouponSpec {
+            code: SWITCH_CODE,
+            name: "Switch from another help desk",
+            percent_off: dec!(25),
+            plans: vec![GROWTH],
+            months: Some(3),
+            eligibility: None,
+            valid_from: a_year_ago,
+            expires_on: None,
+            redemption_limit: Some(200),
+        },
+        CouponSpec {
+            code: STAY_CODE,
+            name: "Stay with Beacon",
+            percent_off: dec!(25),
+            plans: vec![STARTER, GROWTH],
+            months: Some(3),
+            eligibility: None,
+            valid_from: a_year_ago,
+            expires_on: None,
+            redemption_limit: None,
+        },
+    ]
 }
 
 /// What sales can give: a longer trial, a webinar's credit, and the annual prepay discount.
@@ -544,6 +565,8 @@ fn quote_templates() -> Vec<QuoteTemplateSpec> {
     ]
 }
 
+/// Eleven months on Enterprise: its twelve-month agreement renews next month.
+pub const BRIGHTLINE_STARTED_DAYS_AGO: u64 = 330;
 /// Copperleaf's agreement was signed long enough ago that its first month is billed with usage.
 const COPPERLEAF_SIGNED_DAYS_AGO: u64 = 45;
 /// Fewer agents than its platform fee and seats need to reach the Enterprise minimum: it is short.
@@ -669,6 +692,132 @@ fn startup(name: &str, country: &str, city: &str, subscriptions: Vec<Subscriptio
     startup
 }
 
+/// A card on the test gateway, saved when the customer signed up; a declining one fails every
+/// charge, which Enterprise's payment recovery stages.
+fn card(
+    handle: &'static str,
+    saved_days_ago: i64,
+    brand: &'static str,
+    last4: &'static str,
+    behavior: CardBehavior,
+    make_default: bool,
+) -> Event {
+    Event::new(
+        days_ago(saved_days_ago),
+        Action::AddCard {
+            card: handle,
+            spec: CardSpec {
+                brand,
+                last4,
+                behavior,
+                expires_in_months: 26,
+            },
+            make_default,
+        },
+    )
+}
+
+/// A card that declines, and the one the customer replaced it with once a charge failed.
+fn declining_then_replaced(saved_days_ago: i64, declining: &'static str) -> Vec<Event> {
+    vec![
+        card(
+            "declining",
+            saved_days_ago,
+            "visa",
+            declining,
+            CardBehavior::Declined,
+            true,
+        ),
+        card(
+            "replacement",
+            saved_days_ago,
+            "mastercard",
+            "5454",
+            CardBehavior::Approved,
+            false,
+        ),
+    ]
+}
+
+/// An annual or six-month commitment, renewing for as long with `notice_days` to opt out.
+fn commitment(months: u32, notice_days: u32, uplift_percent: Option<Decimal>) -> TermSpec {
+    TermSpec {
+        months,
+        auto_renew: true,
+        renewal_months: months,
+        notice_days,
+        uplift_percent,
+    }
+}
+
+const LAUNCH_CAMPAIGN: &str = "beacon-ai-agent-launch";
+const WEBINAR_CAMPAIGN: &str = "ai-support-webinar";
+const SEARCH_CAMPAIGN: &str = "ai-helpdesk-search";
+const PARTNER: &str = "Launchpad Accelerator";
+
+/// Bought at checkout after the AI agent's launch on Product Hunt.
+fn from_launch(days_before: u32) -> AcquisitionSpec {
+    AcquisitionSpec {
+        source: Some("producthunt"),
+        medium: Some("referral"),
+        campaign: Some(LAUNCH_CAMPAIGN),
+        landing_page: Some("/launch"),
+        referrer: Some("https://www.producthunt.com/"),
+        touched_days_before: days_before,
+        ..AcquisitionSpec::via(Via::Checkout)
+    }
+}
+
+/// Came from the AI support webinar's follow-up email, then bought at checkout or through the team.
+fn from_webinar(via: Via, days_before: u32) -> AcquisitionSpec {
+    AcquisitionSpec {
+        source: Some("webinar"),
+        medium: Some("email"),
+        campaign: Some(WEBINAR_CAMPAIGN),
+        content: Some("follow-up"),
+        landing_page: Some("/webinars/ai-support-agents"),
+        touched_days_before: days_before,
+        ..AcquisitionSpec::via(via)
+    }
+}
+
+/// Clicked a paid search ad for `term`.
+fn from_search(via: Via, term: &'static str, days_before: u32) -> AcquisitionSpec {
+    AcquisitionSpec {
+        source: Some("google"),
+        medium: Some("cpc"),
+        campaign: Some(SEARCH_CAMPAIGN),
+        term: Some(term),
+        landing_page: Some("/pricing"),
+        touched_days_before: days_before,
+        ..AcquisitionSpec::via(via)
+    }
+}
+
+/// Found Beacon through a search, then talked to sales.
+fn from_organic(landing_page: &'static str, days_before: u32) -> AcquisitionSpec {
+    AcquisitionSpec {
+        source: Some("google"),
+        medium: Some("organic"),
+        landing_page: Some(landing_page),
+        touched_days_before: days_before,
+        ..AcquisitionSpec::via(Via::App)
+    }
+}
+
+/// Referred by the accelerator whose startups get the program.
+fn from_partner(days_before: u32) -> AcquisitionSpec {
+    AcquisitionSpec {
+        source: Some("launchpad"),
+        medium: Some("partner"),
+        landing_page: Some("/startups"),
+        touched_days_before: days_before,
+        motion: Some(AcquisitionMotion::Partner),
+        partner: Some(PARTNER),
+        ..AcquisitionSpec::via(Via::App)
+    }
+}
+
 fn customers(now: NaiveDate) -> Vec<Customer> {
     let ago = |days: u64| now.checked_sub_days(Days::new(days)).unwrap_or(now);
     let next_day = |date: NaiveDate| date.checked_add_days(Days::new(1)).unwrap_or(date);
@@ -690,23 +839,27 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
     };
 
     vec![
-        // The anchor: a hospital network on Enterprise since the start, with HIPAA, which
-        // prepaid its year.
+        // The anchor: a hospital network on Enterprise for eleven months, with HIPAA, which
+        // prepaid its year; its annual agreement renews next month with an uplift.
         customer(
             "Brightline Health",
             USD,
             "US",
             "Boston",
             vec![
-                Subscription::active(ENTERPRISE, ago(358))
+                Subscription::active(ENTERPRISE, ago(BRIGHTLINE_STARTED_DAYS_AGO))
                     .with_seats(85)
-                    .with_add_on(HIPAA, 1),
+                    .with_add_on(HIPAA, 1)
+                    .with_term(commitment(12, 30, Some(dec!(5)))),
             ],
         )
-        .with_credit(prepaid_commitment(80)),
+        .with_credit(prepaid_commitment(80))
+        .with_acquisition(from_webinar(Via::App, 40)),
         // Won through the Enterprise agreement quote: its subscription comes from the quote.
-        customer("Copperleaf Insurance", USD, "US", "Hartford", vec![]),
-        // Added eight agents a few weeks ago, a live expansion.
+        customer("Copperleaf Insurance", USD, "US", "Hartford", vec![])
+            .with_acquisition(from_organic("/enterprise", 25)),
+        // Added eight agents a few weeks ago, a live expansion. Its card declined that invoice and
+        // was replaced; the retry paid it.
         customer(
             "Northpeak Outdoor",
             USD,
@@ -715,32 +868,50 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             vec![
                 Subscription::churned(GROWTH, ago(321), ago(18))
                     .with_seats(18)
-                    .with_add_on(VOICE, 1),
+                    .with_add_on(VOICE, 1)
+                    .with_end_reason("Added eight agents"),
                 Subscription::active(GROWTH, next_day(ago(18)))
                     .with_seats(26)
                     .with_add_on(VOICE, 1),
             ],
-        ),
-        // Outgrew Starter and moved to Growth; nearing Growth's AI limit this month.
+        )
+        .with_credit(declining_then_replaced(321, "0341"))
+        .with_acquisition(from_search(
+            Via::Checkout,
+            "ai customer support software",
+            6,
+        )),
+        // Outgrew Starter and moved to Growth for six months, renewing; nearing Growth's AI limit
+        // this month.
         customer(
             "Fable & Finch",
             USD,
             "US",
             "Portland",
             vec![
-                Subscription::churned(STARTER, ago(287), ago(141)).with_seats(6),
-                Subscription::active(GROWTH, next_day(ago(141))).with_seats(14),
+                Subscription::churned(STARTER, ago(287), ago(141))
+                    .with_seats(6)
+                    .with_end_reason("Upgraded to Growth"),
+                Subscription::active(GROWTH, next_day(ago(141)))
+                    .with_seats(14)
+                    .with_term(commitment(6, 30, None)),
             ],
         )
-        .with_cycle_usage(RESOLUTIONS_METRIC, 92),
-        // Churned mid-year.
+        .with_cycle_usage(RESOLUTIONS_METRIC, 92)
+        .with_acquisition(from_launch(2)),
+        // Churned mid-year; migrated from the billing tool Beacon used before.
         customer(
             "Ridgeway Telecom",
             USD,
             "CA",
             "Toronto",
-            vec![Subscription::churned(GROWTH, ago(262), ago(97)).with_seats(22)],
-        ),
+            vec![
+                Subscription::churned(GROWTH, ago(262), ago(97))
+                    .with_seats(22)
+                    .with_end_reason("Chose another help desk"),
+            ],
+        )
+        .with_acquisition(AcquisitionSpec::via(Via::Import)),
         // Downgraded to Starter after a quiet season.
         customer(
             "Lumio Home",
@@ -748,12 +919,15 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             "US",
             "Chicago",
             vec![
-                Subscription::churned(GROWTH, ago(236), ago(112)).with_seats(9),
+                Subscription::churned(GROWTH, ago(236), ago(112))
+                    .with_seats(9)
+                    .with_end_reason("Downgraded to Starter"),
                 Subscription::active(STARTER, next_day(ago(112))).with_seats(5),
             ],
-        ),
+        )
+        .with_acquisition(from_launch(4)),
         // Already past its Growth AI limit this month, against a spend limit on its overage; an
-        // Enterprise quote is out.
+        // Enterprise quote is out. A card declined twice a couple of months ago, then was replaced.
         customer(
             "Parcelpoint Logistics",
             USD,
@@ -762,21 +936,28 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             vec![Subscription::active(GROWTH, ago(204)).with_seats(26)],
         )
         .with_cycle_usage(RESOLUTIONS_METRIC, 118)
-        .with_credit(vec![Event::new(
-            days_ago(30),
-            Action::SetSpendLimit(SpendLimitSpec {
-                amount: dec!(750),
-                stop: false,
-            }),
-        )]),
+        .with_credit(
+            declining_then_replaced(204, "1881")
+                .into_iter()
+                .chain([Event::new(
+                    days_ago(30),
+                    Action::SetSpendLimit(SpendLimitSpec {
+                        amount: dec!(750),
+                        stop: false,
+                    }),
+                )])
+                .collect(),
+        )
+        .with_acquisition(from_webinar(Via::Checkout, 10)),
         // A startup since month one: its six free months are over.
         startup(
             "Saltmarsh Games",
             "US",
             "Austin",
             vec![Subscription::active(STARTUP_PROGRAM, ago(231)).with_seats(7)],
-        ),
-        // Its AI agent now closes a fifth of what it did.
+        )
+        .with_acquisition(from_partner(14)),
+        // Its AI agent now closes a fifth of what it did, and its card declines.
         customer(
             "Orbital Bikes",
             USD,
@@ -788,7 +969,19 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
                     .with_trial(14),
             ],
         )
-        .with_usage_collapse(0.2),
+        .with_usage_collapse(0.2)
+        .with_credit(vec![card(
+            "declining",
+            176,
+            "visa",
+            "0119",
+            CardBehavior::Declined,
+            true,
+        )])
+        .with_acquisition(AcquisitionSpec {
+            content: Some("eu"),
+            ..from_search(Via::Checkout, "helpdesk ai agent", 3)
+        }),
         // Switched from another help desk with the coupon; cut six agents a few weeks ago.
         customer(
             "Quayside Travel",
@@ -798,51 +991,105 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             vec![
                 Subscription::churned(GROWTH, ago(149), ago(20))
                     .with_seats(16)
-                    .with_coupon(SWITCH_CODE),
+                    .with_coupon(SWITCH_CODE)
+                    .with_end_reason("Removed six agents"),
                 Subscription::active(GROWTH, next_day(ago(20))).with_seats(10),
             ],
-        ),
-        // Ran short of AI credits on Starter: bought a pack, now topped up by card.
+        )
+        .with_acquisition(AcquisitionSpec {
+            content: Some("switch-offer"),
+            ..from_search(Via::Checkout, "zendesk alternative", 1)
+        }),
+        // Ran short of AI credits on Starter: bought a pack, now topped up by card. Committed to
+        // six months, renewing with an uplift towards the new seat price.
         customer(
             "Vellum Legal",
             USD,
             "US",
             "New York",
-            vec![Subscription::active(STARTER, ago(128)).with_seats(8)],
+            vec![
+                Subscription::active(STARTER, ago(128))
+                    .with_seats(8)
+                    .with_term(commitment(6, 30, Some(dec!(10)))),
+            ],
         )
-        .with_credit(credit_pack(70)),
-        // Paying Growth for 42 agents, but its AI agent has gone quiet.
+        .with_credit(credit_pack(70))
+        .with_acquisition(from_webinar(Via::Checkout, 7)),
+        // Paying Growth for 42 agents on a four-month pilot it is not renewing, but its AI agent
+        // has gone quiet and its card declines.
         customer(
             "Harborview Hotels",
             USD,
             "US",
             "Miami",
-            vec![Subscription::active(GROWTH, ago(83)).with_seats(42)],
+            vec![
+                Subscription::active(GROWTH, ago(83))
+                    .with_seats(42)
+                    .with_term(TermSpec {
+                        months: 4,
+                        auto_renew: false,
+                        renewal_months: 4,
+                        notice_days: 30,
+                        uplift_percent: None,
+                    }),
+            ],
         )
-        .without_usage(),
+        .without_usage()
+        .with_credit(vec![card(
+            "declining",
+            83,
+            "amex",
+            "1005",
+            CardBehavior::Declined,
+            true,
+        )])
+        .with_acquisition(from_search(Via::App, "ai agent for hotels", 20)),
         // A startup in its free launch months.
         startup(
             "Tandem Robotics",
             "US",
             "Pittsburgh",
             vec![Subscription::active(STARTUP_PROGRAM, ago(64)).with_seats(4)],
-        ),
+        )
+        .with_acquisition(from_partner(9)),
         customer(
             "Wildgrain Bakery Co",
             USD,
             "US",
             "Seattle",
             vec![Subscription::active(STARTER, ago(41)).with_seats(3)],
-        ),
-        // Gave notice: it leaves before the month closes.
+        )
+        .with_acquisition(AcquisitionSpec {
+            source: Some("g2"),
+            medium: Some("referral"),
+            referrer: Some("https://www.g2.com/"),
+            landing_page: Some("/"),
+            touched_days_before: 5,
+            ..AcquisitionSpec::via(Via::Checkout)
+        }),
+        // Gave notice: it leaves before the month closes. An invoice its lost card never paid was
+        // written off. Created through the API by a reseller's integration.
         customer(
             "Kitebird Studio",
             USD,
             "CA",
             "Vancouver",
-            vec![Subscription::ending(STARTER, ago(190), before_close(6)).with_seats(4)],
-        ),
-        // A fresh Growth trial; its first invoice draws the welcome credit.
+            vec![
+                Subscription::ending(STARTER, ago(190), before_close(6))
+                    .with_seats(4)
+                    .with_end_reason("Moving support in-house"),
+            ],
+        )
+        .with_credit(vec![card(
+            "declining",
+            190,
+            "mastercard",
+            "0068",
+            CardBehavior::Declined,
+            true,
+        )])
+        .with_acquisition(AcquisitionSpec::via(Via::Api)),
+        // A fresh Growth trial after the webinar; its first invoice draws the welcome credit.
         customer(
             "Junction Fitness",
             USD,
@@ -857,17 +1104,20 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
         .with_credit(vec![Event::new(
             days_ago(9),
             Action::RedeemPromoCode { code: WELCOME_CODE },
-        )]),
-        // Signed last week, starting in a few days.
+        )])
+        .with_acquisition(from_webinar(Via::Checkout, 2)),
+        // Signed last week after a demo, starting in a few days.
         customer(
             "Ashgrove Analytics",
             USD,
             "US",
             "Raleigh",
             vec![Subscription::active(GROWTH, before_close(3)).with_seats(11)],
-        ),
+        )
+        .with_acquisition(from_search(Via::App, "ai support platform", 18)),
         // A prospect with an open Growth quote.
-        customer("Pinecrest Dental", USD, "US", "Phoenix", vec![]),
+        customer("Pinecrest Dental", USD, "US", "Phoenix", vec![])
+            .with_acquisition(from_organic("/pricing", 12)),
     ]
 }
 
@@ -954,17 +1204,21 @@ pub fn hybrid_saas_scenario(
             // More than Growth includes a month.
             heavy_usage: 1000,
         },
+        edition_warmup: None,
     }
 }
 
 /// Beacon as core seeds it, without what Enterprise gates: the AI credits plans include become a
 /// free tier of resolutions, past which each bills at the overage rate; the Startup Program has no
-/// phases nor Enterprise a minimum; no cost cards, quote templates, credit on account nor spend limits.
+/// phases nor Enterprise a minimum; no contract terms, cost cards, quote templates, credit on
+/// account, cards nor spend limits.
 pub fn core_scenario(now: NaiveDate) -> Scenario {
     let mut scenario = hybrid_saas_scenario(now, None);
     scenario.template = CORE_TEMPLATE;
     scenario.credit_units.clear();
     scenario.promo_codes.clear();
+    // Offered by the cancel flow only, which is Enterprise's.
+    scenario.coupons.retain(|coupon| coupon.code != STAY_CODE);
     scenario
         .rate_cards
         .retain(|card| card.purpose != RateCardPurpose::Cost);
@@ -988,6 +1242,7 @@ pub fn core_scenario(now: NaiveDate) -> Scenario {
         customer.history = None;
         for subscription in &mut customer.subscriptions {
             subscription.minimum = None;
+            subscription.term = None;
             subscription.overrides = without_credit(std::mem::take(&mut subscription.overrides));
         }
     }
@@ -1092,6 +1347,13 @@ mod tests {
             );
         }
         assert!(core.customers.iter().all(|c| c.credit.is_empty()));
+        assert!(
+            core.customers
+                .iter()
+                .flat_map(|c| &c.subscriptions)
+                .all(|s| s.term.is_none()),
+            "contract terms are Enterprise's"
+        );
 
         let starter = core.plans.iter().find(|p| p.name == STARTER).unwrap();
         let resolutions = starter
@@ -1189,12 +1451,12 @@ mod tests {
             vec![RateCardPurpose::Price, RateCardPurpose::Cost]
         );
         for card in &cards {
-            assert_eq!(card.dimensions, vec![MODEL, TOKEN_TYPE]);
+            assert_eq!(card.dimensions, vec![MODEL, TOKEN_CLASS]);
         }
-        let price = |model: &str, token_type: &str, card: &RateCardSpec| {
+        let price = |model: &str, token_class: &str, card: &RateCardSpec| {
             card.rates
                 .iter()
-                .find(|r| r.key == vec![model, token_type] || r.key == vec![model, "*"])
+                .find(|r| r.key == vec![model, token_class] || r.key == vec![model, "*"])
                 .map(|r| r.rates[0].1)
         };
         for model in [
@@ -1203,10 +1465,10 @@ mod tests {
             "gemini-2.5-flash",
             "beacon-small",
         ] {
-            for token_type in ["input", "output"] {
-                let sold = price(model, token_type, &cards[0]).expect(model);
-                let cost = price(model, token_type, &cards[1]).expect(model);
-                assert!(sold > cost, "{model} {token_type} sells above cost");
+            for token_class in ["input", "output"] {
+                let sold = price(model, token_class, &cards[0]).expect(model);
+                let cost = price(model, token_class, &cards[1]).expect(model);
+                assert!(sold > cost, "{model} {token_class} sells above cost");
             }
         }
     }
@@ -1243,6 +1505,89 @@ mod tests {
             assert!(first("Kitebird Studio").end_date.unwrap() > now, "{now}");
             assert!(first("Ashgrove Analytics").start_date > now, "{now}");
         }
+    }
+
+    /// Each term's next end, rolled on its renewals past today as creation rolls it.
+    fn term_ends(now: NaiveDate) -> Vec<(String, i64, bool)> {
+        customers(now)
+            .into_iter()
+            .flat_map(|customer| {
+                customer.subscriptions.into_iter().filter_map(move |sub| {
+                    let term = sub.term.clone()?;
+                    let billing_start =
+                        sub.start_date + Days::new(sub.trial_days.unwrap_or(0).into());
+                    let mut end = billing_start.checked_add_months(Months::new(term.months))?;
+                    while term.auto_renew && end <= now {
+                        end = end.checked_add_months(Months::new(term.renewal_months))?;
+                    }
+                    Some((
+                        customer.name.clone(),
+                        (end - now).num_days(),
+                        term.auto_renew,
+                    ))
+                })
+            })
+            .collect()
+    }
+
+    /// The retention overview reads 90 days ahead: every term renews or ends in it, whatever
+    /// day the sandbox is created, with one ending unrenewed and two renewing with an uplift.
+    #[test]
+    fn the_contract_terms_renew_within_the_overview_window() {
+        let mut day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        for _ in 0..400 {
+            let ends = term_ends(day);
+            assert_eq!(ends.len(), 4, "{day}");
+            for (name, days, _) in &ends {
+                assert!((10..=80).contains(days), "{name} on {day}: {days} days");
+            }
+            assert_eq!(ends.iter().filter(|(_, _, renews)| !renews).count(), 1);
+            day += Duration::days(1);
+        }
+        let uplifted = scenario()
+            .customers
+            .iter()
+            .flat_map(|c| &c.subscriptions)
+            .filter(|s| s.term.as_ref().is_some_and(|t| t.uplift_percent.is_some()))
+            .count();
+        assert_eq!(uplifted, 2);
+    }
+
+    /// Every customer arrived through a channel; one first sold through a quote was created by the
+    /// team, a checkout never names a partner, and a few came with nothing to attribute them to.
+    #[test]
+    fn every_customer_has_an_arrival_its_story_tells() {
+        let scenario = scenario();
+        let mut partners = 0;
+        let mut unattributed = 0;
+        for customer in &scenario.customers {
+            let arrival = customer.acquisition.as_ref().expect(&customer.name);
+            // A quote selling the first subscription is a sales deal; a later one, an expansion.
+            let sold_by_quote = customer.subscriptions.is_empty()
+                && scenario.quotes.iter().any(|q| q.customer == customer.name);
+            if sold_by_quote {
+                assert_eq!(arrival.via, Via::App, "{}", customer.name);
+            }
+            if arrival.via == Via::Checkout {
+                assert!(arrival.partner.is_none(), "{}", customer.name);
+            }
+            if arrival.partner.is_some() {
+                partners += 1;
+            }
+            if arrival.source.is_none() && matches!(arrival.via, Via::Import | Via::Api) {
+                unattributed += 1;
+            }
+        }
+        assert_eq!((partners, unattributed), (2, 2));
+        let campaigns: std::collections::BTreeSet<_> = scenario
+            .customers
+            .iter()
+            .filter_map(|c| c.acquisition.as_ref()?.campaign)
+            .collect();
+        assert_eq!(
+            campaigns,
+            [LAUNCH_CAMPAIGN, SEARCH_CAMPAIGN, WEBINAR_CAMPAIGN].into()
+        );
     }
 
     #[test]

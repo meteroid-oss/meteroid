@@ -291,6 +291,7 @@ pub fn ai_credits_scenario() -> Scenario {
             entry: vec![SCALE],
             heavy_usage: 5000,
         },
+        edition_warmup: None,
     }
 }
 

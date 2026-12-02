@@ -2,6 +2,7 @@ pub mod billing_controller;
 pub mod credit_forecast;
 pub mod credit_notes;
 pub mod customer_payment_methods;
+pub mod invoice_finalize_failures;
 pub mod invoices;
 pub mod payment_transactions;
 pub mod subscription_add_ons;

@@ -17,7 +17,13 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 import type { ConnectError } from '@connectrpc/connect'
 import type { QueryKey } from '@tanstack/react-query'
 
-export type RateCardRead = { card?: RateCard; rates: RateCardEntry[]; entries: RateCardEntry[] }
+export type RateCardRead = {
+  card?: RateCard
+  rates: RateCardEntry[]
+  entries: RateCardEntry[]
+  /** The one currency of a cost card. */
+  currency?: string
+}
 
 export type RatesBatch = {
   rateCardId: string
@@ -35,6 +41,8 @@ export type ChangesPage = { changes: RateCardChange[]; nextCursor?: string }
  * own cards (the Enterprise cost cards) passes its RPCs.
  */
 export type RateCardService = {
+  /** A price card bills usage; a cost card is in one currency, its columns are those it holds. */
+  purpose: 'price' | 'cost'
   useCard: (id: string) => { data?: RateCardRead; isLoading: boolean; refetch: () => unknown }
   useSetRates: (options: {
     onSuccess: (saved: RatesSaved) => void
@@ -49,6 +57,7 @@ export type RateCardService = {
 }
 
 export const coreRateCards: RateCardService = {
+  purpose: 'price',
   useCard: id => useQuery(getRateCard, { id }),
   useSetRates: options => useMutation(setRateCardRates, options),
   useChanges: input => useQuery(listRateCardChanges, input),

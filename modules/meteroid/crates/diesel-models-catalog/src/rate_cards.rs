@@ -1,5 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use common_domain::ids::{BillableMetricId, CreditUnitId, RateCardEntryId, RateCardId, TenantId};
+use common_domain::ids::{
+    BillableMetricId, CreditUnitId, RateCardEntryId, RateCardId, TenantId, UserId,
+};
 use diesel::{Insertable, Queryable, Selectable};
 use rust_decimal::Decimal;
 
@@ -72,4 +74,18 @@ pub struct RateCardSyncRow {
     pub source_version: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::rate_card_sync_approval)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct RateCardSyncApprovalRow {
+    pub rate_card_id: RateCardId,
+    pub tenant_id: TenantId,
+    pub source_rates: serde_json::Value,
+    pub source_version: String,
+    pub approved_at: DateTime<Utc>,
+    pub approved_by: Option<UserId>,
+    pub pending_since: Option<DateTime<Utc>>,
+    pub pending_version: Option<String>,
 }

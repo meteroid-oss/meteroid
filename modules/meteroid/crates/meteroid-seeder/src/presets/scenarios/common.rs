@@ -43,6 +43,7 @@ pub fn customer(
         credit: vec![],
         tax_rates: vec![],
         custom_properties: serde_json::Value::Null,
+        acquisition: None,
     }
 }
 

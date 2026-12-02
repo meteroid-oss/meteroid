@@ -319,7 +319,9 @@ pub struct Acquisition {
     /// When the first touch happened (RFC 3339); when it was recorded if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub touched_at: Option<String>,
-    /// Self-serve, sales or partner; inferred from quotes when left out.
+    /// Self-serve, sales or partner. Left out, the activation infers it: partner when a partner
+    /// is recorded, sales with a quote or when created in the dashboard, self-serve when created
+    /// by a checkout, unknown otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<AcquisitionMotion>,
     /// The partner or marketplace that brought the customer.

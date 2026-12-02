@@ -3,6 +3,7 @@ syntax = "proto3";
 package meteroid.api.events.v1;
 
 import "google/protobuf/timestamp.proto";
+import "api/stats/v1/home.proto";
 
 message SearchEventsRequest {
   google.protobuf.Timestamp from = 1;
@@ -59,6 +60,21 @@ message EventSummary {
   string customer_name = 8;
 }
 
+message GetRejectedEventsSummaryRequest {}
+
+// Events refused at ingestion over the last 24 hours, counted by the hour of refusal.
+message GetRejectedEventsSummaryResponse {
+  int64 total = 1;
+  // Most frequent first.
+  repeated ReasonCount reasons = 2;
+
+  message ReasonCount {
+    meteroid.api.stats.v1.RejectedEventReason reason = 1;
+    int64 count = 2;
+  }
+}
+
 service EventsService {
   rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse) {}
+  rpc GetRejectedEventsSummary(GetRejectedEventsSummaryRequest) returns (GetRejectedEventsSummaryResponse) {}
 }

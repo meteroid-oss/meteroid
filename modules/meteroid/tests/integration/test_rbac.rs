@@ -321,3 +321,81 @@ INSERT INTO tenant(id,name,slug,organization_id,reporting_currency,environment) 
         "no support session either"
     );
 }
+
+/// A member whose custom role holds `members:manage` grants and reaches only what they hold:
+/// no Owner or Member invites, no removing an Owner.
+#[rstest]
+#[tokio::test]
+async fn test_delegated_member_governance_cannot_escalate(#[future] test_env: TestEnv) {
+    use common_domain::ids::RoleId;
+    use common_domain::rbac::Permission;
+    use diesel_models::schema::role::dsl as r;
+    use meteroid_grpc::meteroid::api::users::v1::{
+        InviteMemberRequest, OrganizationUserRole as GrpcRole, RemoveMemberRequest,
+    };
+
+    let env = test_env.await;
+    let role_id = RoleId::new();
+    let (recruiter, token) = signed_in_user(
+        &env.setup,
+        "recruiter@meteroid.dev",
+        DbOrganizationUserRole::Member,
+    )
+    .await;
+    {
+        let mut conn = env.conn().await;
+        diesel::insert_into(r::role)
+            .values((
+                r::id.eq(role_id),
+                r::organization_id.eq(ORGANIZATION_ID),
+                r::name.eq("Recruiter"),
+                r::permissions.eq(vec![
+                    Some(Permission::MembersManage.code().to_string()),
+                    Some(Permission::CustomersRead.code().to_string()),
+                ]),
+                r::is_system.eq(false),
+            ))
+            .execute(&mut conn)
+            .await
+            .expect("insert role");
+        OrganizationMemberRow::update_role(
+            &mut conn,
+            recruiter,
+            ORGANIZATION_ID,
+            DbOrganizationUserRole::Member,
+            Some(role_id),
+        )
+        .await
+        .expect("give the custom role");
+    }
+    let clients =
+        AllClients::from_channel(env.setup.channel.clone(), &token, "TESTORG", "testslug");
+
+    for role in [GrpcRole::Admin, GrpcRole::Member] {
+        let denied = clients
+            .users
+            .clone()
+            .invite_member(InviteMemberRequest {
+                email: "invitee@meteroid.dev".to_string(),
+                role: role as i32,
+                custom_role_id: None,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            denied.code(),
+            tonic::Code::PermissionDenied,
+            "{role:?}: {denied:?}"
+        );
+    }
+
+    let denied = clients
+        .users
+        .clone()
+        .remove_member(RemoveMemberRequest {
+            user_id: USER_ID.as_proto(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code(), tonic::Code::PermissionDenied, "{denied:?}");
+}

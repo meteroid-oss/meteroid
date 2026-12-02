@@ -342,3 +342,45 @@ pub struct LiveEvent {
     pub properties: HashMap<String, String>,
     pub ingested_at: DateTime<Utc>,
 }
+
+/// Why ingestion refused an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RejectionReason {
+    UnknownCustomer,
+    InvalidTimestamp,
+    InvalidEvent,
+    Other,
+}
+
+impl RejectionReason {
+    /// As stored in ClickHouse.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RejectionReason::UnknownCustomer => "unknown_customer",
+            RejectionReason::InvalidTimestamp => "invalid_timestamp",
+            RejectionReason::InvalidEvent => "invalid_event",
+            RejectionReason::Other => "other",
+        }
+    }
+
+    /// A value written by a newer version reads as `Other`.
+    pub fn from_stored(value: &str) -> Self {
+        match value {
+            "unknown_customer" => RejectionReason::UnknownCustomer,
+            "invalid_timestamp" => RejectionReason::InvalidTimestamp,
+            "invalid_event" => RejectionReason::InvalidEvent,
+            _ => RejectionReason::Other,
+        }
+    }
+}
+
+/// `None` out of chrono's range, where `metering::utils::timestamp_to_datetime` panics.
+pub fn checked_instant(seconds: i64, nanos: i32) -> Option<DateTime<Utc>> {
+    DateTime::from_timestamp(seconds, u32::try_from(nanos).ok()?)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RejectedEventCount {
+    pub reason: RejectionReason,
+    pub count: u64,
+}

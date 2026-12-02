@@ -17,6 +17,16 @@ message CustomRole {
   string name = 2;
   repeated string permission_codes = 3;
   bool is_system = 4;
+  // Members holding it; for Owner, every owner; for Member, those without a custom role.
+  uint32 member_count = 5;
+  // Invites neither accepted nor revoked that grant it.
+  uint32 pending_invite_count = 6;
+}
+
+// A built-in tier, or a custom role on the MEMBER tier.
+message RoleAssignment {
+  meteroid.api.users.v1.OrganizationUserRole role = 1;
+  optional string custom_role_id = 2;
 }
 
 message ListPermissionsRequest {}
@@ -48,6 +58,8 @@ message UpdateCustomRoleResponse {
 
 message DeleteCustomRoleRequest {
   string id = 1;
+  // Where its members and pending invites move. Required while anyone holds the role.
+  RoleAssignment replacement = 2;
 }
 message DeleteCustomRoleResponse {}
 

@@ -39,6 +39,7 @@ export const KNOWN_ACTIVITY_TYPES = [
   'billable_metric.archived',
   'rate_card.created',
   'rate_card.rates_changed',
+  'rate_card.source_changes_approved',
   'subscription.created',
   'credit_note.created',
   'credit_note.finalized',

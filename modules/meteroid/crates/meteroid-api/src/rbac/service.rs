@@ -8,6 +8,8 @@ use tonic::{Request, Response, Status};
 use meteroid_grpc::meteroid::api::rbac::v1 as server;
 use meteroid_grpc::meteroid::api::rbac::v1::rbac_service_server::RbacService;
 use meteroid_grpc::meteroid::api::users::v1::OrganizationUserRole as GrpcOrganizationUserRole;
+use meteroid_grpc_mapping::rbac::delegation::{ensure_can_grant, ensure_covers};
+use meteroid_grpc_mapping::utils::caller_permissions;
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_member_access_cache;
 use meteroid_store::Store;
 use meteroid_store::repositories::RolesInterface;
@@ -70,8 +72,17 @@ impl RbacService for RbacServiceComponents {
             .list_roles(org_id)
             .await
             .map_err(Into::<RbacApiError>::into)?;
-        let mut roles = mapping::builtin_roles();
-        roles.extend(custom.into_iter().map(mapping::role_to_proto));
+        let holders = self
+            .store
+            .count_role_holders(org_id)
+            .await
+            .map_err(Into::<RbacApiError>::into)?;
+        let mut roles = mapping::builtin_roles(&holders);
+        roles.extend(
+            custom
+                .into_iter()
+                .map(|role| mapping::role_with_holders_to_proto(role, &holders)),
+        );
         Ok(Response::new(server::ListRolesResponse { roles }))
     }
 
@@ -82,6 +93,7 @@ impl RbacService for RbacServiceComponents {
     ) -> Result<Response<server::AssignRoleResponse>, Status> {
         let org_id = request.organization()?;
         let actor = request.actor_user()?;
+        let actor_permissions = caller_permissions(&request);
         let request_context = security_context::from_request(&request);
         let req = request.into_inner();
         let target = UserId::from_proto(&req.user_id)?;
@@ -93,6 +105,22 @@ impl RbacService for RbacServiceComponents {
         if custom_role_id.is_some() {
             self.ensure_rbac_enabled(org_id).await?;
         }
+        let granted = self
+            .store
+            .permissions_of_assignment(org_id, role, custom_role_id)
+            .await
+            .map_err(Into::<RbacApiError>::into)?;
+        ensure_can_grant(&actor_permissions, &granted)?;
+        let current = self
+            .store
+            .resolve_member_access(target, org_id)
+            .await
+            .map_err(Into::<RbacApiError>::into)?;
+        ensure_covers(
+            &actor_permissions,
+            &current.permissions,
+            "this member's role",
+        )?;
         self.store
             .assign_member_role(org_id, actor, target, role, custom_role_id, request_context)
             .await

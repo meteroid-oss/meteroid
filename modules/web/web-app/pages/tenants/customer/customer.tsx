@@ -102,6 +102,7 @@ export const Customer = () => {
   const canManageSubscriptions = has('billing:subscriptions:manage')
   const canViewInvoices = has('billing:invoices:read')
   const canManageInvoices = has('billing:invoices:manage')
+  const canManagePayments = has('billing:payments:manage')
   const canViewQuotes = has('billing:quotes:read')
   const canManageQuotes = has('billing:quotes:manage')
   const canViewAnalytics = has('analytics:read')
@@ -400,7 +401,7 @@ export const Customer = () => {
                       <CustomerWalletsPanel
                         customerId={data.id}
                         currency={data.currency}
-                        canManage={canManageInvoices}
+                        canManage={canManagePayments}
                         paymentMethods={data.paymentMethods ?? []}
                         defaultPaymentMethodId={data.currentPaymentMethodId}
                       />

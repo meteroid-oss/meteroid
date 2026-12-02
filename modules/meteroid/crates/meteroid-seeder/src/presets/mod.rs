@@ -9,6 +9,7 @@ pub mod scenarios;
 mod usage_wait;
 
 pub use preconditions::check_scenario;
+pub use replay::set_default_payment_method;
 pub use runner::{enqueue_preset, run_preset, run_preset_at, seed_queued};
 pub use scenarios::domain::Scenario;
 

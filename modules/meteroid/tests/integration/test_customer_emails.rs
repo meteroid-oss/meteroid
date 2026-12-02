@@ -1793,7 +1793,9 @@ async fn preview_invoice_email_needs_invoices_read(#[future] test_env: TestEnv) 
                 r::id.eq(role_id),
                 r::organization_id.eq(ORGANIZATION_ID),
                 r::name.eq("Settings reader"),
-                r::permissions.eq(vec![Some(Permission::SettingsRead.code().to_string())]),
+                r::permissions.eq(vec![Some(
+                    Permission::SettingsRead.stored_code().to_string(),
+                )]),
                 r::is_system.eq(false),
             ))
             .execute(&mut conn)

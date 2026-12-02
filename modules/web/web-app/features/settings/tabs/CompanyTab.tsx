@@ -27,6 +27,7 @@ import {
 } from '@/features/settings/components/SettingsSection'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { getCountryFlagEmoji, getCountryName } from '@/features/settings/utils'
+import { usePermissions } from '@/hooks/usePermissions'
 import { Methods, useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { getCountries } from '@/rpc/api/instance/v1/instance-InstanceService_connectquery'
@@ -54,6 +55,7 @@ const merchantSchema = z.object({
 })
 
 export const CompanyTab = () => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const {
     selectedEntityId: invoiceEntityId,
@@ -143,18 +145,21 @@ export const CompanyTab = () => {
         className="flex max-w-3xl flex-col gap-6"
       >
         <SettingsSection
+          readOnly={!canManage}
           divided={false}
           title="Billing details"
           description="Legal entity shown on invoices and used for tax."
           action={
             <div className="flex items-center gap-2">
               <InvoicingEntitySelect />
-              <Button
-                size="sm"
-                disabled={!methods.formState.isDirty || updateInvoicingEntityMut.isPending}
-              >
-                Save
-              </Button>
+              {canManage && (
+                <Button
+                  size="sm"
+                  disabled={!methods.formState.isDirty || updateInvoicingEntityMut.isPending}
+                >
+                  Save
+                </Button>
+              )}
             </div>
           }
         >
@@ -224,6 +229,7 @@ export const CompanyTab = () => {
         </SettingsSection>
 
         <SettingsSection
+          readOnly={!canManage}
           title="Invoice contact"
           description="Who your customers reach about an invoice. The email is printed on invoices."
         >
@@ -254,6 +260,7 @@ export const CompanyTab = () => {
         </SettingsSection>
 
         <SettingsSection
+          readOnly={!canManage}
           title="E-invoicing address"
           description="Where you receive e-invoices: a CEF EAS scheme and your address under it, as registered with your platform. Leave empty if you have none."
         >
@@ -275,7 +282,7 @@ export const CompanyTab = () => {
           </SettingsFieldGrid>
         </SettingsSection>
 
-        <SettingsSection title="Accounting">
+        <SettingsSection readOnly={!canManage} title="Accounting">
           <SettingsRowGroup>
             <SettingsRow
               title="Accounting currency"

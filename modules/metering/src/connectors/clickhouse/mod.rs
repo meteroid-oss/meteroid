@@ -4,10 +4,11 @@ use crate::connectors::errors::ConnectorError;
 use crate::domain::{
     CustomerActivity, CustomerFirstEvent, DiscoveredProperty, EventAttribution, EventCodeCount,
     EventPropertiesProfile, LiveEvent, PropertyValueCount, QueryMeterParams, QueryRawEventsParams,
-    QueryRawEventsResult, TenantEventScan, TenantFirstEvent, Usage, UsageActivityParams,
-    UsageThresholdQuery,
+    QueryRawEventsResult, RejectedEventCount, RejectionReason, TenantEventScan, TenantFirstEvent,
+    Usage, UsageActivityParams, UsageThresholdQuery,
 };
 use crate::ingest::domain::EventKind;
+use crate::ingest::rejections::REJECTED_EVENTS_TABLE;
 use async_trait::async_trait;
 use common_domain::ids::{BaseId, CustomerId, TenantId};
 use std::collections::HashMap;
@@ -449,6 +450,37 @@ impl Connector for ClickhouseConnector {
     }
 
     #[tracing::instrument(skip(self))]
+    async fn rejected_events(
+        &self,
+        tenant_id: &TenantId,
+        since: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<RejectedEventCount>, Report<ConnectorError>> {
+        #[derive(serde::Deserialize, clickhouse::Row)]
+        struct ReasonRow {
+            reason: String,
+            events: u64,
+        }
+
+        let seconds = since.timestamp();
+        let rows = self
+            .client
+            .query(&format!(
+                "SELECT reason, sum(count) AS events FROM {REJECTED_EVENTS_TABLE} \
+                 WHERE tenant_id = toUUID(?) AND hour >= toDateTime(?, 'UTC') GROUP BY reason"
+            ))
+            .bind(tenant_id.as_uuid().to_string())
+            .bind(seconds - seconds.rem_euclid(3600))
+            .fetch_all::<ReasonRow>()
+            .await
+            .change_context(ConnectorError::QueryError)
+            .attach("Failed to count rejected events")?;
+
+        Ok(count_by_reason(rows.into_iter().map(|row| {
+            (RejectionReason::from_stored(&row.reason), row.events)
+        })))
+    }
+
+    #[tracing::instrument(skip(self))]
     async fn poll_usage_activity(
         &self,
         params: UsageActivityParams,
@@ -614,6 +646,21 @@ async fn supports_setting(client: &Client, name: &str) -> Result<bool, Report<Co
     Ok(count > 0)
 }
 
+/// Reasons stored by a newer version fold into `Other`. Most frequent first.
+fn count_by_reason(rows: impl Iterator<Item = (RejectionReason, u64)>) -> Vec<RejectedEventCount> {
+    let mut counts: HashMap<RejectionReason, u64> = HashMap::new();
+    for (reason, count) in rows {
+        *counts.entry(reason).or_default() += count;
+    }
+    let mut counts: Vec<RejectedEventCount> = counts
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(reason, count)| RejectedEventCount { reason, count })
+        .collect();
+    counts.sort_by(|a, b| b.count.cmp(&a.count).then(a.reason.cmp(&b.reason)));
+    counts
+}
+
 /// Unbounded tenants collapse into one `IN` list; bounded ones each get their
 /// own `ingested_at` floor so a sandbox's seeded events stay out of the scan.
 fn tenant_filter(chunk: &[TenantEventScan]) -> String {
@@ -671,6 +718,37 @@ mod tests {
             "tenant_id IN (toUUID('00000000-0000-0000-0000-000000000000')) OR \
              (tenant_id = toUUID('00000000-0000-0000-0000-0000000000a3') AND \
              ingested_at >= toDateTime64('2026-01-05 00:00:00.000000000', 9, 'UTC'))"
+        );
+    }
+
+    #[test]
+    fn rejected_events_are_counted_per_reason_most_frequent_first() {
+        let counts = count_by_reason(
+            [
+                (RejectionReason::InvalidTimestamp, 24),
+                (RejectionReason::Other, 3),
+                (RejectionReason::UnknownCustomer, 1180),
+                (RejectionReason::Other, 21),
+                (RejectionReason::InvalidEvent, 0),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            counts,
+            [
+                RejectedEventCount {
+                    reason: RejectionReason::UnknownCustomer,
+                    count: 1180
+                },
+                RejectedEventCount {
+                    reason: RejectionReason::InvalidTimestamp,
+                    count: 24
+                },
+                RejectedEventCount {
+                    reason: RejectionReason::Other,
+                    count: 24
+                },
+            ]
         );
     }
 }

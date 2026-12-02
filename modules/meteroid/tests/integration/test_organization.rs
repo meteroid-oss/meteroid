@@ -424,6 +424,7 @@ async fn test_restoring_the_last_tenant_brings_back_its_status_and_organization(
             ids::USER_ID,
             ids::ORGANIZATION_ID,
             ids::TENANT_ID,
+            true,
             SecurityRequestContext::default(),
         )
         .await

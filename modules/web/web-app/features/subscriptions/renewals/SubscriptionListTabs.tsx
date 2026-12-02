@@ -24,10 +24,13 @@ export const useRenewalsTabVisible = () => {
 export const SubscriptionListTabs = ({
   value,
   onTrialView,
+  trialEndingLabel,
 }: {
   value: string
   /** On the list itself, a trial view switches in place. */
   onTrialView?: (view: string) => void
+  /** The "Trials ending" tab's label when the list shows another window than the default. */
+  trialEndingLabel?: string
 }) => {
   const basePath = useBasePath()
   const navigate = useNavigate()
@@ -44,7 +47,7 @@ export const SubscriptionListTabs = ({
       <TabsList variant="ghost">
         {TRIAL_VIEWS.map(view => (
           <TabsTrigger key={view.value} value={view.value}>
-            {view.label}
+            {view.value === 'ending' && trialEndingLabel ? trialEndingLabel : view.label}
           </TabsTrigger>
         ))}
         {(renewals || value === 'renewals') && <TabsTrigger value="renewals">Renewals</TabsTrigger>}

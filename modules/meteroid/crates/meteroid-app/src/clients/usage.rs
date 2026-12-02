@@ -8,6 +8,7 @@ use metering_grpc::meteroid::metering::v1::enqueue_event_change_request::EventCh
 use metering_grpc::meteroid::metering::v1::internal_events_service_client::InternalEventsServiceClient;
 use metering_grpc::meteroid::metering::v1::meter::AggregationType;
 use metering_grpc::meteroid::metering::v1::query_meter_request::{self, QueryWindowSize};
+use metering_grpc::meteroid::metering::v1::rejected_events_summary_response::ReasonCount;
 use metering_grpc::meteroid::metering::v1::usage_query_service_client::UsageQueryServiceClient;
 use metering_grpc::meteroid::metering::v1::{
     DiscoverEventCodesRequest, DiscoverPropertiesRequest, DiscoverPropertyValuesRequest,
@@ -15,8 +16,9 @@ use metering_grpc::meteroid::metering::v1::{
     ListCustomerUsageThresholdsRequest, ListTenantFirstEventsRequest, LookupEventRequest,
     PollUsageActivityRequest, ProfileEventPropertiesRequest, PropertyFilter,
     PurgeTenantsRequest as MeteringPurgeTenantsRequest, QueryMeterRequest, QueryMeterResponse,
-    QueryRawEventsRequest, SegmentationFilter, UsageAttribution, poll_usage_activity_request,
-    property_filter,
+    QueryRawEventsRequest, RejectedEventReason as MeteringRejectedEventReason,
+    RejectedEventsSummaryRequest, SegmentationFilter, UsageAttribution,
+    poll_usage_activity_request, property_filter,
     query_raw_events_request::SortOrder,
     segmentation_filter,
     segmentation_filter::{
@@ -35,9 +37,10 @@ use meteroid_store::clients::usage::{
     ActivityPosition, CustomerActivity, CustomerFirstIngestedEvent, DiscoveredProperty,
     EventChange, EventChangeRequest, EventCodeCount, EventPropertiesProfile, EventSearchOptions,
     EventSearchResult, GroupedUsageData, LiveEvent, MetricUsageBreakdown, MetricUsagePoint,
-    MetricUsageQuery, PropertyNumericStats, PropertyProfile, PropertyValueCount, TenantEventScan,
-    TenantFirstIngestedEvent, TenantUsageGrain, TenantUsagePoint, UsageClient, UsageData,
-    UsageSeriesPoint, UsageThresholdLookup, WindowedUsageData, WindowedUsagePoint,
+    MetricUsageQuery, PropertyNumericStats, PropertyProfile, PropertyValueCount,
+    RejectedEventReason, RejectedEventsSummary, TenantEventScan, TenantFirstIngestedEvent,
+    TenantUsageGrain, TenantUsagePoint, UsageClient, UsageData, UsageSeriesPoint,
+    UsageThresholdLookup, WindowedUsageData, WindowedUsagePoint,
 };
 use meteroid_store::repositories::tenants::KeepLastEventsLookup;
 use rust_decimal::Decimal;
@@ -1722,6 +1725,61 @@ impl UsageClient for MeteringUsageClient {
             })
             .collect())
     }
+
+    async fn rejected_events_summary(
+        &self,
+        tenant_id: &TenantId,
+        since: chrono::DateTime<chrono::Utc>,
+    ) -> StoreResult<RejectedEventsSummary> {
+        let request = RejectedEventsSummaryRequest {
+            tenant_id: tenant_id.as_proto(),
+            since: Some(datetime_to_timestamp(since.naive_utc())),
+        };
+        let mut client = self.usage_grpc_client.clone();
+        let response =
+            match tokio::time::timeout(GRPC_TIMEOUT, client.rejected_events_summary(request)).await
+            {
+                Ok(Ok(response)) => response.into_inner(),
+                // A metering service predating the count; callers can tell a rollout from no rejection.
+                Ok(Err(status)) if status.code() == tonic::Code::Unimplemented => {
+                    return Err(Report::new(StoreError::MeteringNotReady)
+                        .attach("the metering service does not count rejected events yet"));
+                }
+                Ok(Err(status)) => {
+                    return Err(Report::new(status)
+                        .change_context(StoreError::MeteringServiceError)
+                        .attach("Failed to count rejected events"));
+                }
+                Err(_) => return Err(timed_out("rejected_events_summary")),
+            };
+        Ok(summarize_rejections(response.reasons))
+    }
+}
+
+/// Most frequent first; an unknown reason counts as `Other`.
+fn summarize_rejections(reasons: Vec<ReasonCount>) -> RejectedEventsSummary {
+    let mut by_reason: Vec<(RejectedEventReason, u64)> = Vec::new();
+    for count in reasons {
+        let reason = match count.reason() {
+            MeteringRejectedEventReason::UnknownCustomer => RejectedEventReason::UnknownCustomer,
+            MeteringRejectedEventReason::InvalidTimestamp => RejectedEventReason::InvalidTimestamp,
+            MeteringRejectedEventReason::InvalidEvent => RejectedEventReason::InvalidEvent,
+            MeteringRejectedEventReason::Other | MeteringRejectedEventReason::Unspecified => {
+                RejectedEventReason::Other
+            }
+        };
+        match by_reason.iter_mut().find(|(known, _)| *known == reason) {
+            Some((_, total)) => *total += count.count,
+            None => by_reason.push((reason, count.count)),
+        }
+    }
+    by_reason.retain(|(_, count)| *count > 0);
+    // Stable: ties keep metering's order.
+    by_reason.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    RejectedEventsSummary {
+        total: by_reason.iter().map(|(_, count)| count).sum(),
+        by_reason,
+    }
 }
 
 #[async_trait::async_trait]
@@ -2318,6 +2376,40 @@ mod pending_usage_tests {
         assert_eq!(
             pending.group_by_properties,
             vec!["model", "api_key", "region"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod rejected_events_tests {
+    use super::*;
+
+    fn reason_count(reason: MeteringRejectedEventReason, count: u64) -> ReasonCount {
+        ReasonCount {
+            reason: reason.into(),
+            count,
+        }
+    }
+
+    #[test]
+    fn reasons_are_merged_and_sorted_most_frequent_first() {
+        let summary = summarize_rejections(vec![
+            reason_count(MeteringRejectedEventReason::InvalidTimestamp, 24),
+            reason_count(MeteringRejectedEventReason::Unspecified, 2),
+            reason_count(MeteringRejectedEventReason::UnknownCustomer, 1180),
+            reason_count(MeteringRejectedEventReason::Other, 3),
+            reason_count(MeteringRejectedEventReason::InvalidEvent, 0),
+        ]);
+        assert_eq!(
+            summary,
+            RejectedEventsSummary {
+                total: 1209,
+                by_reason: vec![
+                    (RejectedEventReason::UnknownCustomer, 1180),
+                    (RejectedEventReason::InvalidTimestamp, 24),
+                    (RejectedEventReason::Other, 5),
+                ],
+            }
         );
     }
 }

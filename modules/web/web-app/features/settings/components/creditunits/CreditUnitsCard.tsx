@@ -17,6 +17,7 @@ import { toast } from 'sonner'
 import ConfirmationModal from '@/components/ConfirmationModal'
 import { ListSkeleton } from '@/components/Loading'
 import { SettingsEmptyState, SettingsSection } from '@/features/settings/components/SettingsSection'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { formatCurrencyNoRounding } from '@/lib/utils/numbers'
@@ -33,6 +34,7 @@ import { EditCreditUnitDialog } from './EditCreditUnitDialog'
 import { invalidateCreditUnits } from './queries'
 
 export const CreditUnitsCard = () => {
+  const canManage = usePermissions().has('billing:settings:manage')
   const queryClient = useQueryClient()
   const [showAddModal, setShowAddModal] = useState(false)
   const [unitToArchive, setUnitToArchive] = useState<CreditUnit | null>(null)
@@ -58,13 +60,16 @@ export const CreditUnitsCard = () => {
     <>
       {/* A section like the others in the tab: the add action in its header, then the table. */}
       <SettingsSection
+        readOnly={!canManage}
         title="Credit units"
         description="Denominations to price or grant usage in, instead of money."
         action={
-          <Button size="sm" variant="secondary" hasIcon onClick={() => setShowAddModal(true)}>
-            <PlusIcon size={14} />
-            Add credit unit
-          </Button>
+          canManage && (
+            <Button size="sm" variant="secondary" hasIcon onClick={() => setShowAddModal(true)}>
+              <PlusIcon size={14} />
+              Add credit unit
+            </Button>
+          )
         }
       >
         <div className="overflow-hidden rounded-lg border border-border">

@@ -15,7 +15,7 @@ use meteroid_app::services::custom_properties_csv::CustomPropertyColumns;
 use meteroid_app::services::customer_ingest::{CustomTaxRatesCsv, NewCustomerCsv};
 use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
 use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
-use meteroid_domain::customer_acquisition::AcquisitionCapture;
+use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::enums::{CustomPropertyEntityType, CustomerType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::{CustomerNew, CustomerTaxRate, CustomerTaxStatus};
@@ -423,24 +423,37 @@ impl BatchJobProcessor for CustomerCsvProcessor {
         {
             Ok(result) => {
                 for customer in &result.created {
-                    let Some(input) = customer
+                    let input = customer
                         .alias
                         .as_ref()
-                        .and_then(|alias| acquisitions.remove(alias))
-                    else {
+                        .and_then(|alias| acquisitions.remove(alias));
+                    // The upsert also returns the customers it updated: only those created after
+                    // the job (both stamped by the database) were created by the import.
+                    let recorded = if customer.created_at >= job.created_at {
+                        self.store
+                            .record_customer_arrival(
+                                job.tenant_id,
+                                customer.id,
+                                Arrival {
+                                    via: AcquisitionCapture::Import,
+                                    acquisition: input.unwrap_or_default(),
+                                },
+                            )
+                            .await
+                    } else if let Some(input) = input {
+                        self.store
+                            .record_customer_acquisition(
+                                job.tenant_id,
+                                customer.id,
+                                input,
+                                AcquisitionCapture::Import,
+                                false,
+                            )
+                            .await
+                    } else {
                         continue;
                     };
-                    if let Err(e) = self
-                        .store
-                        .record_customer_acquisition(
-                            job.tenant_id,
-                            customer.id,
-                            input,
-                            AcquisitionCapture::Import,
-                            false,
-                        )
-                        .await
-                    {
+                    if let Err(e) = recorded {
                         log::warn!(
                             "Failed to record the acquisition of imported customer {}: {e:?}",
                             customer.id

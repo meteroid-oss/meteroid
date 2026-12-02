@@ -13,6 +13,10 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Skeleton,
   cn,
 } from '@md/ui'
@@ -24,6 +28,7 @@ import { toast } from 'sonner'
 import { creditGrantOf, creditsUnusable } from '@/features/entitlements/creditGrants'
 import {
   type LevelKey,
+  type Owner,
   type Source,
   isDefaultSource,
   levelKeyOf,
@@ -67,9 +72,14 @@ type Props = RowScope & {
   metricLabels?: Map<string, string>
   /** Fixes the feature of new entitlements, e.g. a feature's own defaults. */
   feature?: Feature
+  /** Rows of several owners in one list, each labelled; new rows pick theirs from the add menu. */
+  reaches?: Reach[]
 }
 
-type Editing = { existing?: Entitlement; feature?: Feature } | undefined
+/** One owner of a merged list: a feature's defaults for everyone, or for its product's holders. */
+export type Reach = { owner: Owner; label: string; addable?: boolean }
+
+type Editing = { existing?: Entitlement; feature?: Feature; owner?: Owner } | undefined
 
 /** A row, or the credits a plan version's or add-on's charges grant of a credit limit it has no row of. */
 type Item = { featureId: string; row: Entitlement } | { featureId: string; credits: CreditGrant }
@@ -86,6 +96,7 @@ export const EntitlementRowsEditor = ({
   onEvaluate,
   metricLabels,
   feature: fixedFeature,
+  reaches,
   ...scope
 }: Props) => {
   const [editing, setEditing] = useState<Editing>()
@@ -94,14 +105,31 @@ export const EntitlementRowsEditor = ({
   const source = sourceOf(scope.owner, scope.resource?.id)
 
   const query = useQuery(listEntitlementsByEntity, { entity: { EntityId: scope.owner } })
-  const features = useMemo(
-    () => new Map((query.data?.features ?? []).map(f => [f.id, f])),
-    [query.data]
+  const other = reaches?.find(r => r.owner.case !== scope.owner.case)?.owner
+  const otherQuery = useQuery(
+    listEntitlementsByEntity,
+    other ? { entity: { EntityId: other } } : skipToken
   )
+  const entitlements = useMemo(
+    () => [...(query.data?.entitlements ?? []), ...(otherQuery.data?.entitlements ?? [])],
+    [query.data, otherQuery.data]
+  )
+  const features = useMemo(
+    () =>
+      new Map(
+        [...(query.data?.features ?? []), ...(otherQuery.data?.features ?? [])].map(f => [f.id, f])
+      ),
+    [query.data, otherQuery.data]
+  )
+  const reachOf = (e: Entitlement) =>
+    reaches?.find(r => r.owner.case === e.entity?.EntityId.case)?.label
+  const ownerOf = (e: Entitlement): Owner | undefined =>
+    reaches && e.entity?.EntityId.case ? (e.entity.EntityId as Owner) : undefined
+  const addable = reaches?.filter(r => r.addable !== false) ?? []
   const creditGrants = useMemo(() => query.data?.creditGrants ?? [], [query.data])
   const items = useMemo<Item[]>(() => {
     const name = (featureId: string) => features.get(featureId)?.name ?? featureId
-    const rows = (query.data?.entitlements ?? []).filter(e => e.resourceId === scope.resource?.id)
+    const rows = entitlements.filter(e => e.resourceId === scope.resource?.id)
     const credits = creditGrants.filter(
       g =>
         creditGrantOf([g], g.featureId, scope.owner) && !rows.some(e => e.featureId === g.featureId)
@@ -119,11 +147,11 @@ export const EntitlementRowsEditor = ({
         a.row.createdAt.localeCompare(b.row.createdAt)
       )
     })
-  }, [query.data, creditGrants, features, scope.owner, scope.resource?.id])
+  }, [entitlements, creditGrants, features, scope.owner, scope.resource?.id])
 
   const ownRows = useMemo(
-    () => (query.data?.entitlements ?? []).filter(e => e.resourceId === scope.resource?.id),
-    [query.data, scope.resource?.id]
+    () => entitlements.filter(e => e.resourceId === scope.resource?.id),
+    [entitlements, scope.resource?.id]
   )
 
   const queryClient = useQueryClient()
@@ -157,26 +185,46 @@ export const EntitlementRowsEditor = ({
           )}
         >
           {heading ?? (title && <h3 className="text-sm font-semibold">{title}</h3>)}
-          {canEdit && (
-            <Button
-              size="sm"
-              variant="outline"
-              hasIcon
-              onClick={() => setEditing({ feature: fixedFeature })}
-            >
-              <PlusIcon size={14} />{' '}
-              {isDefaultSource(source)
-                ? 'Add default'
-                : isOverrideSource(source)
-                  ? 'Add override'
-                  : 'Add entitlement'}
-            </Button>
+          {canEdit && addable.length > 1 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" hasIcon>
+                  <PlusIcon size={14} /> Add default
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {addable.map(r => (
+                  <DropdownMenuItem
+                    key={r.owner.case}
+                    onSelect={() => setEditing({ feature: fixedFeature, owner: r.owner })}
+                  >
+                    {r.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            canEdit && (
+              <Button
+                size="sm"
+                variant="outline"
+                hasIcon
+                onClick={() => setEditing({ feature: fixedFeature, owner: addable[0]?.owner })}
+              >
+                <PlusIcon size={14} />{' '}
+                {isDefaultSource(source)
+                  ? 'Add default'
+                  : isOverrideSource(source)
+                    ? 'Add override'
+                    : 'Add entitlement'}
+              </Button>
+            )
           )}
         </div>
       )}
       {children}
 
-      {query.isLoading ? (
+      {query.isLoading || otherQuery.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : items.length === 0 ? (
         <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
@@ -221,7 +269,7 @@ export const EntitlementRowsEditor = ({
                     {
                       label: 'Edit',
                       icon: Pencil,
-                      onSelect: () => setEditing({ existing: e, feature }),
+                      onSelect: () => setEditing({ existing: e, feature, owner: ownerOf(e) }),
                     },
                   ]
                 : []),
@@ -260,14 +308,34 @@ export const EntitlementRowsEditor = ({
                   creditsOff={creditsUnusable(creditGrant, ownRows)}
                 />
               ),
-              when: <GrantWhen row={e} badges={allVersions(e)} />,
+              when: (
+                <GrantWhen
+                  row={e}
+                  badges={
+                    reachOf(e) ? (
+                      <Badge variant="outline" size="sm" className="font-normal">
+                        {reachOf(e)}
+                      </Badge>
+                    ) : (
+                      allVersions(e)
+                    )
+                  }
+                />
+              ),
               actions,
             }
           })}
         />
       )}
 
-      {editing && <RowSheet {...scope} {...editing} onClose={() => setEditing(undefined)} />}
+      {editing && (
+        <RowSheet
+          {...scope}
+          {...editing}
+          owner={editing.owner ?? scope.owner}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
       {history && (
         <HistoryDialog
           row={history}

@@ -27,13 +27,32 @@ const NAV_SUB_READ_PERMISSION: Record<string, string> = {
   Subscriptions: 'billing:subscriptions:read',
   Invoices: 'billing:invoices:read',
   Quotes: 'billing:quotes:read',
-  Accounts: 'alerts:read',
+}
+
+// Settings opens on what the caller may see of it: any of its areas, or governance.
+export const SETTINGS_PERMISSIONS = [
+  'settings:read',
+  'billing:settings:read',
+  'policies:read',
+  'developers:read',
+  'accounting:read',
+  'members:manage',
+  'roles:manage',
+  'organization:manage',
+]
+
+const NAV_SECONDARY_PERMISSIONS: Record<string, string[]> = {
+  Settings: SETTINGS_PERMISSIONS,
 }
 
 type NavSubItem = Omit<NavMainItem, 'permission'> & { disabled?: boolean; count?: number }
 
 /** The tabs of Developers the caller sees, in order (see DeveloperTabs), when none is passed. */
-export const CORE_DEVELOPER_PATHS = ['events', 'developers/webhooks', 'developers/api-keys']
+export const CORE_DEVELOPER_PATHS = [
+  'developers/events',
+  'developers/webhooks',
+  'developers/api-keys',
+]
 
 // One entry for every page of Developers: it opens the first tab the caller may see, stays
 // selected on the others, and leaves when there is none.
@@ -67,6 +86,10 @@ export const getFilteredSidebarItems = (
   const bySubPermission = (item: { title: string }) => {
     const required = NAV_SUB_READ_PERMISSION[item.title]
     return !required || canView(required)
+  }
+  const bySecondaryPermission = (item: { title: string }) => {
+    const required = NAV_SECONDARY_PERMISSIONS[item.title]
+    return !required || required.some(canView)
   }
   if (!isExpress) {
     const byItemPermission = (item: NavMainItem) =>
@@ -124,7 +147,7 @@ export const getFilteredSidebarItems = (
       ...sidebarItems,
       mainNav,
       navSecondary: [
-        ...sidebarItems.navSecondary,
+        ...sidebarItems.navSecondary.filter(bySecondaryPermission),
         ...moduleNavSecondary.map(({ title, url, icon }) => ({ title, url, icon })),
       ],
       navTrailing: enterpriseNav(),
@@ -184,7 +207,7 @@ export const getFilteredSidebarItems = (
         url: 'help',
         icon: SupportIcon,
       },
-    ],
+    ].filter(bySecondaryPermission),
     navTrailing: enterpriseNav(),
   }
 }
@@ -200,8 +223,6 @@ export const sidebarItems = {
       title: 'Customers',
       url: 'customers',
       icon: CustomersIcon,
-      // The tenant's wallets are a tab of Customers.
-      also: ['wallets'],
     },
     {
       title: 'Billing',
@@ -214,8 +235,6 @@ export const sidebarItems = {
         {
           title: 'Invoices',
           url: 'invoices',
-          // Credit notes are a tab of Invoices.
-          also: ['credit-notes'],
         },
         {
           title: 'Quotes',

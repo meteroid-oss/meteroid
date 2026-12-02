@@ -6,9 +6,10 @@ use crate::connectors::errors::ConnectorError;
 use crate::domain::{
     CustomerActivity, CustomerFirstEvent, DiscoveredProperty, EventCodeCount,
     EventPropertiesProfile, LiveEvent, PropertyValueCount, QueryMeterParams, QueryRawEventsParams,
-    QueryRawEventsResult, TenantEventScan, TenantFirstEvent, Usage, UsageActivityParams,
-    UsageThresholdQuery,
+    QueryRawEventsResult, RejectedEventCount, TenantEventScan, TenantFirstEvent, Usage,
+    UsageActivityParams, UsageThresholdQuery,
 };
+use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use error_stack::Report;
 
@@ -103,6 +104,13 @@ pub trait Connector {
         customer_id: &CustomerId,
         id: &str,
     ) -> Result<Vec<LiveEvent>, Report<ConnectorError>>;
+
+    /// Events refused at ingestion from the hour holding `since`, one count per reason.
+    async fn rejected_events(
+        &self,
+        tenant_id: &TenantId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<RejectedEventCount>, Report<ConnectorError>>;
 }
 
 pub struct PrintConnector {}
@@ -214,6 +222,15 @@ impl Connector for PrintConnector {
         id: &str,
     ) -> Result<Vec<LiveEvent>, Report<ConnectorError>> {
         println!("Looking up event {id} of {customer_id:?} in {tenant_id:?}");
+        Ok(vec![])
+    }
+
+    async fn rejected_events(
+        &self,
+        tenant_id: &TenantId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<RejectedEventCount>, Report<ConnectorError>> {
+        println!("Counting rejected events of {tenant_id:?} since {since}");
         Ok(vec![])
     }
 }

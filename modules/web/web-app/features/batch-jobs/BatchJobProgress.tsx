@@ -164,7 +164,7 @@ export const BatchJobProgress: FunctionComponent<BatchJobProgressProps> = ({ job
           <Badge variant={statusVariant}>{statusLabel}</Badge>
           <div className="flex items-center gap-2">
             <Link
-              to={`${basePath}/developers/batch-jobs/${jobId}`}
+              to={`${basePath}/settings/batch-jobs/${jobId}`}
               className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
             >
               View job details <ExternalLinkIcon size={12} />

@@ -70,7 +70,7 @@ export const SlotSectionTabs = ({
   return <SectionTabs tabs={placeChained(own, slotItems(name))} />
 }
 
-type SectionSlot = 'analytics.tabs' | 'retention.tabs' | 'customers.tabs'
+type SectionSlot = 'analytics.tabs' | 'retention.tabs' | 'customers.tabs' | 'metrics.tabs'
 
 /** A nav section's bare path: opens its first entry the caller sees, else its overview. */
 export const SectionLanding = ({ section }: { section: string }) => {

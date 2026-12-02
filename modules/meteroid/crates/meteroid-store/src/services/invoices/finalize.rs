@@ -18,6 +18,7 @@ use diesel_models::customer_credit::CustomerCreditAccountRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::CreditExhaustedRuleEnum;
 use diesel_models::invoice_carry_forward::InvoiceCarryForwardRow;
+use diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowIdentityPatch, InvoiceRowLinesPatch};
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::lock::CustomerLock;
@@ -30,6 +31,9 @@ use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
 use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_finalize_failures::{
+    FinalizeAttempt, InvoiceFinalizeFailureReason, NotAFinalizeFailure, failure_text,
+};
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::{
     CouponLineItem, DetailedInvoice, Invoice, InvoiceLinesPatch, LineItem, LineItemKind,
@@ -97,7 +101,8 @@ impl Issue {
             IssueAt::At(at) if at > now => {
                 return Err(Report::new(StoreError::InvalidArgument(
                     "an invoice cannot be issued at a future moment".to_owned(),
-                )));
+                ))
+                .attach_opaque(NotAFinalizeFailure));
             }
             IssueAt::At(at) => (at, (!manual).then(|| at.date_naive())),
             IssueAt::Now if backdated => (
@@ -165,34 +170,85 @@ impl Services {
         // what was ingested by then, as it would under the lock a moment later.
         let mut conn = self.store.get_conn().await?;
         let actor = &actor;
-        self.transaction_reading_usage_first(&mut conn, |services, conn| {
-            async move {
-                // Lock before classifying so this races neither a concurrent draft edit nor a
-                // concurrent finalize; the helpers below re-lock re-entrantly.
-                let invoice: Invoice = InvoiceRow::select_for_update_by_id(conn, tenant_id, id)
-                    .await?
-                    .invoice
-                    .try_into()?;
+        let finalized = self
+            .transaction_reading_usage_first(&mut conn, |services, conn| {
+                async move {
+                    // Lock before classifying so this races neither a concurrent draft edit nor a
+                    // concurrent finalize; the helpers below re-lock re-entrantly.
+                    let invoice: Invoice = InvoiceRow::select_for_update_by_id(conn, tenant_id, id)
+                        .await?
+                        .invoice
+                        .try_into()?;
 
-                delivery.apply_tx(conn, tenant_id, id).await?;
-                if invoice.invoice_type.bills_subscription_usage()
-                    && invoice.subscription_id.is_some()
-                    && invoice.manually_edited_at.is_none()
-                {
-                    services
-                        .settle_recurring_invoice_at_tx(
-                            conn, actor, id, tenant_id, true, &None, issue,
-                        )
-                        .await
-                } else {
-                    services
-                        .finalize_invoice_at_tx(conn, actor, id, tenant_id, false, &None, issue)
-                        .await
+                    delivery.apply_tx(conn, tenant_id, id).await?;
+                    if invoice.invoice_type.bills_subscription_usage()
+                        && invoice.subscription_id.is_some()
+                        && invoice.manually_edited_at.is_none()
+                    {
+                        services
+                            .settle_recurring_invoice_at_tx(
+                                conn, actor, id, tenant_id, true, &None, issue,
+                            )
+                            .await
+                    } else {
+                        services
+                            .finalize_invoice_at_tx(conn, actor, id, tenant_id, false, &None, issue)
+                            .await
+                    }
                 }
-            }
-            .scope_boxed()
-        })
-        .await
+                .scope_boxed()
+            })
+            .await;
+        drop(conn);
+        if let Err(error) = &finalized {
+            self.record_finalize_failure(tenant_id, id, error).await;
+        }
+        finalized
+    }
+
+    /// Records, once the failed transaction ended, why the draft could not be issued. Best
+    /// effort, on its own connection: a failure to record is logged, never returned.
+    pub(in crate::services) async fn record_finalize_failure(
+        &self,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+        error: &Report<StoreError>,
+    ) {
+        let Some(reason) = InvoiceFinalizeFailureReason::of(error) else {
+            return;
+        };
+        let recorded = match self.store.get_conn().await {
+            Ok(mut conn) => InvoiceFinalizeFailureRow::record(
+                &mut conn,
+                tenant_id,
+                invoice_id,
+                reason.as_str(),
+                &failure_text(error),
+                common_clock::now(),
+            )
+            .await
+            .map(|_| ())
+            .map_err(Into::<Report<StoreError>>::into),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = recorded {
+            log::error!("failed finalization of draft {invoice_id} not recorded: {e:?}");
+        }
+    }
+
+    /// [`Self::record_finalize_failure`] for the draft whose finalization `result` failed in, if
+    /// it failed there. For work that may issue a draft among other things.
+    pub(in crate::services) async fn recording_finalize_failure<T>(
+        &self,
+        result: StoreResult<T>,
+    ) -> StoreResult<T> {
+        if let Err(error) = &result
+            && let Some(attempt) = FinalizeAttempt::of(error)
+        {
+            self.record_finalize_failure(attempt.tenant_id, attempt.invoice_id, error)
+                .await;
+        }
+        result
     }
 
     /// Finalize an invoice from its stored lines, or recompute them first when
@@ -330,7 +386,8 @@ impl Services {
             {
                 return Err(Report::new(StoreError::InvalidArgument(format!(
                     "This invoice waits for its volume agreement to close the period, at {hold} UTC"
-                ))));
+                )))
+                .attach_opaque(NotAFinalizeFailure));
             }
         }
         crate::services::volume_agreements::close_windows_tx(
@@ -379,6 +436,9 @@ impl Services {
             .map_err(Into::<Report<StoreError>>::into)?;
         self.freeze_invoice_identity(conn, &invoice, None).await?;
         InvoiceRow::close(conn, id, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        InvoiceFinalizeFailureRow::clear(conn, tenant_id, &[id])
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
         let closed: DetailedInvoice = InvoiceRow::find_detailed_by_id(conn, tenant_id, id)
@@ -499,11 +559,11 @@ impl Services {
                 && !refresh_invoice_lines
                 && invoice.subscription_id.is_some()
             {
-                return Err(
-                Report::new(StoreError::InvoiceComputationError).attach(format!(
-                    "settle_recurring_invoice_tx called with stale stored lines for invoice {id}"
-                )),
-            );
+                return Err(Report::new(StoreError::InvoiceComputationError)
+                    .attach(format!(
+                        "settle_recurring_invoice_tx called with stale stored lines for invoice {id}"
+                    ))
+                    .attach_opaque(InvoiceFinalizeFailureReason::Usage));
             }
 
             // Propagate errors: this gates emission-date stamping, so a swallowed failure would
@@ -588,11 +648,11 @@ impl Services {
                 && invoice.invoice_type.bills_subscription_usage()
                 && may_close_empty_recurring
             {
-                return Err(
-                Report::new(StoreError::InvoiceComputationError).attach(format!(
-                    "Refusing to close invoice {id}: it has stored lines but recomputed to nothing"
-                )),
-            );
+                return Err(Report::new(StoreError::InvoiceComputationError)
+                    .attach(format!(
+                        "Refusing to close invoice {id}: it has stored lines but recomputed to nothing"
+                    ))
+                    .attach_opaque(InvoiceFinalizeFailureReason::Usage));
             }
 
             let will_close = refreshed_lines_empty
@@ -601,6 +661,7 @@ impl Services {
                 && !super::carry_forward::takes_stranded_debts_tx(conn, &invoice).await?;
             let mut past_cap = Vec::new();
             if !will_close {
+                // A tax or usage failure inside names itself: the deepest reason wins.
                 self.apply_customer_credit_tx(
                     conn,
                     lock,
@@ -609,7 +670,8 @@ impl Services {
                     refresh_invoice_lines,
                     issue.credit_time(),
                 )
-                .await?;
+                .await
+                .map_err(|e| e.attach_opaque(InvoiceFinalizeFailureReason::Credit))?;
                 if self.store.hooks.credit.available() {
                     past_cap = usage_past_cap_tx(conn, &invoice, &patch).await?;
                 }
@@ -641,6 +703,9 @@ impl Services {
                 self.freeze_invoice_identity(conn, &invoice, None).await?;
 
                 InvoiceRow::close(conn, id, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                InvoiceFinalizeFailureRow::clear(conn, tenant_id, &[id])
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
 
@@ -731,6 +796,7 @@ impl Services {
             Ok(invoice_details)
         })
         .await
+        .map_err(|e| e.attach_opaque(FinalizeAttempt { tenant_id, invoice_id: id }))
     }
 
     /// Draws the invoice's customer credit from one settlement of the whole document
@@ -817,7 +883,10 @@ impl Services {
                 total: core::TotalBasis::Header,
             },
         )
-        .map_err(crate::services::credit::document::settle_error)?;
+        .map_err(|e| {
+            crate::services::credit::document::settle_error(e)
+                .attach_opaque(InvoiceFinalizeFailureReason::Credit)
+        })?;
 
         let promotional = credit::write_invoice_draws_tx(
             conn,
@@ -834,7 +903,8 @@ impl Services {
         if promotional.total().ok() != settlement.promotional.held.total().ok() {
             return Err(crate::services::credit::document::settle_error(
                 billing_core::credit::SettleError::Unbalanced,
-            ));
+            )
+            .attach_opaque(InvoiceFinalizeFailureReason::Credit));
         }
         document.write(&settlement.document, settlement.repriced.as_ref());
 
@@ -1115,6 +1185,9 @@ impl Services {
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
+        InvoiceFinalizeFailureRow::clear(tx, tenant_id, &[invoice.id])
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
 
         // An invoice that carried its debt out reads Carried from its account once issued (R-129).
         if InvoiceCarryForwardRow::find_by_source(tx, invoice.tenant_id, invoice.id)

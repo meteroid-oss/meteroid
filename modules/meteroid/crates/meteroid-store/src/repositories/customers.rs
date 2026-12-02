@@ -23,6 +23,7 @@ use diesel_models::tenants::TenantRow;
 use error_stack::{Report, bail};
 use meteroid_domain::StoreResult;
 use meteroid_domain::custom_property_definitions::CustomPropertyMode;
+use meteroid_domain::customer_acquisition::Arrival;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::enums::CustomPropertyEntityType;
 use meteroid_domain::errors::StoreError;
@@ -245,6 +246,15 @@ pub trait CustomersInterface {
         actor: Actor,
         customer: CustomerNew,
         tenant_id: TenantId,
+    ) -> StoreResult<Customer>;
+
+    /// `insert_customer`, recording in the same transaction how the customer arrived.
+    async fn insert_customer_via(
+        &self,
+        actor: Actor,
+        customer: CustomerNew,
+        tenant_id: TenantId,
+        arrival: Arrival,
     ) -> StoreResult<Customer>;
 
     async fn insert_customer_batch(
@@ -672,24 +682,19 @@ impl CustomersInterface for Store {
         customer: CustomerNew,
         tenant_id: TenantId,
     ) -> StoreResult<Customer> {
-        let customer = self.prepare_customer(customer, tenant_id).await?;
-        let res: Customer = self
-            .transaction(|conn| {
-                let actor = &actor;
-                async move {
-                    self.insert_customer_tx(conn, actor, tenant_id, customer)
-                        .await
-                }
-                .scope_boxed()
-            })
-            .await?;
+        self.insert_customer_arriving(actor, customer, tenant_id, None)
+            .await
+    }
 
-        let _ = self
-            .eventbus
-            .publish(Event::customer_created(actor, res.id, res.tenant_id))
-            .await;
-
-        Ok(res)
+    async fn insert_customer_via(
+        &self,
+        actor: Actor,
+        customer: CustomerNew,
+        tenant_id: TenantId,
+        arrival: Arrival,
+    ) -> StoreResult<Customer> {
+        self.insert_customer_arriving(actor, customer, tenant_id, Some(arrival))
+            .await
     }
 
     async fn insert_customer_batch(
@@ -1306,6 +1311,7 @@ impl CustomersInterface for Store {
             None,
             Some(blocking_statuses),
             None,
+            diesel_models::query::subscriptions::ScheduledListFilter::default(),
             None,
             vec![],
             Some("id.desc"),
@@ -1925,14 +1931,42 @@ impl Store {
         Ok(customer)
     }
 
-    /// Inserts a prepared customer and its outbox event in `conn`'s transaction; the caller
-    /// publishes `Event::customer_created` once committed.
+    async fn insert_customer_arriving(
+        &self,
+        actor: Actor,
+        customer: CustomerNew,
+        tenant_id: TenantId,
+        arrival: Option<Arrival>,
+    ) -> StoreResult<Customer> {
+        let customer = self.prepare_customer(customer, tenant_id).await?;
+        let res: Customer = self
+            .transaction(|conn| {
+                let actor = &actor;
+                async move {
+                    self.insert_customer_tx(conn, actor, tenant_id, customer, arrival)
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await?;
+
+        let _ = self
+            .eventbus
+            .publish(Event::customer_created(actor, res.id, res.tenant_id))
+            .await;
+
+        Ok(res)
+    }
+
+    /// Inserts a prepared customer, how it arrived and its outbox event in `conn`'s transaction;
+    /// the caller publishes `Event::customer_created` once committed.
     pub(crate) async fn insert_customer_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
         tenant_id: TenantId,
         customer: CustomerRowNew,
+        arrival: Option<Arrival>,
     ) -> StoreResult<Customer> {
         let mut customer = customer;
         customer.custom_properties = self
@@ -1947,6 +1981,15 @@ impl Store {
             )
             .await?;
         let new_customer: Customer = customer.insert(conn).await?.try_into()?;
+        if let Some(arrival) = arrival {
+            crate::repositories::customer_acquisition::record_customer_arrival_tx(
+                conn,
+                tenant_id,
+                new_customer.id,
+                arrival,
+            )
+            .await?;
+        }
         self.internal
             .record_outbox_batch_tx(
                 conn,

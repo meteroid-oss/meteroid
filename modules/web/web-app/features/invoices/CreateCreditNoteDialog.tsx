@@ -230,7 +230,7 @@ export const CreateCreditNoteDialog: React.FC<CreateCreditNoteDialogProps> = ({
       if (data.correctedInvoiceId) {
         navigate(`${basePath}/invoices/${data.correctedInvoiceId}`)
       } else if (data.creditNote?.id) {
-        navigate(`${basePath}/credit-notes/${data.creditNote.id}`)
+        navigate(`${basePath}/invoices/credit-notes/${data.creditNote.id}`)
       }
     },
     onError: error => {

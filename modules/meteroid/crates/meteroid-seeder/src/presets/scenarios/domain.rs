@@ -7,6 +7,7 @@ use common_domain::ids::{CreditUnitId, QuoteTemplateId, RateCardId, TenantId};
 use educe::Educe;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_units::PriceCreditUnit;
+use meteroid_domain::customer_acquisition::{AcquisitionCapture, AcquisitionMotion};
 use meteroid_domain::eligibility::Eligibility;
 use meteroid_domain::enums::TaxResolverEnum;
 use meteroid_domain::errors::StoreError;
@@ -58,6 +59,22 @@ pub struct Scenario {
     /// The edition's writer of quote templates; without one, none are seeded.
     pub quote_template_writer: Option<Arc<dyn QuoteTemplateWriter>>,
     pub signal_plans: meteroid_store::hooks::SignalPlans,
+    /// The edition's part of the sandbox, staged once its history is billed; none without one.
+    pub edition_warmup: Option<Arc<dyn EditionWarmup>>,
+}
+
+/// What the edition's modules add to a seeded sandbox once the billing workers caught its history
+/// up, before the warm-up settles it: their own configuration and the activity it records.
+/// Best effort: a failure is logged, never fails the warm-up.
+#[async_trait::async_trait]
+pub trait EditionWarmup: Send + Sync {
+    async fn warm(
+        &self,
+        store: &meteroid_store::Store,
+        services: &meteroid_store::Services,
+        tenant_id: TenantId,
+        today: NaiveDate,
+    );
 }
 
 /// A quote template on `plan_name`, prefilling a new quote's terms and sections.
@@ -677,6 +694,21 @@ pub struct Subscription {
     pub option: Option<&'static str>,
     /// Codes of the scenario coupons applied to it.
     pub coupons: Vec<&'static str>,
+    /// The contract term it is signed for; none: the plan's default.
+    pub term: Option<TermSpec>,
+    /// Why it ends, when it has an end date.
+    pub end_reason: Option<&'static str>,
+}
+
+/// A contract term counted from the subscription's billing start, rolled on its renewals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TermSpec {
+    pub months: u32,
+    pub auto_renew: bool,
+    pub renewal_months: u32,
+    pub notice_days: u32,
+    /// Percent added to its fixed fees at each renewal.
+    pub uplift_percent: Option<Decimal>,
 }
 
 /// A subscription-level minimum commitment, scoped to one product when named.
@@ -700,7 +732,19 @@ impl Subscription {
             overrides: vec![],
             option: None,
             coupons: vec![],
+            term: None,
+            end_reason: None,
         }
+    }
+
+    pub fn with_term(mut self, term: TermSpec) -> Self {
+        self.term = Some(term);
+        self
+    }
+
+    pub fn with_end_reason(mut self, reason: &'static str) -> Self {
+        self.end_reason = Some(reason);
+        self
     }
 
     pub fn on_option(mut self, alias: &'static str) -> Self {
@@ -802,6 +846,46 @@ pub struct Customer {
     pub tax_rates: Vec<CustomerTaxRate>,
     /// Custom properties as the customer holds them, keyed by property; null: none.
     pub custom_properties: serde_json::Value,
+    /// How it arrived; none records nothing.
+    pub acquisition: Option<AcquisitionSpec>,
+}
+
+/// How a customer arrived: the channel that created it, its first touch and the motion that
+/// brought it, recorded as its arrival.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AcquisitionSpec {
+    pub via: AcquisitionCapture,
+    pub source: Option<&'static str>,
+    pub medium: Option<&'static str>,
+    pub campaign: Option<&'static str>,
+    pub content: Option<&'static str>,
+    pub term: Option<&'static str>,
+    pub landing_page: Option<&'static str>,
+    pub referrer: Option<&'static str>,
+    /// Days before the customer was created that the first touch was.
+    pub touched_days_before: u32,
+    /// Recorded only where the channel alone does not tell it.
+    pub motion: Option<AcquisitionMotion>,
+    pub partner: Option<&'static str>,
+}
+
+impl AcquisitionSpec {
+    /// Created through `via`, with no first touch.
+    pub fn via(via: AcquisitionCapture) -> Self {
+        AcquisitionSpec {
+            via,
+            source: None,
+            medium: None,
+            campaign: None,
+            content: None,
+            term: None,
+            landing_page: None,
+            referrer: None,
+            touched_days_before: 0,
+            motion: None,
+            partner: None,
+        }
+    }
 }
 
 /// How a customer's synthetic usage is generated. Every profile other than `Generated`
@@ -843,6 +927,11 @@ impl Customer {
 
     pub fn with_credit(mut self, events: Vec<Event>) -> Self {
         self.credit = events;
+        self
+    }
+
+    pub fn with_acquisition(mut self, acquisition: AcquisitionSpec) -> Self {
+        self.acquisition = Some(acquisition);
         self
     }
 

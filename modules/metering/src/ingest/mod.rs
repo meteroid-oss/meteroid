@@ -5,10 +5,12 @@ pub mod domain;
 mod errors;
 pub mod internal_service;
 mod metrics;
+pub mod rejections;
 pub mod service;
 pub mod sinks;
 
 use crate::ingest::internal_service::InternalEventsService;
+use crate::ingest::rejections::RejectionCounter;
 use crate::ingest::service::EventsService;
 use crate::ingest::sinks::Sink;
 
@@ -21,15 +23,17 @@ use std::sync::Arc;
 pub fn service(
     internal_client: InternalServiceClient<LayeredClientService>,
     sink: Arc<dyn Sink + Send + Sync>,
+    rejections: Arc<RejectionCounter>,
 ) -> EventsServiceServer<EventsService> {
-    let inner = EventsService::new(internal_client, sink);
+    let inner = EventsService::new(internal_client, sink, rejections);
     EventsServiceServer::new(inner)
 }
 
 pub fn internal_service(
     internal_client: InternalServiceClient<LayeredClientService>,
     sink: Arc<dyn Sink + Send + Sync>,
+    rejections: Arc<RejectionCounter>,
 ) -> InternalEventsServiceServer<InternalEventsService> {
-    let inner = InternalEventsService::new(internal_client, sink);
+    let inner = InternalEventsService::new(internal_client, sink, rejections);
     InternalEventsServiceServer::new(inner)
 }

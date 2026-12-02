@@ -1,6 +1,15 @@
 import { ConnectError } from '@connectrpc/connect'
 import { skipToken, useMutation } from '@connectrpc/connect-query'
-import { Modal } from '@md/ui'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -61,18 +70,12 @@ export const useSandboxRegeneration = () => {
   }
 }
 
+/** What regenerating does, in one sentence: the Home prompt's and the Danger zone's. */
 export const RegenerationWarning = ({ name }: { name: string }) => (
-  <div className="space-y-2">
-    <p>A new sandbox, filled with the latest example data, replaces &quot;{name}&quot;.</p>
-    <ul className="list-disc space-y-1 pl-5">
-      <li>
-        &quot;{name}&quot; is deleted with everything in it: customers, plans, invoices, API keys,
-        webhooks and connected integrations. Reconnect what you need in the new one.
-      </li>
-      <li>It can be restored within {TENANT_RESTORE_WINDOW_LABEL}, then it is gone for good.</li>
-      <li>You can do this once per sandbox edition.</li>
-    </ul>
-  </div>
+  <>
+    A fresh sandbox with the latest example data replaces {name} and everything in it. {name} stays
+    restorable for {TENANT_RESTORE_WINDOW_LABEL}.
+  </>
 )
 
 /** Offers a sandbox of an older edition a fresh one, once; also in Settings › General. */
@@ -94,20 +97,28 @@ export const SandboxUpgradePrompt = () => {
   }
 
   return (
-    <Modal
-      visible
-      header="A new sandbox edition is available"
-      onCancel={dismiss}
-      cancelText="Not now"
-      onConfirm={regenerate}
-      confirmText="Regenerate my sandbox"
-      loading={pending}
-      layout="vertical"
-    >
-      <div className="space-y-3 px-5 py-4 text-sm">
-        <RegenerationWarning name={tenant.name} />
-        <p className="text-muted-foreground">You can also do it later from Settings › General.</p>
-      </div>
-    </Modal>
+    <AlertDialog open onOpenChange={open => !open && dismiss()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Regenerate this sandbox?</AlertDialogTitle>
+          <AlertDialogDescription>
+            <RegenerationWarning name={tenant.name} />
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Not now</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={pending}
+            onClick={event => {
+              // Stays open while regenerating; the new sandbox's page replaces it.
+              event.preventDefault()
+              regenerate()
+            }}
+          >
+            Regenerate
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

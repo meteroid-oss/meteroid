@@ -1,11 +1,13 @@
 import { SidebarProvider } from '@ui/components'
-import { Navigate, RouteObject } from 'react-router'
+import { RouteObject } from 'react-router'
 
+import { LegacyRedirect } from '@/components/LegacyRedirect'
 import { StandardOnly } from '@/components/StandardOnly'
-import { SectionLanding, TenantLayoutOutlet } from '@/components/layouts'
+import { SectionLanding, TenantLayoutOutlet, TenantPageLayout } from '@/components/layouts'
 import { editionTenantRoutes } from '@/edition'
 import { NotFound } from '@/features/NotFound'
 import { ApiKeysPage, WebhooksPage } from '@/features/developers/DeveloperPages'
+import { DevelopersLanding } from '@/features/developers/DeveloperTabs'
 import { ManageConnectorModal } from '@/features/payments/ManageConnectorModal'
 import { PaymentProviderConnectModal } from '@/features/payments/PaymentProviderConnectModal'
 import { UpdateCredentialsModal } from '@/features/payments/UpdateCredentialsModal'
@@ -36,7 +38,7 @@ export const tenantRoutes: RouteObject = {
     {
       index: true,
       element: <Dashboard />,
-      handle: { title: 'Dashboard' },
+      handle: { title: 'Home' },
     },
     {
       path: 'settings',
@@ -83,6 +85,17 @@ export const tenantRoutes: RouteObject = {
       ],
     },
     {
+      // A page of its own, not in the Settings overlay its list (the Batch jobs tab) is in.
+      element: <StandardOnly />,
+      children: [
+        {
+          path: 'settings/batch-jobs/:batchJobId',
+          element: <BatchJobPage />,
+          handle: { title: 'Batch job' },
+        },
+      ],
+    },
+    {
       path: 'help',
       element: <HelpPage />,
       handle: { title: 'Help' },
@@ -102,7 +115,7 @@ export const tenantRoutes: RouteObject = {
     {
       path: 'developers',
       children: [
-        { index: true, element: <Navigate to="../events" relative="path" replace /> },
+        { index: true, element: <DevelopersLanding /> },
         {
           path: 'webhooks',
           element: <WebhooksPage />,
@@ -119,22 +132,20 @@ export const tenantRoutes: RouteObject = {
           element: <StandardOnly />,
           children: [
             {
-              path: 'batch-jobs/:batchJobId',
-              element: <BatchJobPage />,
-              handle: { title: 'Batch job' },
+              path: 'events',
+              element: <EventsPage />,
+              handle: { title: 'Events' },
             },
           ],
         },
+        // Moved pages: older links keep working.
+        { path: 'batch-jobs/*', element: <LegacyRedirect to="settings/batch-jobs" /> },
       ],
     },
+    { path: 'events', element: <LegacyRedirect to="developers/events" /> },
     {
       element: <StandardOnly />,
       children: [
-        {
-          path: 'events',
-          element: <EventsPage />,
-          handle: { title: 'Events' },
-        },
         {
           path: 'plan-version/:planVersionId',
           element: <PlanVersionRedirect />,
@@ -144,7 +155,11 @@ export const tenantRoutes: RouteObject = {
     ...editionTenantRoutes(),
     {
       path: '*',
-      element: <NotFound />,
+      element: (
+        <TenantPageLayout>
+          <NotFound />
+        </TenantPageLayout>
+      ),
     },
   ],
 }

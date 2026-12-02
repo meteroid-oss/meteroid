@@ -32,6 +32,7 @@ use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::Services;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::InvoiceInterface;
+use meteroid_store::repositories::invoices::InvoiceListFlags;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
@@ -104,16 +105,24 @@ impl InvoicesService for InvoiceServiceComponents {
 
         let pagination_req = inner.pagination.into_domain();
 
+        let flags = InvoiceListFlags {
+            overdue: inner.overdue.unwrap_or(false),
+            overdue_min_days: inner.overdue_min_days,
+            overdue_max_days: inner.overdue_max_days,
+            blocked: inner.blocked.unwrap_or(false),
+            in_recovery: inner.in_recovery.unwrap_or(false),
+        };
+
         let res = self
             .store
-            .list_invoices(
+            .list_invoices_flagged(
                 tenant_id,
                 customer_id,
                 subscription_id,
                 mapping::invoices::status_server_to_domain(inner.status),
                 mapping::invoices::payment_status_server_to_domain(inner.payment_status),
                 mapping::invoices::einvoicing_status_server_to_domain(inner.einvoicing_status),
-                inner.overdue.unwrap_or(false),
+                flags,
                 inner.search,
                 meteroid_grpc_mapping::filters::map_filters(inner.filters)?,
                 inner.order_by,
@@ -227,6 +236,16 @@ impl InvoicesService for InvoiceServiceComponents {
             .await
             .map_err(Into::<InvoiceApiError>::into)?;
         let carry = meteroid_domain::CarrySummary::of(&detailed.invoice, &links);
+        let finalize_failure =
+            if detailed.invoice.status == meteroid_domain::enums::InvoiceStatusEnum::Draft {
+                self.store
+                    .get_invoice_finalize_failure(tenant_id, invoice_id)
+                    .await
+                    .map_err(Into::<InvoiceApiError>::into)?
+                    .map(mapping::invoices::finalize_failure_domain_to_server)
+            } else {
+                None
+            };
 
         let contract_charges = match detailed.invoice.subscription_id {
             Some(subscription_id) => {
@@ -272,6 +291,7 @@ impl InvoicesService for InvoiceServiceComponents {
         invoice.settled_by_credit_notes = settled_by_credit_notes;
         invoice.previous_balance = carry.previous_balance;
         invoice.carried_forward = carry.carried_forward;
+        invoice.finalize_failure = finalize_failure;
         invoice.carried_balances = links
             .into_iter()
             .map(

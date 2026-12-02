@@ -65,6 +65,8 @@ modules/meteroid/crates/diesel-models-org/src/query/sandbox_seed.rs::SandboxSeed
 modules/meteroid/crates/diesel-models-org/src/query/tenants.rs::TenantRow::find_by_id_for_update | standalone | tenant settings update
 modules/meteroid/crates/diesel-models-org/src/query/organization_members.rs::OrganizationMemberRow::lock_membership | standalone | organization membership
 modules/meteroid/crates/diesel-models-org/src/query/organization_members.rs::OrganizationMemberRow::list_by_user_for_update | standalone | a user's memberships, on user deletion
+modules/meteroid/crates/diesel-models-org/src/query/organizations.rs::OrganizationRow::get_by_id_for_no_key_update | standalone | the organization after its tenant's row, in sandbox restore, regeneration and set-aside: which sandbox is active; locks no customer
+modules/meteroid/crates/diesel-models-billing/src/query/invoice_finalize_failures.rs::InvoiceFinalizeFailureRow::record | standalone | KEY SHARE on the draft, one statement on its own connection once the finalize transaction ended: waits for a finalize holding it, holds no other lock
 modules/meteroid/crates/diesel-models-core/src/query/plan_versions.rs::PlanVersionRow::select_for_update_by_id_and_tenant | standalone | plan minimum edits and price component changes serialize with publishing
 modules/meteroid/crates/diesel-models-catalog/src/query/plans.rs::PlanRow::lock_by_id | standalone | a plan, so two writes of its draft through API v2 run one after the other; locks no customer
 modules/meteroid/crates/diesel-models-catalog/src/query/plans.rs::PlanRow::lock_by_product_family | standalone | a product line's plans in id order, so two ladder rewrites run one after the other

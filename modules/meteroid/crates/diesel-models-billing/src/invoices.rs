@@ -269,3 +269,17 @@ pub struct DetailedInvoiceRow {
     #[diesel(embed)]
     pub plan: Option<PlanVersionRowOverview>,
 }
+
+/// The narrowings of the invoice list beyond its columns' values.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InvoiceListFlags {
+    /// Overdue as of this moment, as the receivables count it.
+    pub overdue_at: Option<NaiveDateTime>,
+    /// With `overdue_at`: days past due (whole days since `due_at`), both bounds included.
+    pub overdue_min_days: Option<u32>,
+    pub overdue_max_days: Option<u32>,
+    /// Drafts whose last attempt at being issued failed.
+    pub blocked: bool,
+    /// Issued and still owed, a payment retry scheduled.
+    pub in_recovery: bool,
+}

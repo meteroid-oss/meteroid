@@ -24,14 +24,9 @@ impl From<RoleRow> for Role {
             id: row.id,
             organization_id: row.organization_id,
             name: row.name,
-            // Stored-code parsing: expands legacy umbrella codes (pre-split
-            // `billing:*`) and drops codes unknown to this binary.
-            permissions: row
-                .permissions
-                .into_iter()
-                .flatten()
-                .flat_map(|c| Permission::expand_stored_code(&c))
-                .collect(),
+            // Stored-code parsing: expands legacy codes (pre-split `billing:*`,
+            // `settings:*`) and drops codes unknown to this binary.
+            permissions: Permission::parse_stored(row.permissions.into_iter().flatten()),
             is_system: row.is_system,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -45,4 +40,19 @@ impl From<RoleRow> for Role {
 pub struct MemberAccess {
     pub role: OrganizationUserRole,
     pub permissions: RolePermissions,
+}
+
+/// Who holds a role: members, and invites neither accepted nor revoked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RoleHolders {
+    pub members: u32,
+    pub pending_invites: u32,
+}
+
+/// Holders per role. The Owner tier wins over a custom role an Owner still references.
+#[derive(Debug, Clone, Default)]
+pub struct RoleHolderCounts {
+    pub owners: RoleHolders,
+    pub members: RoleHolders,
+    pub custom: std::collections::HashMap<RoleId, RoleHolders>,
 }

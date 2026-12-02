@@ -4,6 +4,7 @@ package meteroid.api.stats.v1;
 
 import "common/v1/date.proto";
 import "api/stats/v1/models.proto";
+import "api/stats/v1/home.proto";
 
 
 message GeneralStatsRequest {
@@ -120,4 +121,8 @@ service StatsService {
   rpc SignupSparkline(SignupSparklineRequest) returns (SignupSparklineRequestResponse);
   rpc TrialConversionRateSparkline(TrialConversionRateSparklineRequest) returns (TrialConversionRateSparklineResponse);
   rpc TopRevenueByCustomer(TopRevenueByCustomerRequest) returns (TopRevenueByCustomerResponse);
+  rpc HomeFigures(HomeFiguresRequest) returns (HomeFiguresResponse);
+  rpc HomeMovers(HomeMoversRequest) returns (HomeMoversResponse);
+  rpc HomeAttention(HomeAttentionRequest) returns (HomeAttentionResponse);
+  rpc HomeOutlook(HomeOutlookRequest) returns (HomeOutlookResponse);
 }

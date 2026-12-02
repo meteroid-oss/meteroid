@@ -14,6 +14,7 @@ use diesel_models::product_family_journeys::ProductFamilyJourneyRow;
 use error_stack::Report;
 use meteroid_domain::PaymentMethodsConfig;
 use meteroid_domain::StoreResult;
+use meteroid_domain::customer_acquisition::Arrival;
 use meteroid_domain::eligibility::{self, CustomerFacts, Eligibility};
 use meteroid_domain::enums::SubscriptionActivationCondition;
 use meteroid_domain::errors::StoreError;
@@ -309,13 +310,14 @@ impl ServicesEdge {
         })
     }
 
-    /// Creates the customer on the sign-up `offer`, both or neither.
+    /// Creates the customer on the sign-up `offer`, both or neither, with how it arrived.
     pub async fn create_customer_on_signup(
         &self,
         actor: Actor,
         tenant_id: TenantId,
         customer: CustomerNew,
         offer: SignupOffer,
+        arrival: Option<Arrival>,
     ) -> StoreResult<Customer> {
         let customer = self.store.prepare_customer(customer, tenant_id).await?;
         let (customer, inserted) = self
@@ -325,7 +327,7 @@ impl ServicesEdge {
                 async move {
                     let customer = self
                         .store
-                        .insert_customer_tx(conn, actor, tenant_id, customer)
+                        .insert_customer_tx(conn, actor, tenant_id, customer, arrival)
                         .await?;
                     let inserted = self
                         .subscribe_on_signup_tx(conn, actor, tenant_id, &customer, &offer, None)

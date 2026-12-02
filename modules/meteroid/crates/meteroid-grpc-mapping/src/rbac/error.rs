@@ -25,6 +25,7 @@ impl From<Report<StoreError>> for RbacApiError {
         let err = value.current_context();
         match err {
             StoreError::InvalidArgument(msg) => Self::InvalidArgument(msg.clone()),
+            StoreError::Forbidden(msg) => Self::PermissionDenied(msg.clone()),
             StoreError::DuplicateValue { .. } => {
                 Self::InvalidArgument("A role with this name already exists".to_string())
             }

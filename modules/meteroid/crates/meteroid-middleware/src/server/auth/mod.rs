@@ -9,6 +9,7 @@ pub use support::{
 
 mod api_layer;
 pub mod rbac;
+pub mod route_access;
 pub mod strategies;
 mod support;
 

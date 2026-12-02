@@ -167,13 +167,12 @@ impl TenantRow {
         use crate::schema::tenant::dsl as t_dsl;
         use diesel_models_core::run::RunQueryDsl;
 
-        // Tenants pending/marked for deletion, or under an archived org, are not
-        // resolvable — blocks access/login.
+        // Tenants marked for deletion, or under an archived org, are not resolvable: blocks
+        // access/login. A tenant pending deletion is, for the auth layer to open it read-only.
         let query = t_dsl::tenant
             .inner_join(o_dsl::organization.on(t_dsl::organization_id.eq(o_dsl::id)))
             .filter(t_dsl::slug.eq(param_tenant_slug))
             .filter(o_dsl::slug.eq(organization_slug))
-            .filter(t_dsl::status.ne(TenantStatusEnum::PendingDeletion))
             .filter(t_dsl::status.ne(TenantStatusEnum::MarkedForDeletion))
             .filter(o_dsl::archived_at.is_null())
             .select(TenantRow::as_select());
@@ -207,6 +206,33 @@ impl TenantRow {
             .get_results(conn)
             .await
             .attach("Error while fetching tenants by user_id")
+            .into_db_result()
+    }
+
+    /// The organization's sandboxes that are neither archived nor pending deletion, but `except`.
+    pub async fn list_active_sandboxes_by_organization_id(
+        conn: &mut PgConn,
+        organization_id: OrganizationId,
+        except: Option<TenantId>,
+    ) -> DbResult<Vec<TenantRow>> {
+        use crate::schema::tenant::dsl as t_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let mut query = t_dsl::tenant
+            .filter(t_dsl::organization_id.eq(organization_id))
+            .filter(t_dsl::environment.eq(TenantEnvironmentEnum::Sandbox))
+            .filter(t_dsl::archived_at.is_null())
+            .order(t_dsl::created_at.asc())
+            .select(TenantRow::as_select())
+            .into_boxed();
+        if let Some(except) = except {
+            query = query.filter(t_dsl::id.ne(except));
+        }
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while listing active sandboxes by organization")
             .into_db_result()
     }
 

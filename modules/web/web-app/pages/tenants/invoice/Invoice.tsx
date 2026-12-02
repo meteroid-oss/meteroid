@@ -51,6 +51,7 @@ import { useCustomPropertyRows } from '@/features/customproperties/useCustomProp
 import { AddManualPaymentDialog } from '@/features/invoices/AddManualPaymentDialog'
 import { CreateCreditNoteDialog } from '@/features/invoices/CreateCreditNoteDialog'
 import { NamedCreditUnitUsageNote } from '@/features/invoices/CreditUnitUsageNote'
+import { FinalizeFailureNotice } from '@/features/invoices/FinalizeFailureNotice'
 import { InvoiceStatusBadge } from '@/features/invoices/InvoiceStatusBadge'
 import { MarkAsPaidDialog } from '@/features/invoices/MarkAsPaidDialog'
 import { PaymentStatusBadge } from '@/features/invoices/PaymentStatusBadge'
@@ -358,7 +359,11 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const isExpress = useIsExpressOrganization()
-  const canManageInvoices = usePermissions().has('billing:invoices:manage')
+  const { has } = usePermissions()
+  const canManageInvoices = has('billing:invoices:manage')
+  const canSendInvoices = has('billing:invoices:send')
+  const canManagePayments = has('billing:payments:manage')
+  const canActOnInvoice = canManageInvoices || canSendInvoices || canManagePayments
   const [isEditMode, setIsEditMode] = useState(false)
   const [isAddPaymentDialogOpen, setIsAddPaymentDialogOpen] = useState(false)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number>()
@@ -434,8 +439,16 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
         }),
       })
     },
-    onError: error => {
+    onError: async error => {
       toast.error(`Failed to finalize invoice: ${error.message}`)
+      // The failed attempt is recorded on the draft: show it.
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: getInvoice,
+          input: { id: invoice?.id ?? '' },
+          cardinality: 'finite',
+        }),
+      })
     },
   })
 
@@ -784,7 +797,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                 </Link>
               )}
             </div>
-            {!invoice.consolidatedIntoInvoiceId && canManageInvoices && (
+            {!invoice.consolidatedIntoInvoiceId && canActOnInvoice && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" size="sm" hasIcon className="shrink-0">
@@ -793,7 +806,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -808,7 +821,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -833,7 +846,8 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {invoice.paymentStatus !== InvoicePaymentStatus.PAID &&
+                  {canSendInvoices &&
+                    invoice.paymentStatus !== InvoicePaymentStatus.PAID &&
                     Number(invoice.amountDue) > 0 && (
                       <DropdownMenuItem
                         onClick={handlePayOnline}
@@ -844,6 +858,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       </DropdownMenuItem>
                     )}
                   {!isExpress &&
+                    canManagePayments &&
                     invoice.status === InvoiceStatus.FINALIZED &&
                     Number(invoice.amountDue) > 0 && (
                       <DropdownMenuItem onClick={() => setIsMarkAsPaidDialogOpen(true)}>
@@ -851,7 +866,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                         Mark as Paid
                       </DropdownMenuItem>
                     )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -869,7 +884,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -887,7 +902,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -907,7 +922,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && totalCredited > 0 && (
+                  {!isExpress && canManageInvoices && totalCredited > 0 && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -950,7 +965,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       <TooltipContent>PDF not yet generated</TooltipContent>
                     )}
                   </Tooltip>
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -969,7 +984,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -988,7 +1003,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       )}
                     </Tooltip>
                   )}
-                  {!isExpress && canRegenerate && (
+                  {!isExpress && canManageInvoices && canRegenerate && (
                     <DropdownMenuItem
                       disabled={regenerateInvoiceMutation.isPending}
                       onClick={() => setShowRegenerateConfirmation(true)}
@@ -997,7 +1012,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                       Regenerate invoice
                     </DropdownMenuItem>
                   )}
-                  {!isExpress && (
+                  {!isExpress && canManageInvoices && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
@@ -1038,6 +1053,10 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                 pay.
               </span>
             </Link>
+          )}
+
+          {isDraft && invoice.finalizeFailure && (
+            <FinalizeFailureNotice failure={invoice.finalizeFailure} />
           )}
 
           <div className="font-display text-[28px] font-medium leading-none tabular-nums">
@@ -1202,12 +1221,13 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                   creditNoteOptions={refundCreditNoteOptions}
                   supportsRefunds={supportsRefunds}
                   supportsPartialRefunds={supportsPartialRefunds}
-                  showActions={!isExpress && canManageInvoices}
+                  showActions={!isExpress && canManagePayments}
                 />
               </div>
             )}
 
             {!isExpress &&
+              canManagePayments &&
               invoice.status === InvoiceStatus.FINALIZED &&
               Number(invoice.amountDue) > 0 && (
                 <div className="mt-4">
@@ -1268,7 +1288,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                   {creditNotes.map(cn => (
                     <Link
                       key={cn.id}
-                      to={`${basePath}/credit-notes/${cn.id}`}
+                      to={`${basePath}/invoices/credit-notes/${cn.id}`}
                       className="flex items-center justify-between p-2 rounded-md hover:bg-muted/50 transition-colors"
                     >
                       <div className="flex items-center gap-3">

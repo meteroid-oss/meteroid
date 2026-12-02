@@ -14,8 +14,9 @@ pub mod invoices {
     use meteroid_grpc::meteroid::api::invoices::v1::{
         CouponLineItem, DetailedInvoice, EInvoicingFinding, EInvoicingReadiness, EInvoicingStatus,
         InlineCustomer, Invoice, InvoiceAnnex as Annex, InvoiceAnnexCell as AnnexCell,
-        InvoiceAnnexGroup as AnnexGroup, InvoiceAnnexRow as AnnexRow, InvoicePaymentStatus,
-        InvoiceStatus, InvoiceType, LineItem, LineItemKind,
+        InvoiceAnnexGroup as AnnexGroup, InvoiceAnnexRow as AnnexRow, InvoiceFinalizeFailure,
+        InvoiceFinalizeFailureReason, InvoicePaymentStatus, InvoiceStatus, InvoiceType, LineItem,
+        LineItemKind,
     };
     use secrecy::SecretString;
 
@@ -477,7 +478,33 @@ pub mod invoices {
             settled_by_credit_notes: false,
             // Set by the GetInvoice handler (reads the subscription).
             regenerable: false,
+            // Set by the GetInvoice handler on a draft.
+            finalize_failure: None,
         })
+    }
+
+    pub fn finalize_failure_reason_domain_to_server(
+        reason: domain::invoice_finalize_failures::InvoiceFinalizeFailureReason,
+    ) -> InvoiceFinalizeFailureReason {
+        use domain::invoice_finalize_failures::InvoiceFinalizeFailureReason as Reason;
+        match reason {
+            Reason::Other => InvoiceFinalizeFailureReason::Other,
+            Reason::Usage => InvoiceFinalizeFailureReason::Usage,
+            Reason::Tax => InvoiceFinalizeFailureReason::Tax,
+            Reason::Credit => InvoiceFinalizeFailureReason::Credit,
+        }
+    }
+
+    pub fn finalize_failure_domain_to_server(
+        failure: domain::invoice_finalize_failures::InvoiceFinalizeFailure,
+    ) -> InvoiceFinalizeFailure {
+        InvoiceFinalizeFailure {
+            reason: finalize_failure_reason_domain_to_server(failure.reason).into(),
+            attempts: failure.attempts,
+            first_failed_at: failure.first_failed_at.as_proto(),
+            last_failed_at: failure.last_failed_at.as_proto(),
+            error: failure.error,
+        }
     }
 
     pub fn domain_annexes_to_server(annexes: Vec<domain::invoices::InvoiceAnnex>) -> Vec<Annex> {

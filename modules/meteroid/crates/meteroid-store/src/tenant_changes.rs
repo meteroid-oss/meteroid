@@ -32,6 +32,8 @@ impl Store {
     }
 
     pub async fn forget_tenant(&self, change: TenantChange) {
+        // Slugs are keyed by name, not by tenant: any change may have moved one.
+        self.slug_ids.clear();
         match change {
             Some(tenant_id) => {
                 self.invalidate_tenant_cache(&tenant_id);

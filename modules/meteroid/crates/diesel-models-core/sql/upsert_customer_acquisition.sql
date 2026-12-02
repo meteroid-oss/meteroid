@@ -1,9 +1,10 @@
 -- $1 customer, $2 tenant, $3..$9 the touch, $10 touched_at, $11 motion, $12 partner,
--- $13 captured_via, $14 now, $15 overwrite the recorded touch.
+-- $13 captured_via, $14 now, $15 overwrite the recorded touch, $16 created_via.
+-- `created_via` is written only with the row: how a customer was created never changes.
 INSERT INTO customer_acquisition (customer_id, tenant_id, source, medium, campaign, content, term,
                                   landing_page, referrer, touched_at, motion, partner, captured_via,
-                                  created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+                                  created_at, updated_at, created_via)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $16)
 ON CONFLICT (customer_id) DO UPDATE SET
     (source, medium, campaign, content, term, landing_page, referrer, touched_at, captured_via) =
         (SELECT CASE WHEN keep THEN customer_acquisition.source ELSE EXCLUDED.source END,
@@ -28,10 +29,11 @@ ON CONFLICT (customer_id) DO UPDATE SET
                             AND EXCLUDED.campaign IS NULL AND EXCLUDED.content IS NULL
                             AND EXCLUDED.term IS NULL AND EXCLUDED.landing_page IS NULL
                             AND EXCLUDED.referrer IS NULL)) AS keep) k),
-    -- Edited in the app, motion and partner are what the form holds; elsewhere a write adds.
-    motion     = CASE WHEN $13 = 'APP' THEN EXCLUDED.motion
+    -- Edited in the app, motion and partner are what the form holds; elsewhere (a creation in
+    -- the app included) a write adds.
+    motion     = CASE WHEN $13 = 'APP' AND $16 IS NULL THEN EXCLUDED.motion
                       ELSE coalesce(EXCLUDED.motion, customer_acquisition.motion) END,
-    partner    = CASE WHEN $13 = 'APP' THEN EXCLUDED.partner
+    partner    = CASE WHEN $13 = 'APP' AND $16 IS NULL THEN EXCLUDED.partner
                       ELSE coalesce(EXCLUDED.partner, customer_acquisition.partner) END,
     updated_at = EXCLUDED.updated_at
 RETURNING *

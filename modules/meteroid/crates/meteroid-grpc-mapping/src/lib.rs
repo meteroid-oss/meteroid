@@ -19,6 +19,7 @@ pub mod price_inputs;
 pub mod prices;
 pub mod ratecards;
 pub mod rbac;
+pub mod redaction;
 pub mod renewals;
 pub mod shared;
 pub mod subscriptionphases;

@@ -176,15 +176,19 @@ impl Services {
     ) -> StoreResult<()> {
         let event = &event;
         let mut conn = self.store.get_conn().await?;
-        self.transaction_reading_usage_first(&mut conn, |services, conn| {
-            async move {
-                services
-                    .on_invoice_payment_settled_tx(conn, event, invoice_id, common_clock::now())
-                    .await
-            }
-            .scope_boxed()
-        })
-        .await
+        let settled = self
+            .transaction_reading_usage_first(&mut conn, |services, conn| {
+                async move {
+                    services
+                        .on_invoice_payment_settled_tx(conn, event, invoice_id, common_clock::now())
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await;
+        drop(conn);
+        // The draft this payment was for may have failed to be issued.
+        self.recording_finalize_failure(settled).await
     }
 
     /// In the caller's transaction, with `now` the present the funded balance is judged at.

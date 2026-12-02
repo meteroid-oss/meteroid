@@ -130,6 +130,8 @@ message PendingDeletionTenant {
   string deleted_at = 2;
   // After this instant the deletion can no longer be canceled.
   string restorable_until = 3;
+  // For a sandbox: the active sandbox to delete before it can be restored.
+  optional Tenant active_sandbox = 4;
 }
 
 message CancelTenantDeletionRequest {

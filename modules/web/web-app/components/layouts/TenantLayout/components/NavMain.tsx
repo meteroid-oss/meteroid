@@ -308,7 +308,7 @@ export function NavMain({
   }[]
 }) {
   const { pathname } = useLocation()
-  // Entries of two sections can both match (`analytics` and `analytics/unit-economics`).
+  // Entries of two sections can both match, one's path within the other's: the longest wins.
   const best = Math.max(
     0,
     ...items.flatMap(item => [

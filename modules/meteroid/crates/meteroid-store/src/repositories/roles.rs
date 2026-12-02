@@ -12,8 +12,9 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::org_security_audit_log::{
     Actor, RecordSecurityEvent, SecurityEventType, SecurityRequestContext,
 };
-use meteroid_domain::roles::{MemberAccess, Role};
+use meteroid_domain::roles::{MemberAccess, Role, RoleHolderCounts, RoleHolders};
 
+use diesel_models::organization_invites::OrganizationInviteRow;
 use diesel_models::organization_members::OrganizationMemberRow;
 use diesel_models::roles::RoleRow;
 use diesel_models::users::UserRow;
@@ -44,6 +45,28 @@ pub trait RolesInterface {
         user_id: UserId,
         org_id: OrganizationId,
     ) -> StoreResult<MemberAccess>;
+
+    /// The permissions a member would hold with this tier and custom role.
+    async fn permissions_of_assignment(
+        &self,
+        org_id: OrganizationId,
+        role: OrganizationUserRole,
+        custom_role_id: Option<RoleId>,
+    ) -> StoreResult<RolePermissions>;
+
+    async fn count_role_holders(&self, org_id: OrganizationId) -> StoreResult<RoleHolderCounts>;
+}
+
+fn holders_entry(
+    counts: &mut RoleHolderCounts,
+    role: OrganizationUserRole,
+    role_id: Option<RoleId>,
+) -> &mut RoleHolders {
+    match (role, role_id) {
+        (OrganizationUserRole::Admin, _) => &mut counts.owners,
+        (OrganizationUserRole::Member, None) => &mut counts.members,
+        (OrganizationUserRole::Member, Some(id)) => counts.custom.entry(id).or_default(),
+    }
 }
 
 #[async_trait]
@@ -183,5 +206,42 @@ impl RolesInterface for Store {
         };
 
         Ok(MemberAccess { role, permissions })
+    }
+
+    async fn permissions_of_assignment(
+        &self,
+        org_id: OrganizationId,
+        role: OrganizationUserRole,
+        custom_role_id: Option<RoleId>,
+    ) -> StoreResult<RolePermissions> {
+        match (role, custom_role_id) {
+            (OrganizationUserRole::Admin, _) => Ok(RolePermissions::All),
+            (OrganizationUserRole::Member, Some(role_id)) => {
+                let role = self.get_role(org_id, role_id).await?;
+                Ok(RolePermissions::Set(role.permissions))
+            }
+            (OrganizationUserRole::Member, None) => Ok(RolePermissions::member_default()),
+        }
+    }
+
+    async fn count_role_holders(&self, org_id: OrganizationId) -> StoreResult<RoleHolderCounts> {
+        let mut conn = self.get_conn().await?;
+        let members = OrganizationMemberRow::count_by_role(&mut conn, org_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let invites = OrganizationInviteRow::count_pending_by_role(&mut conn, org_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+
+        let mut counts = RoleHolderCounts::default();
+        for (role, role_id, count) in members {
+            holders_entry(&mut counts, role.into(), role_id).members +=
+                u32::try_from(count).unwrap_or(u32::MAX);
+        }
+        for (role, role_id, count) in invites {
+            holders_entry(&mut counts, role.into(), role_id).pending_invites +=
+                u32::try_from(count).unwrap_or(u32::MAX);
+        }
+        Ok(counts)
     }
 }

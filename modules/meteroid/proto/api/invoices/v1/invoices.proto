@@ -19,6 +19,13 @@ message ListInvoicesRequest {
   repeated meteroid.common.v1.Filter filters = 9;
   // Only invoices finalized, still owed and past their due date.
   optional bool overdue = 10;
+  // Only drafts whose last attempt at being issued failed.
+  optional bool blocked = 11;
+  // Only invoices finalized and still owed with a retry of a failed payment scheduled.
+  optional bool in_recovery = 12;
+  // With `overdue`: days past due (whole days since the due date), both bounds included.
+  optional uint32 overdue_min_days = 13;
+  optional uint32 overdue_max_days = 14;
 }
 
 message ListInvoicesResponse {

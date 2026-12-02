@@ -496,6 +496,7 @@ async fn a_signup_on_a_trial_asking_a_card_goes_through_checkout(#[future] test_
                     TENANT_ID,
                     super::signup_eligibility::signing_up(alias, "PT"),
                     offer,
+                    None,
                 )
                 .await
                 .expect("signed up");

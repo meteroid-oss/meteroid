@@ -97,6 +97,27 @@ impl OrganizationRow {
             .into_db_result()
     }
 
+    /// Locked until the transaction ends: serializes the changes to which sandboxes are active.
+    pub async fn get_by_id_for_no_key_update(
+        conn: &mut PgConn,
+        id: OrganizationId,
+    ) -> DbResult<OrganizationRow> {
+        use crate::schema::organization::dsl as o_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = o_dsl::organization
+            .filter(o_dsl::id.eq(id))
+            .for_no_key_update();
+
+        let query = crate::debug_sql(query);
+
+        query
+            .first(conn)
+            .await
+            .attach("Error while locking organization by id")
+            .into_db_result()
+    }
+
     pub async fn get_by_tenant_id(conn: &mut PgConn, id: &TenantId) -> DbResult<OrganizationRow> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;

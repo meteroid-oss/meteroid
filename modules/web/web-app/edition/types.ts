@@ -22,6 +22,7 @@ import type {
   PlanVersion,
 } from '@/rpc/api/plans/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
+import type { RateCard, RateCardEntry } from '@/rpc/api/ratecards/v1/models_pb'
 import type {
   PlanPhaseTemplateSchema,
   QuoteTerm,
@@ -80,6 +81,11 @@ export interface PlanRolloutLinks {
   retire: string
   /** Moves the subscriptions on other versions to the version given: a version just published. */
   migrateTo: (versionId: string) => string
+}
+
+/** Campaigns already recorded on customers, suggested when a purchase link is tagged. */
+export interface CampaignSuggestions {
+  useCampaigns: () => string[]
 }
 
 /** Carrying a plan's prices to its live subscriptions; unset links: no rollout can be planned. */
@@ -268,6 +274,8 @@ export interface SettingsTab {
   section: SettingsSectionTitle
   /** The core tab of the section this one follows; by default it ends the section. */
   after?: string
+  /** Read permission the tab requires; every member sees it when unset. */
+  permission?: string
   useVisible: () => boolean
   Content: ComponentType
 }
@@ -421,6 +429,8 @@ export interface CustomerEmailsView {
   after?: string
   /** The email kind whose schedule the view edits: the Emails view lists the kind only then, linking here. */
   schedules?: EmailKind
+  /** Read permission the view requires; every member sees it when unset. */
+  permission?: string
   Content: ComponentType
 }
 
@@ -569,6 +579,82 @@ export interface MetricBreakdownKeyContext {
   mode: 'create' | 'edit'
 }
 
+/** A rate card's sheet, price or cost card alike. */
+export interface RateCardSheetContext {
+  card: RateCard
+  /** Refreshes the sheet's rates and history after a module wrote rates. */
+  onRatesChanged: () => void
+}
+
+/** The rates table of a card's sheet, for a module annotating its rows. */
+export interface RateCardRowsContext {
+  cardId: string
+  purpose: 'price' | 'cost'
+  /** Unset while the card loads. */
+  card?: RateCard
+  /** The card's rates in force today, a line per key and currency. */
+  rates: RateCardEntry[]
+  /** Refreshes the sheet's rates and history after a module wrote rates. */
+  onRatesChanged: () => void
+}
+
+export type RateCardRowTone = 'neutral' | 'info' | 'warning' | 'destructive' | 'muted'
+
+/** What a module says of one row of the rates table. */
+export interface RateCardRowNote {
+  /** A short status after the row's key, e.g. where its rate comes from. */
+  badge?: { label: string; tone: RateCardRowTone; tooltip?: string }
+  /** Muted, under the row's key. */
+  aside?: ReactNode
+  /** Muted, under a rate cell, by column: a currency code, or '' for a credit card's rate. */
+  cells?: Record<string, ReactNode>
+  /** The heading the row is listed under. */
+  group?: string
+  /** Entries of the row's menu, after History. */
+  actions?: { label: string; onSelect: () => void; disabled?: boolean }[]
+}
+
+/** A filter of the rates table: a row passes when one of the chosen options matches its key. */
+export interface RateCardRowFilter {
+  id: string
+  label: string
+  options: { value: string; label: string }[]
+  test: (key: string[], value: string) => boolean
+}
+
+export interface RateCardRows {
+  /** The note of the stored row of `key`, if any. */
+  note: (key: string[]) => RateCardRowNote | undefined
+  /** The order of the groups the notes name; others follow, by name. */
+  groups?: string[]
+  filters?: RateCardRowFilter[]
+  /** What the actions open (their dialogs), rendered once with the sheet. */
+  dialogs?: ReactNode
+}
+
+/** Annotations of the rates table's rows; `undefined` while loading or when it has none. */
+export interface RateCardRowsSource {
+  id: string
+  useRows: (ctx: RateCardRowsContext) => RateCardRows | undefined
+}
+
+/** The new rate card dialog, for a module setting up a card its own way. */
+export interface RateCardTemplatesContext {
+  metricId: string
+  purpose: 'price' | 'cost'
+  /** The credit unit a price card is in; money when unset. */
+  creditUnitId?: string
+  /** Hands over the card set up, as the dialog's own creation does. */
+  onCreated: (card: RateCard) => void
+  onClose: () => void
+}
+
+/** The new metric form, for a module setting up a metric its own way. */
+export interface MetricTemplatesContext {
+  /** Leaves the form once the module set the metric up. */
+  onDone: () => void
+}
+
 /** The quote editor, for templates: what it holds now, and loading a template into it. */
 export interface QuoteTemplatesContext {
   /** The editor's state as a template payload (no customer, recipients, number or dates). */
@@ -601,7 +687,7 @@ export interface QuoteViewAttachmentsContext {
 /** A tab of a section page modules contribute to (Analytics, Retention, Customers, Developers), each its own route. */
 export interface SectionTab {
   label: string
-  /** Under the tenant, e.g. `analytics/dashboards`; also the start of the paths the tab stays active on. */
+  /** Under the tenant, e.g. `intelligence/analytics/dashboards`; also the start of the paths the tab stays active on. */
   path: string
   /** Label of the tab it follows. */
   after?: string
@@ -614,6 +700,8 @@ export interface QuoteListTab {
   label: string
   /** Under `quotes/`, e.g. `templates`; also the start of the paths the tab stays active on. */
   path: string
+  /** Whether the tab shows; shown when unset. */
+  useVisible?: () => boolean
 }
 
 export interface QuoteDetailContext {
@@ -691,9 +779,14 @@ export interface PortalBalanceWalletContext extends PortalBalanceContext {
 }
 
 export interface FinanceExportsContext {
+  /** The page's group the slot renders in; a module renders its rows in their own group only. */
+  group: 'accounting' | 'tax'
   invoicingEntityId: string
   /** The entity's ISO country code. */
   country: string
+  /** The page's period, first and last month included, as `YYYY-MM`. */
+  from: string
+  to: string
 }
 
 export interface CustomerParentContext {
@@ -711,15 +804,15 @@ export interface ComponentSlots {
   'layout.banners': Record<never, never>
   /** Below the sidebar's tenant picker, above the main navigation; not in Express organizations. */
   'layout.sidebarActions': Record<never, never>
-  /** On Home, under the operational counters and above the MRR chart; not in Express organizations. */
-  'home.sections': Record<never, never>
+  /** On Home, at the right end of the range switch: e.g. the month's target. */
+  'home.rangeAside': Record<never, never>
   /** Above the rows of the invoice and subscription lists; without one, no chart toggle. */
   'listPage.metricStrip': ListMetricStripContext
-  /** On the Margin page (Overview and Costs), above the figures: e.g. usage no cost prices. */
+  /** On the Margin page's Overview, above the figures: e.g. usage no cost prices. */
   'margin.panels': Record<never, never>
-  /** On Margin › Costs, before the cost cards: a module's own view of some of them. */
+  /** In Settings › Unit economics, before the cost cards: a module's own view of some of them. */
   'margin.costs': Record<never, never>
-  /** Finance › Exports, after the ledger exports: a module's own files, as `ExportRow`s. */
+  /** Finance › Exports, in each of its groups after the core files: a module's own, as `ExportRow`s. */
   'finance.exports': FinanceExportsContext
   /** Account settings fields of the customer creation form, after the currency. */
   'customerCreate.fields': CustomerCreateFieldsContext
@@ -784,6 +877,12 @@ export interface ComponentSlots {
   'eventDetail.actions': EventDetailActionsContext
   /** The breakdown key field of the metric create and edit forms; without one, the metric detail still shows a stored key. */
   'metricForm.usageBreakdownKey': MetricBreakdownKeyContext
+  /** At the top of the new metric form (not a duplicate): metrics a module sets up with their cards. */
+  'metricCreate.templates': MetricTemplatesContext
+  /** In the new rate card dialog, above its fields (not when saving a price's rates): cards a module sets up. */
+  'rateCardCreate.templates': RateCardTemplatesContext
+  /** On a rate card's sheet, in its Rates tab above the table: a module's section of the card. */
+  'rateCardSheet.sections': RateCardSheetContext
   /** The "When credit runs out" field of a draft plan version; without one, the stored rule is shown read-only. */
   'planEdit.creditRule': PlanCreditRuleContext
   /** The plan version's minimum, in its Contract terms; without one, a stored minimum shows read-only. */
@@ -855,6 +954,24 @@ export interface ComponentSlots {
   'journey.cancellation': Record<never, never>
 }
 
+/** A row of Home's Needs attention, shown when its count is above zero. */
+export interface HomeAttentionRow {
+  id: string
+  group: 'money' | 'blocked' | 'approvals' | 'customers'
+  tone: 'critical' | 'warning' | 'info'
+  label: string
+  count: number
+  detail?: string
+  /** Relative to the tenant's base path. */
+  href: string
+}
+
+/** Rows a module adds to Home's Needs attention; `undefined` while loading. */
+export interface HomeAttentionSource {
+  id: string
+  useRows: () => HomeAttentionRow[] | undefined
+}
+
 /** Every slot, keyed to the item a module contributes; component slots take the component. */
 /** A sandbox template an edition adds to the new-tenant form, by the code the API takes. */
 export interface SandboxTemplateOption {
@@ -894,6 +1011,8 @@ export type Slots = {
   'retention.tabs': SectionTab
   /** Tabs of the Customers pages, after Customers and Wallets. */
   'customers.tabs': SectionTab
+  /** Tabs of the Metrics pages, after Metrics. */
+  'metrics.tabs': SectionTab
   /** Tabs of the Developers pages, after Events, Webhooks and API keys. */
   'developers.tabs': SectionTab
   /** Entries of the subscription's action menu, after Edit Billing Settings. */
@@ -923,6 +1042,15 @@ export type Slots = {
   'planDetail.rollouts': PlanRollouts
   /** Cards of the plan's "More for this plan", after the core ones. */
   'planDetail.extras': PlanDetailExtra
+  /** Campaigns a purchase link's UTM builder suggests; the first one is used. */
+  'purchaseLinks.campaigns': CampaignSuggestions
+  /** Rows of Home's Needs attention, after the core rows of each group. */
+  'home.attention': HomeAttentionSource
+  /**
+   * Notes on the rows of a rate card's rates table: a status, asides, a group, filters and menu
+   * entries. Without one, the table shows its rates alone.
+   */
+  'rateCardSheet.rows': RateCardRowsSource
   /** Example data a new sandbox can be filled with, after the core examples. */
   'tenantCreate.sandboxTemplates': SandboxTemplateOption
 } & { [K in keyof ComponentSlots]: ComponentType<ComponentSlots[K]> }

@@ -1,7 +1,7 @@
-import { Navigate, RouteObject, useLocation, useParams } from 'react-router'
+import { Navigate, RouteObject } from 'react-router'
 
+import { LegacyRedirect } from '@/components/LegacyRedirect'
 import { StandardOnly } from '@/components/StandardOnly'
-import { NotFound } from '@/features/NotFound'
 import { OffersPage } from '@/features/offers/OffersPage'
 import { PlanCreateInitModal } from '@/features/plans/PlanCreateInitModal'
 import { DetailsFormModal } from '@/features/plans/create/details/DetailsFormModal'
@@ -28,22 +28,11 @@ const CatalogRedirect = ({ to }: { to: string }) => {
   return <Navigate to={`${basePath}/${to}`} replace />
 }
 
-const CouponsRedirect = () => {
-  const basePath = useBasePath()
-  const { '*': rest } = useParams()
-  const { search } = useLocation()
-  return <Navigate to={`${basePath}/offers/coupons${rest ? `/${rest}` : ''}${search}`} replace />
-}
-
 export const productCatalogRoutes: RouteObject = {
   children: [
     {
       element: <CatalogOutlet />,
       children: [
-        {
-          index: true,
-          element: <Navigate to="plans" />,
-        },
         {
           path: 'metrics',
           element: <ProductMetrics />,
@@ -152,7 +141,7 @@ export const productCatalogRoutes: RouteObject = {
             {
               path: 'items',
               element: <Products />,
-              handle: { title: 'Items' },
+              handle: { title: 'Products' },
             },
             {
               path: 'addons',
@@ -201,7 +190,7 @@ export const productCatalogRoutes: RouteObject = {
             {
               // Coupons moved under Offers: older links keep working.
               path: 'coupons/*',
-              element: <CouponsRedirect />,
+              element: <LegacyRedirect to="offers/coupons" />,
             },
             {
               path: 'offers/coupons',
@@ -226,10 +215,6 @@ export const productCatalogRoutes: RouteObject = {
               ],
             },
           ],
-        },
-        {
-          path: '*',
-          element: <NotFound />,
         },
       ],
     },
