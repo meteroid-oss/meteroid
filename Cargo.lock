@@ -6108,9 +6108,9 @@ dependencies = [
 
 [[package]]
 name = "meteroid-utoipa"
-version = "5.6.0"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e8d76067a4fda8a1df5c527a281b33ff59a367c1aa15448f2cdf9f0613ffc0f"
+checksum = "cff5ab02c11ecbe358f930bfc92f64533b7dc3f5c4b83d83dbd0fbd5ec31c436"
 dependencies = [
  "indexmap 2.14.2",
  "meteroid-utoipa-gen",
@@ -6120,9 +6120,9 @@ dependencies = [
 
 [[package]]
 name = "meteroid-utoipa-axum"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41d6db2825cd609483be52cfca3c903426ff948c3dbabe2a8daccea9cb48c08b"
+checksum = "a69ec4a3acd9afe03f66f92259e5267a20a9f216d06c933480642eebbb8c3ee2"
 dependencies = [
  "axum",
  "meteroid-utoipa",
@@ -6133,9 +6133,9 @@ dependencies = [
 
 [[package]]
 name = "meteroid-utoipa-config"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fceb1f340f6a97802551a1d6c3b377ae6ee06c497771be13be49079cbeeca266"
+checksum = "fa7f24cf53b9c7defb96957c0e1d5dad609e02ea6de8aa9d0bc828af6db1efc1"
 dependencies = [
  "serde",
  "serde_json",
@@ -6143,24 +6143,24 @@ dependencies = [
 
 [[package]]
 name = "meteroid-utoipa-gen"
-version = "5.6.0"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88cf5adc2ea4747f2c5679a663bd2a9284c783abe51dec1cfb6c976d34dd90e2"
+checksum = "51f2159e69bafe7ed722a59ed5f42eed85dbcc91c908aee470ba7207e30c3dc2"
 dependencies = [
  "meteroid-utoipa-config",
  "once_cell",
  "proc-macro2",
  "quote",
  "regex",
- "syn 2.0.119",
+ "syn 3.0.10",
  "uuid",
 ]
 
 [[package]]
 name = "meteroid-utoipa-scalar"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55a0c5e3969fe085bee73d9ccb447bf3bab2516db125c07e761cf161fd652c1f"
+checksum = "553a66809c837b2cc702f80983518e5bbef664895aceebdc3c63a5373637c1ad"
 dependencies = [
  "axum",
  "meteroid-utoipa",
@@ -7947,7 +7947,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash",
  "rustls",
- "socket2 0.6.5",
+ "socket2 0.5.10",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -7985,7 +7985,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.6.5",
+ "socket2 0.5.10",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -9860,7 +9860,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

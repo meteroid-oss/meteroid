@@ -255,6 +255,7 @@ pub fn finish(root: &mut Map<String, Value>) {
     share_responses(root);
     finish_schemas(root);
     describe_problem_codes(root);
+    share_query_parameters(root);
     let mut rest = std::mem::take(root);
     for key in KEY_ORDER {
         if let Some(value) = rest.remove(key) {
@@ -262,6 +263,95 @@ pub fn finish(root: &mut Map<String, Value>) {
         }
     }
     root.extend(rest);
+}
+
+/// The query parameters most lists send alike, written once in `components.parameters` under
+/// their name.
+const SHARED_QUERY_PARAMETERS: [&str; 3] = ["limit", "after", "order"];
+
+/// Writes each of [`SHARED_QUERY_PARAMETERS`] once, as most operations send it, and has those
+/// operations reference it. An operation that describes it its own way keeps it inline.
+fn share_query_parameters(root: &mut Map<String, Value>) {
+    // Each reading of a parameter and how many operations send it, in the order first sent.
+    let mut readings: BTreeMap<&str, Vec<(Value, usize)>> = BTreeMap::new();
+    for operation in operations(root) {
+        for parameter in operation
+            .get("parameters")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(name) = shared_query_parameter(parameter) else {
+                continue;
+            };
+            let readings = readings.entry(name).or_default();
+            match readings
+                .iter_mut()
+                .find(|(reading, _)| reading == parameter)
+            {
+                Some((_, uses)) => *uses += 1,
+                None => readings.push((parameter.clone(), 1)),
+            }
+        }
+    }
+    let shared: BTreeMap<&str, Value> = readings
+        .into_iter()
+        .filter_map(|(name, readings)| {
+            // The most sent; of two sent alike, the first.
+            readings
+                .into_iter()
+                .rev()
+                .filter(|(_, uses)| *uses > 1)
+                .max_by_key(|(_, uses)| *uses)
+                .map(|(reading, _)| (name, reading))
+        })
+        .collect();
+    if shared.is_empty() {
+        return;
+    }
+    let mut written = Map::new();
+    if let Some(paths) = root.get_mut("paths").and_then(Value::as_object_mut) {
+        for item in paths.values_mut().filter_map(Value::as_object_mut) {
+            for method in METHODS {
+                let Some(parameters) = item
+                    .get_mut(method)
+                    .and_then(|operation| operation.get_mut("parameters"))
+                    .and_then(Value::as_array_mut)
+                else {
+                    continue;
+                };
+                for parameter in parameters.iter_mut() {
+                    let Some(name) = shared_query_parameter(parameter) else {
+                        continue;
+                    };
+                    if shared.get(name) == Some(&*parameter) {
+                        let inline = std::mem::replace(
+                            parameter,
+                            json!({"$ref": format!("#/components/parameters/{name}")}),
+                        );
+                        written.entry(name).or_insert(inline);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(parameters) = root
+        .get_mut("components")
+        .and_then(|components| components.get_mut("parameters"))
+        .and_then(Value::as_object_mut)
+    {
+        parameters.extend(written);
+    }
+}
+
+/// The name of `parameter` when it is one of [`SHARED_QUERY_PARAMETERS`], sent in the query.
+fn shared_query_parameter(parameter: &Value) -> Option<&'static str> {
+    if parameter["in"] != "query" {
+        return None;
+    }
+    SHARED_QUERY_PARAMETERS
+        .into_iter()
+        .find(|name| parameter["name"] == *name)
 }
 
 /// The name of a response written once in `components.responses`, by status.
@@ -2574,6 +2664,10 @@ mod tests {
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
+                .map(|parameter| match parameter["$ref"].as_str() {
+                    Some(reference) => resolves(&spec, reference).expect("the parameter resolves"),
+                    None => parameter,
+                })
                 .filter(|parameter| parameter["in"] == "query")
                 .collect();
             let named = |name: &str| {

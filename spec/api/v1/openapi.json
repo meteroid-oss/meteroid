@@ -14179,7 +14179,8 @@
         "required": [
           "status",
           "method",
-          "threshold"
+          "threshold",
+          "payment_method_id"
         ],
         "properties": {
           "amount": {
@@ -17151,12 +17152,15 @@
           "source",
           "applies_to",
           "applicable_product_ids",
+          "subscription_id",
           "kind",
           "kind_label",
           "amount",
           "remaining",
           "priority",
           "effective_at",
+          "invoice_id",
+          "credit_note_id",
           "reason",
           "created_at"
         ],
@@ -18084,6 +18088,7 @@
           "plural_name",
           "precision",
           "archived",
+          "product_id",
           "prices"
         ],
         "properties": {
@@ -22243,8 +22248,11 @@
           "sequence",
           "type",
           "applies_to",
+          "subscription_id",
           "amount",
           "balance_after",
+          "invoice_id",
+          "credit_note_id",
           "reason",
           "effective_at",
           "recorded_at"
@@ -25322,6 +25330,7 @@
           "metric_id",
           "dimensions",
           "denomination",
+          "credit_unit_id",
           "unit_size",
           "on_unmatched",
           "created_at"
@@ -25671,6 +25680,7 @@
         "required": [
           "key",
           "any_other",
+          "rate",
           "effective_from"
         ],
         "properties": {
@@ -26366,6 +26376,7 @@
           "code",
           "name",
           "plural_name",
+          "parent_type_id",
           "keys",
           "attributes",
           "archived",
@@ -28526,7 +28537,9 @@
         "required": [
           "status",
           "amount",
-          "currency"
+          "currency",
+          "invoice_id",
+          "payment_transaction_id"
         ],
         "properties": {
           "amount": {

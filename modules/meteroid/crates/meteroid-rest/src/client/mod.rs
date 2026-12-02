@@ -182,7 +182,8 @@ fn type_v2_3_3_entitlements(open_api: &mut utoipa::openapi::OpenApi) {
             "application/json".to_owned(),
             utoipa::openapi::ContentBuilder::new()
                 .schema(Some(utoipa::openapi::Ref::new(check)))
-                .build(),
+                .build()
+                .into(),
         );
     }
 }

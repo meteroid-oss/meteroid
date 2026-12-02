@@ -183,7 +183,7 @@ pub struct TrialConfig {
     /// before reads `false`, accepted back unchanged on a replace; any other `false` is refused
     /// (`422`).
     pub is_free: bool,
-    #[serde(with = "string_serde_opt")]
+    #[serde(default, with = "string_serde_opt")]
     pub trialing_plan_id: Option<PlanId>,
 }
 
@@ -799,4 +799,17 @@ pub struct PlanVersionSummary {
 pub struct PlanVersionListResponse {
     pub data: Vec<PlanVersionSummary>,
     pub pagination_meta: PaginationResponse,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TrialConfig;
+
+    #[test]
+    fn a_trial_without_trialing_plan_id_is_accepted() {
+        let trial: TrialConfig =
+            serde_json::from_value(serde_json::json!({"duration_days": 14, "is_free": true}))
+                .expect("trialing_plan_id is optional");
+        assert!(trial.trialing_plan_id.is_none());
+    }
 }

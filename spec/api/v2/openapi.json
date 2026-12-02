@@ -50,35 +50,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -568,35 +546,13 @@
         "operationId": "list_checkout_sessions",
         "parameters": [
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           },
           {
             "name": "customer",
@@ -958,35 +914,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            },
-            "description": "How many items, 1 to 100; 20 by default."
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`)."
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -1892,35 +1826,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -2376,35 +2288,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            },
-            "description": "How many items, 1 to 100; 20 by default."
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`)."
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -2894,35 +2784,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -3102,35 +2970,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -3747,26 +3593,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -4037,26 +3867,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -4144,35 +3958,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            },
-            "description": "How many items, 1 to 100; 20 by default."
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`)."
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -5654,26 +5446,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
             "name": "order",
@@ -5984,35 +5760,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -7058,13 +6812,7 @@
             }
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -7546,26 +7294,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -7935,35 +7667,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -8891,35 +8601,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -11184,26 +10872,10 @@
         "operationId": "list_invoicing_entities",
         "parameters": [
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
             "name": "order",
@@ -11384,35 +11056,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -11955,35 +11605,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            },
-            "description": "How many items, 1 to 100; 20 by default."
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`)."
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -12587,35 +12215,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -14632,26 +14238,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
             "name": "order",
@@ -14837,35 +14427,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -15336,35 +14904,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -15913,35 +15459,13 @@
             "explode": true
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -16611,35 +16135,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            },
-            "description": "How many items, 1 to 100; 20 by default."
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`)."
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -17042,26 +16544,10 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -17888,35 +17374,13 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
-            "name": "order",
-            "in": "query",
-            "description": "`desc`, newest first (the default), or `asc`, oldest first.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "$ref": "#/components/parameters/order"
           }
         ],
         "responses": {
@@ -24410,13 +23874,7 @@
             }
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           }
         ],
         "responses": {
@@ -24722,26 +24180,10 @@
         "operationId": "list_webhook_endpoints",
         "parameters": [
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/after"
           },
           {
             "name": "order",
@@ -25293,17 +24735,7 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
             "name": "after",
@@ -25650,17 +25082,7 @@
         "operationId": "list_webhook_events",
         "parameters": [
           {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
+            "$ref": "#/components/parameters/limit"
           },
           {
             "name": "after",
@@ -50026,6 +49448,37 @@
         "schema": {
           "type": "string",
           "maxLength": 128
+        }
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "How many items, 1 to 100; 20 by default.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "after": {
+        "name": "after",
+        "in": "query",
+        "description": "The `next_cursor` of the previous page; omit it for the first page. Send it back as is, with the same filters and `order`: pages never repeat or skip an item as the list changes. A cursor from another list is refused (`422 validation_failed`, `invalid` at `after`).",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "order": {
+        "name": "order",
+        "in": "query",
+        "description": "`desc`, newest first (the default), or `asc`, oldest first.",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Order"
         }
       }
     },
