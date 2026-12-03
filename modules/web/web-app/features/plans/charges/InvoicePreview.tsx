@@ -56,7 +56,7 @@ export const PreviewFrame = ({
     aria-label="On the invoice"
     className="flex flex-col overflow-hidden rounded-lg border border-border bg-background @3xl:min-h-[22rem]"
   >
-    <p className="border-b border-border px-4 py-2.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <p className="border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
       On the invoice
     </p>
     {control && <div className="space-y-2.5 border-b border-border px-4 py-3">{control}</div>}
@@ -139,15 +139,27 @@ export interface InvoicePreviewProps extends Omit<PreviewContext, 'name'> {
   shape: ChargeShape
   values: ChargeValues
   name?: string
+  /** The deal's own quantity (its seats): shown as is, with no sample control. */
+  quantity?: number
+  /** The line's discount as a factor (0.9 for 10% off), applied to every amount. */
+  factor?: number
 }
 
 /** The charge's invoice line(s) at a sample quantity: seats, usage, a level picked. */
-export const InvoicePreview = ({ shape, values, name, ...ctx }: InvoicePreviewProps) => {
+export const InvoicePreview = ({
+  shape,
+  values,
+  name,
+  quantity: dealQuantity,
+  factor,
+  ...ctx
+}: InvoicePreviewProps) => {
   const s = normalizeShape(shape)
   const range = sampleRange(s, values, ctx.unit)
   // Around what the price sets (its included amount, its tiers) until the operator sets one.
   const [typed, setQuantity] = useState<string>()
-  const quantity = typed ?? String(range.initial)
+  const quantity =
+    dealQuantity !== undefined ? String(dealQuantity) : (typed ?? String(range.initial))
   const [level, setLevel] = useState(0)
   const [later, setLater] = useState(false)
   const context: PreviewContext = { ...ctx, name: name || 'This charge' }
@@ -158,7 +170,23 @@ export const InvoicePreview = ({ shape, values, name, ...ctx }: InvoicePreviewPr
   }
 
   const q = Number(quantity || '0')
-  const preview = invoicePreview(s, values, { quantity: q, level, later }, context)
+  const raw = invoicePreview(s, values, { quantity: q, level, later }, context)
+  const preview =
+    raw && factor !== undefined && factor !== 1
+      ? {
+          // The discount as a line of its own, so the lines above still read as priced.
+          ...raw,
+          lines: [
+            ...raw.lines,
+            {
+              label: `${Number(((1 - factor) * 100).toFixed(2))}% off`,
+              amount: raw.total.mul(factor - 1),
+              sub: true,
+            },
+          ],
+          total: raw.total.mul(factor),
+        }
+      : raw
   const money = (amount: Decimal) => billed(amount, ctx.currency)
   // "calls", or "× 1M tokens" when the unit is itself a quantity.
   const priced = formatPerUnit(ctx.unit).replace(/^per /, '')
@@ -197,6 +225,8 @@ export const InvoicePreview = ({ shape, values, name, ...ctx }: InvoicePreviewPr
   )
 
   const control = (() => {
+    // The deal's seats are set in the panel: the preview reads them, no second counter.
+    if (s.source === 'seats' && dealQuantity !== undefined) return undefined
     if (s.source === 'seats') {
       const step = (by: number) => setQuantity(String(Math.max(0, q + by)))
       return (

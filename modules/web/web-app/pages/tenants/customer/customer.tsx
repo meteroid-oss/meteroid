@@ -19,7 +19,7 @@ import {
 } from '@/components/layouts/DetailLayout'
 import { Slot, placeAfter, slotItems, useVisibleItems } from '@/edition'
 import { CustomerWalletsPanel, useCustomerCreditBalances } from '@/features/credit'
-import { CustomerHeader, CustomersCreatePanel } from '@/features/customers'
+import { CustomerHeader } from '@/features/customers'
 import { CustomerAvatar } from '@/features/customers/CustomerAvatar'
 import { CustomerHierarchyRows } from '@/features/customers/CustomerHierarchyRows'
 import { OwnerPicker } from '@/features/customers/OwnerPicker'
@@ -39,7 +39,7 @@ import {
   UnattributedUsageSection,
 } from '@/features/customers/cards/UnattributedUsageSection'
 import { AddressLinesCompact } from '@/features/customers/cards/address/AddressCard'
-import { EditCustomerModal } from '@/features/customers/cards/customer/EditCustomerModal'
+import { EditCustomerPanel } from '@/features/customers/cards/customer/EditCustomerPanel'
 import { getPaymentRoutingWarnings } from '@/features/customers/cards/paymentRoutingWarnings'
 import { VatValidationBadge } from '@/features/customers/components/BillingInfoCard'
 import { CustomerInvoiceModal } from '@/features/customers/modals/CustomerInvoiceModal'
@@ -142,7 +142,6 @@ export const Customer = () => {
   const tab = tabs.includes(requestedTab) ? requestedTab : 'overview'
   const tabFade = useScrollFade<HTMLDivElement>()
 
-  const [editPanelVisible, setEditPanelVisible] = useState(false)
   const [createInvoiceVisible, setCreateInvoiceVisible] = useState(false)
   const [editCustomerVisible, setEditCustomerVisible] = useState(false)
   const [manageConnectionsVisible, setManageConnectionsVisible] = useState(false)
@@ -640,13 +639,9 @@ export const Customer = () => {
           )}
         </DetailPageFrame>
       </TenantPageLayout>
-      <CustomersCreatePanel
-        visible={editPanelVisible}
-        closePanel={() => setEditPanelVisible(false)}
-      />
       <CustomerInvoiceModal openState={[createInvoiceVisible, setCreateInvoiceVisible]} />
       {data && (
-        <EditCustomerModal
+        <EditCustomerPanel
           customer={data}
           visible={editCustomerVisible}
           onCancel={() => setEditCustomerVisible(false)}

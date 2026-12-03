@@ -1,13 +1,16 @@
 import { Skeleton } from '@md/ui'
 
-import { WalletBox } from '@/features/credit/WalletBox'
 import { creditGroupRows } from '@/features/credit/creditGroups'
+import { IslandRow } from '@/features/pricing/lines/Island'
 
 import type { ActivityState } from '@/features/credit/CreditGrantsTable'
 import type { WalletDenomination } from '@/features/credit/format'
 import type { CreditGroup } from '@/rpc/api/wallets/v1/models_pb'
 
-/** The wallet's credit split by kind, one box each: what is left, when it lapses, what rolls over. */
+/**
+ * The wallet's credit split by kind, a row each (straight in the wallet's frame, each with the
+ * hairline above it): what is left, when it lapses, what rolls over.
+ */
 export const CreditGroupsList = ({
   groups,
   denomination,
@@ -41,28 +44,22 @@ export const CreditGroupsList = ({
           row.rollover,
         ].filter(Boolean)
         return (
-          <WalletBox
+          <IslandRow
             key={row.key}
-            label={row.scopeLabel ? `${row.label} · ${row.scopeLabel}` : row.label}
-            value={
-              activityState === 'loading' ? (
-                <Skeleton height={20} width={72} />
-              ) : (
-                <>
-                  {row.amount}
-                  {activityState === 'error' && (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      on account
-                    </span>
-                  )}
-                </>
-              )
-            }
+            title={row.scopeLabel ? `${row.label} · ${row.scopeLabel}` : row.label}
+            meta={lines.length > 0 ? lines.join(' · ') : undefined}
           >
-            {lines.map(line => (
-              <p key={line}>{line}</p>
-            ))}
-          </WalletBox>
+            {activityState === 'loading' ? (
+              <Skeleton height={16} width={72} />
+            ) : (
+              <span className="text-[13px] font-medium text-foreground">
+                {row.amount}
+                {activityState === 'error' && (
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">on account</span>
+                )}
+              </span>
+            )}
+          </IslandRow>
         )
       })}
     </>

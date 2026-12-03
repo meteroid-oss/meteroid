@@ -70,7 +70,7 @@ export const CreditUnitSellingDialog = ({
   return (
     <>
       <Dialog open onOpenChange={open => !open && onClose()}>
-        <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>Sell {unit.pluralName}</DialogTitle>
             <DialogDescription>

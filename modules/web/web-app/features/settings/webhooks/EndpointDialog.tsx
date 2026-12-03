@@ -1,11 +1,5 @@
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   FieldLabel,
   Input,
   Select,
@@ -13,8 +7,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
 } from '@md/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { EventTypeSelect } from '@/features/settings/webhooks/EventTypeSelect'
@@ -74,6 +74,29 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
     setPayloads('default')
   }, [open, editing])
 
+  // What the panel opened with, to ask before closing over changes.
+  const initial = useMemo(
+    () =>
+      JSON.stringify({
+        url: editing?.url ?? '',
+        description: editing?.description ?? '',
+        allEvents: editing == null || editing.eventTypes.length === 0,
+        eventTypes: editing?.eventTypes ?? [],
+        headers: toHeaderInputs(draftsFrom(editing?.headers ?? [])),
+        payloads: 'default',
+      }),
+    [editing]
+  )
+  const dirty =
+    JSON.stringify({
+      url,
+      description,
+      allEvents,
+      eventTypes,
+      headers: toHeaderInputs(headers),
+      payloads,
+    }) !== initial
+
   const trimmedUrl = url.trim()
   const urlTouched = trimmedUrl.length > 0
   const headerProblem = headersError(headers)
@@ -130,116 +153,130 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px]">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit endpoint' : 'Add webhook endpoint'}</DialogTitle>
-          <DialogDescription>
-            We POST a signed JSON event to this URL for every event you choose.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <FieldLabel htmlFor="webhook-url">Endpoint URL</FieldLabel>
-            <Input
-              id="webhook-url"
-              value={url}
-              onChange={e => setUrl(e.target.value)}
-              placeholder="https://example.com/hooks/meteroid"
-            />
-            {urlTouched && !isValidUrl(trimmedUrl) && (
-              <p className="text-xs text-destructive">Enter a valid http(s) URL.</p>
-            )}
-            {trimmedUrl.toLowerCase().startsWith('http://') && (
-              <p className="text-xs text-muted-foreground">
-                Use an https:// URL: events carry billing and customer data. Plain http is only
-                accepted on instances set up for local development. To receive events on your own
-                machine, expose it through a tunnel (ngrok, Cloudflare Tunnel…) and use its https
-                URL.
-              </p>
-            )}
-            {suggestTestInbox && !isEdit && !urlTouched && (
-              <p className="text-xs text-muted-foreground">
-                No server yet? Create a temporary inbox on{' '}
-                <a
-                  href="https://webhook.site"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  webhook.site
-                </a>{' '}
-                and paste its URL here. Anyone with that link can read what we send, so use it with
-                test data only.
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <FieldLabel htmlFor="webhook-description">Description (optional)</FieldLabel>
-            <Input
-              id="webhook-description"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              placeholder="Billing events to our ERP"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <FieldLabel>Event types</FieldLabel>
-            <EventTypeSelect
-              allEvents={allEvents}
-              onAllEventsChange={setAllEvents}
-              v1Payloads={
-                editing
-                  ? editing.v1Payloads
-                  : payloads === 'v1' || (payloads === 'default' && defaultIsV1)
-              }
-              value={eventTypes}
-              onChange={setEventTypes}
-            />
-          </div>
-
-          {!isEdit && (
+    <SidePanel open={open} onOpenChange={onOpenChange} size="md" dirty={dirty}>
+      <form
+        className="flex min-h-0 w-full flex-1 flex-col"
+        onSubmit={event => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <SidePanelHeader
+          title={isEdit ? 'Edit endpoint' : 'Add webhook endpoint'}
+          description="We POST a signed JSON event to this URL for every event you choose."
+        />
+        <SidePanelBody>
+          <SidePanelSection title="Endpoint">
             <div className="space-y-1.5">
-              <FieldLabel>Payload version</FieldLabel>
-              <Select value={payloads} onValueChange={value => setPayloads(value as PayloadChoice)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">
-                    {defaultIsV1 ? 'As your other endpoints (API v1)' : 'As your other endpoints'}
-                  </SelectItem>
-                  <SelectItem value="v1">API v1 payloads</SelectItem>
-                  <SelectItem value="latest">Latest (API v2 envelopes)</SelectItem>
-                </SelectContent>
-              </Select>
+              <FieldLabel htmlFor="webhook-url">Endpoint URL</FieldLabel>
+              <Input
+                id="webhook-url"
+                value={url}
+                onChange={e => setUrl(e.target.value)}
+                placeholder="https://example.com/hooks/meteroid"
+              />
+              {urlTouched && !isValidUrl(trimmedUrl) && (
+                <p className="text-xs text-destructive">Enter a valid http(s) URL.</p>
+              )}
+              {trimmedUrl.toLowerCase().startsWith('http://') && (
+                <p className="text-xs text-muted-foreground">
+                  Use an https:// URL: events carry billing and customer data. Plain http is only
+                  accepted on instances set up for local development. To receive events on your own
+                  machine, expose it through a tunnel (ngrok, Cloudflare Tunnel…) and use its https
+                  URL.
+                </p>
+              )}
+              {suggestTestInbox && !isEdit && !urlTouched && (
+                <p className="text-xs text-muted-foreground">
+                  No server yet? Create a temporary inbox on{' '}
+                  <a
+                    href="https://webhook.site"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    webhook.site
+                  </a>{' '}
+                  and paste its URL here. Anyone with that link can read what we send, so use it
+                  with test data only.
+                </p>
+              )}
             </div>
-          )}
 
-          <div className="space-y-1.5">
-            <FieldLabel>Custom headers (optional)</FieldLabel>
-            <p className="text-xs text-muted-foreground">
-              Sent with every delivery, e.g. an API key your receiver checks.
-            </p>
-            <HeadersEditor value={headers} onChange={setHeaders} />
-            {headers.length > 0 && headerProblem && (
-              <p className="text-xs text-destructive">{headerProblem}</p>
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor="webhook-description">Description (optional)</FieldLabel>
+              <Input
+                id="webhook-description"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+                placeholder="Billing events to our ERP"
+              />
+            </div>
+          </SidePanelSection>
+          <SidePanelSection title="Events">
+            <div className="space-y-1.5">
+              <FieldLabel>Event types</FieldLabel>
+              <EventTypeSelect
+                allEvents={allEvents}
+                onAllEventsChange={setAllEvents}
+                v1Payloads={
+                  editing
+                    ? editing.v1Payloads
+                    : payloads === 'v1' || (payloads === 'default' && defaultIsV1)
+                }
+                value={eventTypes}
+                onChange={setEventTypes}
+              />
+            </div>
+
+            {!isEdit && (
+              <div className="space-y-1.5">
+                <FieldLabel>Payload version</FieldLabel>
+                <Select
+                  value={payloads}
+                  onValueChange={value => setPayloads(value as PayloadChoice)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">
+                      {defaultIsV1 ? 'As your other endpoints (API v1)' : 'As your other endpoints'}
+                    </SelectItem>
+                    <SelectItem value="v1">API v1 payloads</SelectItem>
+                    <SelectItem value="latest">Latest (API v2 envelopes)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             )}
-          </div>
-        </div>
+          </SidePanelSection>
+          <SidePanelSection title="Delivery">
+            <div className="space-y-1.5">
+              <FieldLabel>Custom headers (optional)</FieldLabel>
+              <p className="text-xs text-muted-foreground">
+                Sent with every delivery, e.g. an API key your receiver checks.
+              </p>
+              <HeadersEditor value={headers} onChange={setHeaders} />
+              {headers.length > 0 && headerProblem && (
+                <p className="text-xs text-destructive">{headerProblem}</p>
+              )}
+            </div>
+          </SidePanelSection>
+        </SidePanelBody>
 
-        <DialogFooter>
-          <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={!canSubmit} onClick={submit}>
+        <SidePanelFooter>
+          <SidePanelCancel />
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            data-panel-primary
+            disabled={!canSubmit || (isEdit && !dirty && !editing?.needsSetup)}
+          >
             {isEdit ? 'Save changes' : 'Add endpoint'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SidePanelFooter>
+      </form>
+    </SidePanel>
   )
 }

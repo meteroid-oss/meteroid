@@ -1,5 +1,17 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { Form, InputFormField, Modal, SelectFormField, SelectItem } from '@md/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Form,
+  InputFormField,
+  SelectFormField,
+  SelectItem,
+  Spinner,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useWatch } from 'react-hook-form'
@@ -241,34 +253,40 @@ export const CreateTenantModal = ({ open, onOpenChange }: CreateTenantModalProps
   const { methods, submit, reset, error, isPending } = useCreateTenantForm({ onCreated: close })
 
   return (
-    <Modal
-      visible={open}
-      header="New tenant"
-      size="small"
-      onCancel={close}
-      onConfirm={() => submit()}
-      confirmText="Create tenant"
-      confirmDisabled={!methods.formState.isValid}
-      loading={isPending}
-    >
-      <Form {...methods}>
-        {/* A real form, so Enter in the name field creates the tenant. */}
-        <form
-          onSubmit={event => {
-            event.preventDefault()
-            submit()
-          }}
-        >
-          {/* 12px between the fields and the footer's actions. */}
-          <Modal.Content>
-            <div className="pb-3">
+    <Dialog open={open} onOpenChange={next => !next && close()}>
+      <DialogContent size="md" aria-describedby={undefined}>
+        <Form {...methods}>
+          {/* A real form, so Enter in the name field creates the tenant. */}
+          <form
+            className="grid gap-4"
+            onSubmit={event => {
+              event.preventDefault()
+              submit()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>New tenant</DialogTitle>
+            </DialogHeader>
+            <div>
               <CreateTenantFields methods={methods} />
               {error && <div className="pt-3 text-xs text-destructive">{error}</div>}
             </div>
-          </Modal.Content>
-          <button type="submit" hidden />
-        </form>
-      </Form>
-    </Modal>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close} disabled={isPending}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                hasIcon={isPending}
+                disabled={!methods.formState.isValid || isPending}
+              >
+                {isPending && <Spinner />}
+                Create tenant
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   )
 }

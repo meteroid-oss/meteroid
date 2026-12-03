@@ -203,13 +203,15 @@ export const TenantLayoutOutlet = () => {
   const canView = (code: string) => permsLoading || has(code)
   const moduleNavSecondary = useVisibleItems(slotItems('layout.navSecondary'), undefined)
   const moduleNavMain = useNavMainSections()
-  const developerPaths = useDeveloperTabs().map(tab => tab.path)
+  // Developers' sections fold out under its entry in the nav.
+  const developerTabs = useDeveloperTabs()
+  const developerPaths = developerTabs.map(tab => tab.path)
   const filteredSidebarItems = getFilteredSidebarItems(
     isExpress,
     canView,
     moduleNavSecondary,
     moduleNavMain,
-    developerPaths
+    developerTabs.map(tab => ({ title: tab.label, url: tab.path, beta: tab.beta }))
   )
 
   // `~` opens Developers › Events, as in Stripe's Workbench.

@@ -17,6 +17,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -51,7 +54,10 @@ const HIDDEN_HINT =
 export const EditedInDraft = ({ children }: { children: ReactNode }) => (
   <Tooltip>
     <TooltipTrigger asChild>
-      <span tabIndex={0} className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+      <span
+        tabIndex={0}
+        className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
         {children}
       </span>
     </TooltipTrigger>
@@ -137,7 +143,12 @@ export const AddOption = ({
             <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={!valid || mutations.pending}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={!valid || mutations.pending}
+            >
               Add option
             </Button>
           </div>
@@ -182,59 +193,70 @@ export const OptionBar = ({
   )
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <div role="tablist" aria-label="Option" className="flex flex-wrap items-center gap-1.5">
-        {options.map((option, index) => {
-          const current = option.id === selected.id
-          const tab = (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={current}
-              onClick={() => !current && onSelect(option)}
-              className={cn(
-                'inline-flex h-8 items-center gap-2 rounded-md border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                current
-                  ? 'border-brand bg-brand/10 text-foreground'
-                  : 'border-border text-muted-foreground hover:text-foreground',
-                option.hidden && 'text-muted-foreground'
-              )}
-            >
-              {option.hidden && <EyeOffIcon size={12} aria-label="Hidden" />}
-              {option.name}
-              {index === 0 && options.length > 1 && (
-                <span className="text-xs text-muted-foreground">default</span>
-              )}
-              {warns(option) && (
-                <span
-                  role="img"
-                  aria-label={`${option.name} lacks a price`}
-                  className="size-1.5 rounded-full bg-warning"
-                />
-              )}
-            </button>
-          )
-          return option.hidden ? (
-            <Tooltip key={option.id}>
-              <TooltipTrigger asChild>{tab}</TooltipTrigger>
-              <TooltipContent className="max-w-64">{HIDDEN_HINT}</TooltipContent>
-            </Tooltip>
-          ) : (
-            tab
-          )
-        })}
-      </div>
+      <Tabs
+        value={selected.id}
+        onValueChange={id => {
+          const option = options.find(o => o.id === id)
+          if (option) onSelect(option)
+        }}
+      >
+        <TabsList variant="field" aria-label="Option">
+          {options.map((option, index) => {
+            const tab = (
+              <TabsTrigger
+                key={option.id}
+                value={option.id}
+                className={cn(option.hidden && 'text-muted-foreground')}
+              >
+                {option.hidden && <EyeOffIcon size={12} aria-label="Hidden" />}
+                {option.name}
+                {index === 0 && options.length > 1 && (
+                  <span className="text-xs font-normal text-muted-foreground">default</span>
+                )}
+                {warns(option) && (
+                  <span
+                    role="img"
+                    aria-label={`${option.name} lacks a price`}
+                    className="size-1.5 rounded-full bg-warning"
+                  />
+                )}
+              </TabsTrigger>
+            )
+            return option.hidden ? (
+              <Tooltip key={option.id}>
+                <TooltipTrigger asChild>{tab}</TooltipTrigger>
+                <TooltipContent className="max-w-64">
+                  {HIDDEN_HINT}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              tab
+            )
+          })}
+        </TabsList>
+      </Tabs>
       {readOnly ? null : isDraft && mutations ? (
         <>
           <AddOption options={options} mutations={mutations} onAdded={onSelect} />
-          <OptionMenu option={selected} options={options} mutations={mutations} onRenamed={onRenamed}>
+          <OptionMenu
+            option={selected}
+            options={options}
+            mutations={mutations}
+            onRenamed={onRenamed}
+          >
             {menu}
           </OptionMenu>
         </>
       ) : (
         <>
           <EditedInDraft>
-            <Button variant="outline" size="icon" className={addButton} disabled aria-label="Add an option">
+            <Button
+              variant="outline"
+              size="icon"
+              className={addButton}
+              disabled
+              aria-label="Add an option"
+            >
               <PlusIcon size={14} />
             </Button>
           </EditedInDraft>
@@ -370,22 +392,30 @@ const RenameOption = ({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!valid) return
-    mutations
-      .rename(option.id, name.trim(), alias !== option.alias ? alias : undefined)
-      .then(() => onClose({ ...option, name: name.trim(), alias }), () => undefined)
+    mutations.rename(option.id, name.trim(), alias !== option.alias ? alias : undefined).then(
+      () => onClose({ ...option, name: name.trim(), alias }),
+      () => undefined
+    )
   }
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Rename {option.name}</DialogTitle>
-            <DialogDescription>Buyers see its name on the pricing page and at checkout.</DialogDescription>
+            <DialogDescription>
+              Buyers see its name on the pricing page and at checkout.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
             <Label htmlFor="option-name">Name</Label>
-            <Input id="option-name" autoFocus value={name} onChange={e => setName(e.target.value)} />
+            <Input
+              id="option-name"
+              autoFocus
+              value={name}
+              onChange={e => setName(e.target.value)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="option-alias">Alias</Label>
@@ -396,7 +426,9 @@ const RenameOption = ({
               aria-invalid={!aliasValid}
               onChange={e => setAlias(e.target.value.trim().toLowerCase())}
             />
-            <p className={aliasValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+            <p
+              className={aliasValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}
+            >
               {aliasValid
                 ? 'Used by the API. Kept by the next versions of the plan.'
                 : 'Lowercase letters, digits, - and _, at most 40.'}
@@ -406,7 +438,12 @@ const RenameOption = ({
             <Button type="button" variant="secondary" size="sm" onClick={() => onClose()}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={!valid || mutations.pending}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={!valid || mutations.pending}
+            >
               Save
             </Button>
           </DialogFooter>

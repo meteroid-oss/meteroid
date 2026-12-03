@@ -217,15 +217,15 @@ export const Invoices = () => {
       actions={
         isExpress ? undefined : (
           <>
-            <Button variant="secondary" disabled size="sm">
+            <Button variant="outline" disabled size="sm">
               Import / Export
             </Button>
             <Gate perm="billing:invoices:manage">
-              <Link to="create">
-                <Button variant="primary" size="sm" hasIcon>
+              <Button asChild variant="primary" size="sm" hasIcon>
+                <Link to="create">
                   <AddIcon /> New invoice
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </Gate>
           </>
         )

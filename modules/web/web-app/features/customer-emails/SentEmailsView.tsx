@@ -111,17 +111,14 @@ export const SentEmailsView = () => {
 
   return (
     <div className="flex flex-col gap-3">
+      <Tabs value={log} onValueChange={setLog}>
+        {/* A filter of the log under the Emails tabs: field tabs, not a second underline bar. */}
+        <TabsList variant="field">
+          <TabsTrigger value="sent">Sent</TabsTrigger>
+          <TabsTrigger value="skipped">Skipped</TabsTrigger>
+        </TabsList>
+      </Tabs>
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs value={log} onValueChange={setLog}>
-          <TabsList>
-            <TabsTrigger value="sent" className="text-xs">
-              Sent
-            </TabsTrigger>
-            <TabsTrigger value="skipped" className="text-xs">
-              Skipped
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
         <div className="flex flex-wrap items-center gap-1.5">
           <FilterChip active={kind === undefined} onClick={() => setKind(undefined)}>
             All

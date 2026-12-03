@@ -1,10 +1,10 @@
-import { Input, Label, TextareaFormField, cn } from '@md/ui'
+import { Input, TextareaFormField, cn } from '@md/ui'
 import { EyeOff } from 'lucide-react'
 import { useFormContext } from 'react-hook-form'
 
-import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { CustomPropertiesFields } from '@/features/customproperties/CustomPropertiesFields'
-import { EditorSection } from '@/features/quotes/editor/EditorSection'
+import { IslandLabel, SettingsRow } from '@/features/pricing/lines/Island'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 
@@ -23,46 +23,55 @@ export const InternalSection = ({ hubspotDealId, setV2, allowHubspot }: Internal
   const { control } = useFormContext<QuoteFormValues>()
 
   return (
-    <EditorSection
-      id="quote-internal"
-      title={
+    // A block of the Send step: its grey label, then its settings in a container.
+    <div id="quote-internal" className="flex scroll-mt-[4.5rem] flex-col gap-1.5">
+      <IslandLabel>
         <span className="flex items-center gap-1.5">
           Internal
-          <span title="Not shown to the customer" className="text-muted-foreground">
-            <EyeOff className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Not shown to the customer</span>
-          </span>
+          <EyeOff className="size-3.5" aria-hidden />
+          <span>· not shown to the customer</span>
         </span>
-      }
-    >
-      {allowHubspot !== 'hidden' && (
-        <div className="flex flex-col gap-1 @lg:max-w-[50%]">
-          <Label htmlFor="quoteHubspotDeal" className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
-            HubSpot deal ID or link
-            {allowHubspot === 'locked' && <PlanLockChip />}
-          </Label>
-          <Input
-            id="quoteHubspotDeal"
-            value={hubspotDealId}
-            disabled={allowHubspot !== 'open'}
-            onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
-            placeholder="https://app.hubspot.com/contacts/…/record/0-3/…"
-          />
+      </IslandLabel>
+      <div className={cn(CONTAINER, 'px-3.5')}>
+        <div className="[&>div+div]:border-t-[0.5px] [&>div+div]:border-foreground/[0.08] [&>div]:py-[13px]">
+          {allowHubspot !== 'hidden' && (
+            <SettingsRow
+              label={
+                <span className="flex items-center gap-2">
+                  HubSpot deal
+                  {allowHubspot === 'locked' && <PlanLockChip />}
+                </span>
+              }
+              hint="Its ID or link: the quote follows the deal."
+              htmlFor="quoteHubspotDeal"
+            >
+              <Input
+                id="quoteHubspotDeal"
+                value={hubspotDealId}
+                disabled={allowHubspot !== 'open'}
+                onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
+                placeholder="https://app.hubspot.com/…"
+              />
+            </SettingsRow>
+          )}
+          <SettingsRow label="Internal notes" htmlFor="internal_notes" stacked>
+            <TextareaFormField
+              name="internal_notes"
+              label=""
+              control={control}
+              placeholder="Notes for your team"
+              rows={3}
+            />
+          </SettingsRow>
+          <div className="empty:hidden">
+            <CustomPropertiesFields
+              control={control}
+              entityType={CustomPropertyEntityType.QUOTE}
+              title={null}
+            />
+          </div>
         </div>
-      )}
-      <TextareaFormField
-        name="internal_notes"
-        label="Internal notes"
-        control={control}
-        placeholder="Notes for your team"
-        layout="vertical"
-        rows={3}
-      />
-      <CustomPropertiesFields
-        control={control}
-        entityType={CustomPropertyEntityType.QUOTE}
-        title={null}
-      />
-    </EditorSection>
+      </div>
+    </div>
   )
 }

@@ -1,9 +1,10 @@
 import Decimal from 'decimal.js'
 
-import { WalletStatusBadge, walletHealthKey } from '@/features/credit/WalletStatusBadge'
+import { walletHealthKey } from '@/features/credit/WalletStatusBadge'
 import { creditUnitName, formatWalletAmount } from '@/features/credit/format'
 import { liveUpdatingDescription, walletHealthDescription } from '@/features/credit/walletStatus'
 import { useCreditUnit } from '@/features/pricing/CreditUnitPriceFields'
+import { ISLAND_LABEL } from '@/features/pricing/lines/editorStyles'
 import { currencyPrecision } from '@/lib/data/currency-precision'
 import { formatCurrency } from '@/lib/utils/numbers'
 
@@ -34,16 +35,15 @@ const useMoneyEquivalent = (wallet: Wallet, balance: bigint): string | undefined
 /** What one subscription can spend of the wallet. */
 export type ScopedBalance = { balance: bigint; subscription: string }
 
-/** The wallet's name, status and balance (credit on account less unbilled usage), or with
- * `scoped` what one subscription can spend of it. `notes` follow the wallet's own. */
+/** The wallet's balance (credit on account less unbilled usage), or with `scoped` what one
+ * subscription can spend of it. `notes` follow the wallet's own. Its name and status head the
+ * section it is in. */
 export const WalletBalanceSummary = ({
   wallet,
-  title,
   scoped,
   notes: extraNotes = [],
 }: {
   wallet: Wallet
-  title: string
   scoped?: ScopedBalance
   notes?: string[]
 }) => {
@@ -64,12 +64,9 @@ export const WalletBalanceSummary = ({
       ].filter(Boolean)
 
   return (
-    <div className="min-w-0 space-y-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
-        <WalletStatusBadge status={wallet.status} stale={stale} />
-      </div>
-      <div className="text-3xl font-semibold tracking-tight tabular-nums">
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className={ISLAND_LABEL}>{scoped ? 'Available to the subscription' : 'Balance'}</span>
+      <div className="font-display text-[28px] font-medium leading-tight tracking-tight tabular-nums">
         {stale ? (
           <span className="text-muted-foreground">Updating…</span>
         ) : (

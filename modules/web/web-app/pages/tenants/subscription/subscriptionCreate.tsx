@@ -3,53 +3,45 @@ import { useResetAtom } from 'jotai/utils'
 import { useEffect } from 'react'
 import { Wizard } from 'react-use-wizard'
 
-import { TenantPageLayout } from '@/components/layouts'
-import { DetailPageFrame } from '@/components/layouts/DetailLayout'
-import { ListPageHeader } from '@/components/layouts/ListPageLayout'
-import { useBasePath } from '@/hooks/useBasePath'
 import { StepPlanAndCustomer } from '@/pages/tenants/subscription/create/StepPlanAndCustomer'
 import { StepReviewAndCreate } from '@/pages/tenants/subscription/create/StepReviewAndCreate'
-import { StepSettings } from '@/pages/tenants/subscription/create/StepSettings'
+import {
+  SUBSCRIPTION_EDITOR_ID,
+  SubscriptionEditorBody,
+  SubscriptionEditorHeader,
+  SubscriptionEditorShell,
+} from '@/pages/tenants/subscription/create/SubscriptionEditor'
 import { LeaveGuard, subscriptionStartedAtom } from '@/pages/tenants/subscription/create/leaveGuard'
-import { createSubscriptionAtom } from '@/pages/tenants/subscription/create/state'
+import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
 
 /**
- * New subscription: the detail pages' frame (the list pages' top bar, the card surface under it),
- * the steps in one centred column of at most 800px, each ending on its actions.
+ * New subscription, built as a quote is: over the whole window, one page to set it up and a review
+ * to create it from, each in one centred column with the summary beside it.
  */
 export const SubscriptionCreate = () => {
-  const basePath = useBasePath()
   const resetState = useResetAtom(createSubscriptionAtom)
   const setStarted = useSetAtom(subscriptionStartedAtom)
+  const setFigures = useSetAtom(phaseFiguresAtom)
 
   useEffect(() => {
     return () => {
       resetState()
       setStarted(false)
+      setFigures(undefined)
     }
   }, [])
 
   return (
-    <TenantPageLayout>
-      <DetailPageFrame
-        header={
-          <ListPageHeader
-            breadcrumbs={[{ label: 'Subscriptions', to: `${basePath}/subscriptions` }]}
-            title="New subscription"
-          />
-        }
+    <SubscriptionEditorShell>
+      <LeaveGuard />
+      <Wizard
+        header={<SubscriptionEditorHeader />}
+        wrapper={<SubscriptionEditorBody />}
+        onStepChange={() => document.getElementById(SUBSCRIPTION_EDITOR_ID)?.scrollTo({ top: 0 })}
       >
-        <div className="px-6 pb-10 pt-12 lg:px-10">
-          <div className="mx-auto flex w-full max-w-[800px] flex-col">
-            <LeaveGuard />
-            <Wizard onStepChange={() => window.scrollTo({ top: 0 })}>
-              <StepPlanAndCustomer />
-              <StepSettings />
-              <StepReviewAndCreate />
-            </Wizard>
-          </div>
-        </div>
-      </DetailPageFrame>
-    </TenantPageLayout>
+        <StepPlanAndCustomer />
+        <StepReviewAndCreate />
+      </Wizard>
+    </SubscriptionEditorShell>
   )
 }

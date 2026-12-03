@@ -1,23 +1,15 @@
-import {
-  Badge,
-  Card,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-} from '@md/ui'
-import { ChevronRightIcon } from 'lucide-react'
-import { Fragment, type KeyboardEvent, useState } from 'react'
+import { Badge, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from '@md/ui'
+import { ChevronRightIcon, ListChecks } from 'lucide-react'
+import { type KeyboardEvent, useState } from 'react'
 
-import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
-import { GroupHeaderRow } from '@/components/table/GroupHeaderRow'
+import {
+  FrameEmptyState,
+  FrameGroup,
+  FrameSkeleton,
+  TabFrame,
+  TabSection,
+  UsageMeter,
+} from '@/features/customers/cards/TabSection'
 import { CreditsLeft } from '@/features/entitlements/CreditsLeft'
 import { ComputationTrace } from '@/features/entitlements/explain/ComputationTrace'
 import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
@@ -39,7 +31,7 @@ import {
   kindLabel,
   reasonLabel,
 } from '@/features/entitlements/model'
-import { productRows } from '@/features/entitlements/productGroups'
+import { productGroups } from '@/features/entitlements/productGroups'
 import { formatDecimalGrouped } from '@/features/entitlements/utils'
 import { lower, useResourceSubscriptions, useResourceTypes } from '@/features/resources/hooks'
 import { useQuery } from '@/lib/connectrpc'
@@ -80,11 +72,8 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
     statuses: [FeatureStatus.ACTIVE, FeatureStatus.DISABLED],
   })
   const features = new Map((featuresQuery.data?.features ?? []).map(f => [f.id, f]))
-  const { rows, headerAt } = productRows(
-    [...(snapshot.data?.features ?? [])].sort((a, b) =>
-      (a.feature?.name ?? '').localeCompare(b.feature?.name ?? '')
-    ),
-    sf => sf.feature?.product
+  const rows = [...(snapshot.data?.features ?? [])].sort((a, b) =>
+    (a.feature?.name ?? '').localeCompare(b.feature?.name ?? '')
   )
 
   const toggle = (id: string) =>
@@ -94,13 +83,15 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
       return next
     })
 
+  const groups = productGroups(rows, sf => sf.feature?.product)
+
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <h3 className="text-sm font-semibold">Effective entitlements</h3>
-        {types.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] text-muted-foreground">Evaluate for</span>
+    <TabSection
+      title="Effective entitlements"
+      actions={
+        types.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Evaluate for</span>
             <EvaluateFor
               customerId={customerId}
               customerName={customerName}
@@ -108,37 +99,31 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
               onChange={setTarget}
             />
           </div>
-        )}
-      </div>
-      {snapshot.isLoading || featuresQuery.isLoading ? (
-        <div className="flex flex-col gap-2 px-5 pb-5">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      ) : snapshot.error ? (
-        <PanelEmptyState tone="destructive" title={snapshot.error.rawMessage} />
-      ) : rows.length === 0 ? (
-        <PanelEmptyState quiet title="No entitlements" />
-      ) : (
-        <Table className="min-w-[560px]">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="pl-5">Feature</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Value</TableHead>
-              <TableHead>From</TableHead>
-              <TableHead className="w-10 pr-5" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((sf, i) => {
-              const id = sf.feature?.id ?? ''
-              const header = headerAt(i)
-              return (
-                <Fragment key={id}>
-                  {header && <GroupHeaderRow colSpan={5}>{header}</GroupHeaderRow>}
+        )
+      }
+    >
+      <TabFrame>
+        {snapshot.isLoading || featuresQuery.isLoading ? (
+          <FrameSkeleton />
+        ) : snapshot.error ? (
+          <FrameEmptyState tone="destructive" title={snapshot.error.rawMessage} />
+        ) : rows.length === 0 ? (
+          <FrameEmptyState
+            icon={ListChecks}
+            title="No entitlements"
+            description="Features come from the customer's plans and add-ons, and from overrides."
+          />
+        ) : (
+          groups.map(group => (
+            <FrameGroup
+              key={group.key}
+              label={groups.length > 1 || group.product ? group.name : undefined}
+            >
+              {group.items.map(sf => {
+                const id = sf.feature?.id ?? ''
+                return (
                   <FeatureRow
+                    key={id}
                     snapshot={sf}
                     feature={features.get(id)}
                     target={evaluated}
@@ -149,13 +134,13 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
                     onToggle={() => toggle(id)}
                     types={typesById}
                   />
-                </Fragment>
-              )
-            })}
-          </TableBody>
-        </Table>
-      )}
-    </Card>
+                )
+              })}
+            </FrameGroup>
+          ))
+        )}
+      </TabFrame>
+    </TabSection>
   )
 }
 
@@ -209,29 +194,30 @@ const FeatureRow = ({
     }
   }
 
+  const meta = [feature ? kindLabel(feature) : undefined, from].filter(Boolean).join(' · ')
+
   return (
-    <Fragment>
-      <TableRow
+    <div className="border-t-[0.5px] border-foreground/[0.08]">
+      <div
+        role="button"
         tabIndex={0}
         aria-expanded={expanded}
         onClick={onToggle}
         onKeyDown={onKeyDown}
-        className={cn('cursor-pointer', expanded && 'border-b-0')}
+        className="flex min-h-12 cursor-pointer items-start gap-3 py-2.5 pl-3.5 pr-2 transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <TableCell className="py-3 pl-5 align-top">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium">{sf.feature?.name}</span>
-            <span className="font-mono text-xs text-muted-foreground">{sf.feature?.code}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-px">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-[13px] font-medium text-foreground">
+              {sf.feature?.name}
+            </span>
+            <span className="truncate font-mono text-[11px] text-faint-foreground">
+              {sf.feature?.code}
+            </span>
           </div>
-        </TableCell>
-        <TableCell className="py-3 align-top">
-          {feature && (
-            <Badge variant="outline" size="sm">
-              {kindLabel(feature)}
-            </Badge>
-          )}
-        </TableCell>
-        <TableCell className="py-3 align-top">
+          {meta && <span className="truncate text-xs text-muted-foreground">{meta}</span>}
+        </div>
+        <div className="w-[220px] shrink-0 pt-px">
           <ValueCell
             snapshot={sf}
             own={own}
@@ -239,39 +225,35 @@ const FeatureRow = ({
             types={types}
             paidWithCredit={paidWithCredit}
           />
-        </TableCell>
-        <TableCell className="py-3 align-top text-[13px] text-muted-foreground">
-          {from ?? '—'}
-        </TableCell>
-        <TableCell className="py-3 pr-5 align-top">
+        </div>
+        <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
           <ChevronRightIcon
-            size={16}
-            className={cn('text-muted-foreground transition-transform', expanded && 'rotate-90')}
+            size={15}
+            className={cn('transition-transform', expanded && 'rotate-90')}
+            aria-hidden
           />
-        </TableCell>
-      </TableRow>
+        </span>
+      </div>
       {expanded && (
-        <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={5} className="px-5 pb-4 pt-0">
-            {!feature ? null : trace.isLoading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : trace.error ? (
-              <p className="text-[13px] text-destructive">{trace.error.rawMessage}</p>
-            ) : (
-              trace.data && (
-                <ComputationTrace
-                  data={trace.data}
-                  feature={feature}
-                  customerId={customerId}
-                  customerName={customerName}
-                  target={target}
-                />
-              )
-            )}
-          </TableCell>
-        </TableRow>
+        <div className="px-3.5 pb-3.5">
+          {!feature ? null : trace.isLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : trace.error ? (
+            <p className="text-[13px] text-destructive">{trace.error.rawMessage}</p>
+          ) : (
+            trace.data && (
+              <ComputationTrace
+                data={trace.data}
+                feature={feature}
+                customerId={customerId}
+                customerName={customerName}
+                target={target}
+              />
+            )
+          )}
+        </div>
       )}
-    </Fragment>
+    </div>
   )
 }
 
@@ -307,32 +289,55 @@ const ValueCell = ({
   const credits = isCreditCounted(feature)
   const remaining = credits && !isOffValue(sf.value) ? own?.remaining : undefined
 
+  const reached = usage !== undefined && own?.reason === CheckReason.LIMIT_REACHED && !!sf.value
+
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      {!sf.value && hasReason(own) ? (
-        <Badge
-          variant={own?.reason === CheckReason.RESOURCE_REQUIRED ? 'warning' : 'outline'}
-          size="sm"
-        >
-          {reasonLabel(own?.reason, ownType, credits)}
-        </Badge>
-      ) : remaining !== undefined ? (
-        <CreditsLeft feature={feature} remaining={remaining} className="text-sm font-medium" />
-      ) : (
-        <span
-          className={cn(
-            'text-sm font-medium tabular-nums',
-            (!sf.value || isOffValue(sf.value)) && 'text-muted-foreground',
-            isOnValue(sf.value) && 'text-success'
-          )}
-        >
-          {sf.value
-            ? displayValue(sf.value, feature)
-            : feature?.kind === FeatureKind.VALUE
-              ? '—'
-              : 'Off'}
-        </span>
-      )}
+    <div className="flex min-w-0 flex-col items-end gap-1 text-right">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {paidWithCredit && (
+          <Badge variant="info" size="sm">
+            Paid with credit
+          </Badge>
+        )}
+        {reached && (
+          <Badge variant="destructive" size="sm">
+            Limit reached
+          </Badge>
+        )}
+        {!sf.value && hasReason(own) ? (
+          <Badge
+            variant={own?.reason === CheckReason.RESOURCE_REQUIRED ? 'warning' : 'secondary'}
+            size="sm"
+          >
+            {reasonLabel(own?.reason, ownType, credits)}
+          </Badge>
+        ) : remaining !== undefined ? (
+          <CreditsLeft
+            feature={feature}
+            remaining={remaining}
+            className="text-[13px] font-medium"
+          />
+        ) : feature?.kind === FeatureKind.BOOLEAN || isOnValue(sf.value) ? (
+          <Badge variant={isOnValue(sf.value) ? 'success' : 'secondary'} size="sm">
+            {isOnValue(sf.value) ? 'On' : 'Off'}
+          </Badge>
+        ) : (
+          <span
+            className={cn(
+              'text-[13px] font-medium tabular-nums',
+              (!sf.value || isOffValue(sf.value)) && 'text-muted-foreground'
+            )}
+          >
+            {usage
+              ? usageLabel(usage)
+              : sf.value
+                ? displayValue(sf.value, feature)
+                : feature?.kind === FeatureKind.VALUE
+                  ? '—'
+                  : 'Off'}
+          </span>
+        )}
+      </div>
       {usage && <UsageBar level={usage} appCounted={isAppCounted(feature)} />}
       {isLimit(feature) && own?.usageUnavailable && (
         <span className="text-xs text-muted-foreground">
@@ -347,54 +352,55 @@ const ValueCell = ({
             : `${l.used !== undefined ? `${formatDecimalGrouped(l.used)} / ` : ''}${displayValue(l.value, feature)}`}
         </span>
       ))}
-      {paidWithCredit && (
-        <Badge variant="outline" size="sm" className="font-normal">
-          Paid with credit
-        </Badge>
-      )}
     </div>
   )
 }
 
-const UsageBar = ({ level, appCounted }: { level: SnapshotLevel; appCounted: boolean }) => {
+/** The level's limit, when a metered value sets one. */
+const limitOf = (level: SnapshotLevel) => {
   const metered = level.value?.value.case === 'meteredValue' ? level.value.value.value : undefined
-  const limit = metered?.enabled ? metered.limit : undefined
+  return metered?.enabled ? metered.limit : undefined
+}
+
+/** "187,420 / 250,000", or "18 used" without a limit. */
+const usageLabel = (level: SnapshotLevel) => {
+  const limit = limitOf(level)
+  return limit
+    ? `${formatDecimalGrouped(level.used ?? '0')} / ${formatDecimalGrouped(limit)}`
+    : `${formatDecimalGrouped(level.used ?? '0')} used`
+}
+
+/** The level's usage against its limit as a meter, and when it resets. */
+const UsageBar = ({ level, appCounted }: { level: SnapshotLevel; appCounted: boolean }) => {
+  const limit = limitOf(level)
   const used = Number(level.used ?? 0)
   const pct = limit && Number(limit) > 0 ? (used / Number(limit)) * 100 : limit ? 100 : undefined
   const resets = appCounted ? undefined : resetsLabel(level.policy)
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        {pct !== undefined && (
-          <div
-            className={cn(
-              'h-full rounded-full',
-              pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-success'
-            )}
-            style={{ width: `${Math.min(pct, 100)}%` }}
-          />
-        )}
-      </div>
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {limit
-          ? `${formatDecimalGrouped(level.used ?? '0')} / ${formatDecimalGrouped(limit)}`
-          : `${formatDecimalGrouped(level.used ?? '0')} used`}
-        {resets &&
-          (level.resetAt ? (
+    <div className="flex w-full flex-col items-end gap-1">
+      <UsageMeter pct={pct} label={usageLabel(level)} />
+      {resets && (
+        <span className="text-[11px] text-muted-foreground">
+          {level.resetAt ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span className="underline decoration-dotted underline-offset-2"> · {resets}</span>
+                <span className="underline decoration-dotted underline-offset-2">
+                  {capitalize(resets)}
+                </span>
               </TooltipTrigger>
               <TooltipContent>{parseAndFormatDate(level.resetAt)}</TooltipContent>
             </Tooltip>
           ) : (
-            ` · ${resets}`
-          ))}
-      </span>
+            capitalize(resets)
+          )}
+        </span>
+      )}
     </div>
   )
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 const UNIT: Record<CalendarUnit, [adverb: string, noun: string]> = {
   [CalendarUnit.HOUR]: ['hourly', 'hour'],

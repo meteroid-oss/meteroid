@@ -37,9 +37,10 @@ import { listResources } from '@/rpc/api/resources/v1/resources-ResourcesService
 import type { ResourceType } from '@/rpc/api/resources/v1/models_pb'
 
 const useAttributedMetrics = (type: ResourceType) =>
-  (useQuery(listBillableMetrics, { pagination: { page: 0, perPage: 500 } }).data?.billableMetrics ?? []).filter(
-    m => m.attributedTo?.resourceTypeId === type.id
-  )
+  (
+    useQuery(listBillableMetrics, { pagination: { page: 0, perPage: 500 } }).data
+      ?.billableMetrics ?? []
+  ).filter(m => m.attributedTo?.resourceTypeId === type.id)
 
 /** Where each metric attributed to the type would send its last 7 days, read from `canonical`. */
 export const TypeCoverage = ({ type, canonical }: { type: ResourceType; canonical: string }) => {
@@ -66,7 +67,9 @@ export const TypeCoverage = ({ type, canonical }: { type: ResourceType; canonica
                 metricName={m.name}
                 value={{
                   typeId: type.id,
-                  property: m.attributedTo?.property ?? (canonical === type.keys[0] ? undefined : canonical),
+                  property:
+                    m.attributedTo?.property ??
+                    (canonical === type.keys[0] ? undefined : canonical),
                 }}
               />
             ))}
@@ -88,12 +91,14 @@ export const TypeResources = ({ type }: { type: ResourceType }) => {
   const resources = query.data?.resources ?? []
   const customerIds = [...new Set(resources.map(r => r.customerId))]
   const customers = new Map(
-    (useQuery(listCustomersByIds, { ids: customerIds }, { enabled: customerIds.length > 0 }).data?.customers ?? []).map(
-      c => [c.id, c.name]
-    )
+    (
+      useQuery(listCustomersByIds, { ids: customerIds }, { enabled: customerIds.length > 0 }).data
+        ?.customers ?? []
+    ).map(c => [c.id, c.name])
   )
   if (query.isLoading) return <Skeleton className="h-24 w-full" />
-  if (!resources.length) return <PanelEmptyState icon={Boxes} title={`No ${lower(type.pluralName)}`} />
+  if (!resources.length)
+    return <PanelEmptyState icon={Boxes} title={`No ${lower(type.pluralName)}`} />
   return (
     <div className="overflow-hidden rounded-lg border border-border">
       <Table>
@@ -119,7 +124,10 @@ export const TypeResources = ({ type }: { type: ResourceType }) => {
                 <span className="font-mono text-xs text-muted-foreground">{r.keyValue}</span>
               </TableCell>
               <TableCell className="text-[13px]">
-                <Link className="font-medium text-brand hover:underline" to={`${basePath}/customers/${r.customerId}`}>
+                <Link
+                  className="font-medium text-brand hover:underline"
+                  to={`${basePath}/customers/${r.customerId}`}
+                >
                   {customers.get(r.customerId) ?? r.customerId}
                 </Link>
               </TableCell>
@@ -155,12 +163,18 @@ export const TypeUsedBy = ({ type }: { type: ResourceType }) => {
   const basePath = useBasePath()
   const metrics = useAttributedMetrics(type)
   const features =
-    useQuery(listFeatures, { levelResourceTypeId: type.id, pagination: { page: 0, perPage: 500 } }).data?.features ?? []
+    useQuery(listFeatures, { levelResourceTypeId: type.id, pagination: { page: 0, perPage: 500 } })
+      .data?.features ?? []
   const plans = (
-    useQuery(listPlans, { filters: { statuses: [PlanStatus.ACTIVE, PlanStatus.INACTIVE], types: [] } }).data?.plans ?? []
+    useQuery(listPlans, {
+      filters: { statuses: [PlanStatus.ACTIVE, PlanStatus.INACTIVE], types: [] },
+    }).data?.plans ?? []
   ).filter(p => p.soldForResourceTypeId === type.id)
   const groups: { title: string; items: Item[] }[] = [
-    { title: 'Attributed metrics', items: metrics.map(m => ({ id: m.id, name: m.name, to: `metrics/${m.id}` })) },
+    {
+      title: 'Attributed metrics',
+      items: metrics.map(m => ({ id: m.id, name: m.name, to: `metrics/${m.id}` })),
+    },
     {
       title: `Features applying per ${lower(type.name)}`,
       items: features.map(f => ({
@@ -170,7 +184,10 @@ export const TypeUsedBy = ({ type }: { type: ResourceType }) => {
         product: f.product,
       })),
     },
-    { title: 'Plans sold for it', items: plans.map(p => ({ id: p.id, name: p.name, to: `plans/${p.id}` })) },
+    {
+      title: 'Plans sold for it',
+      items: plans.map(p => ({ id: p.id, name: p.name, to: `plans/${p.id}` })),
+    },
   ]
   const badges = (items: Item[]) => (
     <div className="flex flex-wrap gap-1.5">
@@ -218,7 +235,7 @@ export const TypeDetailSheet = ({ type, onClose }: { type: ResourceType; onClose
       </SheetHeader>
       <Separator />
       <Tabs defaultValue="resources" className="flex flex-col gap-4 py-4">
-        <TabsList variant="ghost" className="self-start">
+        <TabsList variant="underline" className="w-full">
           <TabsTrigger value="resources">{type.pluralName}</TabsTrigger>
           <TabsTrigger value="used">Used by</TabsTrigger>
         </TabsList>

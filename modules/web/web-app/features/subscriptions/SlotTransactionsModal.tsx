@@ -35,6 +35,13 @@ interface SlotTransactionsModalProps {
   onClose: () => void
 }
 
+/** A tab's count: a small neutral tag after its label. */
+const TabCount = ({ n }: { n: number }) => (
+  <span className="inline-flex h-[18px] items-center rounded-[4px] bg-tag-neutral-bg px-[5px] text-[11px] font-medium tabular-nums text-muted-foreground">
+    {n}
+  </span>
+)
+
 export const SlotTransactionsModal = ({
   subscriptionId,
   unit,
@@ -105,12 +112,14 @@ export const SlotTransactionsModal = ({
         </DialogHeader>
 
         <Tabs defaultValue="upcoming" className="flex-1 overflow-hidden flex flex-col">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList variant="underline" className="w-full shrink-0">
             <TabsTrigger value="upcoming">
-              Upcoming {upcomingTransactions.length > 0 && `(${upcomingTransactions.length})`}
+              Upcoming
+              {upcomingTransactions.length > 0 && <TabCount n={upcomingTransactions.length} />}
             </TabsTrigger>
             <TabsTrigger value="history">
-              History {historyTransactions.length > 0 && `(${historyTransactions.length})`}
+              History
+              {historyTransactions.length > 0 && <TabCount n={historyTransactions.length} />}
             </TabsTrigger>
           </TabsList>
 

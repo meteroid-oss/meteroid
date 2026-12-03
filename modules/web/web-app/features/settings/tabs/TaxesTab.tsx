@@ -1,5 +1,5 @@
-import { create } from '@bufbuild/protobuf';
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query';
+import { create } from '@bufbuild/protobuf'
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
   Dialog,
@@ -15,6 +15,12 @@ import {
   PopoverTrigger,
   SelectFormField,
   SelectItem,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   SwitchFormField,
   Table,
   TableBody,
@@ -35,10 +41,7 @@ import { CountrySelect } from '@/components/CountrySelect'
 import { InlineLoading } from '@/components/Loading'
 import { SubdivisionSelect } from '@/components/SubdivisionSelect'
 import { InvoicingEntitySelect } from '@/features/settings/components/InvoicingEntitySelect'
-import {
-  SettingsEmptyState,
-  SettingsSection,
-} from '@/features/settings/components/SettingsSection'
+import { SettingsEmptyState, SettingsSection } from '@/features/settings/components/SettingsSection'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
@@ -48,7 +51,7 @@ import {
   updateInvoicingEntity,
 } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 import { TaxResolver } from '@/rpc/api/invoicingentities/v1/models_pb'
-import { TaxRateSchema, TaxRateNewSchema, TaxRateRuleSchema } from '@/rpc/api/taxes/v1/models_pb';
+import { TaxRateSchema, TaxRateNewSchema, TaxRateRuleSchema } from '@/rpc/api/taxes/v1/models_pb'
 import {
   createTaxRate,
   createTaxCategory,
@@ -60,7 +63,7 @@ import {
   updateTaxCategory,
 } from '@/rpc/api/taxes/v1/taxes-TaxesService_connectquery'
 
-import type { TaxRate, TaxCategory } from '@/rpc/api/taxes/v1/models_pb';
+import type { TaxRate, TaxCategory } from '@/rpc/api/taxes/v1/models_pb'
 
 // Radix Select forbids empty-string item values, so the optional "none" choices
 // (category parent, entity default) use a sentinel that maps to '' at the API.
@@ -70,8 +73,33 @@ const NO_CATEGORY = '__none__'
 // The built-in Meteroid EU VAT engine is EU-seller-only; keep this list in one
 // place so adding an explicitly-supported near-EU seller later is a one-line change.
 const EU_SELLER_COUNTRY_CODES = new Set([
-  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',
-  'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IT',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
 ])
 
 const isEuSellerCountry = (code?: string) =>
@@ -182,13 +210,7 @@ const InfoHint = ({ label, children }: { label: string; children: ReactNode }) =
 
 // The full resolution ladder, relocated from a standalone card into an info
 // popover next to the Method selector so the page stays compact.
-const TaxDecisionPopover = ({
-  isEuVat,
-  isNone,
-}: {
-  isEuVat: boolean
-  isNone: boolean
-}) => {
+const TaxDecisionPopover = ({ isEuVat, isNone }: { isEuVat: boolean; isNone: boolean }) => {
   const steps = [
     {
       n: 1,
@@ -579,7 +601,10 @@ export const TaxesTab = () => {
   const handleRemoveRule = (index: number) => {
     const current = rateMethods.getValues('rules')
     if (current.length > 1) {
-      rateMethods.setValue('rules', current.filter((_, i) => i !== index))
+      rateMethods.setValue(
+        'rules',
+        current.filter((_, i) => i !== index)
+      )
     }
   }
 
@@ -692,11 +717,11 @@ export const TaxesTab = () => {
               )
             }
           >
-              {listTaxRatesQuery.isLoading ? (
-                <InlineLoading />
-              ) : listTaxRatesQuery.data?.taxRates && listTaxRatesQuery.data.taxRates.length > 0 ? (
-                <div className="overflow-hidden rounded-lg border border-border">
-                  <Table>
+            {listTaxRatesQuery.isLoading ? (
+              <InlineLoading />
+            ) : listTaxRatesQuery.data?.taxRates && listTaxRatesQuery.data.taxRates.length > 0 ? (
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
@@ -750,10 +775,10 @@ export const TaxesTab = () => {
                     ))}
                   </TableBody>
                 </Table>
-                </div>
-              ) : (
-                <SettingsEmptyState>No custom rates yet.</SettingsEmptyState>
-              )}
+              </div>
+            ) : (
+              <SettingsEmptyState>No custom rates yet.</SettingsEmptyState>
+            )}
           </SettingsSection>
 
           {/* Product tax categories */}
@@ -779,11 +804,11 @@ export const TaxesTab = () => {
               )
             }
           >
-              {listTaxCategoriesQuery.isLoading ? (
-                <InlineLoading />
-              ) : categories.length ? (
-                <div className="overflow-hidden rounded-lg border border-border">
-                  <Table>
+            {listTaxCategoriesQuery.isLoading ? (
+              <InlineLoading />
+            ) : categories.length ? (
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
@@ -804,7 +829,7 @@ export const TaxesTab = () => {
                           )}
                         </TableCell>
                         <TableCell>
-                            <code className="text-xs">{cat.key}</code>
+                          <code className="text-xs">{cat.key}</code>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-sm">
                           {cat.isBuiltin ? 'Built-in' : 'Custom'}
@@ -835,110 +860,114 @@ export const TaxesTab = () => {
                     ))}
                   </TableBody>
                 </Table>
-                </div>
-              ) : (
-                <SettingsEmptyState>No tax categories available.</SettingsEmptyState>
-              )}
+              </div>
+            ) : (
+              <SettingsEmptyState>No tax categories available.</SettingsEmptyState>
+            )}
           </SettingsSection>
         </>
       )}
 
       {/* Custom rate dialog */}
-      <Dialog open={rateDialogOpen} onOpenChange={setRateDialogOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {editingRate ? `Edit ${rateDialogNoun}` : `Add ${rateDialogNoun}`}
-            </DialogTitle>
-            <DialogDescription>{rateDialogDescription}</DialogDescription>
-          </DialogHeader>
-
-          <Form {...rateMethods}>
-            <form onSubmit={rateMethods.handleSubmit(onSubmitRate)} className="space-y-4">
-              <InputFormField
-                name="name"
-                label="Name"
-                placeholder="e.g., French VAT, US sales tax"
-                control={rateMethods.control}
-              />
-
-              <div className="space-y-1">
-                <SelectFormField
-                  name="taxCategoryId"
+      <SidePanel
+        open={rateDialogOpen}
+        onOpenChange={setRateDialogOpen}
+        size="md"
+        dirty={rateMethods.formState.isDirty}
+      >
+        <Form {...rateMethods}>
+          <form
+            onSubmit={rateMethods.handleSubmit(onSubmitRate)}
+            className="flex min-h-0 w-full flex-1 flex-col"
+          >
+            <SidePanelHeader
+              title={editingRate ? `Edit ${rateDialogNoun}` : `Add ${rateDialogNoun}`}
+              description={rateDialogDescription}
+            />
+            <SidePanelBody>
+              <SidePanelSection>
+                <InputFormField
+                  name="name"
+                  label="Name"
+                  placeholder="e.g., French VAT, US sales tax"
                   control={rateMethods.control}
-                  label="Applies to"
-                  placeholder="Choose a product category"
-                  containerClassName="w-full"
-                >
-                  {categories.map(c => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectFormField>
-                <p className="text-xs text-muted-foreground">
-                  Applies to every invoice line whose product is in this category.
-                </p>
-              </div>
+                />
 
-              <div className="space-y-2 pt-4">
-                <label className="text-sm font-medium">Rate by customer location</label>
-                <p className="text-xs text-muted-foreground">
-                  Matched to the customer&apos;s country/region; the most specific match wins. Leave
-                  the country empty for a catch-all rate.
-                </p>
-                {rateMethods.watch('rules').map((_, index) => (
-                  <RateRuleRow
-                    key={index}
-                    index={index}
+                <div className="space-y-1">
+                  <SelectFormField
+                    name="taxCategoryId"
                     control={rateMethods.control}
-                    onRemove={handleRemoveRule}
-                    showRemove={rateMethods.watch('rules').length > 1}
-                  />
-                ))}
-                <Button type="button" size="sm" variant="outline" onClick={handleAddRule}>
-                  <PlusIcon className="h-4 w-4 mr-2" />
-                  Add rate
-                </Button>
-              </div>
+                    label="Applies to"
+                    placeholder="Choose a product category"
+                    containerClassName="w-full"
+                  >
+                    {categories.map(c => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectFormField>
+                  <p className="text-xs text-muted-foreground">
+                    Applies to every invoice line whose product is in this category.
+                  </p>
+                </div>
+              </SidePanelSection>
+              <SidePanelSection title="Rate by customer location">
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Matched to the customer&apos;s country/region; the most specific match wins.
+                    Leave the country empty for a catch-all rate.
+                  </p>
+                  {rateMethods.watch('rules').map((_, index) => (
+                    <RateRuleRow
+                      key={index}
+                      index={index}
+                      control={rateMethods.control}
+                      onRemove={handleRemoveRule}
+                      showRemove={rateMethods.watch('rules').length > 1}
+                    />
+                  ))}
+                  <Button type="button" size="sm" variant="outline" onClick={handleAddRule}>
+                    <PlusIcon className="h-4 w-4 mr-2" />
+                    Add rate
+                  </Button>
+                </div>
+              </SidePanelSection>
 
-              <InputFormField
-                name="accountingCode"
-                label="Accounting code"
-                placeholder="e.g., VAT_FR, SALES_US"
-                control={rateMethods.control}
-              />
+              <SidePanelSection title="Accounting">
+                <InputFormField
+                  name="accountingCode"
+                  label="Accounting code"
+                  placeholder="e.g., VAT_FR, SALES_US"
+                  control={rateMethods.control}
+                />
+              </SidePanelSection>
+            </SidePanelBody>
 
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setRateDialogOpen(false)
-                    setEditingRate(null)
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={
-                    createRateMut.isPending ||
-                    updateRateMut.isPending ||
-                    !rateMethods.formState.isValid
-                  }
-                >
-                  {editingRate ? 'Update' : 'Create'}
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+            <SidePanelFooter>
+              <SidePanelCancel />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-panel-primary
+                disabled={
+                  createRateMut.isPending ||
+                  updateRateMut.isPending ||
+                  !rateMethods.formState.isValid ||
+                  (!!editingRate && !rateMethods.formState.isDirty)
+                }
+              >
+                {editingRate ? 'Save changes' : `Add ${rateDialogNoun}`}
+              </Button>
+            </SidePanelFooter>
+          </form>
+        </Form>
+      </SidePanel>
 
       {/* Tax category dialog */}
       <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>
               {editingCategory ? 'Edit tax category' : 'Create tax category'}
@@ -950,7 +979,7 @@ export const TaxesTab = () => {
           </DialogHeader>
 
           <Form {...categoryMethods}>
-            <form onSubmit={categoryMethods.handleSubmit(onSubmitCategory)} className="space-y-4">
+            <form onSubmit={categoryMethods.handleSubmit(onSubmitCategory)} className="grid gap-4">
               <InputFormField
                 name="name"
                 label="Name"
@@ -994,7 +1023,7 @@ export const TaxesTab = () => {
                     !categoryMethods.formState.isValid
                   }
                 >
-                  {editingCategory ? 'Update' : 'Create'}
+                  {editingCategory ? 'Save changes' : 'Create category'}
                 </Button>
               </DialogFooter>
             </form>

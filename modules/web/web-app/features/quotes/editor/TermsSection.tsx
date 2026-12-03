@@ -1,47 +1,26 @@
-import { skipToken } from '@connectrpc/connect-query'
 import {
-  DatePicker,
   GenericFormField,
-  Hint,
-  Input,
   InputFormField,
-  Label,
   Select,
   SelectContent,
   SelectFormField,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
   TextareaFormField,
+  cn,
 } from '@md/ui'
-import { addYears } from 'date-fns'
-import { useMemo, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
-import { ToggleRow } from '@/components/ToggleRow'
-import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
-import { Slot, hasSlot } from '@/edition'
-import { framedList } from '@/features/customers/cards/ContainedTableSection'
-import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
-import { grantChip, grantsFromProto } from '@/features/offers/grants'
-import { Segmented } from '@/features/plans/charges/ChargeComposer'
-import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
-import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
+import { SettingsGroup, SettingsRow } from '@/features/pricing/lines/Island'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
+import { CollapsibleItem } from '@/features/quotes/editor/CollapsibleItem'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { ACTIVATION_LABELS, PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
-import { DECIDE_AT_THE_END } from '@/features/quotes/quoteTrial'
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
-import { useQuery } from '@/lib/connectrpc'
-import { formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
-import {
-  getPlanStartOffer,
-  listOffers,
-} from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
-import { TrialAtEnd_Kind } from '@/rpc/api/plans/v1/models_pb'
+import { defaultTermsWords } from '@/pages/tenants/subscription/create/BillingConfiguration'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
-import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 import type { ReactNode } from 'react'
 
 export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], string> = {
@@ -50,392 +29,33 @@ export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], str
   external: 'External',
 }
 
-interface TermsSectionProps {
-  planVersionId?: string
-  planId?: string
-  /** The plan's trial, copied into the quote when asked or when its offer is chosen: a quote signs
-   * the trial it states. */
-  trial?: TrialTerms
-  trialingPlanName?: string
-  hasOnlinePaymentProvider: boolean
-  isLoadingProviders: boolean
-  /** Start and end dates belong to one deal: a template has none. */
-  hideDates?: boolean
-  /** What the quote's schedule rules out: an end date beside a term, a billing day off the start. */
-  rules?: { endsWithTerm: boolean; renewsOnStartDay: boolean }
-  /** The contract term's field, after the end. */
-  termField?: ReactNode
-}
-
-/** How far after a fixed start the quick end dates fall. */
-const END_PRESET_YEARS = [1, 2, 3]
-
-/**
- * One column of the form under its label, as the form's own fields label theirs: a choice, then
- * its date under it when it has one. Starts and Ends sit side by side, each a column.
- */
-const ChoiceRow = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-1">
-    <Label className={FIELD_LABEL}>{label}</Label>
-    <div className="flex flex-col gap-2">{children}</div>
-  </div>
-)
-
-/**
- * How the subscription comes about and when it runs. One question at a time: is it created when
- * the quote is signed or by hand afterwards; does it start then or on a set date; does it end.
- * An empty start date means the day the quote is accepted: the choice says so.
- */
-export const TermsSection = ({
-  planVersionId,
-  planId,
-  trial,
-  trialingPlanName,
-  hasOnlinePaymentProvider,
-  isLoadingProviders,
-  hideDates = false,
-  rules = { endsWithTerm: false, renewsOnStartDay: false },
-  termField,
-}: TermsSectionProps) => {
-  const { control, setValue, formState } = useFormContext<QuoteFormValues>()
-  const trialDays = useWatch({ control, name: 'trial_duration' })
-  const [offerMode = 'plan', offerId] = useWatch({ control, name: ['offer', 'offer_id'] })
-  const offersGate = useGate(entitlementCodes.OFFERS)
-  const catalogAvailable = offersGate === 'open' && hasSlot('quoteCreate.offer')
-  const planStartOffer = useQuery(
-    getPlanStartOffer,
-    planId && offerMode === 'plan' ? { planId } : skipToken
-  ).data?.startOffer?.offer
-  // The picker's own query: what was picked is already loaded when its trial is copied.
-  const catalogOffers = useQuery(
-    listOffers,
-    {},
-    { enabled: catalogAvailable && offerMode === 'catalog' }
-  ).data?.offers
-  const planOfferGrants = useMemo(
-    () => grantsFromProto(planStartOffer?.grants ?? []),
-    [planStartOffer]
-  )
-  const grantNames = useGrantNames(planOfferGrants)
-  const [startDate, endDate] = useWatch({ control, name: ['start_date', 'end_date'] })
-  const noProvider = !isLoadingProviders && !hasOnlinePaymentProvider
-  const { featurePlans, planName } = useTrialPlans(planId)
-
-  // "On a date" with no date picked yet is a choice the form values can't hold: kept here.
-  const [startOnDate, setStartOnDate] = useState(() => Boolean(startDate))
-  const [endOnDate, setEndOnDate] = useState(() => Boolean(endDate))
-  // A date set from elsewhere (a restored draft, an applied template) shows as "On a date".
-  if (startDate && !startOnDate) setStartOnDate(true)
-  if (endDate && !endOnDate) setEndOnDate(true)
-
-  const setField = (name: 'start_date' | 'end_date', value: Date | undefined) =>
-    setValue(name, value, { shouldDirty: true, shouldValidate: true })
-
-  const copyTrial = (terms: TrialTerms) => {
-    setValue('trial_duration', terms.durationDays, { shouldDirty: true })
-    setValue('trial_plan_id', terms.trialPlanId, { shouldDirty: true })
-    setValue(
-      'trial_end_action',
-      terms.atEnd?.kind === TrialAtEnd_Kind.MANUAL ? 'manual' : 'convert',
-      { shouldDirty: true }
-    )
-  }
-
-  const chooseOfferMode = (mode: QuoteFormValues['offer']) => {
-    setValue('offer', mode, { shouldDirty: true })
-    if (mode !== 'catalog') {
-      setValue('offer_id', undefined, { shouldDirty: true, shouldValidate: true })
-    }
-    if (mode === 'plan' && trial) copyTrial(trial)
-  }
-
-  const chooseCatalogOffer = (id?: string) => {
-    setValue('offer_id', id, { shouldDirty: true, shouldValidate: true })
-    const chosen = catalogOffers?.find(offer => offer.id === id)
-    if (chosen?.trial) copyTrial(chosen.trial)
-  }
-
-  const endPresets = startDate
-    ? END_PRESET_YEARS.map(years => ({
-        label: years === 1 ? '1 year after start' : `${years} years after start`,
-        date: addYears(startDate, years),
-      }))
-    : undefined
-
-  const trialDescription = trial
-    ? `The plan's trial: ${trial.durationDays} days${trialingPlanName ? ` with "${trialingPlanName}" features` : ''}. The quote signs the trial it states, none when empty.`
-    : 'The quote signs the trial it states, none when empty.'
-
+/** After the quote is signed: the subscription created then, or by you from the accepted quote. */
+export const SubscriptionCreationRow = () => {
+  const { control } = useFormContext<QuoteFormValues>()
   return (
-    <EditorSection id="quote-terms" title="Subscription terms">
-      <div className="grid grid-cols-1 gap-x-4 gap-y-4 @md:grid-cols-2">
-        <GenericFormField
-          control={control}
-          layout="vertical"
-          label="Subscription"
-          name="create_subscription_on_acceptance"
-          containerClassName="@md:col-span-2"
-          labelTooltip={
-            <Hint>
-              When signed: the subscription is created once every recipient has signed. Afterwards:
-              you create it from the accepted quote yourself.
-            </Hint>
-          }
-          render={({ field }) => (
-            <Select
-              value={field.value ? 'auto' : 'manual'}
-              onValueChange={value => field.onChange(value === 'auto')}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="auto">Create the subscription when signed</SelectItem>
-                <SelectItem value="manual">Create it yourself afterwards</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-        />
-
-        {!hideDates && (
-          <>
-            <ChoiceRow label="Starts">
-              <Select
-                value={startOnDate ? 'date' : 'created'}
-                onValueChange={value => {
-                  const onDate = value === 'date'
-                  setStartOnDate(onDate)
-                  if (!onDate) setField('start_date', undefined)
-                }}
-              >
-                <SelectTrigger aria-label="When the subscription starts">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="created">When signed</SelectItem>
-                  <SelectItem value="date">On a date</SelectItem>
-                </SelectContent>
-              </Select>
-              {startOnDate && (
-                <DatePicker
-                  mode="single"
-                  captionLayout="dropdown"
-                  placeholder="Pick the start date"
-                  date={startDate}
-                  onSelect={date => setField('start_date', date)}
-                  clearable={false}
-                />
-              )}
-            </ChoiceRow>
-
-            {rules.endsWithTerm ? (
-              <ChoiceRow label="Ends">
-                <p className="flex h-9 items-center text-sm text-muted-foreground">
-                  With the contract term
-                </p>
-              </ChoiceRow>
-            ) : (
-              <ChoiceRow label="Ends">
-                <Select
-                  value={endOnDate ? 'date' : 'never'}
-                  onValueChange={value => {
-                    const onDate = value === 'date'
-                    setEndOnDate(onDate)
-                    if (!onDate) setField('end_date', undefined)
-                  }}
-                >
-                  <SelectTrigger aria-label="When the subscription ends">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="never">No end date</SelectItem>
-                    <SelectItem value="date">On a date</SelectItem>
-                  </SelectContent>
-                </Select>
-                {endOnDate && (
-                  <DatePicker
-                    mode="single"
-                    captionLayout="dropdown"
-                    placeholder="Pick the end date"
-                    date={endDate}
-                    onSelect={date => setField('end_date', date)}
-                    presets={endPresets}
-                    clearable={false}
-                  />
-                )}
-              </ChoiceRow>
-            )}
-          </>
-        )}
-        {termField}
-
-        <div className="flex flex-col gap-1.5">
-          <GenericFormField
-            control={control}
-            layout="vertical"
-            label="Start offer"
-            name="offer"
-            render={({ field }) => (
-              <Select
-                value={field.value ?? 'plan'}
-                onValueChange={value => chooseOfferMode(value as QuoteFormValues['offer'])}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="plan">The plan&apos;s</SelectItem>
-                  <SelectItem value="none">None</SelectItem>
-                  {offersGate !== 'hidden' && (
-                    <SelectItem value="catalog" disabled={!catalogAvailable}>
-                      <span className="flex items-center gap-2">
-                        Catalog offer
-                        {!catalogAvailable && <PlanLockChip />}
-                      </span>
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-            )}
-          />
-          {offerMode === 'plan' && planId && planOfferGrants.length > 0 && (
-            <GrantChips chips={planOfferGrants.map(grant => grantChip(grant, grantNames))} />
-          )}
-          {/* The catalog offer picked under the choice, in the same column. */}
-          {offerMode === 'catalog' && planId && catalogAvailable && (
-            <div className="flex flex-col gap-1 pt-1">
-              <Slot
-                name="quoteCreate.offer"
-                planId={planId}
-                value={offerId}
-                onChange={chooseCatalogOffer}
-              />
-              {formState.errors.offer_id && (
-                <p className="text-xs text-destructive">{formState.errors.offer_id.message}</p>
-              )}
-            </div>
-          )}
-        </div>
-        {/* Beside the start offer: both say how the subscription begins. */}
-        <SelectFormField
-          name="activation_condition"
-          label="Becomes active"
-          placeholder="Select when it becomes active"
-          control={control}
-          layout="vertical"
-          labelTooltip={
-            <Hint>
-              When the subscription starts billing: on its start date, once the customer completes
-              checkout, or when you activate it.
-            </Hint>
+    <GenericFormField
+      control={control}
+      name="create_subscription_on_acceptance"
+      render={({ field }) => (
+        <SettingsRow
+          label="Create the subscription when signed"
+          hint={
+            field.value
+              ? 'Once every signer has signed, the subscription is created.'
+              : 'Off: you create it yourself from the accepted quote.'
           }
         >
-          <SelectItem value="ON_START">{ACTIVATION_LABELS.ON_START}</SelectItem>
-          <SelectItem value="ON_CHECKOUT" disabled={noProvider}>
-            {ACTIVATION_LABELS.ON_CHECKOUT}
-            {noProvider && ' (needs a payment provider)'}
-          </SelectItem>
-          <SelectItem value="MANUAL">{ACTIVATION_LABELS.MANUAL}</SelectItem>
-        </SelectFormField>
-
-        <div className="flex flex-col gap-1">
-          <InputFormField
-            name="trial_duration"
-            label="Trial (days)"
-            type="number"
-            min={0}
-            placeholder="None"
-            control={control}
-            labelTooltip={<Hint>{trialDescription}</Hint>}
-            layout="vertical"
-          />
-          {planVersionId && trial && !trialDays && (
-            <button
-              type="button"
-              className="self-start text-xs text-muted-foreground underline"
-              onClick={() => copyTrial(trial)}
-            >
-              Use the plan&apos;s trial
-            </button>
-          )}
-        </div>
-        {Boolean(trialDays) && (
-          <>
-            <GenericFormField
-              control={control}
-              layout="vertical"
-              label="Features of"
-              name="trial_plan_id"
-              render={({ field }) => {
-                const saved = field.value
-                const options =
-                  saved && !featurePlans.some(plan => plan.value === saved)
-                    ? [...featurePlans, { value: saved, label: planName(saved) ?? 'Saved plan' }]
-                    : featurePlans
-                return (
-                  <Select
-                    value={saved ?? THIS_PLAN}
-                    onValueChange={value => field.onChange(value === THIS_PLAN ? undefined : value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={THIS_PLAN}>This plan</SelectItem>
-                      {options.map(plan => (
-                        <SelectItem key={plan.value} value={plan.value}>
-                          {plan.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )
-              }}
+          <div className="flex justify-end">
+            <Switch
+              id="quoteCreateOnAcceptance"
+              aria-label="Create the subscription when signed"
+              checked={Boolean(field.value)}
+              onCheckedChange={field.onChange}
             />
-            <GenericFormField
-              control={control}
-              layout="vertical"
-              label="At the end"
-              name="trial_end_action"
-              containerClassName="@md:col-span-2"
-              render={({ field }) => (
-                <div>
-                  <Segmented<'convert' | 'manual'>
-                    label="At the end"
-                    value={(field.value ?? 'convert') as 'convert' | 'manual'}
-                    onChange={field.onChange}
-                    options={[
-                      { value: 'convert', label: 'Convert' },
-                      { value: 'manual', label: DECIDE_AT_THE_END },
-                    ]}
-                  />
-                </div>
-              )}
-            />
-          </>
-        )}
-        {rules.renewsOnStartDay ? (
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="quoteBillingDayLocked" className={FIELD_LABEL}>
-              Billing day
-            </Label>
-            <Input id="quoteBillingDayLocked" disabled placeholder="On the start day" />
-            <span className={FIELD_HINT}>A contract term or a ramp renews on the start day.</span>
           </div>
-        ) : (
-          <InputFormField
-            name="billing_day_anchor"
-            label="Billing day"
-            control={control}
-            type="number"
-            min={1}
-            max={31}
-            placeholder="On the start day"
-            layout="vertical"
-          />
-        )}
-      </div>
-    </EditorSection>
+        </SettingsRow>
+      )}
+    />
   )
 }
 
@@ -443,13 +63,25 @@ interface PaymentSectionProps {
   netTermsDefault?: { netTerms: number; sellsCredit: boolean }
   hasOnlinePaymentProvider: boolean
   isLoadingProviders: boolean
+  /** What the quote's schedule rules out: a billing day off the start. */
+  rules?: { endsWithTerm: boolean; renewsOnStartDay: boolean }
+  /** A template has no timeline: when it becomes active is asked here. */
+  withActivation?: boolean
+  /** The quote's payment schedule (one-off charges on milestones), among the payment's rows. */
+  paymentSchedule?: ReactNode
 }
 
-/** How the customer pays and how the subscription's invoices go out. */
+/**
+ * How the quoted subscription bills, as a new subscription's: its cycle and terms, how it is paid
+ * (and the quote's payment schedule), then (folded) what its invoices carry.
+ */
 export const PaymentSection = ({
   netTermsDefault,
   hasOnlinePaymentProvider,
   isLoadingProviders,
+  rules = { endsWithTerm: false, renewsOnStartDay: false },
+  withActivation = false,
+  paymentSchedule,
 }: PaymentSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
   const [activationCondition, paymentMethodsType] = useWatch({
@@ -460,93 +92,173 @@ export const PaymentSection = ({
   const noProvider = !isLoadingProviders && !hasOnlinePaymentProvider
   const offlinePayment = paymentMethodsType === 'bankTransfer' || paymentMethodsType === 'external'
   const chargeDisabled = noProvider || offlinePayment
+  const [autoAdvance, memo, netTerms] = useWatch({
+    control,
+    name: ['auto_advance_invoices', 'invoice_memo', 'net_terms'],
+  })
 
   return (
-    <EditorSection id="quote-payment" title="Payment & invoicing">
-      <div className="grid grid-cols-1 gap-x-4 gap-y-4 @md:grid-cols-2">
-        <SelectFormField
-          name="payment_methods_type"
-          label="Payment methods"
-          placeholder="Select payment method type"
-          control={control}
-          layout="vertical"
-          labelTooltip={
-            <Hint>
-              Online: card and/or direct debit through your payment providers.
-              <br />
-              Bank transfer: invoices carry bank transfer instructions.
-              <br />
-              External: payment is collected outside Meteroid.
-            </Hint>
-          }
-        >
-          <SelectItem value="online">Online (card / direct debit)</SelectItem>
-          <SelectItem value="bankTransfer" disabled={activationCondition === 'ON_CHECKOUT'}>
-            Bank transfer
-            {activationCondition === 'ON_CHECKOUT' && ' (unavailable with Checkout)'}
-          </SelectItem>
-          <SelectItem value="external" disabled={activationCondition === 'ON_CHECKOUT'}>
-            External
-            {activationCondition === 'ON_CHECKOUT' && ' (unavailable with Checkout)'}
-          </SelectItem>
-        </SelectFormField>
-        <InputFormField
-          name="net_terms"
-          label="Net terms (days)"
-          control={control}
-          type="number"
-          min={0}
-          placeholder={netTermsDefault ? formatDefaultNetTerms(netTermsDefault) : undefined}
-          labelTooltip={<Hint>0 is due on receipt. Empty applies the default.</Hint>}
-          layout="vertical"
-        />
-      </div>
-
-      {/* Settings' toggle rows in a frame: the name and what it does, the switch on the right. */}
-      <div className={framedList}>
-        <GenericFormField
-          control={control}
-          name="auto_advance_invoices"
-          render={({ field }) => (
-            <ToggleRow
-              id="autoAdvanceInvoices"
-              label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
-              description="Each invoice is finalized and sent once generated. Off: you review and finalize each draft."
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        />
-        <GenericFormField
-          control={control}
-          name="charge_automatically"
-          render={({ field }) => (
-            <ToggleRow
-              id="chargeAutomatically"
-              label={PAYMENT_SWITCH_LABELS.charge_automatically}
-              description={
-                !hasOnlinePaymentProvider
-                  ? 'Requires a card or direct debit payment provider on the invoicing entity.'
-                  : offlinePayment
-                    ? 'Not available with Bank transfer or External payment methods. Switch to Online to enable.'
-                    : 'The customer’s payment method is charged when an invoice is finalized.'
+    <EditorSection id="quote-payment" title="Billing configuration">
+      <div className={cn(CONTAINER, 'px-3.5 py-1')}>
+        <SettingsGroup title="Cycle and terms">
+          <SettingsRow
+            label="Billing cycle"
+            hint={
+              rules.renewsOnStartDay
+                ? 'Fixed with a contract term or phases: they change on renewals.'
+                : 'The day each billing period starts.'
+            }
+          >
+            {rules.renewsOnStartDay ? (
+              <span className="block pt-1.5">On the start day</span>
+            ) : (
+              <GenericFormField
+                control={control}
+                name="billing_day_anchor"
+                render={({ field }) => (
+                  <Select
+                    value={field.value ? String(field.value) : 'start'}
+                    onValueChange={v => field.onChange(v === 'start' ? undefined : Number(v))}
+                  >
+                    <SelectTrigger aria-label="Billing cycle">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="start">Anniversary of the start date</SelectItem>
+                      <SelectItem value="1">1st of the month</SelectItem>
+                      {field.value && field.value !== 1 && (
+                        <SelectItem value={String(field.value)}>
+                          Day {field.value} of the month
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            )}
+          </SettingsRow>
+          <SettingsRow label="Net terms" hint="Days to pay each invoice; 0 is due on receipt.">
+            <InputFormField
+              name="net_terms"
+              control={control}
+              type="number"
+              min={0}
+              rightText={
+                netTerms === undefined || netTerms === null || String(netTerms) === ''
+                  ? undefined
+                  : 'days'
               }
-              checked={field.value}
-              onCheckedChange={field.onChange}
-              disabled={chargeDisabled}
+              placeholder={netTermsDefault && defaultTermsWords(netTermsDefault.netTerms)}
             />
+          </SettingsRow>
+          {withActivation && (
+            <SettingsRow label="Becomes active" hint="When the subscription goes live.">
+              <SelectFormField
+                name="activation_condition"
+                placeholder="Select when it becomes active"
+                control={control}
+              >
+                <SelectItem value="ON_START">{ACTIVATION_LABELS.ON_START}</SelectItem>
+                <SelectItem value="ON_CHECKOUT" disabled={noProvider}>
+                  {ACTIVATION_LABELS.ON_CHECKOUT}
+                  {noProvider && ' (needs a payment provider)'}
+                </SelectItem>
+                <SelectItem value="MANUAL">{ACTIVATION_LABELS.MANUAL}</SelectItem>
+              </SelectFormField>
+            </SettingsRow>
           )}
-        />
+        </SettingsGroup>
+        <SettingsGroup title="Payment">
+          <SettingsRow
+            label="Payment method"
+            hint={
+              activationCondition === 'ON_CHECKOUT'
+                ? 'Online only: the customer pays at checkout.'
+                : 'How the customer pays its invoices.'
+            }
+          >
+            <SelectFormField
+              name="payment_methods_type"
+              placeholder="Select payment method type"
+              control={control}
+            >
+              <SelectItem value="online">Online (card, direct debit)</SelectItem>
+              <SelectItem value="bankTransfer" disabled={activationCondition === 'ON_CHECKOUT'}>
+                Bank transfer
+              </SelectItem>
+              <SelectItem value="external" disabled={activationCondition === 'ON_CHECKOUT'}>
+                External
+              </SelectItem>
+            </SelectFormField>
+          </SettingsRow>
+          <SettingsRow
+            label={PAYMENT_SWITCH_LABELS.charge_automatically}
+            hint={
+              noProvider
+                ? 'Needs a card or direct debit provider on the invoicing entity.'
+                : offlinePayment
+                  ? 'Not with bank transfer or external payment.'
+                  : 'Charges the payment method when an invoice is finalized.'
+            }
+          >
+            <div className="flex justify-end">
+              <GenericFormField
+                control={control}
+                name="charge_automatically"
+                render={({ field }) => (
+                  <Switch
+                    id="chargeAutomatically"
+                    aria-label={PAYMENT_SWITCH_LABELS.charge_automatically}
+                    checked={field.value && !chargeDisabled}
+                    onCheckedChange={field.onChange}
+                    disabled={chargeDisabled}
+                  />
+                )}
+              />
+            </div>
+          </SettingsRow>
+          {paymentSchedule}
+        </SettingsGroup>
       </div>
 
-      <TextareaFormField
-        name="invoice_memo"
-        label="Invoice memo"
-        control={control}
-        placeholder="Custom note for invoices"
-        layout="vertical"
-        rows={2}
-      />
+      <CollapsibleItem
+        title="Invoices"
+        summary={
+          <>
+            {autoAdvance ? 'Finalized automatically' : 'Reviewed before finalizing'} ·{' '}
+            {memo ? 'a memo' : 'no memo'}
+          </>
+        }
+      >
+        <SettingsRow
+          label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
+          hint="Off: you review and finalize each draft."
+        >
+          <div className="flex justify-end">
+            <GenericFormField
+              control={control}
+              name="auto_advance_invoices"
+              render={({ field }) => (
+                <Switch
+                  id="autoAdvanceInvoices"
+                  aria-label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                />
+              )}
+            />
+          </div>
+        </SettingsRow>
+        <SettingsRow label="Invoice memo" stacked>
+          <TextareaFormField
+            name="invoice_memo"
+            label=""
+            control={control}
+            placeholder="A note printed on every invoice"
+            rows={2}
+          />
+        </SettingsRow>
+      </CollapsibleItem>
     </EditorSection>
   )
 }

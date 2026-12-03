@@ -1,9 +1,10 @@
-import { Skeleton } from '@md/ui'
+import { Skeleton, cn } from '@md/ui'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { useModule } from '@/edition'
-import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
+import { FrameEmpty } from '@/features/customers/cards/ContainedTableSection'
+import { FRAME_RULE_ABOVE, TabFrame, TabSection } from '@/features/customers/cards/TabSection'
 import { LoadError } from '@/features/dashboard/home/LoadError'
 import { ScheduledInvoicing } from '@/features/dashboard/home/ScheduledInvoicing'
 import {
@@ -176,9 +177,9 @@ export const NextThirtyDays = () => {
   const nothing = rows.length === 0 && (invoicing?.total ?? 0n) === 0n
   const rowList =
     rows.length === 0 ? (
-      <p className="px-5 py-4 text-[13px] text-muted-foreground">Nothing scheduled</p>
+      <FrameEmpty>Nothing scheduled</FrameEmpty>
     ) : (
-      <ul className="divide-y divide-border">
+      <ul>
         {rows.map(row => (
           <li key={row.id}>
             <OutlookRowItem row={row} />
@@ -186,50 +187,58 @@ export const NextThirtyDays = () => {
         ))}
       </ul>
     )
+  const loading = permissions.isLoading || query.isLoading
 
   return (
-    <DashboardCard className="p-0">
-      <section aria-labelledby="home-next-title">
-        <div className="flex items-center gap-3 border-b border-border px-5 py-3">
-          <h2 id="home-next-title" className="flex-1 text-sm font-medium">
-            Next 30 days
-          </h2>
-          {from && to && (
-            <span className="text-xs text-muted-foreground tabular-nums">{dayRange(from, to)}</span>
-          )}
-        </div>
-        {permissions.isLoading || query.isLoading ? (
-          <div className="px-5 py-4">
-            <Skeleton height={160} width="100%" />
-          </div>
-        ) : query.isError ? (
-          <LoadError onRetry={() => query.refetch()} className="px-5 py-4" />
-        ) : nothing ? (
-          <p className="px-5 py-4 text-[13px] text-muted-foreground">Nothing scheduled</p>
-        ) : !showsInvoicing ? (
-          rowList
-        ) : !listsRows ? (
-          <div className="min-w-0 px-5 py-4">
-            <ScheduledInvoicing
-              days={invoicing?.days ?? []}
-              total={invoicing?.total ?? 0n}
-              money={money}
+    <TabSection
+      title="Next 30 days"
+      actions={
+        from &&
+        to && (
+          <span className="text-xs text-muted-foreground tabular-nums">{dayRange(from, to)}</span>
+        )
+      }
+    >
+      {!loading && !query.isError && nothing ? (
+        <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled</p>
+      ) : (
+        <TabFrame>
+          {loading ? (
+            <div className={cn(FRAME_RULE_ABOVE, 'p-4')}>
+              <Skeleton height={160} width="100%" />
+            </div>
+          ) : query.isError ? (
+            <LoadError
+              onRetry={() => query.refetch()}
+              className={cn(FRAME_RULE_ABOVE, 'px-3.5 py-2')}
             />
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3">
-            <div className="min-w-0 border-b border-border px-5 py-4 lg:col-span-2 lg:border-b-0 lg:border-r">
+          ) : !showsInvoicing ? (
+            rowList
+          ) : !listsRows ? (
+            <div className={cn(FRAME_RULE_ABOVE, 'min-w-0 p-4')}>
               <ScheduledInvoicing
                 days={invoicing?.days ?? []}
                 total={invoicing?.total ?? 0n}
                 money={money}
               />
             </div>
-            {rowList}
-          </div>
-        )}
-      </section>
-    </DashboardCard>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3">
+              <div className="min-w-0 p-4 lg:col-span-2">
+                <ScheduledInvoicing
+                  days={invoicing?.days ?? []}
+                  total={invoicing?.total ?? 0n}
+                  money={money}
+                />
+              </div>
+              <div className="min-w-0 lg:border-l-[0.5px] lg:border-foreground/[0.08]">
+                {rowList}
+              </div>
+            </div>
+          )}
+        </TabFrame>
+      )}
+    </TabSection>
   )
 }
 
@@ -248,12 +257,15 @@ const OutlookRowItem = ({ row }: { row: OutlookRow }) => {
       </span>
     </>
   )
-  const className = 'flex items-center gap-3 px-5 py-2.5'
+  const className = cn(FRAME_RULE_ABOVE, 'flex items-center gap-3 py-2.5 pl-3.5 pr-3')
   if (!row.href) return <div className={className}>{content}</div>
   return (
     <Link
       to={`${basePath}/${row.href}`}
-      className={`${className} transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
+      className={cn(
+        className,
+        'transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+      )}
     >
       {content}
     </Link>

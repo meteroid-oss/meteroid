@@ -1,5 +1,16 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { Alert, Button, DialogDescription, DialogTitle, Form, Modal, Spinner } from '@md/ui'
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Form,
+  Spinner,
+} from '@md/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Control, useWatch } from 'react-hook-form'
 import { useParams } from 'react-router'
@@ -20,7 +31,12 @@ import { TenantEnvironmentEnum } from '@/rpc/api/tenants/v1/models_pb'
 import { useInvalidateConnectors } from './ConnectorLifecycle'
 import { CredentialFields, CredentialValues } from './CredentialFields'
 import { RAIL_LABELS, joinNames, railStatus, userFacingError } from './connectors'
-import { ConnectContext, PaymentProviderDefinition, credentialsSchema, paymentProvider } from './providers'
+import {
+  ConnectContext,
+  PaymentProviderDefinition,
+  credentialsSchema,
+  paymentProvider,
+} from './providers'
 
 /**
  * Route modal at `manage-connector/:connectorId/credentials`: rotate or fix a connection's keys.
@@ -121,98 +137,90 @@ const UpdateCredentials = ({
   const account = connector.account
 
   return (
-    <Modal
-      visible
-      size="medium"
-      onCancel={onClose}
-      header={
-        <>
-          <DialogTitle className="flex items-center gap-2 text-md">
-            <Logo className="h-6 w-6 text-foreground" />
+    <Dialog open onOpenChange={open => !open && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Logo className="h-5 w-5 text-foreground" />
             <span>Update credentials</span>
           </DialogTitle>
-          <DialogDescription className="text-sm">
+          <DialogDescription>
             {connector.alias}
             {account ? ` · ${accountLabel(account)}` : ''}
           </DialogDescription>
-        </>
-      }
-      customFooter={
-        result ? (
-          <div className="flex w-full justify-end">
-            <Button size="sm" onClick={onClose}>
-              Done
-            </Button>
-          </div>
-        ) : (
-          <div className="flex w-full justify-end space-x-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={submit}
-              hasIcon={updateMut.isPending}
-              disabled={!anyValue || updateMut.isPending}
-            >
-              {updateMut.isPending && <Spinner />}
-              Verify &amp; save
-            </Button>
-          </div>
-        )
-      }
-    >
-      <Modal.Content>
+        </DialogHeader>
         {result ? (
-          <div className="space-y-3 py-4">
-            {result.accountChange && (
-              <Alert variant="warning">
-                These keys belong to a different {name}{' '}
-                {result.accountChange.modeChanged ? 'mode' : 'account'}: now connected to{' '}
-                <strong>{result.accountChange.to}</strong>, previously{' '}
-                <strong>{result.accountChange.from}</strong>. Customers&apos; saved payment
-                methods only work on the account they were created on. If this wasn&apos;t
-                intended, update the credentials again with keys from the previous account.
-              </Alert>
-            )}
-            {result.lostRouting.length > 0 && (
-              <Alert variant="warning">
-                Saved, but {name} no longer reports these routed methods as enabled:{' '}
-                {result.lostRouting.join('; ')}. They won&apos;t be collected until they&apos;re
-                enabled on the account again, or routed elsewhere in Settings → Payment methods.
-              </Alert>
-            )}
-          </div>
+          <>
+            <div className="space-y-3">
+              {result.accountChange && (
+                <Alert variant="warning">
+                  These keys belong to a different {name}{' '}
+                  {result.accountChange.modeChanged ? 'mode' : 'account'}: now connected to{' '}
+                  <strong>{result.accountChange.to}</strong>, previously{' '}
+                  <strong>{result.accountChange.from}</strong>. Customers&apos; saved payment
+                  methods only work on the account they were created on. If this wasn&apos;t
+                  intended, update the credentials again with keys from the previous account.
+                </Alert>
+              )}
+              {result.lostRouting.length > 0 && (
+                <Alert variant="warning">
+                  Saved, but {name} no longer reports these routed methods as enabled:{' '}
+                  {result.lostRouting.join('; ')}. They won&apos;t be collected until they&apos;re
+                  enabled on the account again, or routed elsewhere in Settings → Payment methods.
+                </Alert>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" onClick={onClose}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
         ) : (
           <Form {...methods}>
             <form
               autoComplete="off"
-              className="space-y-5 py-4"
+              className="grid gap-4"
               onSubmit={e => {
                 e.preventDefault()
                 if (anyValue) submit()
               }}
             >
-              <CredentialFields
-                connect={connect}
-                fields={fields}
-                control={control}
-                ctx={ctx}
-                mode="update"
-                keyHint={account?.keyHint}
-                onSubmit={() => anyValue && submit()}
-              />
+              <div className="space-y-5">
+                <CredentialFields
+                  connect={connect}
+                  fields={fields}
+                  control={control}
+                  ctx={ctx}
+                  mode="update"
+                  keyHint={account?.keyHint}
+                  onSubmit={() => anyValue && submit()}
+                />
+              </div>
               {account?.accountId && (
                 <p className="text-xs text-muted-foreground">
                   Use keys from the same {name} account. Saved payment methods only work there.
                 </p>
               )}
               {error && <Alert variant="destructive">{error}</Alert>}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  hasIcon={updateMut.isPending}
+                  disabled={!anyValue || updateMut.isPending}
+                >
+                  {updateMut.isPending && <Spinner />}
+                  Verify and save
+                </Button>
+              </DialogFooter>
             </form>
           </Form>
         )}
-      </Modal.Content>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -15,14 +15,15 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ValuesTagInput } from '@/components/form/ValuesTagInput'
@@ -108,11 +109,17 @@ const strip = (mode: EmailDeliveryMode, testRecipients: number) => {
 const sameList = (a: string[], b: string[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
 
-/** The workspace's delivery mode as a one-line status, edited in a sheet. */
+/** The workspace's delivery mode as a one-line status, edited in a side panel. */
 export const DeliveryView = () => {
   const { tenant } = useTenant()
   const canManage = usePermissions().has('settings:manage')
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(false)
+  // The form inside reports unsaved changes, for the panel's close guard.
+  const [dirty, setDirty] = useState(false)
+  const setOpen = (next: boolean) => {
+    if (!next) setDirty(false)
+    setOpenState(next)
+  }
 
   if (!tenant) return null
   const status = strip(tenant.emailDeliveryMode, tenant.emailTestRecipients.length)
@@ -133,24 +140,22 @@ export const DeliveryView = () => {
           Change
         </Button>
       )}
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>Email delivery</SheetTitle>
-            <SheetDescription>
-              Where customer emails go. Applies to every invoicing entity in this workspace; alerts
-              to your team are not affected.
-            </SheetDescription>
-          </SheetHeader>
-          <DeliveryForm onClose={() => setOpen(false)} />
-        </SheetContent>
-      </Sheet>
+      <SidePanel open={open} onOpenChange={setOpen} size="md" dirty={dirty}>
+        <SidePanelHeader title="Email delivery" description="Where customer emails go." />
+        <DeliveryForm onClose={() => setOpen(false)} onDirtyChange={setDirty} />
+      </SidePanel>
     </div>
   )
 }
 
-// Mounted only while the sheet is open, so drafts start from the saved values each time.
-const DeliveryForm = ({ onClose }: { onClose: () => void }) => {
+// Mounted only while the panel is open, so drafts start from the saved values each time.
+const DeliveryForm = ({
+  onClose,
+  onDirtyChange,
+}: {
+  onClose: () => void
+  onDirtyChange: (dirty: boolean) => void
+}) => {
   const { tenant } = useTenant()
   const queryClient = useQueryClient()
 
@@ -181,6 +186,10 @@ const DeliveryForm = ({ onClose }: { onClose: () => void }) => {
   const modeChanged = mode !== savedMode
   const recipientsChanged = !sameList(recipients, savedRecipients)
   const invalid = recipients.filter(r => !isValidRecipient(r))
+  const dirty = modeChanged || recipientsChanged
+  useEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty, onDirtyChange])
   // The list is only edited (and its errors only shown) in Test; elsewhere it is not sent.
   const sendRecipients = recipientsChanged && mode === EmailDeliveryMode.TEST
   const canSave =
@@ -212,81 +221,94 @@ const DeliveryForm = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <>
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto py-4">
-        <RadioGroup
-          value={String(mode)}
-          onValueChange={v => setMode(Number(v) as EmailDeliveryMode)}
-          className="gap-2"
-        >
-          {MODES.map(m => {
-            const disabled = m.value === EmailDeliveryMode.LIVE && liveDisabled
-            const id = `email-delivery-${m.value}`
-            return (
-              <Label
-                key={m.value}
-                htmlFor={id}
-                className={cn(
-                  'flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 font-normal',
-                  mode === m.value && 'border-primary',
-                  disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                )}
-              >
-                <RadioGroupItem
-                  value={String(m.value)}
-                  id={id}
-                  disabled={disabled}
-                  className="mt-0.5"
-                />
-                <span className="space-y-0.5">
-                  <span className="block text-[13px] font-medium">{m.label}</span>
-                  <span className="block text-xs leading-snug text-muted-foreground">
-                    {disabled ? liveNote : m.description}
-                  </span>
-                </span>
-              </Label>
-            )
-          })}
-        </RadioGroup>
-
-        {keptLive && (
-          <p className="text-xs text-muted-foreground">
-            This non-production workspace delivers to customers from before Live became
-            production-only. Once switched to Test or Off, it cannot go back to Live.
+      <SidePanelBody>
+        <SidePanelSection>
+          <p className="text-[13px] text-muted-foreground">
+            Applies to every invoicing entity in this workspace; alerts to your team are not
+            affected.
           </p>
-        )}
+          <RadioGroup
+            value={String(mode)}
+            onValueChange={v => setMode(Number(v) as EmailDeliveryMode)}
+            className="gap-2"
+          >
+            {MODES.map(m => {
+              const disabled = m.value === EmailDeliveryMode.LIVE && liveDisabled
+              const id = `email-delivery-${m.value}`
+              return (
+                <Label
+                  key={m.value}
+                  htmlFor={id}
+                  className={cn(
+                    'flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 font-normal',
+                    mode === m.value && 'border-primary',
+                    disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  )}
+                >
+                  <RadioGroupItem
+                    value={String(m.value)}
+                    id={id}
+                    disabled={disabled}
+                    className="mt-0.5"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-[13px] font-medium">{m.label}</span>
+                    <span className="block text-xs leading-snug text-muted-foreground">
+                      {disabled ? liveNote : m.description}
+                    </span>
+                  </span>
+                </Label>
+              )
+            })}
+          </RadioGroup>
+
+          {keptLive && (
+            <p className="text-xs text-muted-foreground">
+              This non-production workspace delivers to customers from before Live became
+              production-only. Once switched to Test or Off, it cannot go back to Live.
+            </p>
+          )}
+        </SidePanelSection>
 
         {mode === EmailDeliveryMode.TEST && (
-          <div className="space-y-1.5">
-            <FieldLabel>Test recipients</FieldLabel>
-            <div className="rounded-md border border-border p-1">
-              <ValuesTagInput
-                value={recipients}
-                onChange={onRecipientsChange}
-                placeholder="name@example.com or @example.com, then press Enter"
-              />
+          <SidePanelSection>
+            <div className="space-y-1.5">
+              <FieldLabel>Test recipients</FieldLabel>
+              <div className="rounded-md border border-border p-1">
+                <ValuesTagInput
+                  value={recipients}
+                  onChange={onRecipientsChange}
+                  placeholder="name@example.com or @example.com, then press Enter"
+                />
+              </div>
+              {invalid.length > 0 ? (
+                <p className="text-xs text-destructive">
+                  Not an email address or @domain: {invalid.join(', ')}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Email addresses, or @domain for a whole domain (up to {MAX_TEST_RECIPIENTS}).
+                  Members of your organization always receive test emails.
+                </p>
+              )}
             </div>
-            {invalid.length > 0 ? (
-              <p className="text-xs text-destructive">
-                Not an email address or @domain: {invalid.join(', ')}
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Email addresses, or @domain for a whole domain (up to {MAX_TEST_RECIPIENTS}).
-                Members of your organization always receive test emails.
-              </p>
-            )}
-          </div>
+          </SidePanelSection>
         )}
-      </div>
+      </SidePanelBody>
 
-      <div className="mt-auto flex justify-end gap-2 border-t border-border pt-4">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
+      <SidePanelFooter>
+        <SidePanelCancel />
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          data-panel-primary
+          disabled={!canSave}
+          onClick={onSave}
+        >
+          Save changes
         </Button>
-        <Button type="button" disabled={!canSave} onClick={onSave}>
-          Save
-        </Button>
-      </div>
+      </SidePanelFooter>
 
       <AlertDialog open={confirmLive} onOpenChange={setConfirmLive}>
         <AlertDialogContent>

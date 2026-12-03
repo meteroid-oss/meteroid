@@ -1,7 +1,9 @@
 import { Tooltip, TooltipContent, TooltipTrigger, cn } from '@md/ui'
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { forwardRef } from 'react'
 import { Link } from 'react-router'
+
+import { StatStrip } from '@/components/StatStrip'
 
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 
@@ -28,23 +30,15 @@ const TONE = {
 } as const
 
 /**
- * A subscription's key numbers, each a tile that leads to what it is about: what it earns, what
- * it bills next and how, what is left to collect, and when it renews or ends. The details stay in
- * the sections below; the tiles are the overview and the way in.
+ * A subscription's key numbers in one strip, each cell leading to what it is about: what it
+ * earns, what it bills next and how, what is left to collect, and when it renews or ends.
  */
 export const SubscriptionKeyFacts = ({ facts }: { facts: KeyFact[] }) => (
-  <div className="@container">
-    <div
-      className={cn(
-        'grid grid-cols-2 gap-3',
-        facts.length >= 4 ? '@2xl:grid-cols-4' : facts.length === 3 && '@xl:grid-cols-3'
-      )}
-    >
-      {facts.map(fact => (
-        <KeyFactTile key={fact.key} fact={fact} />
-      ))}
-    </div>
-  </div>
+  <StatStrip label="Key facts">
+    {facts.map(fact => (
+      <KeyFactTile key={fact.key} fact={fact} />
+    ))}
+  </StatStrip>
 )
 
 const KeyFactTile = ({ fact }: { fact: KeyFact }) => {
@@ -69,33 +63,33 @@ const KeyFactBody = forwardRef<HTMLElement, { fact: KeyFact } & HTMLAttributes<H
     const body = (
       <>
         <span className="flex items-center justify-between gap-2">
-          <span className="truncate text-xs leading-none text-foreground/60">{fact.label}</span>
+          <span className="truncate text-xs text-muted-foreground">{fact.label}</span>
           {actionable && (
-            <ArrowUpRight
+            <ArrowRight
               aria-hidden
-              className="size-3.5 shrink-0 text-faint-foreground transition-colors group-hover:text-foreground"
+              size={13}
+              className="shrink-0 text-faint-foreground transition-[translate,color] duration-200 group-hover:translate-x-0.5 group-hover:text-foreground/70 motion-reduce:transition-none"
             />
           )}
         </span>
         <span
           className={cn(
-            'mt-3 truncate font-display text-[19px] leading-none tabular-nums',
+            'truncate font-display text-[21px] leading-7 tabular-nums',
             TONE[fact.tone ?? 'default']
           )}
         >
           {fact.value}
         </span>
         {fact.meta && (
-          <span className="mt-2 min-w-0 truncate text-xs leading-4 text-muted-foreground">
-            {fact.meta}
-          </span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground">{fact.meta}</span>
         )}
       </>
     )
+    // A `Stat` cell's shape, with this tile's own actions (a scroll, a tooltip of details).
     const className = cn(
-      'group flex min-w-0 flex-col rounded-lg border-[0.5px] border-foreground/12 bg-foreground/[0.03] p-4 text-left',
+      'group flex min-w-[200px] flex-1 basis-[200px] flex-col gap-1 border-l-[0.5px] border-t-[0.5px] border-foreground/13 px-4 py-3.5 text-left',
       actionable &&
-        'transition-colors hover:border-foreground/20 hover:bg-foreground/[0.05] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+        'transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
     )
     if (fact.to)
       return (

@@ -9,24 +9,23 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-  Modal,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { Combobox } from '@/components/Combobox'
-import ConfirmationModal from '@/components/ConfirmationModal'
 import {
   INVOICE_LANGUAGE_DEFAULT,
   invoiceLanguageToLocales,
@@ -59,7 +58,6 @@ interface CustomersCreatePanelProps {
 export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePanelProps) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [isClosingPanel, setIsClosingPanel] = useState(false)
   const isExpress = useIsExpressOrganization()
   const saveOwner = useSaveOwner()
   const [owner, setOwner] = useState<string>()
@@ -103,18 +101,8 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
     }
   }, [listInvoicingEntitiesQuery.data?.entities, setValue])
 
-  const safeClosePanel = () => {
-    const isDirty = methods.formState.isDirty
-    if (isDirty || owner) {
-      setIsClosingPanel(true)
-    } else {
-      methods.reset()
-      closePanel()
-    }
-  }
-
-  const handleConfirmClose = () => {
-    setIsClosingPanel(false)
+  // Closing (asked first by the panel when there are changes) starts the next one afresh.
+  const close = () => {
     methods.reset()
     setOwner(undefined)
     closePanel()
@@ -171,126 +159,111 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
 
   return (
     <>
-      <Sheet open={visible} onOpenChange={safeClosePanel}>
-        <SheetContent size="medium" side="right" className="p-0">
-          <Form {...methods}>
-            <form
-              onSubmit={methods.handleSubmit(onSubmit)}
-              className="flex h-full min-h-0 w-full flex-col"
-            >
-              <SheetHeader className="pl-6 pr-14 pt-4 pb-2">
-                <SheetTitle>Create customer</SheetTitle>
-              </SheetHeader>
-
-              <div className="relative min-h-0 flex-1 overflow-y-auto">
-                <div className="space-y-6 px-6 pt-2 pb-6">
-                  {isLoading ? (
-                    <InlineLoading />
-                  ) : (
-                    <>
-                      {/* Invoicing Entity & Currency - only shown on create */}
-                      <div className="space-y-4">
-                        <h3 className="text-base leading-5 font-medium">Account settings</h3>
-                        <FormField
-                          control={methods.control}
-                          name="invoicingEntity"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Invoicing entity</FormLabel>
-                              <Combobox
-                                placeholder="Select invoicing entity..."
-                                value={field.value}
-                                onChange={field.onChange}
-                                options={
-                                  listInvoicingEntitiesQuery.data?.entities?.map(entity => ({
-                                    label: (
-                                      <div className="flex flex-row w-full">
-                                        <div className="pr-2">
-                                          {getCountryFlagEmoji(entity.country)}
-                                        </div>
-                                        <div>{entity.legalName}</div>
-                                        <div className="grow" />
-                                        {entity.isDefault && (
-                                          <Badge variant="default" size="sm">
-                                            Default
-                                          </Badge>
-                                        )}
-                                      </div>
-                                    ),
-                                    value: entity.id,
-                                  })) ?? []
-                                }
-                              />
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={methods.control}
-                          name="currency"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Account currency</FormLabel>
-                              <Select onValueChange={field.onChange} defaultValue={field.value}>
-                                <FormControl>
-                                  <SelectTrigger>
-                                    <SelectValue placeholder="Select a currency" />
-                                  </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                  {activeCurrencies.map((a, i) => (
-                                    <SelectItem value={a} key={`item` + i}>
-                                      {a}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              <FormDescription>
-                                Optional. Set by the first subscription, invoice or wallet credit,
-                                then fixed once the customer is billed.
-                              </FormDescription>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <Slot name="customerCreate.fields" control={methods.control} />
-                        {!isExpress && <OwnerField value={owner} onChange={setOwner} />}
-                      </div>
-
-                      {/* Shared customer form fields */}
-                      <CustomerFormFields control={methods.control} />
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <SheetFooter className="border-t border-foreground/10 px-4 py-3">
-                <Button variant="secondary" size="sm" type="reset" onClick={safeClosePanel}>
-                  Cancel
-                </Button>
-                <Button variant="primary" size="sm" type="submit">
-                  Create customer
-                </Button>
-              </SheetFooter>
-            </form>
-          </Form>
-        </SheetContent>
-      </Sheet>
-
-      <ConfirmationModal
-        visible={isClosingPanel}
-        header="Confirm to close"
-        buttonLabel="Confirm"
-        onSelectCancel={() => setIsClosingPanel(false)}
-        onSelectConfirm={handleConfirmClose}
+      <SidePanel
+        open={visible}
+        onOpenChange={open => !open && close()}
+        size="md"
+        dirty={methods.formState.isDirty || !!owner}
       >
-        <Modal.Content>
-          <p className="py-4 text-sm text-muted-foreground">
-            There are unsaved changes. Are you sure you want to close the panel? Your changes will
-            be lost.
-          </p>
-        </Modal.Content>
-      </ConfirmationModal>
+        <Form {...methods}>
+          <form
+            onSubmit={methods.handleSubmit(onSubmit)}
+            className="flex min-h-0 w-full flex-1 flex-col"
+          >
+            <SidePanelHeader title="New customer" />
+            <SidePanelBody>
+              {isLoading ? (
+                <InlineLoading />
+              ) : (
+                <>
+                  {/* Invoicing Entity & Currency - only shown on create */}
+                  <SidePanelSection title="Account">
+                    <FormField
+                      control={methods.control}
+                      name="invoicingEntity"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Invoicing entity</FormLabel>
+                          <Combobox
+                            placeholder="Select invoicing entity..."
+                            value={field.value}
+                            onChange={field.onChange}
+                            options={
+                              listInvoicingEntitiesQuery.data?.entities?.map(entity => ({
+                                label: (
+                                  <div className="flex flex-row w-full">
+                                    <div className="pr-2">
+                                      {getCountryFlagEmoji(entity.country)}
+                                    </div>
+                                    <div>{entity.legalName}</div>
+                                    <div className="grow" />
+                                    {entity.isDefault && (
+                                      <Badge variant="default" size="sm">
+                                        Default
+                                      </Badge>
+                                    )}
+                                  </div>
+                                ),
+                                value: entity.id,
+                              })) ?? []
+                            }
+                          />
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={methods.control}
+                      name="currency"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Account currency</FormLabel>
+                          <Select onValueChange={field.onChange} defaultValue={field.value}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select a currency" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {activeCurrencies.map((a, i) => (
+                                <SelectItem value={a} key={`item` + i}>
+                                  {a}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormDescription>
+                            Optional. Set by the first subscription, invoice or wallet credit, then
+                            fixed once the customer is billed.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <Slot name="customerCreate.fields" control={methods.control} />
+                    {!isExpress && <OwnerField value={owner} onChange={setOwner} />}
+                  </SidePanelSection>
+
+                  {/* Shared customer form fields */}
+                  <CustomerFormFields control={methods.control} />
+                </>
+              )}
+            </SidePanelBody>
+            <SidePanelFooter>
+              <SidePanelCancel />
+              <Button
+                variant="primary"
+                size="sm"
+                type="submit"
+                data-panel-primary
+                disabled={methods.formState.isSubmitting}
+              >
+                Create customer
+              </Button>
+            </SidePanelFooter>
+          </form>
+        </Form>
+      </SidePanel>
     </>
   )
 }

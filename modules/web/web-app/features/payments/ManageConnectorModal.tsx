@@ -1,15 +1,19 @@
 import {
   Alert,
   Button,
-  DialogDescription,
-  DialogTitle,
-  Modal,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelDestructive,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Spinner,
   cn,
 } from '@md/ui'
 import { format, formatDistanceToNow, isValid } from 'date-fns'
-import { RefreshCw, X } from 'lucide-react'
-import { ReactNode, useCallback, useEffect, useRef } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
 import { CopyToClipboardButton } from '@/components/CopyToClipboard'
@@ -19,11 +23,7 @@ import {
   getConnectorUsage,
   listConnectors,
 } from '@/rpc/api/connectors/v1/connectors-ConnectorsService_connectquery'
-import {
-  Connector,
-  ConnectorStatusEnum,
-  ConnectorUsage,
-} from '@/rpc/api/connectors/v1/models_pb'
+import { Connector, ConnectorStatusEnum, ConnectorUsage } from '@/rpc/api/connectors/v1/models_pb'
 
 import { AccountDetails } from './AccountDetails'
 import { useConnectorLifecycle, useConnectorPaths } from './ConnectorLifecycle'
@@ -36,7 +36,7 @@ import {
 } from './connectors'
 import { PaymentProviderDefinition, paymentProvider } from './providers'
 
-/** Route modal at `manage-connector/:connectorId`: account, methods, usage and lifecycle. */
+/** Route side panel at `manage-connector/:connectorId`: account, methods, usage and lifecycle. */
 export const ManageConnectorModal = () => {
   const { connectorId } = useParams<{ connectorId: string }>()
   const dismiss = useDismissRouteModal()
@@ -89,38 +89,37 @@ const ManageConnector = ({
 
   return (
     <>
-      <Modal
-        visible
-        hideFooter
-        size="large"
-        onCancel={onClose}
-        header={
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <DialogTitle className="flex items-center gap-2 text-md">
-                <Logo className="h-6 w-6 text-foreground" />
-                <span>{connector.alias}</span>
-                <ConnectorStatusBadge status={connector.status} />
-                <CredentialsErrorBadge connector={connector} />
-              </DialogTitle>
-              <DialogDescription className="text-sm">
-                {name}
-                {createdAt && ` · created ${format(createdAt, 'd MMM yyyy')}`}
-              </DialogDescription>
-            </div>
-            <Button size="icon" variant="ghost" title="Close" aria-label="Close" onClick={onClose}>
-              <X size={16} />
-            </Button>
-          </div>
-        }
-      >
-        <Modal.Content>
-          <div className="space-y-6 py-5">
+      <SidePanel open onOpenChange={open => !open && onClose()} size="md">
+        <SidePanelHeader
+          title={
+            <span className="flex items-center gap-2">
+              <Logo className="h-5 w-5 shrink-0 text-foreground" />
+              {connector.alias}
+            </span>
+          }
+          tag={
+            <>
+              <ConnectorStatusBadge status={connector.status} />
+              <CredentialsErrorBadge connector={connector} />
+            </>
+          }
+          description={
+            <>
+              {name}
+              {createdAt && ` · created ${format(createdAt, 'd MMM yyyy')}`}
+            </>
+          }
+        />
+        <SidePanelBody>
+          <SidePanelSection>
             {isDraft && (
               <Alert variant="warning">
                 <div className="flex items-center justify-between gap-3">
                   <span>This connection isn&apos;t set up yet.</span>
-                  <Button size="sm" onClick={() => navigate(paths.resume(connector), { replace: true })}>
+                  <Button
+                    size="sm"
+                    onClick={() => navigate(paths.resume(connector), { replace: true })}
+                  >
                     Resume setup
                   </Button>
                 </div>
@@ -161,34 +160,38 @@ const ManageConnector = ({
                 {enableError && <Alert variant="destructive">{enableError}</Alert>}
               </div>
             )}
+          </SidePanelSection>
 
-            <Section
-              title="Account"
-              action={
-                // While the key is rejected, the health row above carries this action.
-                !isDraft &&
-                !connector.credentialsError &&
-                definition.connect.credentialFields.length > 0 && (
-                  <Button size="sm" variant="secondary" onClick={updateCredentials}>
-                    Update credentials
-                  </Button>
-                )
-              }
-            >
-              <AccountDetails connector={connector} definition={definition} />
-            </Section>
+          <SidePanelSection
+            title="Account"
+            actions={
+              // While the key is rejected, the health row above carries this action.
+              !isDraft &&
+              !connector.credentialsError &&
+              definition.connect.credentialFields.length > 0 && (
+                <Button size="sm" variant="secondary" onClick={updateCredentials}>
+                  Update credentials
+                </Button>
+              )
+            }
+          >
+            <AccountDetails connector={connector} definition={definition} />
+          </SidePanelSection>
 
-            <Section title="Payment methods">
+          <SidePanelSection title="Payment methods">
+            <div>
               <MethodChips chips={methodChips(connector)} />
               {!checkedAt && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Showing what the integration supports until the connection is checked.
                 </p>
               )}
-            </Section>
+            </div>
+          </SidePanelSection>
 
-            {connector.webhookUrl && (
-              <Section title="Webhook">
+          {connector.webhookUrl && (
+            <SidePanelSection title="Webhook">
+              <div>
                 <CopyToClipboardButton
                   text={connector.webhookUrl}
                   buttonClassName="max-w-full h-auto items-start text-left whitespace-normal"
@@ -201,54 +204,40 @@ const ManageConnector = ({
                       ? 'Signing secret configured.'
                       : 'No signing secret configured: webhooks from the provider are rejected.'}
                 </p>
-              </Section>
-            )}
-
-            <Section title="Used by">
-              {usageQuery.isLoading ? (
-                <Spinner />
-              ) : usage ? (
-                <UsageSummary usage={usage} />
-              ) : (
-                <p className="text-xs text-muted-foreground">Usage couldn&apos;t be loaded.</p>
-              )}
-            </Section>
-
-            {!isDraft && (
-              <div className="divide-y divide-destructive/20 rounded-lg border border-destructive/30">
-                {connector.status === ConnectorStatusEnum.ACTIVE && (
-                  <DangerRow
-                    title="Disable connection"
-                    description="Stop new charges and new payment methods. Payments already in progress still settle."
-                    action={
-                      <Button
-                        size="sm"
-                        variant="destructiveGhost"
-                        onClick={() => lifecycle.requestDisable(connector)}
-                      >
-                        Disable
-                      </Button>
-                    }
-                  />
-                )}
-                <DangerRow
-                  title="Delete connection"
-                  description="Removes it from Meteroid and wipes its credentials. Payment history is kept."
-                  action={
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => lifecycle.requestDelete(connector)}
-                    >
-                      Delete…
-                    </Button>
-                  }
-                />
               </div>
+            </SidePanelSection>
+          )}
+
+          <SidePanelSection title="Used by">
+            {usageQuery.isLoading ? (
+              <Spinner />
+            ) : usage ? (
+              <UsageSummary usage={usage} />
+            ) : (
+              <p className="text-xs text-muted-foreground">Usage couldn&apos;t be loaded.</p>
             )}
-          </div>
-        </Modal.Content>
-      </Modal>
+          </SidePanelSection>
+        </SidePanelBody>
+        <SidePanelFooter
+          start={
+            !isDraft && (
+              <>
+                {/* Each asks first: the dialogs explain what disabling or deleting keeps. */}
+                <SidePanelDestructive onClick={() => lifecycle.requestDelete(connector)}>
+                  Delete connection
+                </SidePanelDestructive>
+                {connector.status === ConnectorStatusEnum.ACTIVE && (
+                  <SidePanelDestructive onClick={() => lifecycle.requestDisable(connector)}>
+                    Disable
+                  </SidePanelDestructive>
+                )}
+              </>
+            )
+          }
+        >
+          <SidePanelCancel>Close</SidePanelCancel>
+        </SidePanelFooter>
+      </SidePanel>
       {lifecycle.dialogs}
     </>
   )
@@ -259,42 +248,6 @@ const parseDate = (value: string | undefined) => {
   const date = new Date(value)
   return isValid(date) ? date : undefined
 }
-
-const Section = ({
-  title,
-  action,
-  children,
-}: {
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) => (
-  <section className="space-y-2">
-    <div className="flex items-center justify-between gap-2">
-      <h4 className="text-sm font-medium">{title}</h4>
-      {action}
-    </div>
-    {children}
-  </section>
-)
-
-const DangerRow = ({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description: string
-  action: ReactNode
-}) => (
-  <div className="flex items-center justify-between gap-4 p-4">
-    <div className="space-y-0.5">
-      <p className="text-sm font-medium">{title}</p>
-      <p className="text-xs text-muted-foreground">{description}</p>
-    </div>
-    {action}
-  </div>
-)
 
 const UsageSummary = ({ usage }: { usage: ConnectorUsage }) => {
   const routing = [
@@ -361,9 +314,7 @@ const ConnectionHealth = ({
           />
           {summary}
         </p>
-        {error && (
-          <p className="break-words pl-4 text-xs text-muted-foreground">{error.message}</p>
-        )}
+        {error && <p className="break-words pl-4 text-xs text-muted-foreground">{error.message}</p>}
       </div>
       <div className="flex shrink-0 gap-2">
         {error && (

@@ -48,9 +48,9 @@ export const SecuritySection = () => {
 
   return (
     <Tabs value={active?.tab.value} onValueChange={setSub} className="flex flex-col gap-5">
-      <TabsList className="self-start">
+      <TabsList variant="underline" className="w-full">
         {tabs.map(({ tab, locked }) => (
-          <TabsTrigger key={tab.value} value={tab.value} className="gap-1.5">
+          <TabsTrigger key={tab.value} value={tab.value}>
             {tab.label}
             {locked && <LockIcon size={12} className="text-warning" />}
           </TabsTrigger>

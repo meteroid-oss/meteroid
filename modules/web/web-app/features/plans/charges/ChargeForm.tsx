@@ -1,6 +1,6 @@
-import { Button, Form } from '@md/ui'
+import { Button, Form, SidePanelSection } from '@md/ui'
 import { XIcon } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useWatch } from 'react-hook-form'
 
 import { termFormValue } from '@/features/plans/currencies/priceCells'
@@ -18,6 +18,7 @@ import { useQuery } from '@/lib/connectrpc'
 import { listProductsWithPrices } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 
 import { CatalogProductPicker } from './CatalogProductPicker'
+import { ChargeSections } from './ChargeSections'
 import {
   ChargeBody,
   ChargeLayout,
@@ -32,6 +33,7 @@ import { compileCharge, decompileCharge } from './compile'
 import { kindOf, pickKind, valuesForKind } from './kinds'
 import { useChargeForm } from './useChargeForm'
 
+import type { ChargeSectionsSlots } from './ChargeSections'
 import type { ChargeBodyContext } from './InlineChargeFields'
 import type { ChargeLock, ChargeShape, ChargeValues, CompiledCharge } from './compile'
 import type { ChargeKind } from './kinds'
@@ -58,6 +60,32 @@ export type ChargeFormResult =
 export interface ChargeFormState {
   kind?: ChargeKind
   values: ChargeValues
+}
+
+/** The form as it stands, for a container that shows what it makes (a summary, a discount). */
+export interface ChargeFormSnapshot {
+  kind?: ChargeKind
+  shape: ChargeShape
+  /** Its values compiled as they stand, unchecked; none before a kind is picked. */
+  compiled?: CompiledCharge
+  /** Changed from what it opened on. */
+  dirty: boolean
+}
+
+/** Stable text of form data for comparing (bigints as text). */
+const fingerprint = (value: unknown) =>
+  JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
+
+const compiledOrNone = (
+  shape: ChargeShape,
+  values: ChargeValues,
+  lock?: ChargeLock
+): CompiledCharge | undefined => {
+  try {
+    return compileCharge(shape, values, lock)
+  } catch {
+    return undefined
+  }
 }
 
 export interface ChargeFormProps {
@@ -96,6 +124,14 @@ export interface ChargeFormProps {
   remove?: { label: string; onClick: () => void; disabled?: boolean }
   onCancel: () => void
   onSubmit: (result: ChargeFormResult) => void | Promise<unknown>
+  /** `sections`: the side panel's sections (ConfigurePricePanel); default: in place. */
+  layout?: 'inline' | 'sections'
+  /** In sections: the name field, the currency's note, the plan's cadence, the panel's sections. */
+  sections?: ChargeSectionsSlots
+  /** Shown, not edited: every field disabled (a catalog price looked at). */
+  readOnly?: boolean
+  /** Told each time the form changes. */
+  onStateChange?: (snapshot: ChargeFormSnapshot) => void
 }
 
 const START: ChargeShape = {
@@ -129,6 +165,10 @@ export const ChargeForm = ({
   remove,
   onCancel,
   onSubmit,
+  layout = 'inline',
+  sections,
+  readOnly = false,
+  onStateChange,
 }: ChargeFormProps) => {
   // Read once: the form keeps its own state from there.
   const [start] = useState(() =>
@@ -157,6 +197,24 @@ export const ChargeForm = ({
     ? 'included'
     : (picked ?? (start ? kindOf(shape) : undefined))
 
+  // What it opened on, compiled: changes are measured against it.
+  const [opened] = useState(() =>
+    start ? fingerprint(compiledOrNone(start.shape, start.values, lock)) : undefined
+  )
+  useEffect(() => {
+    if (!onStateChange) return
+    const compiled = kind && !included ? compiledOrNone(shape, values, lock) : undefined
+    onStateChange({
+      kind,
+      shape,
+      compiled,
+      dirty:
+        picked !== undefined || included !== startsIncluded || fingerprint(compiled) !== opened,
+    })
+    // Told on a change of the form, not of the callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, shape, values, included, picked])
+
   const pick = (next: ChargeKind) => {
     if (next === 'included') return setIncluded(true)
     const current = methods.getValues() as ChargeValues
@@ -168,7 +226,8 @@ export const ChargeForm = ({
     setIncluded(false)
   }
 
-  const cancelVariant = useChargeSlots() ? 'secondary' : 'ghost'
+  const slots = useChargeSlots()
+  const cancelVariant = slots?.panel ? 'ghost' : slots ? 'secondary' : 'ghost'
   const run = (result: ChargeFormResult) =>
     void Promise.resolve(onSubmit(result)).catch(() => undefined)
   const submit = () => {
@@ -181,7 +240,13 @@ export const ChargeForm = ({
 
   const actions = (
     <>
-      <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
+      <Button
+        type="button"
+        variant={cancelVariant}
+        size="sm"
+        onClick={onCancel}
+        className={slots?.panel ? 'text-muted-foreground' : undefined}
+      >
         Cancel
       </Button>
       {/* Shown from the start, so the form reads as one that can be completed: until a kind is
@@ -193,6 +258,7 @@ export const ChargeForm = ({
         disabled={pending || !kind}
         title={kind ? undefined : 'Pick what it charges for first'}
         onClick={submit}
+        data-panel-primary={slots?.panel ? '' : undefined}
       >
         {submitLabel}
       </Button>
@@ -217,12 +283,26 @@ export const ChargeForm = ({
     </>
   )
 
+  const sectioned = layout === 'sections'
   if (!kind || included) {
+    if (sectioned)
+      return (
+        <ChargeLayout footer={<FormFooter>{actions}</FormFooter>}>
+          {sections?.notice}
+          {sections?.name}
+          <SidePanelSection title="Price">
+            {lead}
+            {included && <p className="text-[13px] text-muted-foreground">{INCLUDED_NOTE}</p>}
+          </SidePanelSection>
+        </ChargeLayout>
+      )
     return (
       <ChargeLayout
         preview={<PreviewNote name={name} included={included} />}
         footer={
-          <FormFooter leading={!kind && <FooterHint>Pick what it charges for to continue.</FooterHint>}>
+          <FormFooter
+            leading={!kind && <FooterHint>Pick what it charges for to continue.</FooterHint>}
+          >
             {actions}
           </FormFooter>
         }
@@ -236,6 +316,28 @@ export const ChargeForm = ({
       </ChargeLayout>
     )
   }
+  if (sectioned)
+    return (
+      <Form {...methods}>
+        <ChargeSections
+          shape={shape}
+          onShapeChange={setShape}
+          methods={methods}
+          currency={currency}
+          term={cadence}
+          lock={lock}
+          context={product}
+          newProduct={newProduct}
+          familyLocalId={familyLocalId}
+          manyLevels={manyLevels}
+          // A charge of fixed kind is priced by its model; a new one picks its kind first.
+          lead={lock || readOnly ? undefined : lead}
+          slots={sections}
+          readOnly={readOnly}
+          footer={{ remove, actions }}
+        />
+      </Form>
+    )
   return (
     <Form {...methods}>
       <ChargeBody

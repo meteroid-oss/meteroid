@@ -76,7 +76,7 @@ export const ResourceDialog = ({
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[480px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
             {resource ? `Edit ${resource.name || resource.keyValue}` : `New ${lower(type.name)}`}
@@ -87,13 +87,20 @@ export const ResourceDialog = ({
             <InputFormField
               name="keyValue"
               label={keyLabel(type)}
-              rightLabel={<span className="font-mono text-xs text-muted-foreground">{type.keys[0]}</span>}
+              rightLabel={
+                <span className="font-mono text-xs text-muted-foreground">{type.keys[0]}</span>
+              }
               required
               disabled={!!resource}
               className="font-mono"
               control={form.control}
             />
-            <InputFormField name="name" label="Name" placeholder="Optional" control={form.control} />
+            <InputFormField
+              name="name"
+              label="Name"
+              placeholder="Optional"
+              control={form.control}
+            />
             {withAttributes &&
               attributes.map(([attribute, { values }]) => (
                 <SelectFormField
@@ -116,7 +123,7 @@ export const ResourceDialog = ({
                 Cancel
               </Button>
               <Button type="submit" disabled={upsert.isPending}>
-                {resource ? 'Save' : `Add ${lower(type.name)}`}
+                {resource ? 'Save changes' : `Add ${lower(type.name)}`}
               </Button>
             </DialogFooter>
           </form>

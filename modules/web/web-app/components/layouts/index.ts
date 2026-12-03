@@ -7,7 +7,14 @@ export {
   ListToolbarSearch,
   RefreshButton,
   ToolbarDivider,
+  ToolbarSelect,
   type Crumb,
 } from './ListPageLayout'
-export { ListWithPanel, PanelHead, PanelSection } from './SidePanel'
+export {
+  DiscardChangesDialog,
+  ListWithPanel,
+  PanelFooter,
+  PanelHead,
+  PanelSection,
+} from './SidePanel'
 export { SectionLanding, SectionTabs, SlotSectionTabs } from './SectionTabs'

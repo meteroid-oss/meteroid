@@ -2,17 +2,20 @@ import { useMutation } from '@connectrpc/connect-query'
 import {
   Alert,
   Button,
+  Dialog,
+  DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
   Form,
   Input,
   InputFormField,
   Label,
-  Modal,
   Spinner,
   cn,
 } from '@md/ui'
-import { Check, CheckCircle2, X } from 'lucide-react'
+import { Check, CheckCircle2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Control } from 'react-hook-form'
 import { useParams, useSearchParams } from 'react-router'
@@ -155,104 +158,101 @@ const ConnectWizard = ({
 
   return (
     <>
-      <Modal
-        header={
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <DialogTitle className="flex items-center gap-2 text-md">
-                <Logo className="w-6 h-6 text-foreground" />
-                <span>Connect {name}</span>
-              </DialogTitle>
-              <DialogDescription className="text-sm">{subtitle}</DialogDescription>
-            </div>
-            {/* Asks to finish later or discard the draft, like Escape and clicking outside. */}
-            <Button size="icon" variant="ghost" title="Close" aria-label="Close" onClick={dismiss}>
-              <X size={16} />
-            </Button>
+      {/* Closing asks to finish later or discard the draft, by the ×, Escape or a click outside. */}
+      <Dialog open onOpenChange={open => !open && dismiss()}>
+        <DialogContent
+          size="md"
+          onInteractOutside={e => {
+            e.preventDefault()
+            // Close on click only: on a direct link the Settings dialog behind can steal focus.
+            if (e.type === 'dismissableLayer.focusOutside') return
+            dismiss()
+          }}
+          onEscapeKeyDown={e => {
+            e.preventDefault()
+            dismiss()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Logo className="h-5 w-5 text-foreground" />
+              <span>Connect {name}</span>
+            </DialogTitle>
+            <DialogDescription>{subtitle}</DialogDescription>
+          </DialogHeader>
+          <div>
+            <Stepper current={step} steps={wizardSteps(definition)} />
+            {step === 'name' && (
+              <NameStep
+                definition={definition}
+                ctx={ctx}
+                connector={connector}
+                onCancel={dismiss}
+                onSaved={updated => {
+                  onSaved(updated)
+                  setStep('credentials')
+                }}
+              />
+            )}
+            {step === 'credentials' && connector && (
+              <CredentialsStep
+                definition={definition}
+                ctx={ctx}
+                connector={connector}
+                onBack={goBack}
+                onSaved={onSaved}
+                onContinue={() => setStep(connect.webhook ? 'webhook' : 'review')}
+              />
+            )}
+            {step === 'webhook' && connector && connect.webhook && (
+              <WebhookStep
+                definition={definition}
+                ctx={ctx}
+                connector={connector}
+                onBack={goBack}
+                onSaved={onSaved}
+                onContinue={() => setStep('review')}
+              />
+            )}
+            {step === 'review' && connector && (
+              <ConnectReviewStep
+                connector={connector}
+                definition={definition}
+                webhookNote={
+                  connect.webhook
+                    ? connector.hasWebhookSecret
+                      ? 'Configured'
+                      : 'Not configured'
+                    : undefined
+                }
+                onBack={goBack}
+                onDone={closeModal}
+              />
+            )}
           </div>
-        }
-        visible={true}
-        hideFooter={true}
-        onCancel={dismiss}
-        onInteractOutside={e => {
-          e.preventDefault()
-          // Close on click only: on a direct link the Settings dialog behind can steal focus.
-          if (e.type === 'dismissableLayer.focusOutside') return
-          dismiss()
-        }}
-        onEscapeKeyDown={e => {
-          e.preventDefault()
-          dismiss()
-        }}
-      >
-        <Modal.Content>
-          <Stepper current={step} steps={wizardSteps(definition)} />
-          {step === 'name' && (
-            <NameStep
-              definition={definition}
-              ctx={ctx}
-              connector={connector}
-              onCancel={dismiss}
-              onSaved={updated => {
-                onSaved(updated)
-                setStep('credentials')
-              }}
-            />
-          )}
-          {step === 'credentials' && connector && (
-            <CredentialsStep
-              definition={definition}
-              ctx={ctx}
-              connector={connector}
-              onBack={goBack}
-              onSaved={onSaved}
-              onContinue={() => setStep(connect.webhook ? 'webhook' : 'review')}
-            />
-          )}
-          {step === 'webhook' && connector && connect.webhook && (
-            <WebhookStep
-              definition={definition}
-              ctx={ctx}
-              connector={connector}
-              onBack={goBack}
-              onSaved={onSaved}
-              onContinue={() => setStep('review')}
-            />
-          )}
-          {step === 'review' && connector && (
-            <ConnectReviewStep
-              connector={connector}
-              definition={definition}
-              webhookNote={
-                connect.webhook
-                  ? connector.hasWebhookSecret
-                    ? 'Configured'
-                    : 'Not configured'
-                  : undefined
-              }
-              onBack={goBack}
-              onDone={closeModal}
-            />
-          )}
-        </Modal.Content>
-      </Modal>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
-        visible={closePrompt === 'discard'}
-        size="small"
-        header="Discard connection setup?"
-        confirmText="Discard"
-        cancelText="Keep editing"
-        onCancel={() => setClosePrompt(undefined)}
-        onConfirm={closeModal}
+      <Dialog
+        open={closePrompt === 'discard'}
+        onOpenChange={open => !open && setClosePrompt(undefined)}
       >
-        <Modal.Content>
-          <p className="py-4 text-sm text-muted-foreground">
-            This {name} connection hasn&apos;t been saved yet. If you close now, the name you
-            entered will be lost.
-          </p>
-        </Modal.Content>
-      </Modal>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Discard connection setup?</DialogTitle>
+            <DialogDescription>
+              This {name} connection hasn&apos;t been saved yet. If you close now, the name you
+              entered will be lost.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClosePrompt(undefined)}>
+              Keep editing
+            </Button>
+            <Button onClick={closeModal}>Discard</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {connector && (
         <FinishLaterPrompt
@@ -528,7 +528,9 @@ const WebhookStep = ({ definition, ctx, connector, onBack, onSaved, onContinue }
   const [secret, setSecret] = useState('')
   const [error, setError] = useState<string>()
   // Stripe endpoints are registered by the backend; a pasted secret is the fallback.
-  const [manualOpen, setManualOpen] = useState(webhook.mode === 'manual' || !connector.hasWebhookSecret)
+  const [manualOpen, setManualOpen] = useState(
+    webhook.mode === 'manual' || !connector.hasWebhookSecret
+  )
   const updateMut = useMutation(updatePaymentProviderCredentials)
 
   const saveSecret = async (): Promise<boolean> => {
@@ -698,16 +700,20 @@ const FinishLaterPrompt = ({
   }
 
   return (
-    <Modal
-      visible={visible}
-      size="small"
-      header="Finish later?"
-      onCancel={onKeepEditing}
-      customFooter={
-        <div className="flex w-full items-center justify-between gap-2">
+    <Dialog open={visible} onOpenChange={open => !open && onKeepEditing()}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <DialogTitle>Finish later?</DialogTitle>
+          <DialogDescription>
+            Your progress on <span className="font-medium text-foreground">{connector.alias}</span>{' '}
+            is saved. It won&apos;t collect payments until you activate it. You can resume from
+            Integrations.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
           <Button
             variant="destructiveGhost"
-            size="sm"
+            className="sm:mr-auto"
             onClick={discard}
             hasIcon={deleteMut.isPending}
             disabled={deleteMut.isPending}
@@ -715,24 +721,12 @@ const FinishLaterPrompt = ({
             {deleteMut.isPending && <Spinner />}
             Discard draft
           </Button>
-          <div className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={onKeepEditing}>
-              Keep editing
-            </Button>
-            <Button size="sm" onClick={onClose}>
-              Close
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      <Modal.Content>
-        <p className="py-4 text-sm text-muted-foreground">
-          Your progress on <span className="font-medium text-foreground">{connector.alias}</span> is
-          saved. It won&apos;t collect payments until you activate it. You can resume from
-          Integrations.
-        </p>
-      </Modal.Content>
-    </Modal>
+          <Button variant="outline" onClick={onKeepEditing}>
+            Keep editing
+          </Button>
+          <Button onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

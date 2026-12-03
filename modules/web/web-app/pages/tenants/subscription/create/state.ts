@@ -1,3 +1,4 @@
+import { atom } from 'jotai'
 import { atomWithReset } from 'jotai/utils'
 
 import { formDataToPrice } from '@/features/pricing'
@@ -5,6 +6,7 @@ import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
+import type { PhaseFigure } from '@/edition/types'
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { ComponentFeeType } from '@/features/pricing'
 import type { StartOfferMode, TrialMode } from '@/pages/tenants/subscription/create/trial'
@@ -32,6 +34,8 @@ export interface ComponentOverride {
   feeType: ComponentFeeType
   formData: Record<string, unknown>
   productId?: string
+  /** An existing price of the product, billed as it is (`formData` holds its values). */
+  priceId?: string
 }
 
 export interface ExtraComponent {
@@ -40,6 +44,15 @@ export interface ExtraComponent {
   feeType: ComponentFeeType
   formData: Record<string, unknown>
   productId?: string
+  /** An existing price of `productId`, billed as it is (`formData` holds its values). */
+  priceId?: string
+}
+
+/** An add-on's own price for this subscription: a new price of its product. */
+export interface AddOnPriceOverride {
+  name: string
+  feeType: ComponentFeeType
+  formData: Record<string, unknown>
 }
 
 export interface CreateSubscriptionAddOn {
@@ -50,6 +63,8 @@ export interface CreateSubscriptionAddOn {
     billingPeriod?: BillingPeriod
     committedCapacity?: bigint
   }
+  /** In place of its catalog price (and of `parameterization`). */
+  priceOverride?: AddOnPriceOverride
 }
 
 export interface CreateSubscriptionCoupon {
@@ -221,3 +236,6 @@ export const resourceFor = (
   if (state.customerId && customerId === state.customerId) return state.resourceId
   return customerId === customerIdFromUrl ? (resourceIdFromUrl ?? undefined) : undefined
 }
+
+/** What each phase bills a month, as the phases module reads them; none without it. */
+export const phaseFiguresAtom = atom<PhaseFigure[] | undefined>(undefined)

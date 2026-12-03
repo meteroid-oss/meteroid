@@ -17,7 +17,7 @@ import { AlertCircleIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { DeliveriesChart } from '@/components/deliveries/DeliveriesChart'
+import { DeliveriesSection } from '@/components/deliveries/DeliveriesChart'
 import { DeliveryLog } from '@/features/settings/webhooks/DeliveryLog'
 import { DeliverySheet } from '@/features/settings/webhooks/DeliverySheet'
 import { EndpointAdvanced } from '@/features/settings/webhooks/EndpointAdvanced'
@@ -105,13 +105,17 @@ export const EndpointPage = ({
       <StateBanner endpoint={endpoint} onSetUp={onSetUp} onEnable={onToggleDisabled} />
 
       <Tabs value={tab} onValueChange={value => setTab(value as EndpointTab)}>
-        <TabsList className="justify-start">
+        <TabsList variant="underline" className="w-full">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="testing">Testing</TabsTrigger>
           <TabsTrigger value="advanced">Advanced</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="pt-4">
-          <Overview endpoint={endpoint} onOpenDelivery={setOpenDelivery} />
+          <Overview
+            endpoint={endpoint}
+            onOpenDelivery={setOpenDelivery}
+            onSendTest={() => setTab('testing')}
+          />
         </TabsContent>
         <TabsContent value="testing" className="pt-4">
           <EndpointTesting endpoint={endpoint} onOpenDelivery={setOpenDelivery} />
@@ -251,47 +255,48 @@ const Banner = ({
 const Overview = ({
   endpoint,
   onOpenDelivery,
+  onSendTest,
 }: {
   endpoint: WebhookEndpoint
   onOpenDelivery: (id: string) => void
+  onSendTest: () => void
 }) => {
   const statsQuery = useQuery(getWebhookEndpointStats, { endpointId: endpoint.id })
 
   return (
-    <div className="space-y-6">
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-4">
-        <Fact label="Events">
-          {endpoint.eventTypes.length === 0
-            ? endpoint.v1Payloads
-              ? "All API v1's events"
-              : 'All events'
-            : `${endpoint.eventTypes.length} event type${endpoint.eventTypes.length === 1 ? '' : 's'}`}
-        </Fact>
-        <Fact label="Last success">
-          {endpoint.lastSuccessAt ? parseAndFormatDateTime(endpoint.lastSuccessAt) : '—'}
-        </Fact>
-        <Fact label="Last failure">
-          {endpoint.lastFailureAt ? parseAndFormatDateTime(endpoint.lastFailureAt) : '—'}
-        </Fact>
-        <Fact label="Created">{parseAndFormatDateTime(endpoint.createdAt)}</Fact>
-      </dl>
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-4">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-4">
+          <Fact label="Events">
+            {endpoint.eventTypes.length === 0
+              ? endpoint.v1Payloads
+                ? "All API v1's events"
+                : 'All events'
+              : `${endpoint.eventTypes.length} event type${endpoint.eventTypes.length === 1 ? '' : 's'}`}
+          </Fact>
+          <Fact label="Last success">
+            {endpoint.lastSuccessAt ? parseAndFormatDateTime(endpoint.lastSuccessAt) : '—'}
+          </Fact>
+          <Fact label="Last failure">
+            {endpoint.lastFailureAt ? parseAndFormatDateTime(endpoint.lastFailureAt) : '—'}
+          </Fact>
+          <Fact label="Created">{parseAndFormatDateTime(endpoint.createdAt)}</Fact>
+        </dl>
 
-      {endpoint.eventTypes.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {endpoint.eventTypes.map(type => (
-            <Badge key={type} variant="outline" size="sm" className="font-mono">
-              {type}
-            </Badge>
-          ))}
-        </div>
-      )}
+        {endpoint.eventTypes.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {endpoint.eventTypes.map(type => (
+              <Badge key={type} variant="outline" size="sm" className="font-mono">
+                {type}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
 
-      <section className="space-y-3 rounded-lg border border-border p-4">
-        <h3 className="text-sm font-medium">Deliveries · last 7 days</h3>
-        <DeliveriesChart stats={statsQuery.data?.days ?? []} />
-      </section>
+      <DeliveriesSection stats={statsQuery.data?.days ?? []} isLoading={statsQuery.isLoading} />
 
-      <DeliveryLog endpointId={endpoint.id} onOpen={onOpenDelivery} />
+      <DeliveryLog endpointId={endpoint.id} onOpen={onOpenDelivery} onSendTest={onSendTest} />
     </div>
   )
 }

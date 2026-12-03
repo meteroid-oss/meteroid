@@ -1,4 +1,13 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@md/ui'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@md/ui'
 import { keepPreviousData } from '@tanstack/react-query'
 import { HelpCircleIcon } from 'lucide-react'
 
@@ -17,6 +26,7 @@ export const OptionSwitch = ({
   value,
   onChange,
   size,
+  variant = 'switch',
 }: {
   familyId: string
   currency: string
@@ -24,18 +34,37 @@ export const OptionSwitch = ({
   value: string | undefined
   onChange: (alias: string) => void
   size?: 'sm' | 'md'
-}) => (
-  <Switcher
-    label="Option"
-    size={size}
-    value={value}
-    onChange={onChange}
-    items={options.map(option => ({
-      value: option.alias,
-      label: <OptionLabel familyId={familyId} currency={currency} option={option} />,
-    }))}
-  />
-)
+  /** `select`: a compact select, as the currency beside it (the Storefront's preview). */
+  variant?: 'switch' | 'select'
+}) =>
+  variant === 'select' ? (
+    <Select value={value ?? options[0]?.alias} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label="Option"
+        className="h-7 w-auto min-w-0 max-w-[160px] shrink-0 px-2.5 text-xs"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {options.map(option => (
+          <SelectItem key={option.alias} value={option.alias}>
+            <OptionLabel familyId={familyId} currency={currency} option={option} />
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    <Switcher
+      label="Option"
+      size={size}
+      value={value}
+      onChange={onChange}
+      items={options.map(option => ({
+        value: option.alias,
+        label: <OptionLabel familyId={familyId} currency={currency} option={option} />,
+      }))}
+    />
+  )
 
 // Each option's page is read for its cards' saving; switching to it then shows at once.
 const OptionLabel = ({

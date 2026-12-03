@@ -2,31 +2,26 @@ import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createConnectQueryKey } from '@connectrpc/connect-query'
 import {
   Button,
-  Card,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Skeleton,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
-import { ChevronDown, Plus, RefreshCw, Settings2, WalletCards } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, MoreVertical, RefreshCw, Settings2, WalletCards } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
-import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
+import { ToolbarSelect } from '@/components/layouts/ListPageLayout'
 import { Slot, slotItems } from '@/edition'
 import { BalanceLagNote } from '@/features/credit/AccessCheckNote'
 import { AddCreditDialog } from '@/features/credit/AddCreditDialog'
@@ -38,6 +33,7 @@ import { RemoveCreditDialog } from '@/features/credit/RemoveCreditDialog'
 import { WalletBalanceSummary } from '@/features/credit/WalletBalanceSummary'
 import { WalletSettingsDialog, hasWalletSettings } from '@/features/credit/WalletSettingsDialog'
 import { WalletSinceRow } from '@/features/credit/WalletSinceRow'
+import { WalletStatusBadge } from '@/features/credit/WalletStatusBadge'
 import { WalletUsageChart } from '@/features/credit/WalletUsageChart'
 import { walletTitle } from '@/features/credit/format'
 import { invalidateWallets } from '@/features/credit/labels'
@@ -45,6 +41,15 @@ import { dailyUsageTotal, walletDailyUsageInput } from '@/features/credit/usageC
 import { useLiveSubscriptions } from '@/features/credit/useLiveSubscriptions'
 import { MAX_FUNDING_SUBSCRIPTIONS, useWalletPeriods } from '@/features/credit/useWalletPeriods'
 import { periodCreditGranted, periodUtilization } from '@/features/credit/walletPeriodUsage'
+import {
+  AddButton,
+  FRAME_RULE_ABOVE,
+  FrameEmptyState,
+  FrameGroup,
+  TabFrame,
+  TabSection,
+} from '@/features/customers/cards/TabSection'
+import { CONTAINER, QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useResourceChips } from '@/features/resources/hooks'
 import { PeriodUsageBar } from '@/features/subscriptions/PeriodUsageBar'
 import { useQuery } from '@/lib/connectrpc'
@@ -181,12 +186,19 @@ export const CustomerWalletsPanel = ({
   if (query.isLoading) return <Skeleton height={220} />
   if (query.isError) {
     return (
-      <Card className="p-6 space-y-3" role="alert">
-        <p className="text-sm text-destructive">The credit could not be loaded.</p>
-        <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
-      </Card>
+      <TabFrame>
+        <div role="alert">
+          <FrameEmptyState
+            tone="destructive"
+            title="The credit could not be loaded."
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
+      </TabFrame>
     )
   }
   const wallets = query.data?.wallets ?? []
@@ -197,83 +209,56 @@ export const CustomerWalletsPanel = ({
     live?.asOf && !live.stale ? timestampDate(live.asOf) : new Date(query.dataUpdatedAt)
 
   return (
-    <div className="space-y-4">
-      {wallets.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-10">
+      {(wallets.length > 1 || liveSubscriptionCount > 1) && (
+        // What the tab shows (the wallet, one subscription's view), as a list's toolbar. The
+        // actions sit in the wallet's own heading row below.
+        <div className="-mb-6 flex flex-wrap items-center justify-between gap-2">
+          <div className="-ml-2 flex flex-wrap items-center gap-1">
             {wallets.length > 1 && (
-              <Select value={wallet?.id} onValueChange={setSelectedId}>
-                <SelectTrigger
-                  className="h-8 w-auto min-w-[160px] gap-2 text-xs"
-                  aria-label="Wallet"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {wallets.map(w => (
-                    <SelectItem key={w.id} value={w.id}>
-                      {walletTitle(w)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ToolbarSelect
+                label="Wallet"
+                value={wallet?.id}
+                onChange={setSelectedId}
+                options={wallets.map(w => ({ value: w.id, label: walletTitle(w) }))}
+              />
             )}
             {liveSubscriptionCount > 1 && (
-              <Select
+              <ToolbarSelect
+                label="Subscription"
                 value={scope ?? ALL_SUBSCRIPTIONS}
-                onValueChange={value => setScopeId(value === ALL_SUBSCRIPTIONS ? undefined : value)}
-              >
-                <SelectTrigger
-                  className="h-8 w-auto min-w-[180px] gap-2 text-xs"
-                  aria-label="Subscription"
-                >
-                  <span className="text-muted-foreground">Subscription:</span>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_SUBSCRIPTIONS}>All</SelectItem>
-                  {liveSubscriptions.map(subscription => (
-                    <SelectItem key={subscription.id} value={subscription.id}>
-                      {subscriptionLabel(subscription.id)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <UpdatedStamp
-              at={updatedAt}
-              refreshing={query.isFetching}
-              onRefresh={() => void refresh()}
-            />
-            {canManage && (
-              <Button size="sm" variant="outline" onClick={() => setCreating('wallet')}>
-                <Plus size={14} /> New wallet
-              </Button>
+                onChange={value => setScopeId(value === ALL_SUBSCRIPTIONS ? undefined : value)}
+                options={[
+                  { value: ALL_SUBSCRIPTIONS, label: 'All' },
+                  ...liveSubscriptions.map(subscription => ({
+                    value: subscription.id,
+                    label: subscriptionLabel(subscription.id),
+                  })),
+                ]}
+              />
             )}
           </div>
         </div>
       )}
       {!wallet ? (
-        <Card className="overflow-hidden">
-          <PanelEmptyState
-            icon={WalletCards}
-            title="No credit yet"
-            description={
-              canManage
-                ? 'Add credit to start a balance.'
-                : 'Credit notes, credit purchases and grants start a balance.'
-            }
-            action={
-              canManage && (
-                <Button size="sm" variant="outline" onClick={() => setCreating('add-credit')}>
-                  <Plus size={14} /> Add credit
-                </Button>
-              )
-            }
-          />
-        </Card>
+        <TabSection title="Credit">
+          <TabFrame>
+            <FrameEmptyState
+              icon={WalletCards}
+              title="No credit yet"
+              description={
+                canManage
+                  ? 'Add credit to start a balance.'
+                  : 'Credit notes, credit purchases and grants start a balance.'
+              }
+              action={
+                canManage && (
+                  <AddButton label="Add credit" onClick={() => setCreating('add-credit')} />
+                )
+              }
+            />
+          </TabFrame>
+        </TabSection>
       ) : (
         <WalletCard
           key={wallet.id}
@@ -294,9 +279,17 @@ export const CustomerWalletsPanel = ({
           subscriptionLabel={subscriptionLabel}
           onAction={next => setAction({ action: next, wallet })}
           onRemove={grant => setRemoval({ wallet, grant })}
+          onNewWallet={() => setCreating('wallet')}
+          updated={
+            <UpdatedStamp
+              at={updatedAt}
+              refreshing={query.isFetching}
+              onRefresh={() => void refresh()}
+            />
+          }
         />
       )}
-      {wallet && <BalanceLagNote />}
+      {wallet && <BalanceLagNote className="-mt-6 text-faint-foreground" />}
       {wallets.length > 1 && <AllWalletsLedger customerId={customerId} />}
       {creating && (
         <CreateWalletDialog
@@ -369,7 +362,7 @@ const UpdatedStamp = ({
       <Button
         size="icon"
         variant="ghost"
-        className="h-7 w-7"
+        className="h-7 w-7 text-muted-foreground hover:text-foreground"
         aria-label="Refresh"
         disabled={refreshing}
         onClick={onRefresh}
@@ -396,6 +389,8 @@ const WalletCard = ({
   subscriptionLabel,
   onAction,
   onRemove,
+  onNewWallet,
+  updated,
 }: {
   wallet: Wallet
   /** The subscription whose credit is shown: its own and the customer-wide credit. */
@@ -413,6 +408,9 @@ const WalletCard = ({
   subscriptionLabel: (subscriptionId: string) => string
   onAction: (action: Action) => void
   onRemove: (grant: CreditGrant) => void
+  onNewWallet: () => void
+  /** When the figures are from, with a refresh: first in the heading's actions. */
+  updated: ReactNode
 }) => {
   const [tab, setTab] = useState<WalletTab>('activity')
   const title = walletTitle(wallet)
@@ -438,118 +436,143 @@ const WalletCard = ({
     : scoped.groups.reduce((sum, group) => sum + group.available, 0n)
   const showGroups = scoped.groups.length > 0
   const showPeriod = !!wallet.live && !wallet.live.stale
+  const usage =
+    showPeriod &&
+    (periodsStatus === 'ready' ? (
+      period &&
+      funding.length > 0 && (
+        <WalletPeriodUsage
+          wallet={scoped}
+          subscriptions={funding}
+          scope={scope}
+          subscriptionLabel={subscriptionLabel}
+        />
+      )
+    ) : periodsStatus === 'loading' ? null : (
+      <PeriodUsageUnavailable reason={periodsStatus} />
+    ))
   return (
-    <Card className="space-y-5 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <WalletBalanceSummary
-          wallet={wallet}
-          title={title}
-          scoped={
-            scope && spendable !== undefined
-              ? { balance: spendable, subscription: subscriptionLabel(scope) }
-              : undefined
-          }
-          notes={live?.notes(wallet)}
-        />
-        {canManage && (
-          <div className="flex items-center gap-2">
-            <Button size="sm" onClick={() => onAction('add')}>
-              <Plus size={14} /> Add credit
-            </Button>
-            {hasWalletSettings(wallet) && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    className="h-8 w-8"
-                    aria-label={`${title} settings`}
-                    onClick={() => onAction('configure')}
-                  >
-                    <Settings2 size={14} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{title} settings</TooltipContent>
-              </Tooltip>
+    <>
+      <TabSection
+        title={
+          <span className="flex items-center gap-2">
+            {title}
+            <WalletStatusBadge status={wallet.status} stale={!!wallet.live?.stale} />
+          </span>
+        }
+        actions={
+          <>
+            {updated}
+            {canManage && (
+              <>
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button type="button" aria-label={`${title} options`} className={ROW_MENU}>
+                      <MoreVertical size={14} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {hasWalletSettings(wallet) && (
+                      <DropdownMenuItem onSelect={() => onAction('configure')}>
+                        <Settings2 size={14} className="mr-2" />
+                        {title} settings
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onSelect={onNewWallet}>
+                      <WalletCards size={14} className="mr-2" />
+                      New wallet
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <AddButton label="Add credit" onClick={() => onAction('add')} />
+              </>
             )}
-          </div>
-        )}
-      </div>
-      <div className="grid gap-3 empty:hidden lg:grid-cols-3">
-        {showPeriod &&
-          (periodsStatus === 'ready' ? (
-            period &&
-            funding.length > 0 && (
-              <WalletPeriodUsage
-                wallet={scoped}
-                subscriptions={funding}
-                scope={scope}
-                subscriptionLabel={subscriptionLabel}
+          </>
+        }
+      >
+        {/* One frame: the balance on its own row; under it the figures with a bar (the period's
+            usage, what the modules add such as the automatic top-up) side by side on one axis, or
+            full width when there is one; then the credit by kind under its subhead. */}
+        <TabFrame>
+          <div className={FRAME_RULE_ABOVE}>
+            <div className="px-3.5 py-4">
+              <WalletBalanceSummary
+                wallet={wallet}
+                scoped={
+                  scope && spendable !== undefined
+                    ? { balance: spendable, subscription: subscriptionLabel(scope) }
+                    : undefined
+                }
+                notes={live?.notes(wallet)}
               />
-            )
-          ) : periodsStatus === 'loading' ? null : (
-            <PeriodUsageUnavailable reason={periodsStatus} />
-          ))}
-        <Slot
-          name="customerWallet.sections"
-          wallet={local}
-          paymentMethods={paymentMethods}
-          canConfigure={canManage}
-        />
-      </div>
-      {showGroups && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <CreditGroupsList
-            groups={scoped.groups}
-            denomination={local}
-            scopeLabels={scopeLabels}
-            unbilledByGrant={unbilledByGrant}
-            activityState={activityState}
-          />
-        </div>
-      )}
+            </div>
+          </div>
+          <div className={cn(FRAME_RULE_ABOVE, BAR_ROW)}>
+            {usage}
+            <Slot
+              name="customerWallet.sections"
+              wallet={local}
+              paymentMethods={paymentMethods}
+              canConfigure={canManage}
+            />
+          </div>
+          {showGroups && (
+            <FrameGroup label="Credit by kind">
+              <CreditGroupsList
+                groups={scoped.groups}
+                denomination={local}
+                scopeLabels={scopeLabels}
+                unbilledByGrant={unbilledByGrant}
+                activityState={activityState}
+              />
+            </FrameGroup>
+          )}
+        </TabFrame>
+      </TabSection>
       {periodsStatus === 'ready' && funding.length > 0 && (
-        <div className="border-t border-border pt-4">
-          <WalletUsageChart wallet={local} scope={scope} />
-        </div>
+        <WalletUsageChart wallet={local} scope={scope} />
       )}
       <Tabs value={tab} onValueChange={value => setTab(value as WalletTab)}>
-        <TabsList variant="ghost" aria-label={`${title} details`}>
-          <TabsTrigger value="activity">Activity</TabsTrigger>
-          <TabsTrigger value="grants">Grants</TabsTrigger>
-          <TabsTrigger value="summary">Summary</TabsTrigger>
-        </TabsList>
-        <TabsContent value="activity" className="mt-3">
-          <CustomerLedgerTable
-            customerId={wallet.customerId}
-            wallet={wallet}
-            scope={scope ? { subscriptionId: scope, balance: scopeBalance } : undefined}
-            limit={LEDGER_PREVIEW_ROWS}
-          />
-        </TabsContent>
-        <TabsContent value="grants" className="mt-3">
-          <CreditGrantsTable
-            wallet={scoped}
-            scope={scope}
-            activity={grantActivity}
-            activityState={activityState}
-            liveSubscriptionCount={liveSubscriptionCount}
-            canManage={canManage}
-            onRemove={onRemove}
-            scopeLabels={scopeLabels}
-          />
-        </TabsContent>
-        <TabsContent value="summary" className="mt-3">
-          <WalletSinceRow
-            wallet={local}
-            activity={activity}
-            activityState={activityState}
-            period={period && { ...period, subscriptions: funding }}
-            periodsStatus={periodsStatus}
-          />
-        </TabsContent>
+        <TabSection title="Ledger">
+          <TabsList variant="underline" className="w-full" aria-label={`${title} details`}>
+            <TabsTrigger value="activity">Activity</TabsTrigger>
+            <TabsTrigger value="grants">Grants</TabsTrigger>
+            <TabsTrigger value="summary">Summary</TabsTrigger>
+          </TabsList>
+          <TabsContent value="activity" className="mt-0">
+            <CustomerLedgerTable
+              customerId={wallet.customerId}
+              wallet={wallet}
+              scope={scope ? { subscriptionId: scope, balance: scopeBalance } : undefined}
+              limit={LEDGER_PREVIEW_ROWS}
+            />
+          </TabsContent>
+          <TabsContent value="grants" className="mt-0">
+            <CreditGrantsTable
+              wallet={scoped}
+              scope={scope}
+              activity={grantActivity}
+              activityState={activityState}
+              liveSubscriptionCount={liveSubscriptionCount}
+              canManage={canManage}
+              onRemove={onRemove}
+              scopeLabels={scopeLabels}
+            />
+          </TabsContent>
+          <TabsContent value="summary" className="mt-0">
+            <div className={cn(CONTAINER, 'p-4')}>
+              <WalletSinceRow
+                wallet={local}
+                activity={activity}
+                activityState={activityState}
+                period={period && { ...period, subscriptions: funding }}
+                periodsStatus={periodsStatus}
+              />
+            </div>
+          </TabsContent>
+        </TabSection>
       </Tabs>
-    </Card>
+    </>
   )
 }
 
@@ -558,22 +581,39 @@ const AllWalletsLedger = ({ customerId }: { customerId: string }) => {
   const [open, setOpen] = useState(false)
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <Card className="p-5">
-        <CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium">
-          <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
-          All credit activity
-        </CollapsibleTrigger>
-        <CollapsibleContent className="pt-4">
+      <TabSection
+        title="All credit activity"
+        actions={
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost" size="sm" hasIcon className={cn('h-7', QUIET_BUTTON)}>
+              <ChevronDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
+              {open ? 'Hide' : 'Show'}
+            </Button>
+          </CollapsibleTrigger>
+        }
+      >
+        <CollapsibleContent>
           <CustomerLedgerTable customerId={customerId} limit={LEDGER_PREVIEW_ROWS} />
         </CollapsibleContent>
-      </Card>
+      </TabSection>
     </Collapsible>
   )
 }
 
+/** The figures with a bar under the balance: side by side from lg (a hairline between, equal
+ * width, the bars on one line at the cells' feet), stacked below. One alone takes the row. */
+const BAR_ROW = cn(
+  'flex flex-col empty:hidden lg:flex-row',
+  '[&>*]:flex [&>*]:min-w-0 [&>*]:flex-1 [&>*]:flex-col [&>*>:last-child]:mt-auto',
+  '[&>*+*]:border-t-[0.5px] [&>*+*]:border-foreground/[0.08] lg:[&>*+*]:border-l-[0.5px] lg:[&>*+*]:border-t-0'
+)
+
+/** A cell of `BAR_ROW`. */
+const USAGE_CELL = 'px-3.5 py-4'
+
 /** Why the wallet's usage this period is not shown: a partial sum would read as the total. */
 const PeriodUsageUnavailable = ({ reason }: { reason: 'too-many' | 'error' }) => (
-  <p className="text-xs text-muted-foreground lg:col-span-2">
+  <p className={cn(USAGE_CELL, 'text-xs text-muted-foreground')}>
     {reason === 'too-many'
       ? `Usage this period is not shown for customers with more than ${MAX_FUNDING_SUBSCRIPTIONS} live subscriptions.`
       : 'Usage this period could not be loaded. Reload the page to try again.'}
@@ -608,7 +648,8 @@ const WalletPeriodUsage = ({
   if (used === 0n && !projection?.projected && !utilization) return null
   const end = subscriptions[0].end
   return (
-    <div className="rounded-lg border border-border p-4 lg:col-span-2">
+    // The bar's block fills the cell, its bar at the foot: on one line with the cell beside it.
+    <div className={cn(USAGE_CELL, '[&>*]:flex-1 [&>*>:last-child]:mt-auto')}>
       <PeriodUsageBar
         available={
           scope ? wallet.groups.reduce((sum, group) => sum + group.available, 0n) : wallet.available
@@ -619,6 +660,7 @@ const WalletPeriodUsage = ({
         resetsOn={subscriptions.every(subscription => subscription.end === end) ? end : undefined}
         note={wallet.creditUnit ? undefined : 'excl. tax'}
         utilization={utilization && { ...utilization, added: credit.added }}
+        stacked
       />
     </div>
   )

@@ -1,14 +1,15 @@
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
   GenericFormField,
   Input,
   Label,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Textarea,
   Tooltip,
   TooltipContent,
@@ -115,28 +116,32 @@ export const LineItemModal = ({
   const watchUnitPrice = lineItemMethods.watch('unitPrice')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const watchSubLines = lineItemMethods.watch('subLines' as any) as
-    | Array<{ quantity: number; unitPrice: number }>
-    | undefined
+    Array<{ quantity: number; unitPrice: number }> | undefined
 
   const sublinesTotalMinor =
     watchSubLines?.reduce(
       (acc, sl) =>
         acc +
-        Number(
-          majorToMinorUnit(Number(sl.quantity ?? 0) * Number(sl.unitPrice ?? 0), currency)
-        ),
+        Number(majorToMinorUnit(Number(sl.quantity ?? 0) * Number(sl.unitPrice ?? 0), currency)),
       0
     ) ?? 0
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className={hasSublines ? 'max-w-2xl' : 'max-w-md'}>
-        <Form {...lineItemMethods}>
-          <form onSubmit={lineItemMethods.handleSubmit(handleSubmit)}>
-            <DialogHeader>
-              <DialogTitle>{initialData ? 'Edit Line Item' : 'Add Line Item'}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
+    // Sublines need the width of their grid.
+    <SidePanel
+      open={isOpen}
+      onOpenChange={open => !open && onClose()}
+      size={hasSublines ? 'lg' : 'md'}
+      dirty={lineItemMethods.formState.isDirty}
+    >
+      <Form {...lineItemMethods}>
+        <form
+          onSubmit={lineItemMethods.handleSubmit(handleSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader title={initialData ? 'Edit line item' : 'Add line item'} />
+          <SidePanelBody>
+            <SidePanelSection>
               {(isUsageBased || hasSublines) && (
                 <div className="flex items-center gap-2 p-3 bg-muted/50 border border-border rounded-md">
                   <Info size={16} className="text-muted-foreground shrink-0" />
@@ -149,8 +154,8 @@ export const LineItemModal = ({
                     )}
                     {hasSublines && (
                       <>
-                        This line item is composed of sublines. Edit each subline&apos;s quantity and
-                        unit price; the line total is the sum of subline totals.
+                        This line item is composed of sublines. Edit each subline&apos;s quantity
+                        and unit price; the line total is the sum of subline totals.
                       </>
                     )}
                   </span>
@@ -160,7 +165,7 @@ export const LineItemModal = ({
               <GenericFormField
                 control={lineItemMethods.control}
                 layout="vertical"
-                label="Product Name"
+                label="Product name"
                 name="name"
                 render={({ field }) => (
                   <Input {...field} placeholder="Product name" autoComplete="off" />
@@ -170,7 +175,7 @@ export const LineItemModal = ({
               {!hasSublines && (
                 <div>
                   <Label className="font-normal text-xs text-muted-foreground mb-2 block">
-                    Date Range
+                    Date range
                     {isUsageBased && ' (read-only)'}
                   </Label>
                   <TooltipProvider>
@@ -367,7 +372,6 @@ export const LineItemModal = ({
                       size="sm"
                       className="h-7 px-0 text-xs"
                       onClick={() =>
-                         
                         sublinesArray.append({
                           name: '',
                           quantity: 1,
@@ -392,7 +396,7 @@ export const LineItemModal = ({
               <GenericFormField
                 control={lineItemMethods.control}
                 layout="vertical"
-                label="Tax Rate (%)"
+                label="Tax rate (%)"
                 containerClassName="max-w-[250px]"
                 name="taxRate"
                 render={({ field }) => (
@@ -437,16 +441,16 @@ export const LineItemModal = ({
                   </div>
                 </div>
               )}
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit">{initialData ? 'Save' : 'Add Item'}</Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            </SidePanelSection>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button type="submit" variant="primary" size="sm" data-panel-primary>
+              {initialData ? 'Save changes' : 'Add line item'}
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

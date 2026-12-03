@@ -1,45 +1,87 @@
 import { skipToken } from '@connectrpc/connect-query'
 import { Button, Form, GenericFormField, Label } from '@ui/components'
+import { addDays, format } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
+import { Gift, Ticket } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useWizard } from 'react-use-wizard'
 import { z } from 'zod'
 
 import { FIELD_LABEL } from '@/components/form/fieldStyles'
-import { AddOnsTable, CouponsList } from '@/features/addons/AddOnCouponSelector'
+import { Slot, hasSlot } from '@/edition'
+import { scopeOptionsWithPending } from '@/features/billing/minimumCommitment'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
+import { useGrantNames } from '@/features/offers/GrantChips'
+import { grantsFromProto } from '@/features/offers/grants'
+import { offerSummary } from '@/features/offers/offers'
 import { SubscribablePlanVersionSelect } from '@/features/plans/SubscribablePlanVersionSelect'
+import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
+import { DiscountRow } from '@/features/pricing/lines/Island'
+import { LinesEditor } from '@/features/pricing/lines/LinesEditor'
+import { phaseBaseline } from '@/features/pricing/lines/baseline'
+import { SECTION_TITLE, PERIOD_WORDS } from '@/features/pricing/lines/editorStyles'
+import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { editorLines } from '@/features/quotes/editor/quoteV2'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
-import { CreateSubscriptionPriceComponents } from '@/features/subscriptions/pricecomponents/CreateSubscriptionPriceComponents'
+import { salesCadence } from '@/features/subscriptions/pricecomponents/ChargeDialogs'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
-import { pricingTransitions } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
+import {
+  deriveFeeType,
+  pricingConfigurationErrors,
+  pricingTransitions,
+} from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useEntitlement, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
-import { createSubscriptionAtom, resourceFor } from '@/pages/tenants/subscription/create/state'
+import {
+  createSubscriptionAtom,
+  phaseFiguresAtom,
+  resourceFor,
+} from '@/pages/tenants/subscription/create/state'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
 import { listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
 import { ListCouponRequest_CouponFilter } from '@/rpc/api/coupons/v1/coupons_pb'
+import {
+  getOffer,
+  getPlanStartOffer,
+  listOffers,
+} from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
+import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { StepActions } from './StepActions'
-import { StepSection, StepSections } from './StepSection'
+import { BillingConfiguration } from './BillingConfiguration'
+import { EndSegment, StartSegment } from './SpanControls'
+import { StepActions } from './SubscriptionEditor'
+import { useSubscriptionTrial } from './SubscriptionTrialCard'
 import { subscriptionStartedAtom } from './leaveGuard'
 
-// TODO confirm & reset form on leave
+import type { StartTargets } from '@/edition/types'
+import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
+import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
+import type { Dispatch, SetStateAction } from 'react'
+
+const DEAL_FORM = 'subscription-deal'
+
+/**
+ * The new subscription in one page: the customer and the plan, then what it bills (its trial, its
+ * phases with their pricing, discounts and minimum) and how it bills. Review comes next.
+ */
 export const StepPlanAndCustomer = () => {
   const { nextStep } = useWizard()
   const basePath = useBasePath()
   const [state, setState] = useAtom(createSubscriptionAtom)
+  const [figures, setFigures] = useAtom(phaseFiguresAtom)
   const [searchParams] = useSearchParams()
-  const [isValid, setIsValid] = useState(true)
-  const [validationErrors, setValidationErrors] = useState<string[]>([])
+  const { hasTypes } = useResourceTypes()
 
   const customerIdFromUrl = searchParams.get('customerId')
   const planVersionIdFromUrl = searchParams.get('planVersionId')
@@ -54,27 +96,32 @@ export const StepPlanAndCustomer = () => {
   })
 
   const [customerId, planVersionId] = methods.watch(['customerId', 'planVersionId'])
-  const [entitlementActions, setEntitlementActions] = useState<HTMLDivElement | null>(null)
+  const [startTargets, setStartTargets] = useState<StartTargets>()
+  const [awaitingResource, setAwaitingResource] = useState(false)
+
+  // The customer and plan picked are the state's as soon as picked: the summary and the
+  // previews read them there.
+  useEffect(() => {
+    setState(prev =>
+      prev.customerId === customerId && prev.planVersionId === planVersionId
+        ? prev
+        : {
+            ...prev,
+            customerId,
+            planVersionId,
+            resourceId: customerId
+              ? resourceFor(customerId, prev, customerIdFromUrl, resourceIdFromUrl)
+              : undefined,
+          }
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerId, planVersionId])
 
   // Picking a customer or a plan starts the subscription: leaving then asks first.
   const setStarted = useSetAtom(subscriptionStartedAtom)
   useEffect(() => {
     if (customerId || planVersionId) setStarted(true)
   }, [customerId, planVersionId, setStarted])
-
-  const { hasTypes } = useResourceTypes()
-  const [resourceId, setResourceId] = useState(() =>
-    customerId ? resourceFor(customerId, state, customerIdFromUrl, resourceIdFromUrl) : undefined
-  )
-  const [awaitingResource, setAwaitingResource] = useState(false)
-  const prevCustomerId = useRef(customerId)
-  useEffect(() => {
-    if (customerId === prevCustomerId.current) return
-    prevCustomerId.current = customerId
-    setResourceId(
-      customerId ? resourceFor(customerId, state, customerIdFromUrl, resourceIdFromUrl) : undefined
-    )
-  }, [customerId, state, customerIdFromUrl, resourceIdFromUrl])
 
   // Reset component configs when switching plans to avoid stale component IDs
   const prevPlanVersionId = useRef(planVersionId)
@@ -86,31 +133,23 @@ export const StepPlanAndCustomer = () => {
         components: { parameterized: [], overridden: [], extra: [], removed: [] },
         netTerms: undefined,
         phases: undefined,
+        startOfferMode: 'plan',
+        startOfferId: undefined,
+        trialMode: 'plan',
       }))
+      setFigures(undefined)
     }
     prevPlanVersionId.current = planVersionId
-  }, [planVersionId, setState])
+  }, [planVersionId, setState, setFigures])
 
   const addOnsQuery = useQuery(
     listAddOns,
-    planVersionId
-      ? {
-          planVersionId,
-          pagination: {
-            perPage: 100,
-            page: 0,
-          },
-        }
-      : skipToken
+    planVersionId ? { planVersionId, pagination: { perPage: 100, page: 0 } } : skipToken
   )
   const couponsQuery = useQuery(listCoupons, {
-    pagination: {
-      perPage: 100,
-      page: 0,
-    },
+    pagination: { perPage: 100, page: 0 },
     filter: ListCouponRequest_CouponFilter.ACTIVE,
   })
-
   const planQuery = useQuery(
     getPlanWithVersionByVersionId,
     { localId: planVersionId! },
@@ -118,18 +157,11 @@ export const StepPlanAndCustomer = () => {
   )
   const sale = useSubscriptionSale({ planVersionId, customerId, option: state.option })
 
-  const selectedPlan = planQuery.data?.plan?.plan
-  const selectedPlanId = selectedPlan?.id
-  const asksSubscribedFor = !!customerId && !!selectedPlan && hasTypes
-
+  const plan = planQuery.data?.plan?.plan
+  const selectedPlanId = plan?.id
+  const asksSubscribedFor = !!customerId && !!plan && hasTypes
   const availableAddOns = addOnsQuery.data?.addOns || []
   const availableCoupons = couponsQuery.data?.coupons || []
-
-  const isCouponAvailableForPlan = (coupon: (typeof availableCoupons)[0]) => {
-    if (!coupon.planIds || coupon.planIds.length === 0) return true
-    if (!selectedPlanId) return true
-    return coupon.planIds.includes(selectedPlanId)
-  }
 
   const planComponentsQuery = useQuery(
     listPriceComponents,
@@ -153,196 +185,430 @@ export const StepPlanAndCustomer = () => {
     return Array.from(ids)
   }, [state.components.extra, state.components.overridden])
 
+  // The lines in the shared editor: the plan's charges as bought, the fees added, the add-ons.
+  const saleComponents = sale.components
+  const validationErrors = saleComponents ? pricingConfigurationErrors(saleComponents, state) : []
+  const isValid = validationErrors.length === 0
+  const setPricing: Dispatch<SetStateAction<PriceComponentsState>> = action =>
+    setState(prev => ({ ...prev, ...(typeof action === 'function' ? action(prev) : action) }))
+  const setAddOns: Dispatch<SetStateAction<AddOnSelection[]>> = action =>
+    setState(prev => ({
+      ...prev,
+      addOns: typeof action === 'function' ? action(prev.addOns) : action,
+    }))
+  const lines = saleComponents
+    ? editorLines(saleComponents, state, state.addOns, availableAddOns)
+    : []
+
+  // Seats start at one: a count to change, not one to fill in.
+  useEffect(() => {
+    if (!saleComponents) return
+    const unset = saleComponents.filter(
+      c =>
+        deriveFeeType(c) === 'slot' &&
+        state.components.parameterized.find(p => p.componentId === c.id)?.initialSlotCount ===
+          undefined
+    )
+    if (unset.length)
+      setState(prev =>
+        unset.reduce(
+          (next, c) => pricingTransitions.updateConfiguration(next, c.id, { initialSlotCount: 1 }),
+          prev
+        )
+      )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saleComponents])
+
+  const planVersion = planQuery.data?.plan?.version
+  const isFreePlan = plan?.planType === PlanType.FREE
+
+  // The trial before the first phase.
+  const trial = useSubscriptionTrial({
+    planId: selectedPlanId,
+    planName: plan?.name,
+    planTrial: isFreePlan ? undefined : planQuery.data?.plan?.trial?.terms,
+    planLoaded: planQuery.isSuccess,
+  })
+
+  // The start offer: the plan's, none, or a catalog offer in its place.
+  const startOfferQuery = useQuery(
+    getPlanStartOffer,
+    selectedPlanId ? { planId: selectedPlanId } : skipToken
+  )
+  const planStartOffer = startOfferQuery.data?.startOffer?.offer
+  const catalogEntitled = useEntitlement(entitlementCodes.OFFERS)
+  const catalogOffered = hasSlot('subscriptionCreate.offer') && catalogEntitled
+  const offersQuery = useQuery(listOffers, {}, { enabled: catalogOffered })
+  const catalogOffers = (offersQuery.data?.offers ?? []).filter(o => !o.archived)
+  const catalogOffer = useQuery(
+    getOffer,
+    state.startOfferMode === 'catalog' && state.startOfferId
+      ? { id: state.startOfferId }
+      : skipToken
+  ).data?.offer
+  const grantNames = useGrantNames(
+    useMemo(
+      () => [
+        ...grantsFromProto(planStartOffer?.grants ?? []),
+        ...catalogOffers.flatMap(o => grantsFromProto(o.grants)),
+      ],
+      [planStartOffer, catalogOffers]
+    )
+  )
+  // A plan without a start offer has none to give.
+  useEffect(() => {
+    if (startOfferQuery.isSuccess && !planStartOffer)
+      setState(prev =>
+        prev.startOfferMode === 'plan'
+          ? {
+              ...prev,
+              startOfferMode: 'none',
+              trialMode: prev.trialMode === 'plan' ? 'none' : prev.trialMode,
+            }
+          : prev
+      )
+  }, [startOfferQuery.isSuccess, planStartOffer, setState])
+
+  /** The offer taken off: its trial, when it ran, stays as one of the subscription's own. */
+  const removeOffer = () =>
+    setState(prev => {
+      const offerTrial =
+        prev.startOfferMode === 'catalog' ? catalogOffer?.trial : planStartOffer?.trial
+      return {
+        ...prev,
+        startOfferMode: 'none',
+        startOfferId: undefined,
+        ...(prev.trialMode === 'plan' && offerTrial
+          ? {
+              trialMode: 'custom' as const,
+              trialDuration: offerTrial.durationDays,
+              trialFeaturesOf: offerTrial.trialPlanId ?? THIS_PLAN,
+            }
+          : {}),
+      }
+    })
+
+  const offerRow =
+    state.startOfferMode === 'plan' && planStartOffer && planStartOffer.grants.length > 0 ? (
+      <DiscountRow
+        icon={<Gift />}
+        title={planStartOffer.name}
+        meta={`Start offer of the ${plan?.name ?? ''} plan · ${offerSummary({ grants: planStartOffer.grants }, grantNames)}`}
+        onRemove={removeOffer}
+      />
+    ) : state.startOfferMode === 'catalog' && catalogOffer ? (
+      <DiscountRow
+        icon={<Gift />}
+        title={catalogOffer.name}
+        meta={`Catalog offer${planStartOffer ? `, in place of the ${plan?.name ?? ''} plan’s` : ''} · ${offerSummary(catalogOffer, grantNames)}`}
+        onRemove={removeOffer}
+      />
+    ) : undefined
+
+  const appliedCoupons = state.coupons.flatMap(c => {
+    const coupon = availableCoupons.find(x => x.id === c.couponId)
+    return coupon ? [coupon] : []
+  })
+  const discountChoices: DiscountChoices = {
+    offers: [
+      ...(planStartOffer && planStartOffer.grants.length > 0 && state.startOfferMode !== 'plan'
+        ? [
+            {
+              id: 'plan',
+              name: planStartOffer.name,
+              detail: `${offerSummary({ grants: planStartOffer.grants }, grantNames)} · ${plan?.name} plan`,
+              onPick: () =>
+                setState(prev => ({ ...prev, startOfferMode: 'plan', startOfferId: undefined })),
+            },
+          ]
+        : []),
+      ...catalogOffers
+        .filter(o => !(state.startOfferMode === 'catalog' && state.startOfferId === o.id))
+        .map(o => ({
+          id: o.id,
+          name: o.name,
+          detail: offerSummary(o, grantNames),
+          onPick: () =>
+            setState(prev => ({ ...prev, startOfferMode: 'catalog', startOfferId: o.id })),
+        })),
+    ],
+    coupons: availableCoupons
+      .filter(
+        c =>
+          !state.coupons.some(s => s.couponId === c.id) &&
+          (!c.planIds?.length || !selectedPlanId || c.planIds.includes(selectedPlanId))
+      )
+      .map(c => ({
+        id: c.id,
+        code: c.code,
+        detail: c.description || couponGivesLabel(c),
+        onPick: () =>
+          setState(prev => ({ ...prev, coupons: [...prev.coupons, { couponId: c.id }] })),
+      })),
+  }
+  const discountRows = (
+    <>
+      {offerRow}
+      {appliedCoupons.map(coupon => (
+        <DiscountRow
+          key={coupon.id}
+          icon={<Ticket />}
+          title={coupon.code}
+          meta={`Coupon · ${coupon.description || couponGivesLabel(coupon)}`}
+          onRemove={() =>
+            setState(prev => ({
+              ...prev,
+              coupons: prev.coupons.filter(c => c.couponId !== coupon.id),
+            }))
+          }
+        />
+      ))}
+    </>
+  )
+
+  // The minimum is the plan's unless set here, in the plan's currency, as the review shows it.
+  const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
+  const minimumCommitment =
+    !isFreePlan &&
+    planVersion?.currency &&
+    minimumListed &&
+    hasSlot('subscriptionCreate.minimumCommitment')
+      ? (addTarget: HTMLElement | null) => (
+          <Slot
+            name="subscriptionCreate.minimumCommitment"
+            period={PERIOD_WORDS[salesCadence(saleComponents ?? [])]}
+            currency={planVersion.currency}
+            allowDrop
+            allowPending
+            planName={plan?.name}
+            addTarget={addTarget}
+            components={scopeOptionsWithPending([
+              // What this subscription bills: the plan's charges left in, the fees added.
+              ...planComponents.filter(c => !state.components.removed.includes(c.id)),
+              ...state.components.extra.map(e => ({ name: e.name, productId: e.productId })),
+            ])}
+            planDefault={planVersion.minimumCommitment}
+            override={state.minimumOverride}
+            dropped={!!state.dropMinimum}
+            onChange={({ override, dropped }) =>
+              setState(prev => ({ ...prev, minimumOverride: override, dropMinimum: dropped }))
+            }
+          />
+        )
+      : undefined
+
   const removedProductIds = useMemo(() => {
     const removedSet = new Set(state.components.removed)
     return planComponents.filter(c => removedSet.has(c.id) && c.productId).map(c => c.productId!)
   }, [state.components.removed, planComponents])
 
+  const features =
+    planVersionId && env.entitlementsEnabled
+      ? (addTarget: HTMLElement | null) => (
+          <SelectionGrantsEditor
+            selection={{
+              planVersionId,
+              addOnIds: state.addOns.map(a => a.addOnId),
+              extraProductIds,
+              removedProductIds,
+            }}
+            drafts={state.entitlements}
+            onChange={next => setState(prev => ({ ...prev, entitlements: next }))}
+            islandAddTarget={addTarget}
+          />
+        )
+      : undefined
+
   const onSubmit = async (data: z.infer<typeof schema>) => {
-    setState({ ...state, ...data, resourceId })
+    setState(prev => ({
+      ...prev,
+      ...data,
+      resourceId: resourceFor(data.customerId, prev, customerIdFromUrl, resourceIdFromUrl),
+    }))
     nextStep()
   }
 
+  const ready = Boolean(planVersionId && customerId && sale.currency && saleComponents)
+  const hasPhases = (figures?.length ?? 0) > 1
+
   return (
     <Form {...methods}>
-      <form onSubmit={methods.handleSubmit(onSubmit)}>
-        <StepSections>
-          <StepSection
-            title="Create a subscription"
-            description="Choose the customer, then the plan they'll be billed on."
-          >
-            {/* The quote builder's fields: one per row, the customer first. */}
-            <div className="grid grid-cols-1 gap-4">
-              <GenericFormField
-                control={methods.control}
-                layout="vertical"
-                label="Customer"
-                name="customerId"
-                render={({ field }) => (
-                  <CustomerSelect
-                    value={field.value}
-                    onChange={field.onChange}
-                    variant="card"
-                    placeholder="Select a customer…"
-                  />
-                )}
+      <form
+        id={DEAL_FORM}
+        onSubmit={methods.handleSubmit(onSubmit)}
+        className="flex flex-col gap-8"
+      >
+        {/* The customer, then the plan once there is one. */}
+        <section className="flex flex-col gap-4">
+          <GenericFormField
+            control={methods.control}
+            layout="vertical"
+            label="Customer"
+            name="customerId"
+            render={({ field }) => (
+              <CustomerSelect
+                value={field.value}
+                onChange={field.onChange}
+                variant="card"
+                placeholder="Select a customer…"
               />
-              <GenericFormField
-                control={methods.control}
-                layout="vertical"
-                label="Plan"
-                name="planVersionId"
-                description={sale.currency ? `Priced in ${sale.currency}` : undefined}
-                render={({ field }) => (
-                  <SubscribablePlanVersionSelect
-                    value={field.value}
-                    onChange={field.onChange}
-                    triggerClassName="w-full"
-                    placeholder="Select a plan…"
-                    createPlanHref={`${basePath}/plans/add-plan`}
-                  />
-                )}
+            )}
+          />
+          {customerId && (
+            <GenericFormField
+              control={methods.control}
+              layout="vertical"
+              label="Plan"
+              name="planVersionId"
+              render={({ field }) => (
+                <SubscribablePlanVersionSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  triggerClassName="w-full"
+                  placeholder="Select a plan…"
+                  createPlanHref={`${basePath}/plans/add-plan`}
+                />
+              )}
+            />
+          )}
+          {planVersionId && customerId && sale.options.length > 1 && (
+            <div className="space-y-1">
+              <Label className={FIELD_LABEL}>Option</Label>
+              <OptionSelect
+                options={sale.options}
+                value={sale.option}
+                onChange={handle => setState(prev => pricingTransitions.changeOption(prev, handle))}
+                className="w-full"
               />
-              {planVersionId && sale.options.length > 1 && (
-                <div className="space-y-1">
-                  <Label className={FIELD_LABEL}>Option</Label>
-                  <OptionSelect
-                    options={sale.options}
-                    value={sale.option}
-                    onChange={handle =>
-                      setState(prev => pricingTransitions.changeOption(prev, handle))
-                    }
-                    className="w-full"
-                  />
-                </div>
-              )}
-              {customerId && selectedPlan && hasTypes && (
-                <div className="space-y-1">
-                  <Label className={FIELD_LABEL}>Subscribed for</Label>
-                  <SubscribedFor
-                    // Its mode starts from the plan's "Sold for": a new plan or customer resets it.
-                    key={`${customerId}:${selectedPlan.soldForResourceTypeId ?? ''}`}
-                    customerId={customerId}
-                    planName={selectedPlan.name}
-                    soldForTypeId={selectedPlan.soldForResourceTypeId}
-                    value={resourceId}
-                    onChange={setResourceId}
-                    onAwaitingResourceChange={setAwaitingResource}
-                  />
-                </div>
-              )}
             </div>
-          </StepSection>
+          )}
+          {asksSubscribedFor && plan && customerId && (
+            <div className="space-y-1">
+              <Label className={FIELD_LABEL}>Subscribed for</Label>
+              <SubscribedFor
+                // Its mode starts from the plan's "Sold for": a new plan or customer resets it.
+                key={`${customerId}:${plan.soldForResourceTypeId ?? ''}`}
+                customerId={customerId}
+                planName={plan.name}
+                soldForTypeId={plan.soldForResourceTypeId}
+                value={state.resourceId}
+                onChange={resourceId => setState(prev => ({ ...prev, resourceId }))}
+                onAwaitingResourceChange={setAwaitingResource}
+              />
+            </div>
+          )}
+        </section>
 
-          {planVersionId && customerId && sale.currency && sale.components && (
-            <StepSection
-              title="Pricing"
-              description="The price components this subscription is billed on."
-            >
-              <CreateSubscriptionPriceComponents
-                planComponents={sale.components}
-                currency={sale.currency}
+        {ready && planVersionId && customerId && sale.currency && saleComponents && (
+          <>
+            <div aria-hidden className="border-t-[0.5px] border-foreground/13" />
+            <section className="flex flex-col">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className={SECTION_TITLE}>Subscription details</h3>
+                {!isFreePlan && trial.addButton}
+              </div>
+              <LinesEditor
+                subject="subscription"
                 planVersionId={planVersionId}
-                onValidationChange={(valid, errors) => {
-                  setIsValid(valid)
-                  setValidationErrors(errors)
-                }}
-              />
-            </StepSection>
-          )}
-
-          {planVersionId && customerId && (
-            <StepSection
-              title="Add-ons"
-              description="Extras on top of the plan, billed with this subscription."
-            >
-              <AddOnsTable
-                selectedAddOns={state.addOns}
-                onAddOnAdd={id =>
-                  setState(prev => ({
-                    ...prev,
-                    addOns: [...prev.addOns, { addOnId: id, quantity: 1 }],
-                  }))
-                }
-                onAddOnRemove={id =>
-                  setState(prev => ({
-                    ...prev,
-                    addOns: prev.addOns.filter(a => a.addOnId !== id),
-                  }))
-                }
-                onAddOnQuantityChange={(id, qty) =>
-                  setState(prev => ({
-                    ...prev,
-                    addOns: prev.addOns.map(a => (a.addOnId === id ? { ...a, quantity: qty } : a)),
-                  }))
-                }
-                availableAddOns={availableAddOns}
                 currency={sale.currency}
+                planComponents={saleComponents}
+                pricing={state}
+                setPricing={setPricing}
+                pricingErrors={validationErrors}
+                lines={lines}
+                addOns={state.addOns}
+                setAddOns={setAddOns}
+                availableAddOns={availableAddOns}
+                minimumCommitment={minimumCommitment}
+                discounts={{ rows: discountRows, choices: discountChoices }}
+                features={features}
+                onTargets={setStartTargets}
+                trial={!isFreePlan ? trial.card : undefined}
               />
-            </StepSection>
-          )}
-
-          {planVersionId && customerId && (
-            <StepSection
-              title="Discounts"
-              description="Coupons that take money off this subscription."
-            >
-              <CouponsList
-                selectedCoupons={state.coupons}
-                onCouponAdd={id =>
-                  setState(prev => ({
-                    ...prev,
-                    coupons: [...prev.coupons, { couponId: id }],
-                  }))
-                }
-                onCouponRemove={id =>
-                  setState(prev => ({
-                    ...prev,
-                    coupons: prev.coupons.filter(c => c.couponId !== id),
-                  }))
-                }
-                availableCoupons={availableCoupons}
-                isCouponAvailable={isCouponAvailableForPlan}
-              />
-            </StepSection>
-          )}
-
-          {planVersionId && customerId && env.entitlementsEnabled && (
-            <StepSection
-              title="Entitlements"
-              description="The feature access this subscription grants."
-              // The editor's Pin all and Add sit beside the title, not on a row of their own.
-              actions={<div ref={setEntitlementActions} className="contents" />}
-            >
-              <SelectionGrantsEditor
-                selection={{
-                  planVersionId,
-                  addOnIds: state.addOns.map(a => a.addOnId),
-                  extraProductIds,
-                  removedProductIds,
-                }}
-                drafts={state.entitlements}
-                onChange={next => setState(prev => ({ ...prev, entitlements: next }))}
-                actionsTarget={entitlementActions}
-              />
-            </StepSection>
-          )}
-        </StepSections>
-
-        <StepActions>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={
-              !planVersionId || !customerId || !isValid || (asksSubscribedFor && awaitingResource)
-            }
-            title={!isValid ? validationErrors.join(', ') : undefined}
-          >
-            Next
-          </Button>
-        </StepActions>
+              {!isFreePlan && hasSlot('subscriptionCreate.schedule') && (
+                <Slot
+                  name="subscriptionCreate.schedule"
+                  planVersionId={planVersionId}
+                  currency={sale.currency}
+                  customerId={customerId}
+                  option={state.option}
+                  baseline={phaseBaseline(state, state.addOns)}
+                  startTargets={startTargets}
+                  trialDays={trial.hasTrial ? trial.days : 0}
+                  startDate={
+                    state.activationCondition === ActivationCondition.ON_START
+                      ? format(
+                          addDays(state.startDate, trial.hasTrial ? trial.days : 0),
+                          'yyyy-MM-dd'
+                        )
+                      : undefined
+                  }
+                  // When it starts and ends, where the pricing begins.
+                  startControl={
+                    <StartSegment
+                      startDate={state.startDate}
+                      activation={state.activationCondition}
+                      checkoutAvailable
+                      onChange={patch => setState(prev => ({ ...prev, ...patch }))}
+                    />
+                  }
+                  endControl={
+                    <EndSegment
+                      startDate={state.startDate}
+                      endDate={state.endDate}
+                      onChange={endDate => setState(prev => ({ ...prev, endDate }))}
+                    />
+                  }
+                  renderEnd={(from, ending) => (
+                    <EndSegment
+                      startDate={from}
+                      endDate={state.endDate}
+                      ending={ending}
+                      onChange={endDate => setState(prev => ({ ...prev, endDate }))}
+                    />
+                  )}
+                  value={state.phases}
+                  onChange={phases => setState(prev => ({ ...prev, phases }))}
+                  onFigures={setFigures}
+                />
+              )}
+            </section>
+            {/* The contract's term: the plan's default unless changed; nothing when it has none
+                and terms are not offered. */}
+            {!isFreePlan && hasSlot('subscriptionCreate.term') && (
+              <div className="border-t-[0.5px] border-foreground/13 pt-8 empty:hidden">
+                <Slot
+                  name="subscriptionCreate.term"
+                  planVersionId={planVersionId}
+                  currency={sale.currency}
+                  value={state.term}
+                  onChange={term => setState(prev => ({ ...prev, term }))}
+                />
+              </div>
+            )}
+            <div aria-hidden className="border-t-[0.5px] border-foreground/13" />
+            <BillingConfiguration
+              trialDays={trial.hasTrial ? trial.days : 0}
+              hasPhases={hasPhases}
+            />
+          </>
+        )}
       </form>
+
+      <StepActions>
+        <Button
+          type="submit"
+          form={DEAL_FORM}
+          variant="primary"
+          size="sm"
+          disabled={
+            !planVersionId || !customerId || !isValid || (asksSubscribedFor && awaitingResource)
+          }
+          title={!isValid ? validationErrors.join(', ') : undefined}
+        >
+          Continue to review
+        </Button>
+      </StepActions>
     </Form>
   )
 }

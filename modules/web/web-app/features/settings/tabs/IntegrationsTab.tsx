@@ -1,16 +1,17 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  Badge,
   Button,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
 } from '@ui/components'
 import { cn } from '@ui/lib'
 import {
   BanknoteIcon,
   CheckCircle,
-  CheckCircle2,
   CreditCard,
   MoreVerticalIcon,
   PlusIcon,
@@ -40,6 +41,7 @@ import {
   PAYMENT_PROVIDERS,
   PaymentProviderDefinition,
 } from '@/features/payments/providers'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import {
   SettingsRow,
   SettingsRowGroup,
@@ -129,7 +131,7 @@ export const IntegrationsTab = () => {
   const sections: Section[] = [
     {
       id: 'payment-providers',
-      title: 'Payment Providers',
+      title: 'Payment providers',
       icon: CreditCard,
       integrations: [
         ...paymentProviders.map<Integration>(provider => ({
@@ -219,15 +221,12 @@ export const IntegrationsTab = () => {
           key={section.id}
           divided={sectionIdx !== 0}
           title={section.title}
-          description={
-            sectionIdx === 0 ? 'Connect your favorite tools and services.' : undefined
-          }
         >
           <SettingsRowGroup>
             {section.integrations.map(integration => (
               <React.Fragment key={integration.name}>
                 <SettingsRow
-                  className={cn(integration.disabled && 'bg-secondary')}
+                  className={cn(integration.disabled && 'bg-foreground/[0.02]')}
                   title={
                     <>
                       <SettingsRowIcon>
@@ -243,7 +242,7 @@ export const IntegrationsTab = () => {
                         <div className="flex flex-wrap gap-x-3 gap-y-1">
                           {integration.features.map(feature => (
                             <span key={feature} className="flex items-center gap-1">
-                              <CheckCircle className="h-3 w-3 text-primary" />
+                              <CheckCircle className="h-3 w-3 text-faint-foreground" />
                               {feature}
                             </span>
                           ))}
@@ -253,7 +252,9 @@ export const IntegrationsTab = () => {
                   }
                 >
                   {integration.disabled ? (
-                    <span className="text-xs text-muted-foreground">Coming soon</span>
+                    <Badge variant="secondary" size="sm">
+                      Coming soon
+                    </Badge>
                   ) : connectorsQuery.isLoading ? null : !integration.data?.length ? (
                     canManage && (
                       <Button size="sm" variant="primary" asChild>
@@ -271,19 +272,26 @@ export const IntegrationsTab = () => {
                     )
                   ) : (
                     <>
-                      <span className="flex items-center gap-1.5 text-xs text-success">
-                        <CheckCircle2 className="h-4 w-4" /> Connected
-                      </span>
+                      <Badge variant="success" size="sm">
+                        Connected
+                      </Badge>
                       {!canManage ? null : integration.multiConnectionsDisabled ? (
-                        <Button size="icon" variant="ghost" className="font-semibold" disabled>
-                          <PlusIcon size={16} />
-                        </Button>
+                        <button
+                          type="button"
+                          className={cn(ROW_MENU, 'disabled:opacity-40')}
+                          aria-label={`Add a ${integration.name} connection`}
+                          disabled
+                        >
+                          <PlusIcon size={14} />
+                        </button>
                       ) : (
-                        <Button size="icon" variant="ghost" className="font-semibold" asChild>
-                          <Link to={integration.link ?? '#'}>
-                            <PlusIcon size={16} />
-                          </Link>
-                        </Button>
+                        <Link
+                          to={integration.link ?? '#'}
+                          className={ROW_MENU}
+                          aria-label={`Add a ${integration.name} connection`}
+                        >
+                          <PlusIcon size={14} />
+                        </Link>
                       )}
                       {integration.data.map(connector => (
                         <React.Fragment key={connector.id}>
@@ -291,32 +299,33 @@ export const IntegrationsTab = () => {
                             <CopyToClipboardButton text={connector.alias} />
                           </span>
                           {canManage && (
-                            <Popover>
-                              <PopoverTrigger className="w-9">
-                                <MoreVerticalIcon size={16} className="cursor-pointer" />
-                              </PopoverTrigger>
-                              <PopoverContent className="w-32 p-0" side="bottom" align="end">
-                                {integration.editLink && (
-                                  <Link
-                                    to={`${integration.editLink}/${connector.id}`}
-                                    className="w-full text-xs"
-                                  >
-                                    <Button type="button" variant="ghost" className="w-full text-xs">
-                                      <Edit2Icon size={14} className="mr-1" />
-                                      Edit
-                                    </Button>
-                                  </Link>
-                                )}
-                                <Button
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
                                   type="button"
-                                  variant="destructiveGhost"
-                                  className="w-full text-xs"
+                                  className={ROW_MENU}
+                                  aria-label={`Options for ${connector.alias}`}
+                                >
+                                  <MoreVerticalIcon size={14} />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {integration.editLink && (
+                                  <DropdownMenuItem asChild>
+                                    <Link to={`${integration.editLink}/${connector.id}`}>
+                                      <Edit2Icon size={14} className="mr-2" />
+                                      Edit
+                                    </Link>
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
                                   onClick={() => removeConnection(connector.id)}
                                 >
-                                  <UnplugIcon size={14} className="mr-1" /> Disconnect
-                                </Button>
-                              </PopoverContent>
-                            </Popover>
+                                  <UnplugIcon size={14} className="mr-2" /> Disconnect
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           )}
                         </React.Fragment>
                       ))}

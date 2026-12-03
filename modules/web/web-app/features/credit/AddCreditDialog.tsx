@@ -3,12 +3,6 @@ import { ConnectError } from '@connectrpc/connect'
 import { skipToken, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
   FormControl,
   FormField,
@@ -25,6 +19,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -409,154 +409,239 @@ export const AddCreditDialog = ({
   )
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Add credit</DialogTitle>
-          <DialogDescription>
-            {!creditUnit
-              ? `Credit is applied to the customer's finalized invoices in ${wallet.currency}.`
-              : `Credits pay for usage priced in ${creditUnit.pluralName}.`}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...methods}>
-          <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
-            <ChoiceField
-              name="type"
-              label="Type"
-              control={methods.control}
-              options={[
-                creditUnit
-                  ? {
-                      value: 'promotional',
-                      label: 'Free credit',
-                      hint: 'Nothing is charged',
-                    }
-                  : {
-                      value: 'promotional',
-                      label: 'Free credit',
-                      hint: 'Goodwill or promotion: applied before tax, like a discount',
-                    },
-                ...(!creditUnit
-                  ? [
-                      {
-                        value: 'outside',
-                        label: 'Account balance',
-                        hint: 'Already paid to you outside Meteroid: applied after tax',
-                      },
-                    ]
-                  : []),
-                ...(canSellPaid
-                  ? [
-                      creditUnit
-                        ? {
-                            value: 'paid',
-                            label: `Sell ${creditUnit.pluralName}`,
-                            hint: defaultPrice
-                              ? `${formatCurrencyNoRounding(defaultPrice, customerCurrency)} per credit + tax`
-                              : 'The customer pays for them',
-                            disabled: !!saleBlocker || unitQuery.isLoading,
-                          }
-                        : {
-                            value: 'paid',
-                            label: 'Sell credit',
-                            hint: 'Charge a payment method or send an invoice',
-                          },
-                    ]
-                  : []),
-              ]}
-            />
-            {saleBlocker && <p className="text-xs text-muted-foreground">{saleBlocker}</p>}
-            {type === 'paid' && (
+    <SidePanel open={open} onOpenChange={onOpenChange} size="md" dirty={methods.formState.isDirty}>
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(onSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader
+            title="Add credit"
+            description={
+              !creditUnit
+                ? `Credit is applied to the customer's finalized invoices in ${wallet.currency}.`
+                : `Credits pay for usage priced in ${creditUnit.pluralName}.`
+            }
+          />
+          <SidePanelBody>
+            <SidePanelSection>
               <ChoiceField
-                name="collection"
-                label="Payment"
+                name="type"
+                label="Type"
                 control={methods.control}
                 options={[
-                  ...(canCharge
+                  creditUnit
+                    ? {
+                        value: 'promotional',
+                        label: 'Free credit',
+                        hint: 'Nothing is charged',
+                      }
+                    : {
+                        value: 'promotional',
+                        label: 'Free credit',
+                        hint: 'Goodwill or promotion: applied before tax, like a discount',
+                      },
+                  ...(!creditUnit
                     ? [
                         {
-                          value: 'charge',
-                          label: 'Charge now',
-                          hint: 'Added once the payment succeeds',
+                          value: 'outside',
+                          label: 'Account balance',
+                          hint: 'Already paid to you outside Meteroid: applied after tax',
                         },
                       ]
                     : []),
-                  ...(canInvoice
+                  ...(canSellPaid
                     ? [
-                        {
-                          value: 'invoice',
-                          label: 'Send an invoice',
-                          hint: 'Added once the invoice is paid',
-                        },
+                        creditUnit
+                          ? {
+                              value: 'paid',
+                              label: `Sell ${creditUnit.pluralName}`,
+                              hint: defaultPrice
+                                ? `${formatCurrencyNoRounding(defaultPrice, customerCurrency)} per credit + tax`
+                                : 'The customer pays for them',
+                              disabled: !!saleBlocker || unitQuery.isLoading,
+                            }
+                          : {
+                              value: 'paid',
+                              label: 'Sell credit',
+                              hint: 'Charge a payment method or send an invoice',
+                            },
                       ]
                     : []),
                 ]}
               />
-            )}
-            <InputFormField
-              control={methods.control}
-              name="amount"
-              label={
-                creditUnit ? `Quantity (${creditUnit.pluralName})` : `Amount (${wallet.currency})`
-              }
-              inputMode="decimal"
-              autoFocus
-            />
-            {creditUnit && type === 'paid' && (
-              <>
-                {!defaultPrice && unitPriceField}
-                {sale && (
-                  <SaleSummary
-                    estimate={creditsToMoneyMinor(
-                      sale.amount,
-                      creditUnit.precision,
-                      sale.appliedPrice,
-                      customerCurrency
-                    )}
-                    currency={customerCurrency}
-                    quote={quote}
-                    error={quoteError?.rawMessage}
-                  />
-                )}
-              </>
-            )}
-            {mode === 'charge' && (
-              <SelectFormField
+              {saleBlocker && <p className="text-xs text-muted-foreground">{saleBlocker}</p>}
+              {type === 'paid' && (
+                <ChoiceField
+                  name="collection"
+                  label="Payment"
+                  control={methods.control}
+                  options={[
+                    ...(canCharge
+                      ? [
+                          {
+                            value: 'charge',
+                            label: 'Charge now',
+                            hint: 'Added once the payment succeeds',
+                          },
+                        ]
+                      : []),
+                    ...(canInvoice
+                      ? [
+                          {
+                            value: 'invoice',
+                            label: 'Send an invoice',
+                            hint: 'Added once the invoice is paid',
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              )}
+              <InputFormField
                 control={methods.control}
-                name="paymentMethodId"
-                label="Payment method"
-              >
-                {paymentMethods.map(method => (
-                  <SelectItem key={method.id} value={method.id}>
-                    {paymentMethodLabel(method)}
-                    {method.id === defaultPaymentMethodId ? ' (default)' : ''}
-                  </SelectItem>
-                ))}
-              </SelectFormField>
-            )}
-            {type === 'outside' && (
-              <>
-                <InputFormField
+                name="amount"
+                label={
+                  creditUnit ? `Quantity (${creditUnit.pluralName})` : `Amount (${wallet.currency})`
+                }
+                inputMode="decimal"
+                autoFocus
+              />
+              {creditUnit && type === 'paid' && (
+                <>
+                  {!defaultPrice && unitPriceField}
+                  {sale && (
+                    <SaleSummary
+                      estimate={creditsToMoneyMinor(
+                        sale.amount,
+                        creditUnit.precision,
+                        sale.appliedPrice,
+                        customerCurrency
+                      )}
+                      currency={customerCurrency}
+                      quote={quote}
+                      error={quoteError?.rawMessage}
+                    />
+                  )}
+                </>
+              )}
+              {mode === 'charge' && (
+                <SelectFormField
                   control={methods.control}
-                  name="reason"
-                  label="Reason"
-                  required
-                  placeholder="e.g. Bank transfer received on 12 March"
-                  maxLength={1024}
-                />
-                <InputFormField
-                  control={methods.control}
-                  name="reference"
-                  label="Payment reference"
-                  placeholder="Invoice or receipt number"
-                  description="Required for French entities."
-                  maxLength={255}
-                />
-              </>
-            )}
-            {type === 'promotional' && (
-              <>
+                  name="paymentMethodId"
+                  label="Payment method"
+                >
+                  {paymentMethods.map(method => (
+                    <SelectItem key={method.id} value={method.id}>
+                      {paymentMethodLabel(method)}
+                      {method.id === defaultPaymentMethodId ? ' (default)' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectFormField>
+              )}
+              {type === 'outside' && (
+                <>
+                  <InputFormField
+                    control={methods.control}
+                    name="reason"
+                    label="Reason"
+                    required
+                    placeholder="e.g. Bank transfer received on 12 March"
+                    maxLength={1024}
+                  />
+                  <InputFormField
+                    control={methods.control}
+                    name="reference"
+                    label="Payment reference"
+                    placeholder="Invoice or receipt number"
+                    description="Required for French entities."
+                    maxLength={255}
+                  />
+                </>
+              )}
+              {type === 'promotional' && (
+                <>
+                  <InputFormField
+                    control={methods.control}
+                    name="expiresInMonths"
+                    label="Expires after (months, optional)"
+                    inputMode="numeric"
+                    description="Leave empty for no expiry."
+                  />
+                  <InputFormField
+                    control={methods.control}
+                    name="reason"
+                    label="Reason"
+                    required
+                    placeholder="e.g. Goodwill for the March outage"
+                    maxLength={1024}
+                  />
+                  <AdvancedSection
+                    defaultOpen={hasAdvancedGrantValues}
+                    forceOpen={advancedGrantError}
+                  >
+                    {scopedCredit && subscriptions.length > 0 && (
+                      <SubscriptionField
+                        control={methods.control}
+                        subscriptions={subscriptions.map(s => ({
+                          ...s,
+                          scopeLabel: s.resourceId ? chips.get(s.resourceId) : undefined,
+                        }))}
+                      />
+                    )}
+                    {/* Credit in a credit unit pays the usage priced in it, for every product. */}
+                    {scopedCredit && !creditUnit && (
+                      <>
+                        <ChoiceField
+                          name="appliesTo"
+                          label="Pays"
+                          control={methods.control}
+                          options={[
+                            { value: 'ALL', label: 'All charges', hint: 'Fees and usage alike' },
+                            { value: 'USAGE', label: 'Usage only', hint: 'Not subscription fees' },
+                          ]}
+                        />
+                        <ProductScopeField
+                          control={methods.control}
+                          allowedProductIds={subscriptionProductIds}
+                          allowedHint={
+                            subscriptionProductIds
+                              ? `Only the products ${scopedDetails?.subscription?.planName ?? 'this subscription'} bills.`
+                              : undefined
+                          }
+                        />
+                      </>
+                    )}
+                    <InputFormField
+                      control={methods.control}
+                      name="priority"
+                      label="Priority"
+                      type="number"
+                      description="Lower numbers are used first."
+                      labelTooltip={
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-80">
+                            Narrowest credit goes first: a subscription&apos;s own, then selected
+                            products, then usage-only. Then lower priority, sooner expiry, free
+                            before paid.
+                          </TooltipContent>
+                        </Tooltip>
+                      }
+                    />
+                    <InputFormField
+                      control={methods.control}
+                      name="reference"
+                      label="Reference (optional)"
+                      placeholder="Contract or ticket number"
+                      maxLength={255}
+                    />
+                  </AdvancedSection>
+                </>
+              )}
+              {mode === 'charge' && (
                 <InputFormField
                   control={methods.control}
                   name="expiresInMonths"
@@ -564,131 +649,52 @@ export const AddCreditDialog = ({
                   inputMode="numeric"
                   description="Leave empty for no expiry."
                 />
-                <InputFormField
-                  control={methods.control}
-                  name="reason"
-                  label="Reason"
-                  required
-                  placeholder="e.g. Goodwill for the March outage"
-                  maxLength={1024}
-                />
-                <AdvancedSection
-                  defaultOpen={hasAdvancedGrantValues}
-                  forceOpen={advancedGrantError}
-                >
-                  {scopedCredit && subscriptions.length > 0 && (
-                    <SubscriptionField
-                      control={methods.control}
-                      subscriptions={subscriptions.map(s => ({
-                        ...s,
-                        scopeLabel: s.resourceId ? chips.get(s.resourceId) : undefined,
-                      }))}
-                    />
-                  )}
-                  {/* Credit in a credit unit pays the usage priced in it, for every product. */}
-                  {scopedCredit && !creditUnit && (
-                    <>
-                      <ChoiceField
-                        name="appliesTo"
-                        label="Pays"
-                        control={methods.control}
-                        options={[
-                          { value: 'ALL', label: 'All charges', hint: 'Fees and usage alike' },
-                          { value: 'USAGE', label: 'Usage only', hint: 'Not subscription fees' },
-                        ]}
-                      />
-                      <ProductScopeField
-                        control={methods.control}
-                        allowedProductIds={subscriptionProductIds}
-                        allowedHint={
-                          subscriptionProductIds
-                            ? `Only the products ${scopedDetails?.subscription?.planName ?? 'this subscription'} bills.`
-                            : undefined
-                        }
-                      />
-                    </>
-                  )}
+              )}
+              {mode === 'invoice' && (
+                <>
                   <InputFormField
                     control={methods.control}
-                    name="priority"
-                    label="Priority"
-                    type="number"
-                    description="Lower numbers are used first."
-                    labelTooltip={
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-80">
-                          Narrowest credit goes first: a subscription&apos;s own, then selected
-                          products, then usage-only. Then lower priority, sooner expiry, free before
-                          paid.
-                        </TooltipContent>
-                      </Tooltip>
-                    }
+                    name="expiresInMonths"
+                    label="Expires after (months, optional)"
+                    inputMode="numeric"
+                    description="Counted from the payment. Leave empty for no expiry."
                   />
                   <InputFormField
                     control={methods.control}
-                    name="reference"
-                    label="Reference (optional)"
-                    placeholder="Contract or ticket number"
-                    maxLength={255}
+                    name="note"
+                    label="Note on the invoice (optional)"
+                    maxLength={1024}
                   />
+                </>
+              )}
+              {creditUnit && type === 'paid' && defaultPrice && (
+                <AdvancedSection defaultOpen={priceOverridden} forceOpen={unitPriceError}>
+                  {unitPriceField}
                 </AdvancedSection>
-              </>
-            )}
-            {mode === 'charge' && (
-              <InputFormField
-                control={methods.control}
-                name="expiresInMonths"
-                label="Expires after (months, optional)"
-                inputMode="numeric"
-                description="Leave empty for no expiry."
-              />
-            )}
-            {mode === 'invoice' && (
-              <>
-                <InputFormField
-                  control={methods.control}
-                  name="expiresInMonths"
-                  label="Expires after (months, optional)"
-                  inputMode="numeric"
-                  description="Counted from the payment. Leave empty for no expiry."
-                />
-                <InputFormField
-                  control={methods.control}
-                  name="note"
-                  label="Note on the invoice (optional)"
-                  maxLength={1024}
-                />
-              </>
-            )}
-            {creditUnit && type === 'paid' && defaultPrice && (
-              <AdvancedSection defaultOpen={priceOverridden} forceOpen={unitPriceError}>
-                {unitPriceField}
-              </AdvancedSection>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  !canSubmitCredit(type, pending) || (!!creditUnit && mode !== 'grant' && !quote)
-                }
-              >
-                {pending
-                  ? 'Working…'
-                  : creditUnit && mode === 'charge' && quote
-                    ? `Charge ${formatCurrency(quote.total, quote.currency)}`
-                    : SUBMIT_LABEL[mode]}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              )}
+            </SidePanelSection>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-panel-primary
+              disabled={
+                !canSubmitCredit(type, pending) || (!!creditUnit && mode !== 'grant' && !quote)
+              }
+            >
+              {pending
+                ? 'Working…'
+                : creditUnit && mode === 'charge' && quote
+                  ? `Charge ${formatCurrency(quote.total, quote.currency)}`
+                  : SUBMIT_LABEL[mode]}
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }
 
@@ -741,8 +747,7 @@ const SubscriptionField = ({
             {subscriptions.map(subscription => (
               <SelectItem key={subscription.id} value={subscription.id}>
                 {subscription.planName}
-                {subscription.scopeLabel ? ` (${subscription.scopeLabel})` : ''}{' '}
-                only
+                {subscription.scopeLabel ? ` (${subscription.scopeLabel})` : ''} only
                 {subscriptions.filter(other => other.planName === subscription.planName).length > 1
                   ? ` · from ${subscription.startDate}`
                   : ''}

@@ -91,7 +91,7 @@ export const CreateWalletDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>{onCreated ? 'Add credit' : 'New wallet'}</DialogTitle>
           <DialogDescription>

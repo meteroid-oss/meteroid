@@ -18,7 +18,7 @@ export const RangeBar = ({
   showRange: boolean
   showAside: boolean
 }) => (
-  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+  <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
     {showRange && (
       <>
         <Switcher

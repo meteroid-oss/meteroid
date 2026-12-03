@@ -100,7 +100,7 @@ export const ReverseManualPaymentDialog: React.FC<ReverseManualPaymentDialogProp
 
   return (
     <Dialog open={open} onOpenChange={handleCancel}>
-      <DialogContent>
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Reverse payment</DialogTitle>
           <DialogDescription>

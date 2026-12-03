@@ -1,4 +1,9 @@
-import { createConnectQueryKey, skipToken, useMutation, useQuery as useConnectQuery } from '@connectrpc/connect-query';
+import {
+  createConnectQueryKey,
+  skipToken,
+  useMutation,
+  useQuery as useConnectQuery,
+} from '@connectrpc/connect-query'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -12,14 +17,14 @@ import {
   TextareaFormField,
 } from '@ui/components'
 import { ChevronDown } from 'lucide-react'
-import { FunctionComponent, useEffect, useState } from 'react'
+import { FunctionComponent, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { CopyToClipboardButton } from '@/components/CopyToClipboard'
 import { Gate } from '@/components/Gate'
 import { LocalId } from '@/components/LocalId'
-import { PanelHead, PanelSection } from '@/components/layouts'
+import { PanelFooter, PanelHead, PanelSection } from '@/components/layouts'
 import { EntityActivityTimeline } from '@/features/activity/EntityActivityTimeline'
 import { fromDraft, isOpen, toDraft } from '@/features/eligibility/eligibility'
 import {
@@ -116,6 +121,9 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
 
   const plansQuery = useConnectQuery(listPlans, { pagination: { page: 0, perPage: 100 } })
   const [eligibility, setEligibility] = useState(() => toDraft(undefined))
+  // As loaded or last saved: the footer shows once the form or the rule differs.
+  const [savedEligibility, setSavedEligibility] = useState(eligibility)
+  const formId = useId()
 
   const [, setTab] = useQueryState<string>('filter', '')
 
@@ -146,16 +154,23 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       // An empty rule removes it: anyone holding the code redeems.
       eligibility: fromDraft(eligibility),
     }
+    // Saved: what is in the form becomes what Cancel returns to. Errors are toasted.
+    const saved = () => {
+      methods.reset(methods.getValues())
+      setSavedEligibility(eligibility)
+    }
     if (data.gives === 'offer') {
       // Unset keeps the offer: another one is sent only when chosen.
-      editCouponMut.mutateAsync({
-        ...common,
-        terms:
-          data.offerId !== coupon?.offer?.id
-            ? { case: 'offerId' as const, value: data.offerId }
-            : undefined,
-        addOnIds: [],
-      })
+      await editCouponMut
+        .mutateAsync({
+          ...common,
+          terms:
+            data.offerId !== coupon?.offer?.id
+              ? { case: 'offerId' as const, value: data.offerId }
+              : undefined,
+          addOnIds: [],
+        })
+        .then(saved, () => undefined)
       return
     }
     // Existing redemptions keep the months they were made with: this reaches later ones.
@@ -165,12 +180,14 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         : data.duration === 'months'
           ? { durationMonths: data.durationMonths }
           : { clearDurationMonths: true }
-    editCouponMut.mutateAsync({
-      ...common,
-      ...months,
-      terms: { case: 'discount' as const, value: couponDiscountOf(data) },
-      addOnIds: data.addOnIds ?? [],
-    })
+    await editCouponMut
+      .mutateAsync({
+        ...common,
+        ...months,
+        terms: { case: 'discount' as const, value: couponDiscountOf(data) },
+        addOnIds: data.addOnIds ?? [],
+      })
+      .then(saved, () => undefined)
   }
 
   const gives = methods.watch('gives')
@@ -181,11 +198,13 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   // The server rejects switching a coupon between promotional credit and a discount.
   const isCreditCoupon = coupon?.discount?.discountType?.case === 'credit'
 
-  // Reset form when coupon data loads or changes
-  useEffect(() => {
+  // The form from the coupon: when it loads or changes, and on Cancel.
+  const resetFromCoupon = () => {
     if (!coupon) return
 
-    setEligibility(toDraft(coupon.eligibility))
+    const loaded = toDraft(coupon.eligibility)
+    setEligibility(loaded)
+    setSavedEligibility(loaded)
     const terms = {
       addOnIds: coupon.addOnIds ?? [],
       validFrom: parseCouponDate(coupon.validFrom),
@@ -246,7 +265,11 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
           : undefined,
       planIds: coupon.planIds ?? [],
     })
-  }, [coupon?.id])
+  }
+  useEffect(resetFromCoupon, [coupon?.id])
+
+  const dirty =
+    methods.formState.isDirty || JSON.stringify(eligibility) !== JSON.stringify(savedEligibility)
 
   if (!coupon) {
     return <div className="h-40 animate-pulse p-4" />
@@ -393,7 +416,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       </dl>
 
       <Form {...methods}>
-        <form className="space-y-5 px-4 py-4" onSubmit={methods.handleSubmit(onSubmit)}>
+        <form id={formId} className="space-y-5 px-4 py-4" onSubmit={methods.handleSubmit(onSubmit)}>
           <TextareaFormField
             name="description"
             label="Description"
@@ -442,13 +465,6 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             onEligibilityChange={setEligibility}
             defaultOpen={termsSet}
           />
-          <Gate perm="catalog:manage">
-            <div className="flex justify-end">
-              <Button type="submit" variant="primary" size="sm" disabled={editCouponMut.isPending}>
-                {editCouponMut.isPending ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          </Gate>
         </form>
       </Form>
 
@@ -459,6 +475,25 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
           emptyLabel="No activity yet for this coupon"
         />
       </PanelSection>
+
+      {dirty && (
+        <Gate perm="catalog:manage">
+          <PanelFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={resetFromCoupon}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              size="sm"
+              disabled={editCouponMut.isPending}
+            >
+              Save changes
+            </Button>
+          </PanelFooter>
+        </Gate>
+      )}
     </div>
   )
 }

@@ -179,6 +179,10 @@ export const StandardTable = <A extends object>({
   )
 }
 
+// Names the row for its cells: a control can show on the row's hover (`group-hover/row:`), as the
+// API handle's copy button does on the plans list.
+const ROW_GROUP = 'group/row'
+
 const standardRowRenderer = <A extends object>(
   row: Row<A>,
   rowLink?: (row: Row<A>) => string,
@@ -220,7 +224,7 @@ const standardRowRenderer = <A extends object>(
     return (
       <IntentRow
         key={row.id}
-        className={rowClassName?.(row)}
+        className={cn(ROW_GROUP, rowClassName?.(row))}
         data-state={selected}
         data-row-id={row.id}
         onIntent={() => onRowIntent(row)}
@@ -233,7 +237,7 @@ const standardRowRenderer = <A extends object>(
   return (
     <TableRow
       key={row.id}
-      className={rowClassName?.(row)}
+      className={cn(ROW_GROUP, rowClassName?.(row))}
       data-state={selected}
       data-row-id={row.id}
     >

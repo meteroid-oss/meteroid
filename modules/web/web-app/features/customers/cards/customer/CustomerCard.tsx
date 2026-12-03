@@ -5,7 +5,7 @@ import { ComponentProps, useState } from 'react'
 import { Property } from '@/components/Property'
 import { PageSection } from '@/components/layouts/shared/PageSection'
 import { CardAction } from '@/features/customers/cards/CardAction'
-import { EditCustomerModal } from '@/features/customers/cards/customer/EditCustomerModal'
+import { EditCustomerPanel } from '@/features/customers/cards/customer/EditCustomerPanel'
 import { Customer } from '@/rpc/api/customers/v1/models_pb'
 
 type Props = Pick<ComponentProps<typeof PageSection>, 'className'> & {
@@ -29,9 +29,9 @@ export const CustomerCard = ({ customer, className }: Props) => {
           <Property label="Alias" value={customer.alias} />
           <Property
             label="Created at"
-            value={dayjs(
-              customer.createdAt ? timestampDate(customer.createdAt) : undefined
-            ).format('DD/MM/YY HH:mm')}
+            value={dayjs(customer.createdAt ? timestampDate(customer.createdAt) : undefined).format(
+              'DD/MM/YY HH:mm'
+            )}
           />
         </div>
         <div className="basis-2/4 flex flex-col gap-2">
@@ -42,7 +42,7 @@ export const CustomerCard = ({ customer, className }: Props) => {
         </div>
       </div>
 
-      <EditCustomerModal
+      <EditCustomerPanel
         customer={customer}
         visible={editModalVisible}
         onCancel={() => setEditModalVisible(false)}

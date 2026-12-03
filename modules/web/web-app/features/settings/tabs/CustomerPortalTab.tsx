@@ -1,3 +1,4 @@
+import { InlineLink } from '@md/ui'
 import { Link } from 'react-router'
 
 import { hasSlot, Slot } from '@/edition'
@@ -16,9 +17,11 @@ export const CustomerPortalTab = () => {
         description={
           <>
             The portal&apos;s logo, colors and theme are those of your{' '}
-            <Link to="../branding" relative="path" className="underline">
-              branding
-            </Link>
+            <InlineLink asChild>
+              <Link to="../branding" relative="path">
+                branding
+              </Link>
+            </InlineLink>
             , shared with invoices and emails.
           </>
         }

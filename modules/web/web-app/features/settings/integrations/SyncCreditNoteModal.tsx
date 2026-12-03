@@ -1,6 +1,13 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { DialogDescription, DialogTitle, Modal } from '@md/ui'
-import { FolderSyncIcon } from 'lucide-react'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@md/ui'
 import { toast } from 'sonner'
 
 import { syncCreditNoteToPennylane } from '@/rpc/api/creditnotes/v1/creditnotes-CreditNotesService_connectquery'
@@ -40,25 +47,34 @@ export const SyncCreditNoteModal = ({
   }
 
   return (
-    <Modal
-      header={
-        <>
-          <DialogTitle className="flex items-center gap-2 text-md">
-            <FolderSyncIcon className="w-6 h-6 text-blue" />
-            <span>
-              {creditNoteNumber}: Sync credit note data to {integrationType}
-            </span>
-          </DialogTitle>
-          <DialogDescription className="text-sm">
-            Send a request to sync credit note data to {integrationType}. It might take a few
-            minutes to get processed.
-          </DialogDescription>
-        </>
-      }
-      visible={true}
-      hideFooter={false}
-      onCancel={() => onClose()}
-      onConfirm={onConfirm}
-    ></Modal>
+    <Dialog open onOpenChange={open => !open && onClose()}>
+      <DialogContent size="sm">
+        <form
+          className="grid gap-4"
+          onSubmit={event => {
+            event.preventDefault()
+            void onConfirm()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {creditNoteNumber}: sync credit note data to {integrationType}
+            </DialogTitle>
+            <DialogDescription>
+              Send a request to sync credit note data to {integrationType}. It might take a few
+              minutes to get processed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" autoFocus>
+              Send sync request
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

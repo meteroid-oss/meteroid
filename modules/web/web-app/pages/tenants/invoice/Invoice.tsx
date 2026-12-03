@@ -812,7 +812,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                         <span>
                           <DropdownMenuItem onClick={() => setIsEditMode(true)} disabled={!canEdit}>
                             <Edit size="16" className="mr-2" />
-                            Edit Invoice
+                            Edit invoice
                           </DropdownMenuItem>
                         </span>
                       </TooltipTrigger>
@@ -854,7 +854,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                         disabled={paymentTokenMutation.isPending}
                       >
                         <ExternalLink size="16" className="mr-2" />
-                        Share Payment Link
+                        Share payment link
                       </DropdownMenuItem>
                     )}
                   {!isExpress &&
@@ -863,7 +863,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                     Number(invoice.amountDue) > 0 && (
                       <DropdownMenuItem onClick={() => setIsMarkAsPaidDialogOpen(true)}>
                         <CheckCircleIcon size="16" className="mr-2" />
-                        Mark as Paid
+                        Mark as paid
                       </DropdownMenuItem>
                     )}
                   {!isExpress && canManageInvoices && (
@@ -911,7 +911,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                             onClick={() => setShowCreateCreditNoteDialog(true)}
                           >
                             <FileText size="16" className="mr-2" />
-                            Create Credit Note
+                            Create credit note
                           </DropdownMenuItem>
                         </span>
                       </TooltipTrigger>
@@ -933,7 +933,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                             onClick={handleCreateCorrectedInvoice}
                           >
                             <FilePlus2 size="16" className="mr-2" />
-                            Create Corrected Invoice
+                            Create corrected invoice
                           </DropdownMenuItem>
                         </span>
                       </TooltipTrigger>
@@ -1022,7 +1022,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                             className="text-destructive focus:text-destructive"
                           >
                             <FileX2Icon size="16" className="mr-2" />
-                            Mark As Uncollectible
+                            Mark as uncollectible
                           </DropdownMenuItem>
                         </span>
                       </TooltipTrigger>
@@ -1238,7 +1238,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                     className="w-full"
                   >
                     <CreditCard className="w-4 h-4 mr-2" />
-                    Add Manual Payment
+                    Add manual payment
                   </Button>
                 </div>
               )}

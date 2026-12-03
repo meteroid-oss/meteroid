@@ -1,4 +1,4 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, cn } from '@md/ui'
+import { Skeleton, Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
 import { ResponsiveBar, type BarTooltipProps } from '@nivo/bar'
 import { useState } from 'react'
 
@@ -19,6 +19,7 @@ import {
   walletDailyUsageInput,
   walletUsageChartData,
 } from '@/features/credit/usageChartData'
+import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { useQuery } from '@/lib/connectrpc'
 import { currencyPrecision } from '@/lib/data/currency-precision'
@@ -36,7 +37,6 @@ const MAX_SERIES = 5
 const LIGHT_SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4']
 const DARK_SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181']
 const OTHER_COLOR = { light: '#9a9993', dark: '#6f6e69' }
-
 
 /**
  * The wallet's usage per day over a billing period, stacked by the metric that consumed it, and its
@@ -134,70 +134,88 @@ export const WalletUsageChart = ({
   const period = RANGE_LABEL[range].toLowerCase()
 
   return (
-    <section className="space-y-3" aria-label="Credit usage">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <h4 className="text-sm font-medium text-foreground">Credit usage</h4>
-          {data && data.total > 0n && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {amount(data.total)} {period}
-              {wallet.creditUnit ? '' : ' · excl. tax'}
-            </span>
-          )}
-        </div>
-        <Select value={range} onValueChange={value => setRange(value as UsageRange)}>
-          <SelectTrigger className="h-8 w-[140px] text-xs" aria-label="Period">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(RANGE_LABEL) as UsageRange[]).map(key => (
-              <SelectItem key={key} value={key}>
-                {RANGE_LABEL[key]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+    <section className="flex flex-col gap-3" aria-label="Credit usage">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h3 className={SECTION_TITLE}>Credit usage</h3>
+        <SegmentedRange value={range} onChange={setRange} />
       </div>
-      {loading ? (
-        <Skeleton height={200} />
-      ) : error ? (
-        <p className="text-xs text-muted-foreground">Usage could not be loaded.</p>
-      ) : !data || data.total === 0n ? (
-        <p className="py-6 text-center text-xs text-muted-foreground">No usage {period}.</p>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div
-            className="h-[200px] lg:col-span-2"
-            role="img"
-            aria-label={`Credit usage per day, ${period}: ${data.series
-              .map(s => `${s.key} ${amount(s.total)}`)
-              .join(', ')}`}
-          >
-            <ResponsiveBar
-              data={rows}
-              keys={stackKeys}
-              indexBy="date"
-              margin={chartMargin({ right: 8, left: 52 })}
-              padding={0.25}
-              barComponent={cappedBar(true)}
-              colors={bar => colorOf(String(bar.id))}
-              axisBottom={{
-                ...axisBottom,
-                format: v => (visibleTicks.has(String(v)) ? formatShortDay(String(v)) : ''),
-              }}
-              axisLeft={{ ...axisLeft, format: v => compact.format(Number(v)) }}
-              gridYValues={Y_TICKS}
-              enableLabel={false}
-              tooltip={tooltip}
-              theme={chartTheme}
-            />
+      <div className={cn(CONTAINER, 'p-4')}>
+        {loading ? (
+          <Skeleton height={200} />
+        ) : error ? (
+          <p className="flex min-h-[120px] items-center justify-center text-center text-[13px] text-destructive">
+            Usage could not be loaded.
+          </p>
+        ) : !data || data.total === 0n ? (
+          // The message in the chart's place: no empty axes, no zero total.
+          <p className="flex min-h-[120px] items-center justify-center text-center text-[13px] text-muted-foreground">
+            No usage {period}.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-baseline gap-2">
+              <span className="font-display text-[21px] leading-none tabular-nums">
+                {amount(data.total)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {period}
+                {wallet.creditUnit ? '' : ' · excl. tax'}
+              </span>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-3">
+              <div
+                className="h-[200px] lg:col-span-2"
+                role="img"
+                aria-label={`Credit usage per day, ${period}: ${data.series
+                  .map(s => `${s.key} ${amount(s.total)}`)
+                  .join(', ')}`}
+              >
+                <ResponsiveBar
+                  data={rows}
+                  keys={stackKeys}
+                  indexBy="date"
+                  margin={chartMargin({ right: 8, left: 52 })}
+                  padding={0.25}
+                  barComponent={cappedBar(true)}
+                  colors={bar => colorOf(String(bar.id))}
+                  axisBottom={{
+                    ...axisBottom,
+                    format: v => (visibleTicks.has(String(v)) ? formatShortDay(String(v)) : ''),
+                  }}
+                  axisLeft={{ ...axisLeft, format: v => compact.format(Number(v)) }}
+                  gridYValues={Y_TICKS}
+                  enableLabel={false}
+                  tooltip={tooltip}
+                  theme={chartTheme}
+                />
+              </div>
+              <TopConsumers series={data.series} colorOf={colorOf} amount={amount} />
+            </div>
           </div>
-          <TopConsumers series={data.series} colorOf={colorOf} amount={amount} />
-        </div>
-      )}
+        )}
+      </div>
     </section>
   )
 }
+
+/** This period | Last period, as field tabs. */
+const SegmentedRange = ({
+  value,
+  onChange,
+}: {
+  value: UsageRange
+  onChange: (value: UsageRange) => void
+}) => (
+  <Tabs value={value} onValueChange={next => onChange(next as UsageRange)}>
+    <TabsList variant="field" aria-label="Period">
+      {(Object.keys(RANGE_LABEL) as UsageRange[]).map(key => (
+        <TabsTrigger key={key} value={key}>
+          {RANGE_LABEL[key]}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  </Tabs>
+)
 
 const TopConsumers = ({
   series,

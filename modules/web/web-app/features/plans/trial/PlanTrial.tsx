@@ -1,7 +1,26 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
-import { Badge, Button, Form, SwitchFormField } from '@md/ui'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Form,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelDestructive,
+  SidePanelFooter,
+  SidePanelHeader,
+  SwitchFormField,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useController, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -11,7 +30,6 @@ import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
 import { GrantsField } from '@/features/offers/GrantsField'
 import { grantChip, grantKinds, grantsFromProto } from '@/features/offers/grants'
 import { toStartOfferInline } from '@/features/offers/offers'
-import { ExtraActions } from '@/features/plans/MoreForPlan'
 import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { env } from '@/lib/env'
@@ -43,6 +61,9 @@ import type { GrantForm } from '@/features/offers/grants'
 import type { PlanStartOffer as PlanStartOfferModel } from '@/rpc/api/offers/v1/offers_pb'
 
 interface StartOfferProps {
+  /** The panel's header, as the plan's card names it. */
+  title: string
+  description?: string
   trial?: PlanTrialModel
   startOffer?: PlanStartOfferModel
   currentPlanId: string
@@ -51,12 +72,27 @@ interface StartOfferProps {
   /** The version's currency: credit and fixed discounts start in it. */
   currency?: string
   readOnly: boolean
+  /** Saved, removed or closed. */
   onDone: () => void
 }
 
-/** The plan's start offer, the same on every version: saved at once, for subscriptions to come. */
-export const PlanStartOffer = (props: StartOfferProps) =>
-  props.readOnly ? <StartOfferView {...props} /> : <StartOfferForm {...props} />
+/**
+ * The plan's start offer, the same on every version: saved at once, for subscriptions to come.
+ * A medium side panel, its header and footer pinned.
+ */
+export const PlanStartOffer = (props: StartOfferProps) => {
+  const [dirty, setDirty] = useState(false)
+  return (
+    <SidePanel open onOpenChange={open => !open && props.onDone()} size="md" dirty={dirty}>
+      <SidePanelHeader title={props.title} description={props.description} />
+      {props.readOnly ? (
+        <StartOfferView {...props} />
+      ) : (
+        <StartOfferForm {...props} onDirtyChange={setDirty} />
+      )}
+    </SidePanel>
+  )
+}
 
 export const TrialChips = ({ chips }: { chips: TrialChip[] }) => (
   <div className="flex flex-wrap gap-1.5">
@@ -114,26 +150,33 @@ const StartOfferView = (props: StartOfferProps) => {
   const grants = grantsFromProto(startOffer?.offer?.grants ?? [])
   const names = useGrantNames(grants)
   return (
-    <div className="space-y-4">
-      {terms ? (
-        <TrialChips
-          chips={trialChips(toTrialForm(terms), {
-            isFreePlan: planType === PlanType.FREE,
-            planName,
-            ownName,
-          })}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">No trial</p>
-      )}
-      {grants.length > 0 && (
-        <div className="space-y-1.5">
-          <span className="text-xs text-muted-foreground">Also gives</span>
-          <GrantChips chips={grants.map(grant => grantChip(grant, names))} />
+    <>
+      <SidePanelBody className="pt-5">
+        <div className="space-y-4">
+          {terms ? (
+            <TrialChips
+              chips={trialChips(toTrialForm(terms), {
+                isFreePlan: planType === PlanType.FREE,
+                planName,
+                ownName,
+              })}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">No trial</p>
+          )}
+          {grants.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-xs text-muted-foreground">Also gives</span>
+              <GrantChips chips={grants.map(grant => grantChip(grant, names))} />
+            </div>
+          )}
+          <CatalogPart {...props} />
         </div>
-      )}
-      <CatalogPart {...props} />
-    </div>
+      </SidePanelBody>
+      <SidePanelFooter>
+        <SidePanelCancel>Close</SidePanelCancel>
+      </SidePanelFooter>
+    </>
   )
 }
 
@@ -147,7 +190,7 @@ const startOfferSchema = z
     if (value.hasTrial) checkTrialTerms(value, ctx)
   })
 
-const StartOfferForm = (props: StartOfferProps) => {
+const StartOfferForm = (props: StartOfferProps & { onDirtyChange: (dirty: boolean) => void }) => {
   const { startOffer, currentPlanId, planName: ownName, planType, currency, onDone } = props
   const refresh = useRefreshPlanTrial()
   const isFreePlan = planType === PlanType.FREE
@@ -164,6 +207,11 @@ const StartOfferForm = (props: StartOfferProps) => {
     },
     mode: 'onChange',
   })
+  const dirty = methods.formState.isDirty
+  useEffect(() => {
+    props.onDirtyChange(dirty)
+  }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [confirmingRemove, setConfirmingRemove] = useState(false)
   const values = useWatch({ control: methods.control })
   const grants = useController({ control: methods.control, name: 'grants' })
   const parsed = startOfferSchema.safeParse(values)
@@ -197,85 +245,104 @@ const StartOfferForm = (props: StartOfferProps) => {
         )}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex-1 space-y-6 overflow-y-auto pb-4">
-          {(catalogOffer || sharedWith > 0) && (
-            <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-              <AlertTriangle size={14} className="mt-px shrink-0 text-warning" />
-              <span>
-                {catalogOffer
-                  ? `Catalog offer ${catalogOffer.name}: saving gives this plan its own`
-                  : `Offer ${offer?.name}, shared with ${sharedWith} other ${
-                      sharedWith === 1 ? 'plan' : 'plans'
-                    }: saving gives this plan its own`}
-              </span>
-            </div>
-          )}
-
-          <div className="space-y-4">
-            <SwitchFormField
-              control={methods.control}
-              name="hasTrial"
-              label={isFreePlan ? 'Reverse trial' : 'Trial'}
-            />
-            {values.hasTrial && (
-              <>
-                {chips && <TrialChips chips={chips} />}
-                <TrialTermsFields
-                  control={methods.control}
-                  isFreePlan={isFreePlan}
-                  currentPlanId={currentPlanId}
-                />
-              </>
+        <SidePanelBody className="pt-5">
+          <div className="space-y-6">
+            {(catalogOffer || sharedWith > 0) && (
+              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+                <AlertTriangle size={14} className="mt-px shrink-0 text-warning" />
+                <span>
+                  {catalogOffer
+                    ? `Catalog offer ${catalogOffer.name}: saving gives this plan its own`
+                    : `Offer ${offer?.name}, shared with ${sharedWith} other ${
+                        sharedWith === 1 ? 'plan' : 'plans'
+                      }: saving gives this plan its own`}
+                </span>
+              </div>
             )}
-          </div>
 
-          <div className="space-y-3">
-            <h3 className="text-sm font-medium">Also gives</h3>
-            <GrantsField
-              value={grants.field.value}
-              onChange={next => grants.field.onChange(next)}
-              kinds={grantKinds({
-                addOns: offers !== 'hidden',
-                features: env.entitlementsEnabled,
-              }).filter(kind => kind !== 'discount' || !isFreePlan)}
-              lockedKinds={offers === 'locked' ? ['addOn'] : []}
-              defaultCurrency={currency}
-            />
-          </div>
+            <div className="space-y-4">
+              <SwitchFormField
+                control={methods.control}
+                name="hasTrial"
+                label={isFreePlan ? 'Reverse trial' : 'Trial'}
+              />
+              {values.hasTrial && (
+                <>
+                  {chips && <TrialChips chips={chips} />}
+                  <TrialTermsFields
+                    control={methods.control}
+                    isFreePlan={isFreePlan}
+                    currentPlanId={currentPlanId}
+                  />
+                </>
+              )}
+            </div>
 
-          <CatalogPart {...props} />
-        </div>
-        <div className="pb-4">
-          <ExtraActions
-            start={
-              startOffer && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  disabled={mutation.isPending}
-                  onClick={() =>
-                    mutation.mutate({
-                      planId: currentPlanId,
-                      change: { case: 'none', value: true },
-                    })
-                  }
-                >
-                  Remove start offer
-                </Button>
-              )
-            }
+            <div className="space-y-3">
+              <h3 className="text-sm font-medium">Also gives</h3>
+              <GrantsField
+                value={grants.field.value}
+                onChange={next => grants.field.onChange(next)}
+                kinds={grantKinds({
+                  addOns: offers !== 'hidden',
+                  features: env.entitlementsEnabled,
+                }).filter(kind => kind !== 'discount' || !isFreePlan)}
+                lockedKinds={offers === 'locked' ? ['addOn'] : []}
+                defaultCurrency={currency}
+              />
+            </div>
+
+            <CatalogPart {...props} />
+          </div>
+        </SidePanelBody>
+        <SidePanelFooter
+          start={
+            startOffer && (
+              <SidePanelDestructive
+                disabled={mutation.isPending}
+                onClick={() => setConfirmingRemove(true)}
+              >
+                Remove start offer
+              </SidePanelDestructive>
+            )
+          }
+        >
+          <SidePanelCancel />
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            data-panel-primary
+            disabled={mutation.isPending || (!!startOffer && !dirty)}
           >
-            <Button type="button" variant="secondary" size="sm" onClick={onDone}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={mutation.isPending}>
-              {startOffer ? 'Save' : 'Add start offer'}
-            </Button>
-          </ExtraActions>
-        </div>
+            {startOffer ? 'Save changes' : 'Add start offer'}
+          </Button>
+        </SidePanelFooter>
       </form>
+      <AlertDialog open={confirmingRemove} onOpenChange={setConfirmingRemove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove the start offer?</AlertDialogTitle>
+            <AlertDialogDescription>
+              New subscriptions to {ownName} start without a trial or grants. Subscriptions already
+              started keep theirs.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setConfirmingRemove(false)
+                mutation.mutate({ planId: currentPlanId, change: { case: 'none', value: true } })
+              }}
+            >
+              Remove
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Form>
   )
 }

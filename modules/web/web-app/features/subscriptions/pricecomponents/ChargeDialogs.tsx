@@ -6,41 +6,23 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
 } from '@md/ui'
 import { PlusIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
-import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
-import {
-  ChargeForm,
-  NewChargeForm,
-  productCharge,
-  useChargeLock,
-} from '@/features/plans/charges/ChargeForm'
-import {
-  ChargeNameInput,
-  ChargeSlotsContext,
-  ContextChip,
-  useChargeSlots,
-} from '@/features/plans/charges/InlineChargeFields'
+import { productCharge, useChargeLock } from '@/features/plans/charges/ChargeForm'
 import { compileCharge, decompileCharge } from '@/features/plans/charges/compile'
 import { hasTerm, termFormValue } from '@/features/plans/currencies/priceCells'
 import { useComponentMetric } from '@/features/plans/pricecomponents/componentRefs'
 import { feeTypeToHuman } from '@/features/plans/pricecomponents/utils'
+import { ConfigurePricePanel } from '@/features/pricing/configure/ConfigurePricePanel'
+import {
+  chargeOfPrice,
+  lineKindLabel,
+  productPriceChoices,
+} from '@/features/pricing/configure/priceChoices'
 import { feeTypeFromPrice } from '@/features/pricing/conversions'
-import { protoFeeTypeToComponentFeeType, buildDefaults } from '@/features/pricing/formData'
+import { extractStructuralInfo, protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
 import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
@@ -48,26 +30,30 @@ import {
   getPlanOverview,
   getPlanWithVersionByVersionId,
 } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+import { listPricesByProduct } from '@/rpc/api/prices/v1/prices-PricesService_connectquery'
 import { listProductsWithPrices } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
-import type { ChargeFormResult, StoredCharge } from '@/features/plans/charges/ChargeForm'
+import type { StoredCharge } from '@/features/plans/charges/ChargeForm'
 import type { ChargeBodyContext } from '@/features/plans/charges/InlineChargeFields'
 import type { ChargeLock } from '@/features/plans/charges/compile'
+import type { PanelResult } from '@/features/pricing/configure/ConfigurePricePanel'
+import type { ComponentFeeType } from '@/features/pricing/conversions'
 import type { ComponentOverride } from '@/pages/tenants/subscription/create/state'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
 import type { ProductWithPrice } from '@/rpc/api/products/v1/models_pb'
 
-// The plan editor's charge form for what a subscription, a quote or an amendment prices on its
-// own: a custom price for one of its charges, a fee on top of the plan. Each form renders in
-// place (a list row opened up) or in a dialog.
+// What a subscription, a quote, a phase or an amendment prices on its own, in the "Configure
+// price" panel: a custom price for one of its charges, a fee on top of the plan.
 
 /** A fee added on top of the plan: the extra component of a subscription, quote or amendment. */
 export interface FeeDraft extends StoredCharge {
   name: string
   /** The product reused; none: one is made by name (buildNewProductRef). The fee owns its shape. */
   productId?: string
+  /** An existing price of `productId`, billed as it is (`formData` holds its values). */
+  priceId?: string
 }
 
 /** The product family of a plan version: where a new fee's products and metrics come from. */
@@ -84,86 +70,18 @@ export const usePlanVersionFamily = (planVersionId: string | undefined) => {
 export const salesCadence = (components: PriceComponent[]): BillingPeriod =>
   components.flatMap(c => c.prices).find(hasTerm)?.cadence ?? BillingPeriod.MONTHLY
 
-const priced = (result: ChargeFormResult): StoredCharge | undefined =>
-  result.included ? undefined : { feeType: result.feeType, formData: result.formData }
-
-/** The name a custom price is for, fixed, and what it is priced in. */
-const FixedName = ({ name, chip }: { name: string; chip: string }) => (
-  <div className="flex items-end gap-3">
-    <span className="min-w-0 flex-1 truncate pb-1 text-base font-semibold text-foreground">
-      {name}
-    </span>
-    <ContextChip>{chip}</ContextChip>
-  </div>
-)
-
-/** A form of this file in place, as the plan editor opens a charge in its list. */
-export const InlinePanel = ({ children }: { children: ReactNode }) => (
-  <div className="space-y-4 bg-muted/30 px-4 py-4">{children}</div>
-)
-
-/**
- * A form of this file in a slide-out from the right, as the feature panel: the title over the
- * fields, the invoice preview in the side bar, Cancel and Save in the footer.
- */
-export const ChargeSheet = ({
-  title,
-  description,
-  onClose,
-  children,
-}: {
-  title: string
-  description: string
-  onClose: () => void
-  children: ReactNode
-}) => {
-  const [aside, setAside] = useState<HTMLElement | null>(null)
-  const [footer, setFooter] = useState<HTMLElement | null>(null)
-  return (
-    <Sheet open onOpenChange={open => !open && onClose()}>
-      <SheetContent size="xlarge" className="p-0 sm:max-w-[1040px]">
-        <div className="flex h-full w-full flex-col">
-          <SheetHeader className="border-b-[0.5px] border-foreground/[0.102] px-6 pb-4 pt-4">
-            <SheetTitle>{title}</SheetTitle>
-            <SheetDescription>{description}</SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1">
-            <div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
-              <ChargeSlotsContext.Provider value={{ aside, footer }}>
-                <div className="space-y-5">{children}</div>
-              </ChargeSlotsContext.Provider>
-            </div>
-            <aside
-              ref={setAside}
-              className="hidden w-[340px] shrink-0 overflow-y-auto border-l-[0.5px] border-foreground/[0.102] bg-foreground/[0.02] px-5 py-5 lg:block"
-            />
-          </div>
-          <div
-            ref={setFooter}
-            className="flex justify-end gap-2.5 border-t-[0.5px] border-foreground/[0.102] p-3 [&>div]:pt-0"
-          />
-        </div>
-      </SheetContent>
-    </Sheet>
-  )
+/** The price a panel's result keeps, as stored charges are: none when it is unchanged. */
+const resultCharge = (result: PanelResult, list?: StoredCharge): StoredCharge | undefined => {
+  switch (result.price.kind) {
+    case 'new':
+    case 'existing':
+      return result.price.charge
+    case 'list':
+      return list
+    default:
+      return undefined
+  }
 }
-
-/** A field of a slide-out: its label above it, as the app's forms. */
-const SheetField = ({
-  label,
-  description,
-  children,
-}: {
-  label: string
-  description?: string
-  children: ReactNode
-}) => (
-  <div className="space-y-1">
-    <Label className={FIELD_LABEL}>{label}</Label>
-    {children}
-    {description && <p className={FIELD_HINT}>{description}</p>}
-  </div>
-)
 
 /**
  * A product picked from the add menu, as a fee as it stands: its own price in the currency, on the
@@ -188,89 +106,7 @@ export const feeFromProduct = (
   }
 }
 
-/** A new fee in a slide-out: its name (or the product it reuses) as a field, then its price. */
-const NewFeeInSheet = ({
-  currency,
-  cadence,
-  familyLocalId,
-  startProduct,
-  startName,
-  onClose,
-  onSave,
-}: {
-  currency: string
-  cadence: BillingPeriod
-  familyLocalId?: string
-  startProduct?: ProductWithPrice
-  startName?: string
-  onClose: () => void
-  onSave: (fee: FeeDraft) => void
-}) => {
-  const [name, setName] = useState(startName ?? '')
-  const product = startProduct?.product
-  return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {product ? (
-          <SheetField label="Product" description={`Priced in ${currency}`}>
-            <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-foreground/[0.02] px-3 text-sm text-foreground">
-              <ProductIcon icon={product.icon} color={product.color} size="sm" />
-              <span className="min-w-0 flex-1 truncate">{product.name}</span>
-            </div>
-          </SheetField>
-        ) : (
-          <SheetField label="Name" description={`Priced in ${currency}`}>
-            <Input
-              autoFocus
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="e.g. Onboarding, Support"
-            />
-          </SheetField>
-        )}
-      </div>
-      <NewChargeForm
-        identity="outside"
-        currency={currency}
-        cadence={cadence}
-        familyLocalId={familyLocalId}
-        context={currency}
-        submitLabel="Add fee"
-        initialProduct={startProduct}
-        initialName={product ? '' : name}
-        onCancel={onClose}
-        onSubmit={({ name: chargeName, product: reused, charge }) => {
-          const stored = priced(charge)
-          if (stored && chargeName) onSave({ name: chargeName, productId: reused?.id, ...stored })
-        }}
-      />
-    </>
-  )
-}
-
-const ChargeDialog = ({
-  title,
-  description,
-  onClose,
-  children,
-}: {
-  title: string
-  description: string
-  onClose: () => void
-  children: ReactNode
-}) => (
-  <Dialog open onOpenChange={open => !open && onClose()}>
-    <DialogContent className="max-h-[90vh] max-w-[min(66rem,calc(100vw-2rem))] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <div className="space-y-4">{children}</div>
-    </DialogContent>
-  </Dialog>
-)
-
-// --- A custom price: the charge's kind stays its own ---
+// --- A charge's own price, its kind kept ---
 
 interface CustomPriceProps {
   name: string
@@ -279,48 +115,46 @@ interface CustomPriceProps {
   lock: ChargeLock
   product: ChargeBodyContext
   initial: StoredCharge
+  /** Its product: its other prices are offered, copied into a new price. */
+  productId?: string
+  subject?: 'subscription' | 'phase'
   onClose: () => void
   onSave: (charge: StoredCharge) => void
 }
 
-export const CustomPriceForm = ({
+/** A live or a phase's charge priced again: its price as it bills, the product's others beside. */
+export const CustomPricePanel = ({
   name,
   currency,
   cadence,
   lock,
   product,
   initial,
+  productId,
+  subject = 'subscription',
   onClose,
   onSave,
 }: CustomPriceProps) => (
-  <>
-    {!useChargeSlots() && <FixedName name={name} chip={`Custom price · ${currency}`} />}
-    <ChargeForm
-      currency={currency}
-      cadence={cadence}
-      name={name}
-      lock={lock}
-      product={product}
-      newProduct={false}
-      initial={initial}
-      submitLabel="Save price"
-      onCancel={onClose}
-      onSubmit={result => {
-        const charge = priced(result)
-        if (charge) onSave(charge)
-      }}
-    />
-  </>
-)
-
-export const CustomPriceDialog = (props: CustomPriceProps) => (
-  <ChargeDialog
-    title="Custom price"
-    description="Priced for this subscription only; the plan keeps its own price."
-    onClose={props.onClose}
-  >
-    <CustomPriceForm {...props} />
-  </ChargeDialog>
+  <ConfigurePricePanel
+    name={name}
+    context={lineKindLabel(lock.feeType)}
+    subject={subject}
+    currency={currency}
+    cadence={cadence}
+    planCadence={cadence}
+    feeType={lock.feeType}
+    lock={lock}
+    structural={{ metricId: product.metricId, slotUnitName: product.slotUnitName }}
+    product={product}
+    productId={productId}
+    current={{ charge: initial, label: 'Its price now', custom: false }}
+    onApply={result => {
+      const charge = resultCharge(result)
+      if (charge) onSave(charge)
+      onClose()
+    }}
+    onClose={onClose}
+  />
 )
 
 // --- "Override price" of a plan charge ---
@@ -333,58 +167,65 @@ interface PlanChargePriceProps {
   /** Its custom price so far: the form opens on it. */
   override?: ComponentOverride
   currency: string
+  subject?: 'subscription' | 'phase'
   onClose: () => void
   onSave: (override: ComponentOverride) => void
 }
 
-export const PlanChargePriceForm = ({
+/** A plan charge's custom price: the plan's price and the product's others beside the form. */
+export const PlanChargePricePanel = ({
   component,
   price,
   override,
   currency,
+  subject = 'phase',
   onClose,
   onSave,
 }: PlanChargePriceProps) => {
   const { feeType, structural, lock } = useChargeLock(component)
   const metric = useComponentMetric(structural.metricId)
   const name = override?.name || component.name
-  const initial: StoredCharge = override
-    ? { feeType: override.feeType, formData: override.formData }
-    : {
-        feeType,
-        formData: {
-          ...buildDefaults(feeType, price),
-          metricId: structural.metricId,
-          slotUnitName: structural.slotUnitName,
-          quantityId: structural.quantityId,
-          billingType: structural.billingType,
-        },
-      }
+  const plan = price && chargeOfPrice(price, feeType, structural)
+  const cadence = price && hasTerm(price) ? price.cadence : BillingPeriod.MONTHLY
   return (
-    <CustomPriceForm
+    <ConfigurePricePanel
       name={name}
+      context={`${lineKindLabel(feeType)} · The plan's`}
+      subject={subject}
       currency={currency}
-      cadence={price && hasTerm(price) ? price.cadence : BillingPeriod.MONTHLY}
+      cadence={cadence}
+      planCadence={cadence}
+      feeType={feeType}
       lock={lock ?? { feeType }}
+      structural={structural}
       product={{ metric, metricId: structural.metricId, slotUnitName: structural.slotUnitName }}
-      initial={initial}
-      onClose={onClose}
-      onSave={charge =>
-        onSave({ componentId: component.id, name, productId: component.productId, ...charge })
+      productId={component.productId}
+      current={
+        override
+          ? {
+              charge: { feeType: override.feeType, formData: override.formData },
+              label: 'Custom price',
+              custom: true,
+            }
+          : plan && { charge: plan, label: "The plan's price", custom: false }
       }
+      list={price && { price, label: "The plan's price" }}
+      renamable
+      onApply={result => {
+        const charge = resultCharge(result, plan)
+        if (charge)
+          onSave({
+            componentId: component.id,
+            name: result.name,
+            productId: component.productId,
+            ...charge,
+          })
+        onClose()
+      }}
+      onClose={onClose}
     />
   )
 }
-
-export const PlanChargePriceDialog = (props: PlanChargePriceProps) => (
-  <ChargeDialog
-    title="Custom price"
-    description="Priced for this customer only; the plan keeps its own price."
-    onClose={props.onClose}
-  >
-    <PlanChargePriceForm {...props} />
-  </ChargeDialog>
-)
 
 // --- A fee on top of the plan ---
 
@@ -400,90 +241,178 @@ interface FeeProps<F extends FeeDraft> {
   startProduct?: ProductWithPrice
   /** A new charge's name, as typed in the products menu before choosing to create one. */
   startName?: string
+  subject?: 'subscription' | 'quote' | 'phase'
   onClose: () => void
   onSave: (fee: FeeDraft | F) => void
 }
 
 /**
- * "Add a fee": an existing product of the family, reused, or a new charge by name; either way the
- * fee bills it any way. With `fee`, that fee's name and price.
+ * "Add a fee" and "Edit fee": a product of the family, at one of its prices or a new one, or a
+ * new charge by name. With `fee`, that fee's name and price.
  */
-export const FeeForm = <F extends FeeDraft>({
+export const FeePanel = <F extends FeeDraft>(props: FeeProps<F>) =>
+  props.fee ? (
+    <EditFeePanel {...props} fee={props.fee} />
+  ) : props.startProduct?.product ? (
+    <ProductFeePanel {...props} item={props.startProduct} />
+  ) : (
+    <NewChargePanel {...props} />
+  )
+
+const EditFeePanel = <F extends FeeDraft>({
   fee,
   renamable = true,
   currency,
   cadence,
   familyLocalId,
-  startProduct,
-  startName,
+  subject = 'subscription',
   onClose,
   onSave,
-}: FeeProps<F>) =>
-  fee ? (
-    <EditFee
-      fee={fee}
+}: FeeProps<F> & { fee: F }) => {
+  const metricId = fee.formData.metricId as string | undefined
+  const metric = useComponentMetric(metricId)
+  const slotUnitName = fee.formData.slotUnitName as string | undefined
+  return (
+    <ConfigurePricePanel
+      name={fee.name}
+      context={`${lineKindLabel(fee.feeType)} · Added`}
+      subject={subject}
+      currency={currency}
+      cadence={cadence}
+      planCadence={cadence}
+      feeType={fee.feeType}
+      // A fee of a product of the catalog keeps its kind; one made by name may become another.
+      lock={fee.productId ? { feeType: fee.feeType } : undefined}
+      structural={{ metricId, slotUnitName }}
+      product={{ metric, metricId, slotUnitName }}
+      productId={fee.productId}
+      familyLocalId={familyLocalId}
+      current={{
+        charge: {
+          feeType: fee.feeType,
+          formData: { term: termFormValue(cadence), ...fee.formData },
+        },
+        label: fee.priceId ? 'Catalog price' : 'Its price',
+        custom: false,
+      }}
       renamable={renamable}
-      currency={currency}
-      cadence={cadence}
-      familyLocalId={familyLocalId}
+      onApply={result => {
+        const price = result.price
+        if (price.kind === 'unchanged') {
+          if (result.name !== fee.name) onSave({ ...fee, name: result.name })
+        } else if (price.kind === 'existing') {
+          onSave({ ...fee, name: result.name, ...price.charge, priceId: price.price.id })
+        } else if (price.kind === 'new') {
+          onSave({ ...fee, name: result.name, ...price.charge, priceId: undefined })
+        }
+        onClose()
+      }}
       onClose={onClose}
-      onSave={onSave}
-    />
-  ) : (
-    <NewFeeForm
-      currency={currency}
-      cadence={cadence}
-      familyLocalId={familyLocalId}
-      startProduct={startProduct}
-      startName={startName}
-      onClose={onClose}
-      onSave={onSave}
     />
   )
+}
 
-const NewFeeForm = ({
+/** The product's price in the currency on the deal's cadence, else its latest there. */
+const startingPrice = (
+  prices: Price[],
+  feeType: ComponentFeeType,
+  currency: string,
+  cadence: BillingPeriod
+) => {
+  const { usable } = productPriceChoices(prices, currency, feeType)
+  return usable.find(p => !hasTerm(p) || p.cadence === cadence) ?? usable[0]
+}
+
+/** A product of the catalog picked to add: its prices beside the form, one picked as it is. */
+const ProductFeePanel = ({
+  item,
   currency,
   cadence,
   familyLocalId,
-  startProduct,
-  startName,
+  subject = 'subscription',
   onClose,
   onSave,
-}: {
-  currency: string
-  cadence: BillingPeriod
-  familyLocalId?: string
-  startProduct?: ProductWithPrice
-  startName?: string
-  onClose: () => void
-  onSave: (fee: FeeDraft) => void
-}) =>
-  useChargeSlots() ? (
-    <NewFeeInSheet
+}: FeeProps<FeeDraft> & { item: ProductWithPrice }) => {
+  const product = item.product!
+  const reused = useMemo(() => productCharge(item), [item])
+  const prices = useQuery(listPricesByProduct, { productId: product.id })
+  if (prices.isLoading) return null
+  const feeType = reused?.initial.feeType ?? 'rate'
+  const start = startingPrice(prices.data?.prices ?? [], feeType, currency, cadence)
+  const structural = extractStructuralInfo(feeType, product.feeStructure)
+  // No price to bill as it is: a new one, from the product's way of charging.
+  const fresh =
+    reused &&
+    ({
+      feeType,
+      formData: { ...reused.initial.formData, term: termFormValue(cadence) },
+    } as StoredCharge)
+  return (
+    <ConfigurePricePanel
+      name={product.name}
+      context={`${lineKindLabel(feeType)} · Catalog`}
+      subject={subject}
       currency={currency}
       cadence={cadence}
+      planCadence={cadence}
+      feeType={feeType}
+      structural={structural}
+      product={{ metricId: structural.metricId, slotUnitName: structural.slotUnitName }}
+      productId={product.id}
       familyLocalId={familyLocalId}
-      startProduct={startProduct}
-      startName={startName}
-      onClose={onClose}
-      onSave={onSave}
-    />
-  ) : (
-    <NewChargeForm
-      currency={currency}
-      cadence={cadence}
-      familyLocalId={familyLocalId}
-      context={currency}
-      submitLabel="Add fee"
-      initialProduct={startProduct}
-      initialName={startName}
-      onCancel={onClose}
-      onSubmit={({ name, product, charge }) => {
-        const stored = priced(charge)
-        if (stored && name) onSave({ name, productId: product?.id, ...stored })
+      initial={start?.id}
+      current={start ? undefined : fresh && { charge: fresh, label: 'A new price', custom: false }}
+      adding="Add product"
+      onApply={result => {
+        const price = result.price
+        if (price.kind === 'existing')
+          onSave({
+            name: result.name,
+            productId: product.id,
+            ...price.charge,
+            priceId: price.price.id,
+          })
+        else if (price.kind === 'new')
+          onSave({ name: result.name, productId: product.id, ...price.charge })
+        onClose()
       }}
+      onClose={onClose}
     />
   )
+}
+
+/** A new charge by name: its kind picked, then priced. */
+const NewChargePanel = ({
+  currency,
+  cadence,
+  familyLocalId,
+  startName,
+  subject = 'subscription',
+  onClose,
+  onSave,
+}: FeeProps<FeeDraft>) => {
+  const [name] = useState(startName ?? '')
+  return (
+    <ConfigurePricePanel
+      name={name}
+      context="A new charge"
+      subject={subject}
+      currency={currency}
+      cadence={cadence}
+      planCadence={cadence}
+      feeType="rate"
+      familyLocalId={familyLocalId}
+      renamable
+      adding="Add charge"
+      onApply={result => {
+        if (result.price.kind === 'new' && result.name.trim())
+          onSave({ name: result.name.trim(), ...result.price.charge })
+        onClose()
+      }}
+      onClose={onClose}
+    />
+  )
+}
 
 /** A product's fee type, else its latest price's (a product made before it kept one). */
 const feeTypeOfItem = (item: ProductWithPrice) =>
@@ -565,84 +494,5 @@ export const FeeProductMenu = ({
         </CommandGroup>
       </CommandList>
     </Command>
-  )
-}
-
-export const FeeDialog = <F extends FeeDraft>(props: FeeProps<F>) => (
-  <ChargeDialog
-    title={props.fee ? 'Edit fee' : 'Add a fee'}
-    description={
-      props.fee
-        ? 'A fee added on top of the plan.'
-        : 'Type a name: reuse one of the products it finds, or price a new charge.'
-    }
-    onClose={props.onClose}
-  >
-    <FeeForm {...props} />
-  </ChargeDialog>
-)
-
-const EditFee = <F extends FeeDraft>({
-  fee,
-  renamable,
-  currency,
-  cadence,
-  familyLocalId,
-  onClose,
-  onSave,
-}: {
-  fee: F
-  renamable: boolean
-  currency: string
-  cadence: BillingPeriod
-  familyLocalId?: string
-  onClose: () => void
-  onSave: (fee: F) => void
-}) => {
-  const [name, setName] = useState(fee.name)
-  const metricId = fee.formData.metricId as string | undefined
-  const metric = useComponentMetric(metricId)
-  const inSheet = Boolean(useChargeSlots())
-
-  return (
-    <>
-      {inSheet ? (
-        renamable && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SheetField label="Name" description={`Priced in ${currency}`}>
-              <Input value={name} onChange={e => setName(e.target.value)} />
-            </SheetField>
-          </div>
-        )
-      ) : renamable ? (
-        <div className="flex items-end gap-3">
-          <ChargeNameInput value={name} onChange={setName} autoFocus />
-          <ContextChip>{currency}</ContextChip>
-        </div>
-      ) : (
-        <FixedName name={fee.name} chip={currency} />
-      )}
-      <ChargeForm
-        currency={currency}
-        cadence={cadence}
-        name={name.trim() || fee.name}
-        product={{
-          metric,
-          metricId,
-          slotUnitName: fee.formData.slotUnitName as string | undefined,
-        }}
-        initial={{
-          feeType: fee.feeType,
-          formData: { term: termFormValue(cadence), ...fee.formData },
-        }}
-        familyLocalId={familyLocalId}
-        submitLabel="Save fee"
-        onCancel={onClose}
-        onSubmit={result => {
-          const charge = priced(result)
-          if (charge) onSave({ ...fee, name: name.trim() || fee.name, ...charge })
-        }}
-      />
-    </>
   )
 }

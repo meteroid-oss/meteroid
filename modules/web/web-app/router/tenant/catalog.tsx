@@ -8,7 +8,6 @@ import { DetailsFormModal } from '@/features/plans/create/details/DetailsFormMod
 import { useBasePath } from '@/hooks/useBasePath'
 import { Addons } from '@/pages/tenants/billing/addons'
 import { Coupons } from '@/pages/tenants/billing/coupons'
-import { CreateCoupon } from '@/pages/tenants/billing/createCoupon'
 import { EditAddon } from '@/pages/tenants/billing/editAddon'
 import { Plans } from '@/pages/tenants/billing/plans'
 import { CreateAddOn } from '@/pages/tenants/billing/plans/createAddOn'
@@ -18,7 +17,12 @@ import { PlanOnboardingComponent } from '@/pages/tenants/billing/plans/onboardin
 import { CatalogOutlet } from '@/pages/tenants/catalog'
 import { CreateBillableMetric } from '@/pages/tenants/catalog/createBillableMetric'
 import { EditBillableMetric } from '@/pages/tenants/catalog/editBillableMetric'
-import { FeatureCreate, FeatureDetail, FeatureEdit, Features } from '@/pages/tenants/catalog/features'
+import {
+  FeatureCreate,
+  FeatureDetail,
+  FeatureEdit,
+  Features,
+} from '@/pages/tenants/catalog/features'
 import { Products } from '@/pages/tenants/catalog/productItems'
 import { ProductMetricDetail } from '@/pages/tenants/catalog/productMetricDetail'
 import { ProductMetrics } from '@/pages/tenants/catalog/productMetrics'
@@ -135,7 +139,11 @@ export const productCatalogRoutes: RouteObject = {
                 { index: true, element: null },
                 { path: 'create', element: <FeatureCreate />, handle: { title: 'New feature' } },
                 { path: ':featureId', element: <FeatureDetail /> },
-                { path: 'edit/:featureId', element: <FeatureEdit />, handle: { title: 'Edit feature' } },
+                {
+                  path: 'edit/:featureId',
+                  element: <FeatureEdit />,
+                  handle: { title: 'Edit feature' },
+                },
               ],
             },
             {
@@ -202,8 +210,9 @@ export const productCatalogRoutes: RouteObject = {
                   element: null,
                 },
                 {
+                  // Docked beside the list by the page, where a coupon's details open.
                   path: 'add-coupon',
-                  element: <CreateCoupon />,
+                  element: null,
                   handle: { title: 'New coupon' },
                 },
                 {

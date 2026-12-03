@@ -32,10 +32,13 @@ interface Props {
   option?: string
   /** Under the highlights, e.g. the button editing its copy. */
   footer?: ReactNode
+  /** `sm`: a preview beside other content (the Storefront), denser. */
+  size?: 'md' | 'sm'
 }
 
 /** One plan as a visitor sees it on the pricing page. */
-export const PricingCardView = ({ card, currency, option, footer }: Props) => {
+export const PricingCardView = ({ card, currency, option, footer, size = 'md' }: Props) => {
+  const sm = size === 'sm'
   // A usage-levels charge: the visitor picks a level, the price, limit and overage follow.
   const [picked, setPicked] = useState(0)
   const stops = card.price?.levels ? levelStops(card.price.levels, currency) : []
@@ -55,22 +58,46 @@ export const PricingCardView = ({ card, currency, option, footer }: Props) => {
   return (
     <article
       className={cn(
-        'flex h-full flex-col rounded-xl border bg-card p-5 text-card-foreground',
-        card.popular ? 'border-brand ring-1 ring-brand' : 'border-border'
+        'relative flex h-full flex-col bg-card text-card-foreground',
+        sm
+          ? cn(
+              'rounded-[10px] border-[0.5px] p-4 text-xs transition-colors',
+              card.popular
+                ? // In a preview's dark mode, the popular card is a brand-tinted surface.
+                  'border-brand bg-[hsl(var(--card-spot,var(--card)))]'
+                : 'border-foreground/15 group-hover/card:border-foreground/30'
+            )
+          : cn('rounded-xl border p-5', card.popular ? 'border-brand ring-1 ring-brand' : 'border-border')
       )}
     >
+      {/* Denser beside other content: "Most popular" sits on the frame, as a tag. */}
+      {sm && card.popular && (
+        <span className="absolute -top-[9px] left-3.5 rounded-[4px] bg-brand px-1.5 text-[11px] font-medium leading-[18px] text-brand-foreground">
+          Most popular
+        </span>
+      )}
       <div className="flex items-start justify-between gap-2">
-        <h4 className="text-base font-semibold leading-tight">{card.planName}</h4>
-        {card.popular && (
+        <h4 className={cn('leading-tight', sm ? 'text-sm font-medium' : 'text-base font-semibold')}>
+          {card.planName}
+        </h4>
+        {!sm && card.popular && (
           <Badge size="sm" className="rounded-full">
             Most popular
           </Badge>
         )}
       </div>
-      <p className="mt-2 min-h-5 text-sm text-muted-foreground">{card.tagline}</p>
+      <p
+        className={cn(
+          'text-muted-foreground',
+          sm ? 'mt-0.5 min-h-[18px] text-xs' : 'mt-2 min-h-5 text-sm'
+        )}
+      >
+        {card.tagline}
+      </p>
 
-      <div className="mt-6 min-h-24">
+      <div className={sm ? 'mt-3.5 min-h-[52px]' : 'mt-6 min-h-24'}>
         <CardPriceBlock
+          size={size}
           card={card}
           currency={currency}
           option={option}
@@ -84,7 +111,8 @@ export const PricingCardView = ({ card, currency, option, footer }: Props) => {
       <Button
         asChild
         variant={card.popular ? 'brand' : 'secondary'}
-        className="mt-4 w-full cursor-default"
+        size={sm ? 'sm' : undefined}
+        className={cn('w-full cursor-default', sm ? 'mt-3.5 h-7 text-xs' : 'mt-4')}
       >
         <span
           title={contact ? contactUrl || 'No contact link yet' : undefined}
@@ -105,17 +133,26 @@ export const PricingCardView = ({ card, currency, option, footer }: Props) => {
         </p>
       ) : null}
 
-      <div className="mt-5 space-y-3 border-t border-border pt-4">
+      <div
+        className={cn(
+          'border-t',
+          sm ? 'mt-3.5 space-y-1.5 border-t-[0.5px] border-foreground/10 pt-3' : 'mt-5 space-y-3 border-border pt-4'
+        )}
+      >
         {(card.includesPlanName || card.highlights.length > 0) && (
-          <p className="text-xs text-muted-foreground">
+          <p className={cn('text-muted-foreground', sm ? 'text-[11px]' : 'text-xs')}>
             {card.includesPlanName ? `Everything in ${card.includesPlanName}, plus` : 'Includes'}
           </p>
         )}
         {card.highlights.length > 0 ? (
-          <ul className="space-y-2 text-sm">
+          <ul className={cn(sm ? 'space-y-1 text-xs' : 'space-y-2 text-sm')}>
             {card.highlights.map((highlight, index) => (
-              <li key={`${index}-${highlight.text}`} className="flex gap-2">
-                <CheckIcon size={14} className="mt-0.5 shrink-0 text-success" aria-hidden />
+              <li key={`${index}-${highlight.text}`} className={cn('flex', sm ? 'gap-1.5' : 'gap-2')}>
+                <CheckIcon
+                  size={sm ? 12 : 14}
+                  className={cn('shrink-0 text-success', sm ? 'mt-px' : 'mt-0.5')}
+                  aria-hidden
+                />
                 <span>{highlight.text}</span>
               </li>
             ))}
@@ -194,7 +231,8 @@ export const CardPriceBlock = ({
   const at = Math.min(stop, Math.max(stops.length - 1, 0))
   const reading = levelReading(card, at, { currency, option })
   const price = reading?.price ?? priceDisplay(card, currency)
-  const big = size === 'md' ? 'text-4xl' : 'text-3xl'
+  const big = size === 'md' ? 'text-4xl' : 'text-[22px] leading-tight'
+  const per = size === 'md' ? 'text-sm' : 'text-xs'
 
   return (
     <>
@@ -203,7 +241,7 @@ export const CardPriceBlock = ({
           <span className={cn(big, 'font-semibold tracking-tight tabular-nums')}>
             {formatAmount('0', currency)}
           </span>
-          <span className="text-sm text-muted-foreground">forever</span>
+          <span className={cn(per, 'text-muted-foreground')}>forever</span>
         </div>
       )}
       {price.kind === 'custom' && (
@@ -215,15 +253,13 @@ export const CardPriceBlock = ({
       {price.kind === 'priced' && (
         <>
           <div className="flex flex-wrap items-baseline gap-x-1.5">
-            {price.from && <span className="text-sm text-muted-foreground">from</span>}
+            {price.from && <span className={cn(per, 'text-muted-foreground')}>from</span>}
             <span className={cn(big, 'font-semibold tracking-tight tabular-nums')}>
               {price.amount}
             </span>
-            <span className="text-sm text-muted-foreground">{price.per}</span>
+            <span className={cn(per, 'text-muted-foreground')}>{price.per}</span>
           </div>
-          {price.included && (
-            <p className="mt-1 text-xs text-muted-foreground">{price.included}</p>
-          )}
+          {price.included && <p className="mt-1 text-xs text-muted-foreground">{price.included}</p>}
           {price.billed && <p className="mt-1 text-xs text-muted-foreground">{price.billed}</p>}
           {price.note && <p className="mt-1 text-xs text-muted-foreground">{price.note}</p>}
           {price.extras.length > 0 && <CardLines lines={price.extras} size={size} />}
@@ -268,9 +304,7 @@ const CardLines = ({ lines, size }: { lines: CardLine[]; size: 'md' | 'sm' }) =>
                 {line.label}
               </span>
             )}
-            {line.included && (
-              <span className="text-muted-foreground"> · {line.included}</span>
-            )}
+            {line.included && <span className="text-muted-foreground"> · {line.included}</span>}
           </span>
         </li>
       ))}

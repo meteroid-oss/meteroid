@@ -104,6 +104,8 @@ module.exports = {
         faint: {
           foreground: 'hsl(var(--faint-foreground) / <alpha-value>)',
         },
+        contained: 'var(--contained)',
+        inset: 'var(--inset)',
         accent: {
           DEFAULT: 'hsl(var(--accent) / <alpha-value>)',
           foreground: 'hsl(var(--accent-foreground) / <alpha-value>)',

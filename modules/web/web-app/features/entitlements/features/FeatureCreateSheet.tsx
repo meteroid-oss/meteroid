@@ -9,11 +9,13 @@ import {
   InputFormField,
   SelectFormField,
   SelectItem,
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelError,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   SwitchFormField,
   TextareaFormField,
   Tooltip,
@@ -27,7 +29,6 @@ import { useWatch } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router'
 import { z } from 'zod'
 
-import ConfirmationModal from '@/components/ConfirmationModal'
 import { type ChoiceCardOption, ChoiceCardsFormField, ValuesTagInput } from '@/components/form'
 import { useModule } from '@/edition'
 import {
@@ -248,11 +249,45 @@ interface Props {
 
 export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props) => {
   const navigate = useNavigate()
+  const [dirty, setDirty] = useState(false)
+  const close = (saved?: Feature) => {
+    if (onClose) onClose(saved)
+    else navigate(saved && !feature ? `../${saved.id}` : '..')
+  }
+  return (
+    <SidePanel open onOpenChange={open => !open && close()} size="md" dirty={dirty}>
+      <FeatureForm
+        feature={feature}
+        initialProductId={initialProductId}
+        onDone={close}
+        onDirtyChange={setDirty}
+      />
+    </SidePanel>
+  )
+}
+
+/**
+ * The feature form, inside a side panel: its own (`FeatureCreateSheet`), or another's as a step
+ * (`onBack`), e.g. "New feature" while adding an entitlement. As a step, Cancel goes back.
+ */
+export const FeatureForm = ({
+  feature,
+  initialProductId,
+  onDone,
+  onBack,
+  onDirtyChange,
+}: {
+  feature?: Feature
+  initialProductId?: string
+  /** Saved (with the feature) or left. */
+  onDone: (saved?: Feature) => void
+  onBack?: () => void
+  onDirtyChange?: (dirty: boolean) => void
+}) => {
   const basePath = useBasePath()
   const queryClient = useQueryClient()
   const isEdit = !!feature
   const { byId: typesById, hasTypes } = useResourceTypes()
-  const [confirmingClose, setConfirmingClose] = useState(false)
 
   const metrics =
     useQuery(listBillableMetrics, { pagination: { page: 0, perPage: 200 } }).data
@@ -327,15 +362,13 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
   const blocked = blockingCount > 0
   const guarded = misattributed || metricPending || blocked || blockingPending
 
-  const close = (saved?: Feature) => {
-    if (onClose) onClose(saved)
-    else navigate(saved && !isEdit ? `../${saved.id}` : '..')
-  }
   // Asks first only when something was entered: compared with the values the sheet opened with,
   // not `isDirty`, which a control setting '' on an untouched field already trips.
   const [initialValues] = useState(() => toForm(feature, initialProductId, policyDefaults))
-  const safeClose = () =>
-    isDirty && !sameValue(form.getValues(), initialValues) ? setConfirmingClose(true) : close()
+  const dirty = isDirty && !sameValue(form.getValues(), initialValues)
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = (saved?: Feature) => {
     queryClient.invalidateQueries({
@@ -356,7 +389,7 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
         }),
       })
     }
-    close(saved)
+    onDone(saved)
   }
   const failed = (e: ConnectError) =>
     form.setError(featureErrorField(e), {
@@ -442,297 +475,278 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
   const saving = createMutation.isPending || updateMutation.isPending
 
   return (
-    <>
-      <Sheet open onOpenChange={safeClose}>
-        <SheetContent size="xlarge" className="p-0 sm:max-w-[700px]">
-          <Form {...form}>
-            <form onSubmit={onSubmit} className="flex h-full w-full flex-col">
-              <SheetHeader className="border-b-[0.5px] border-foreground/[0.102] px-6 pb-4 pt-4">
-                <SheetTitle>{feature ? `Edit ${feature.name}` : 'New feature'}</SheetTitle>
-              </SheetHeader>
+    <Form {...form}>
+      <form onSubmit={onSubmit} className="flex min-h-0 w-full flex-1 flex-col">
+        <SidePanelHeader
+          title={feature ? feature.name : 'New feature'}
+          description={
+            feature ? undefined : 'What a plan lets customers use, checked from your code.'
+          }
+          onBack={onBack}
+        />
 
-              {/* The form on the left, its sections split by 0.5px rules; the code it makes in a
-                  right rail on a slightly lighter surface, which stays put while the form scrolls. */}
-              <div className="flex min-h-0 flex-1">
-                <div className="min-w-0 flex-1 overflow-y-auto">
-                  <div className="flex flex-col divide-y-[0.5px] divide-foreground/[0.102]">
-                    <section className="space-y-4 px-6 py-5">
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <InputFormField
-                          name="name"
-                          label="Name"
-                          placeholder="e.g. Projects"
-                          control={form.control}
-                        />
-                        <InputFormField
-                          name="code"
-                          label="Code"
-                          className="font-mono"
-                          disabled={isEdit}
-                          control={form.control}
-                          labelTooltip={
-                            <InfoTooltip>
-                              What your code checks. Can’t be changed later.
-                            </InfoTooltip>
-                          }
-                        />
-                      </div>
-                      <TextareaFormField
-                        name="description"
-                        label="Description (optional)"
-                        rows={2}
-                        control={form.control}
-                      />
-                      <SelectFormField
-                        name="productId"
-                        label="Product"
-                        control={form.control}
-                        placeholder="All products"
-                      >
-                        <SelectItem value={GLOBAL}>All products</SelectItem>
-                        {products.map(p => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectFormField>
-                      <InputFormField
-                        name="group"
-                        label="Group (optional)"
-                        placeholder="e.g. SQL limits"
-                        control={form.control}
-                      />
-                    </section>
+        <SidePanelBody>
+          <SidePanelSection>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <InputFormField
+                name="name"
+                label="Name"
+                placeholder="e.g. Projects"
+                control={form.control}
+              />
+              <InputFormField
+                name="code"
+                label="Code"
+                className="font-mono"
+                disabled={isEdit}
+                control={form.control}
+                labelTooltip={
+                  <InfoTooltip>What your code checks. Can’t be changed later.</InfoTooltip>
+                }
+              />
+            </div>
+            <TextareaFormField
+              name="description"
+              label="Description (optional)"
+              rows={2}
+              control={form.control}
+            />
+            <SelectFormField
+              name="productId"
+              label="Product"
+              control={form.control}
+              placeholder="All products"
+            >
+              <SelectItem value={GLOBAL}>All products</SelectItem>
+              {products.map(p => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectFormField>
+            <InputFormField
+              name="group"
+              label="Group (optional)"
+              placeholder="e.g. SQL limits"
+              control={form.control}
+            />
+          </SidePanelSection>
 
-                    <section className="space-y-4 px-6 py-5">
-                      <ChoiceCardsFormField
-                        name="kind"
-                        label="Feature type"
-                        control={form.control}
-                        columns={3}
-                        disabled={isEdit}
-                        options={KIND_OPTIONS}
-                      />
-                    </section>
+          <SidePanelSection>
+            <ChoiceCardsFormField
+              name="kind"
+              label="Feature type"
+              control={form.control}
+              columns={3}
+              disabled={isEdit}
+              options={KIND_OPTIONS}
+            />
+          </SidePanelSection>
 
-                    {d.kind === 'VALUE' && (
-                      <section className="space-y-4 px-6 py-5">
-                        <h3 className="text-sm font-semibold">Value</h3>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <SelectFormField
-                            name="valueType"
-                            label="Type"
-                            control={form.control}
-                            disabled={isEdit}
-                          >
-                            {VALUE_TYPES.map(v => (
-                              <SelectItem key={v} value={v}>
-                                {VALUE_TYPE_LABEL[v]}
-                              </SelectItem>
-                            ))}
-                          </SelectFormField>
-                          {d.valueType === 'NUMBER' && (
-                            <InputFormField
-                              name="unit"
-                              label="Unit"
-                              placeholder="e.g. days"
-                              control={form.control}
-                            />
-                          )}
-                        </div>
-                        {d.valueType === 'NUMBER' && (
-                          <SwitchFormField
-                            name="higherIsBetter"
-                            label="Higher is better"
-                            control={form.control}
-                            containerClassName="py-0"
-                          />
-                        )}
-                        {d.valueType === 'SELECT' && (
-                          <>
-                            <GenericFormField
-                              name="options"
-                              label={d.ordered ? 'Options (lowest first)' : 'Options'}
-                              control={form.control}
-                              render={({ field }) => (
-                                <ValuesTagInput value={field.value} onChange={field.onChange} />
-                              )}
-                            />
-                            <SwitchFormField
-                              name="ordered"
-                              label="Ordered"
-                              control={form.control}
-                              containerClassName="py-0"
-                            />
-                          </>
-                        )}
-                      </section>
-                    )}
-
-                    {d.kind === 'LIMIT' && (
-                      <section className="space-y-4 px-6 py-5">
-                        <h3 className="text-sm font-semibold">Limit</h3>
-                        {!credits && (
-                          <InputFormField
-                            name="unit"
-                            label="Unit"
-                            placeholder="e.g. projects"
-                            control={form.control}
-                            containerClassName="sm:max-w-xs"
-                          />
-                        )}
-                        <ChoiceCardsFormField
-                          name="countedBy"
-                          label="How usage is counted"
-                          control={form.control}
-                          columns={countedByOptions.length === 3 ? 3 : 2}
-                          disabled={isEdit}
-                          options={countedByOptions}
-                          onValueChange={v => {
-                            form.setValue(
-                              'policy',
-                              policyToForm(undefined, COUNTING[v], policyDefaults),
-                              {
-                                shouldDirty: true,
-                              }
-                            )
-                            if (v === 'CREDITS')
-                              form.setValue('levelTypeId', undefined, { shouldDirty: true })
-                          }}
-                        />
-                        {credits && (
-                          <SelectFormField
-                            name="creditUnitId"
-                            label="Credit unit"
-                            disabled={isEdit}
-                            control={form.control}
-                            placeholder="Select a credit unit"
-                            containerClassName="sm:max-w-xs"
-                            empty={creditUnits.length === 0}
-                          >
-                            {creditUnits.map(u => (
-                              <SelectItem key={u.id} value={u.id}>
-                                {u.pluralName} ({u.code})
-                              </SelectItem>
-                            ))}
-                          </SelectFormField>
-                        )}
-                        {d.countedBy === 'EVENTS' && (
-                          <SelectFormField
-                            name="metricId"
-                            label="Metric"
-                            disabled={isEdit}
-                            control={form.control}
-                            placeholder="Select a metric"
-                            containerClassName="sm:max-w-xs"
-                          >
-                            {metrics.map(m => (
-                              <SelectItem key={m.id} value={m.id}>
-                                {m.name}
-                              </SelectItem>
-                            ))}
-                          </SelectFormField>
-                        )}
-                        <PolicyFields
-                          name="policy"
-                          counting={COUNTING[d.countedBy]}
-                          creditDenyLocked={!policyDefaults.creditDeny}
-                        />
-                      </section>
-                    )}
-
-                    {hasTypes && !credits && (
-                      <section className="space-y-4 px-6 py-5">
-                        <GenericFormField
-                          name="levelTypeId"
-                          label="Applies per"
-                          control={form.control}
-                          containerClassName="sm:max-w-xs"
-                          render={({ field }) => (
-                            <TypeSelect value={field.value} onChange={field.onChange} />
-                          )}
-                        />
-                        {misattributed && type && metric && (
-                          <Alert variant="warning">
-                            <AlertDescription className="flex flex-col gap-2">
-                              <span>
-                                {metric.name} isn’t attributed to {lower(type.pluralName)}.
-                              </span>
-                              <span className="flex flex-wrap gap-2">
-                                <Button asChild size="sm" variant="outline">
-                                  <Link to={`${basePath}/metrics/edit/${metric.id}`}>
-                                    Attribute to {lower(type.name)}
-                                  </Link>
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() =>
-                                    form.setValue('levelTypeId', undefined, { shouldDirty: true })
-                                  }
-                                >
-                                  Apply per customer
-                                </Button>
-                              </span>
-                            </AlertDescription>
-                          </Alert>
-                        )}
-                        {blocked && (
-                          <Alert variant="destructive">
-                            <AlertDescription>
-                              Used by {blockingCount} entitlement{blockingCount > 1 ? 's' : ''}:
-                              remove them to change where it applies.
-                            </AlertDescription>
-                          </Alert>
-                        )}
-                      </section>
-                    )}
-
-                    {hasCustomProperties && (
-                      <section className="space-y-4 px-6 py-5">
-                        <CustomPropertiesFields
-                          control={form.control}
-                          entityType={CustomPropertyEntityType.FEATURE}
-                          titleClassName="text-sm font-semibold"
-                        />
-                      </section>
-                    )}
-                  </div>
-                </div>
-
+          {d.kind === 'VALUE' && (
+            <SidePanelSection title="Value">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SelectFormField
+                  name="valueType"
+                  label="Type"
+                  control={form.control}
+                  disabled={isEdit}
+                >
+                  {VALUE_TYPES.map(v => (
+                    <SelectItem key={v} value={v}>
+                      {VALUE_TYPE_LABEL[v]}
+                    </SelectItem>
+                  ))}
+                </SelectFormField>
+                {d.valueType === 'NUMBER' && (
+                  <InputFormField
+                    name="unit"
+                    label="Unit"
+                    placeholder="e.g. days"
+                    control={form.control}
+                  />
+                )}
               </div>
-
-              {form.formState.errors.root?.message && (
-                <p className="px-6 pb-3 text-sm text-destructive">
-                  {form.formState.errors.root.message}
-                </p>
+              {d.valueType === 'NUMBER' && (
+                <SwitchFormField
+                  name="higherIsBetter"
+                  label="Higher is better"
+                  control={form.control}
+                  containerClassName="py-0"
+                />
               )}
-              <SheetFooter className="border-t-[0.5px] border-foreground/[0.102] p-3">
-                <Button type="button" variant="secondary" size="sm" onClick={safeClose}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" size="sm" disabled={guarded || saving}>
-                  {isEdit ? 'Save' : 'Create feature'}
-                </Button>
-              </SheetFooter>
-            </form>
-          </Form>
-        </SheetContent>
-      </Sheet>
+              {d.valueType === 'SELECT' && (
+                <>
+                  <GenericFormField
+                    name="options"
+                    label={d.ordered ? 'Options (lowest first)' : 'Options'}
+                    control={form.control}
+                    render={({ field }) => (
+                      <ValuesTagInput value={field.value} onChange={field.onChange} />
+                    )}
+                  />
+                  <SwitchFormField
+                    name="ordered"
+                    label="Ordered"
+                    control={form.control}
+                    containerClassName="py-0"
+                  />
+                </>
+              )}
+            </SidePanelSection>
+          )}
 
-      <ConfirmationModal
-        visible={confirmingClose}
-        danger
-        header="Discard unsaved changes?"
-        buttonLabel="Discard"
-        onSelectCancel={() => setConfirmingClose(false)}
-        onSelectConfirm={() => {
-          setConfirmingClose(false)
-          close()
-        }}
-      />
-    </>
+          {d.kind === 'LIMIT' && (
+            <SidePanelSection title="Limit">
+              {!credits && (
+                <InputFormField
+                  name="unit"
+                  label="Unit"
+                  placeholder="e.g. projects"
+                  control={form.control}
+                  containerClassName="sm:max-w-xs"
+                />
+              )}
+              <ChoiceCardsFormField
+                name="countedBy"
+                label="How usage is counted"
+                control={form.control}
+                columns={countedByOptions.length === 3 ? 3 : 2}
+                disabled={isEdit}
+                options={countedByOptions}
+                onValueChange={v => {
+                  form.setValue('policy', policyToForm(undefined, COUNTING[v], policyDefaults), {
+                    shouldDirty: true,
+                  })
+                  if (v === 'CREDITS')
+                    form.setValue('levelTypeId', undefined, { shouldDirty: true })
+                }}
+              />
+              {credits && (
+                <SelectFormField
+                  name="creditUnitId"
+                  label="Credit unit"
+                  disabled={isEdit}
+                  control={form.control}
+                  placeholder="Select a credit unit"
+                  containerClassName="sm:max-w-xs"
+                  empty={creditUnits.length === 0}
+                >
+                  {creditUnits.map(u => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.pluralName} ({u.code})
+                    </SelectItem>
+                  ))}
+                </SelectFormField>
+              )}
+              {d.countedBy === 'EVENTS' && (
+                <SelectFormField
+                  name="metricId"
+                  label="Metric"
+                  disabled={isEdit}
+                  control={form.control}
+                  placeholder="Select a metric"
+                  containerClassName="sm:max-w-xs"
+                >
+                  {metrics.map(m => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                </SelectFormField>
+              )}
+              <PolicyFields
+                name="policy"
+                counting={COUNTING[d.countedBy]}
+                creditDenyLocked={!policyDefaults.creditDeny}
+              />
+            </SidePanelSection>
+          )}
+
+          {hasTypes && !credits && (
+            <SidePanelSection>
+              <GenericFormField
+                name="levelTypeId"
+                label="Applies per"
+                control={form.control}
+                containerClassName="sm:max-w-xs"
+                render={({ field }) => <TypeSelect value={field.value} onChange={field.onChange} />}
+              />
+              {misattributed && type && metric && (
+                <Alert variant="warning">
+                  <AlertDescription className="flex flex-col gap-2">
+                    <span>
+                      {metric.name} isn’t attributed to {lower(type.pluralName)}.
+                    </span>
+                    <span className="flex flex-wrap gap-2">
+                      <Button asChild size="sm" variant="outline">
+                        <Link to={`${basePath}/metrics/edit/${metric.id}`}>
+                          Attribute to {lower(type.name)}
+                        </Link>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          form.setValue('levelTypeId', undefined, { shouldDirty: true })
+                        }
+                      >
+                        Apply per customer
+                      </Button>
+                    </span>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {blocked && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    Used by {blockingCount} entitlement{blockingCount > 1 ? 's' : ''}: remove them
+                    to change where it applies.
+                  </AlertDescription>
+                </Alert>
+              )}
+            </SidePanelSection>
+          )}
+
+          {hasCustomProperties && (
+            <SidePanelSection title="Custom properties">
+              <CustomPropertiesFields
+                control={form.control}
+                entityType={CustomPropertyEntityType.FEATURE}
+                title={null}
+              />
+            </SidePanelSection>
+          )}
+        </SidePanelBody>
+
+        <SidePanelError>{form.formState.errors.root?.message}</SidePanelError>
+        <SidePanelFooter>
+          {onBack ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={onBack}
+            >
+              Cancel
+            </Button>
+          ) : (
+            <SidePanelCancel />
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            data-panel-primary
+            disabled={guarded || saving || (isEdit && !dirty)}
+          >
+            {isEdit ? 'Save changes' : 'Create feature'}
+          </Button>
+        </SidePanelFooter>
+      </form>
+    </Form>
   )
 }
 

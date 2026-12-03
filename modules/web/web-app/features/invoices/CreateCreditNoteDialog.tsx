@@ -2,17 +2,17 @@ import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connec
 import {
   Button,
   Checkbox,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
   Input,
   Label,
   RadioGroup,
   RadioGroupItem,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Textarea,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
@@ -507,6 +507,16 @@ export const CreateCreditNoteDialog: React.FC<CreateCreditNoteDialogProps> = ({
       ? 'Cancel and reissue'
       : 'Create credit note'
 
+  // Anything chosen or typed since opening: closing asks first.
+  const dirty =
+    scope !== defaultScope ||
+    disposition !== defaultDispositionFor(defaultScope) ||
+    reissue ||
+    reason !== '' ||
+    memo !== '' ||
+    JSON.stringify(lineItems) !== JSON.stringify(initialLineItems) ||
+    customPropsForm.formState.isDirty
+
   const submitDisabled =
     createCreditNoteMutation.isPending ||
     noDisposition ||
@@ -514,436 +524,440 @@ export const CreateCreditNoteDialog: React.FC<CreateCreditNoteDialogProps> = ({
     (scope === 'partial' && (selectedCount === 0 || hasQuantityError || aboveAmountDue))
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Credit note — {invoice.invoiceNumber}</DialogTitle>
-          <DialogDescription>
-            Issue a credit note against this invoice. Choose the scope, then how the money should be
-            handled.
-          </DialogDescription>
-        </DialogHeader>
-
+    <SidePanel open={open} onOpenChange={next => !next && handleClose()} size="md" dirty={dirty}>
+      <SidePanelHeader
+        title={`Credit note — ${invoice.invoiceNumber}`}
+        description="Choose the scope, then how the money should be handled."
+      />
+      <SidePanelBody>
         <Form {...customPropsForm}>
-          <div className="space-y-6 py-4">
-            {/* Scope */}
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">Scope</Label>
-              <RadioGroup value={scope} onValueChange={v => setScope(v as Scope)}>
-                <div className="flex items-start space-x-2">
-                  <RadioGroupItem value="partial" id="scope-partial" className="mt-1" />
-                  <Label htmlFor="scope-partial" className="text-sm font-normal cursor-pointer">
-                    Credit specific lines or amounts
-                    <span className="block text-xs text-muted-foreground">
-                      Select which lines to credit. The invoice stays open for the remaining
-                      balance.
-                    </span>
-                  </Label>
-                </div>
-                <div className="flex items-start space-x-2">
-                  <RadioGroupItem
-                    value="full"
-                    id="scope-full"
-                    className="mt-1"
-                    disabled={fullScopeDisabled}
-                  />
-                  <Label
-                    htmlFor="scope-full"
-                    className={`text-sm font-normal ${fullScopeDisabled ? 'opacity-50' : 'cursor-pointer'}`}
-                  >
-                    Cancel the entire invoice
-                    <span className="block text-xs text-muted-foreground">
-                      {fullScopeBlockedBy !== null ? (
-                        fullScopeBlockerText(fullScopeBlockedBy, invoice)
-                      ) : (
-                        <>
-                          Credits the full amount. The cancelled invoice is kept on record as
-                          required by law. <br /> You will be able to issue a corrected invoice.
-                        </>
-                      )}
-                    </span>
-                  </Label>
-                </div>
-              </RadioGroup>
-            </div>
-
-            {noDisposition && (
-              <div className="text-xs text-warning">
-                A payment is in progress. Purchased credit can be credited once it settles, with a
-                refund.
-              </div>
-            )}
-
-            {/* Disposition (only when there is a real choice) */}
-            {showDispositionRadio && (
+          <SidePanelSection>
+            <div className="space-y-6">
+              {/* Scope */}
               <div className="space-y-3">
-                <Label className="text-sm font-medium">Where should the money go?</Label>
-                <RadioGroup
-                  value={disposition}
-                  onValueChange={v => setDisposition(v as Disposition)}
-                >
-                  {dispositionsNow.includes('reduce-debt') && (
-                    <div className="flex items-start space-x-2">
-                      <RadioGroupItem value="reduce-debt" id="disp-debt" className="mt-1" />
-                      <Label htmlFor="disp-debt" className="text-sm font-normal cursor-pointer">
-                        Reduce the amount due
-                        <span className="block text-xs text-muted-foreground">
-                          The credit is applied against the unpaid portion of this invoice.
-                        </span>
-                      </Label>
-                    </div>
-                  )}
-                  {dispositionsNow.includes('refund') && (
-                    <div className="flex items-start space-x-2">
-                      <RadioGroupItem value="refund" id="disp-refund" className="mt-1" />
-                      <Label htmlFor="disp-refund" className="text-sm font-normal cursor-pointer">
-                        Refund to customer
-                        <span className="block text-xs text-muted-foreground">
-                          Creates a refundable credit note; the refund itself is issued from the
-                          credit note once finalized. Any applied customer credit is restored to the
-                          balance.
-                        </span>
-                        {refundOfSoldCredit && (
-                          <span className="block text-xs text-warning">
-                            Purchased credit is refunded only up to what is still unspent: the note
-                            may credit less than shown below.
-                          </span>
+                <Label className="text-sm font-medium">Scope</Label>
+                <RadioGroup value={scope} onValueChange={v => setScope(v as Scope)}>
+                  <div className="flex items-start space-x-2">
+                    <RadioGroupItem value="partial" id="scope-partial" className="mt-1" />
+                    <Label htmlFor="scope-partial" className="text-sm font-normal cursor-pointer">
+                      Credit specific lines or amounts
+                      <span className="block text-xs text-muted-foreground">
+                        Select which lines to credit. The invoice stays open for the remaining
+                        balance.
+                      </span>
+                    </Label>
+                  </div>
+                  <div className="flex items-start space-x-2">
+                    <RadioGroupItem
+                      value="full"
+                      id="scope-full"
+                      className="mt-1"
+                      disabled={fullScopeDisabled}
+                    />
+                    <Label
+                      htmlFor="scope-full"
+                      className={`text-sm font-normal ${fullScopeDisabled ? 'opacity-50' : 'cursor-pointer'}`}
+                    >
+                      Cancel the entire invoice
+                      <span className="block text-xs text-muted-foreground">
+                        {fullScopeBlockedBy !== null ? (
+                          fullScopeBlockerText(fullScopeBlockedBy, invoice)
+                        ) : (
+                          <>
+                            Credits the full amount. The cancelled invoice is kept on record as
+                            required by law. <br /> You will be able to issue a corrected invoice.
+                          </>
                         )}
-                      </Label>
-                    </div>
-                  )}
-                  {dispositionsNow.includes('credit-to-balance') && (
-                    <div className="flex items-start space-x-2">
-                      <RadioGroupItem
-                        value="credit-to-balance"
-                        id="disp-ctb"
-                        className="mt-1"
-                        disabled={ctbBlocked}
-                      />
-                      <Label
-                        htmlFor="disp-ctb"
-                        className={`text-sm font-normal ${ctbBlocked ? 'opacity-50' : 'cursor-pointer'}`}
-                      >
-                        Apply as customer credit
-                        <span className="block text-xs text-muted-foreground">
-                          {ctbBlocked
-                            ? 'Purchased credit is reversed with a refund.'
-                            : "The amount is added to the customer's balance and applied to future invoices."}
-                        </span>
-                      </Label>
-                    </div>
-                  )}
+                      </span>
+                    </Label>
+                  </div>
                 </RadioGroup>
               </div>
-            )}
 
-            {/* Full-scope summary */}
-            {scope === 'full' && !fullScopeDisabled && (
-              <div className="rounded-md border border-border bg-muted/30 p-4 text-sm space-y-1">
-                <div>
-                  The full invoice amount (
-                  <span className="font-medium">
-                    {formatCurrency(Number(invoice.total), invoice.currency)}
-                  </span>
-                  ) will be credited
-                  {refundOfSoldCredit ? ', less any purchased credit already spent.' : '.'}
+              {noDisposition && (
+                <div className="text-xs text-warning">
+                  A payment is in progress. Purchased credit can be credited once it settles, with a
+                  refund.
                 </div>
-                {isUnpaid && (
-                  <div className="text-xs text-muted-foreground">
-                    The invoice will be marked as fully settled.
-                  </div>
-                )}
-              </div>
-            )}
+              )}
 
-            {/* Partial-scope line item selector */}
-            {scope === 'partial' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm font-medium">Line items</Label>
-                  <Button variant="ghost" size="sm" onClick={handleSelectAll}>
-                    {lineItems.every(item => item.selected) ? 'Deselect all' : 'Select all'}
-                  </Button>
-                </div>
-
-                <div className="border rounded-md divide-y">
-                  {lineItems.map(item => (
-                    <div key={item.lineItemLocalId} className="p-3 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            checked={item.selected}
-                            disabled={item.fullyCredited}
-                            onCheckedChange={() => handleToggleLineItem(item.lineItemLocalId)}
-                          />
-                          <span className="text-sm font-medium">{item.name}</span>
-                          {item.coveredByCredits ? (
-                            <span className="text-xs text-muted-foreground">
-                              (covered by {item.creditUnitCode} credits)
-                            </span>
-                          ) : (
-                            item.fullyCredited && (
-                              <span className="text-xs text-muted-foreground">
-                                (fully credited)
-                              </span>
-                            )
-                          )}
-                        </div>
-                        <span className="text-sm text-muted-foreground">
-                          Remaining: {formatCurrency(item.maxAmount, invoice.currency)}
-                        </span>
+              {/* Disposition (only when there is a real choice) */}
+              {showDispositionRadio && (
+                <div className="space-y-3">
+                  <Label className="text-sm font-medium">Where should the money go?</Label>
+                  <RadioGroup
+                    value={disposition}
+                    onValueChange={v => setDisposition(v as Disposition)}
+                  >
+                    {dispositionsNow.includes('reduce-debt') && (
+                      <div className="flex items-start space-x-2">
+                        <RadioGroupItem value="reduce-debt" id="disp-debt" className="mt-1" />
+                        <Label htmlFor="disp-debt" className="text-sm font-normal cursor-pointer">
+                          Reduce the amount due
+                          <span className="block text-xs text-muted-foreground">
+                            The credit is applied against the unpaid portion of this invoice.
+                          </span>
+                        </Label>
                       </div>
+                    )}
+                    {dispositionsNow.includes('refund') && (
+                      <div className="flex items-start space-x-2">
+                        <RadioGroupItem value="refund" id="disp-refund" className="mt-1" />
+                        <Label htmlFor="disp-refund" className="text-sm font-normal cursor-pointer">
+                          Refund to customer
+                          <span className="block text-xs text-muted-foreground">
+                            Creates a refundable credit note; the refund itself is issued from the
+                            credit note once finalized. Any applied customer credit is restored to
+                            the balance.
+                          </span>
+                          {refundOfSoldCredit && (
+                            <span className="block text-xs text-warning">
+                              Purchased credit is refunded only up to what is still unspent: the
+                              note may credit less than shown below.
+                            </span>
+                          )}
+                        </Label>
+                      </div>
+                    )}
+                    {dispositionsNow.includes('credit-to-balance') && (
+                      <div className="flex items-start space-x-2">
+                        <RadioGroupItem
+                          value="credit-to-balance"
+                          id="disp-ctb"
+                          className="mt-1"
+                          disabled={ctbBlocked}
+                        />
+                        <Label
+                          htmlFor="disp-ctb"
+                          className={`text-sm font-normal ${ctbBlocked ? 'opacity-50' : 'cursor-pointer'}`}
+                        >
+                          Apply as customer credit
+                          <span className="block text-xs text-muted-foreground">
+                            {ctbBlocked
+                              ? 'Purchased credit is reversed with a refund.'
+                              : "The amount is added to the customer's balance and applied to future invoices."}
+                          </span>
+                        </Label>
+                      </div>
+                    )}
+                  </RadioGroup>
+                </div>
+              )}
 
-                      {item.creditUnitCode !== undefined &&
-                        (item.selected || item.coveredByCredits) && (
-                          <div className="ml-7 space-y-1.5">
-                            <p className="text-xs text-muted-foreground">
-                              Priced in {item.creditUnitCode} credits: a credit note credits only
-                              the money billed for credits the customer&apos;s balance did not
-                              cover. Credits come back by voiding the invoice or by a manual grant.
-                            </p>
-                            {item.selected && (
-                              <div className="flex items-center gap-2">
-                                <Label className="text-xs text-muted-foreground whitespace-nowrap">
-                                  Credit amount:
-                                </Label>
-                                <Input
-                                  type="number"
-                                  step="any"
-                                  min="0"
-                                  placeholder={`Full (${new Decimal(item.maxAmount).div(pow10).toFixed(precision)})`}
-                                  value={item.amount}
-                                  onChange={e =>
-                                    handleAmountChange(item.lineItemLocalId, e.target.value)
-                                  }
-                                  className="w-32 h-8"
-                                />
-                                <span className="text-xs text-muted-foreground">
-                                  {invoice.currency}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        )}
+              {/* Full-scope summary */}
+              {scope === 'full' && !fullScopeDisabled && (
+                <div className="rounded-md border border-border bg-muted/30 p-4 text-sm space-y-1">
+                  <div>
+                    The full invoice amount (
+                    <span className="font-medium">
+                      {formatCurrency(Number(invoice.total), invoice.currency)}
+                    </span>
+                    ) will be credited
+                    {refundOfSoldCredit ? ', less any purchased credit already spent.' : '.'}
+                  </div>
+                  {isUnpaid && (
+                    <div className="text-xs text-muted-foreground">
+                      The invoice will be marked as fully settled.
+                    </div>
+                  )}
+                </div>
+              )}
 
-                      {item.selected &&
-                        item.creditUnitCode === undefined &&
-                        item.subLines.length === 0 && (
-                          <div className="ml-7 flex items-center gap-2">
-                            <Label className="text-xs text-muted-foreground whitespace-nowrap">
-                              Credit quantity:
-                            </Label>
-                            <Input
-                              type="number"
-                              step="any"
-                              min="0"
-                              max={item.originalQuantity}
-                              placeholder={`Full (${item.originalQuantity})`}
-                              value={item.quantity}
-                              onChange={e =>
-                                handleQuantityChange(item.lineItemLocalId, e.target.value)
-                              }
-                              className="w-32 h-8"
+              {/* Partial-scope line item selector */}
+              {scope === 'partial' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm font-medium">Line items</Label>
+                    <Button variant="ghost" size="sm" onClick={handleSelectAll}>
+                      {lineItems.every(item => item.selected) ? 'Deselect all' : 'Select all'}
+                    </Button>
+                  </div>
+
+                  <div className="border rounded-md divide-y">
+                    {lineItems.map(item => (
+                      <div key={item.lineItemLocalId} className="p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <Checkbox
+                              checked={item.selected}
+                              disabled={item.fullyCredited}
+                              onCheckedChange={() => handleToggleLineItem(item.lineItemLocalId)}
                             />
-                            {item.unitPrice && (
+                            <span className="text-sm font-medium">{item.name}</span>
+                            {item.coveredByCredits ? (
                               <span className="text-xs text-muted-foreground">
-                                × {item.unitPrice} {invoice.currency} ={' '}
-                                {formatCurrency(computeLineCreditSubunit(item), invoice.currency)}
+                                (covered by {item.creditUnitCode} credits)
                               </span>
-                            )}
-                            {lineQuantityError(item) && (
-                              <span className="text-xs text-destructive">
-                                {lineQuantityError(item)}
-                              </span>
+                            ) : (
+                              item.fullyCredited && (
+                                <span className="text-xs text-muted-foreground">
+                                  (fully credited)
+                                </span>
+                              )
                             )}
                           </div>
-                        )}
+                          <span className="text-sm text-muted-foreground">
+                            Remaining: {formatCurrency(item.maxAmount, invoice.currency)}
+                          </span>
+                        </div>
 
-                      {item.selected && item.subLines.length > 0 && (
-                        <div className="ml-7 space-y-1.5 border-l pl-3">
-                          <div className="text-xs text-muted-foreground">
-                            Uncheck to exclude a sub-line, or edit its quantity:
-                          </div>
-                          {item.subLines.map(sl => (
-                            <div
-                              key={sl.subLineLocalId}
-                              className={`flex items-center gap-2 ${sl.included ? '' : 'opacity-50'}`}
-                            >
-                              <Checkbox
-                                checked={sl.included}
-                                onCheckedChange={() =>
-                                  handleToggleSubLine(item.lineItemLocalId, sl.subLineLocalId)
-                                }
-                              />
-                              <span className="text-xs flex-1 truncate">{sl.name}</span>
+                        {item.creditUnitCode !== undefined &&
+                          (item.selected || item.coveredByCredits) && (
+                            <div className="ml-7 space-y-1.5">
+                              <p className="text-xs text-muted-foreground">
+                                Priced in {item.creditUnitCode} credits: a credit note credits only
+                                the money billed for credits the customer&apos;s balance did not
+                                cover. Credits come back by voiding the invoice or by a manual
+                                grant.
+                              </p>
+                              {item.selected && (
+                                <div className="flex items-center gap-2">
+                                  <Label className="text-xs text-muted-foreground whitespace-nowrap">
+                                    Credit amount:
+                                  </Label>
+                                  <Input
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    placeholder={`Full (${new Decimal(item.maxAmount).div(pow10).toFixed(precision)})`}
+                                    value={item.amount}
+                                    onChange={e =>
+                                      handleAmountChange(item.lineItemLocalId, e.target.value)
+                                    }
+                                    className="w-32 h-8"
+                                  />
+                                  <span className="text-xs text-muted-foreground">
+                                    {invoice.currency}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                        {item.selected &&
+                          item.creditUnitCode === undefined &&
+                          item.subLines.length === 0 && (
+                            <div className="ml-7 flex items-center gap-2">
+                              <Label className="text-xs text-muted-foreground whitespace-nowrap">
+                                Credit quantity:
+                              </Label>
                               <Input
                                 type="number"
                                 step="any"
                                 min="0"
-                                max={sl.originalQuantity}
-                                placeholder={sl.originalQuantity}
-                                value={sl.quantity}
-                                disabled={!sl.included}
+                                max={item.originalQuantity}
+                                placeholder={`Full (${item.originalQuantity})`}
+                                value={item.quantity}
                                 onChange={e =>
-                                  handleSubLineQuantityChange(
-                                    item.lineItemLocalId,
-                                    sl.subLineLocalId,
-                                    e.target.value
-                                  )
+                                  handleQuantityChange(item.lineItemLocalId, e.target.value)
                                 }
-                                className="w-24 h-7 text-xs"
+                                className="w-32 h-8"
                               />
-                              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                × {sl.unitPrice} {invoice.currency}
+                              {item.unitPrice && (
+                                <span className="text-xs text-muted-foreground">
+                                  × {item.unitPrice} {invoice.currency} ={' '}
+                                  {formatCurrency(computeLineCreditSubunit(item), invoice.currency)}
+                                </span>
+                              )}
+                              {lineQuantityError(item) && (
+                                <span className="text-xs text-destructive">
+                                  {lineQuantityError(item)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                        {item.selected && item.subLines.length > 0 && (
+                          <div className="ml-7 space-y-1.5 border-l pl-3">
+                            <div className="text-xs text-muted-foreground">
+                              Uncheck to exclude a sub-line, or edit its quantity:
+                            </div>
+                            {item.subLines.map(sl => (
+                              <div
+                                key={sl.subLineLocalId}
+                                className={`flex items-center gap-2 ${sl.included ? '' : 'opacity-50'}`}
+                              >
+                                <Checkbox
+                                  checked={sl.included}
+                                  onCheckedChange={() =>
+                                    handleToggleSubLine(item.lineItemLocalId, sl.subLineLocalId)
+                                  }
+                                />
+                                <span className="text-xs flex-1 truncate">{sl.name}</span>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  max={sl.originalQuantity}
+                                  placeholder={sl.originalQuantity}
+                                  value={sl.quantity}
+                                  disabled={!sl.included}
+                                  onChange={e =>
+                                    handleSubLineQuantityChange(
+                                      item.lineItemLocalId,
+                                      sl.subLineLocalId,
+                                      e.target.value
+                                    )
+                                  }
+                                  className="w-24 h-7 text-xs"
+                                />
+                                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                  × {sl.unitPrice} {invoice.currency}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="text-xs text-right">
+                              Line credit:{' '}
+                              <span className="font-medium">
+                                {formatCurrency(computeLineCreditSubunit(item), invoice.currency)}
                               </span>
                             </div>
-                          ))}
-                          <div className="text-xs text-right">
-                            Line credit:{' '}
-                            <span className="font-medium">
-                              {formatCurrency(computeLineCreditSubunit(item), invoice.currency)}
-                            </span>
                           </div>
-                        </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {selectedCount > 0 && (
+                    <div className="text-right space-y-0.5">
+                      <div className="text-sm">
+                        Credited before discounts, promotional credit and tax:{' '}
+                        <span className="font-semibold">
+                          {formatCurrency(totalCreditAmount, invoice.currency)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        About {formatCurrency(Number(estimatedTotal), invoice.currency)} tax
+                        included, once each line&apos;s share of any discount or promotional credit
+                        is taken off.
+                      </div>
+                      {aboveAmountDue && (
+                        <div className="text-xs text-destructive">{amountDueText}</div>
                       )}
                     </div>
-                  ))}
+                  )}
                 </div>
+              )}
 
-                {selectedCount > 0 && (
-                  <div className="text-right space-y-0.5">
-                    <div className="text-sm">
-                      Credited before discounts, promotional credit and tax:{' '}
-                      <span className="font-semibold">
-                        {formatCurrency(totalCreditAmount, invoice.currency)}
-                      </span>
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      About {formatCurrency(Number(estimatedTotal), invoice.currency)} tax included,
-                      once each line&apos;s share of any discount or promotional credit is taken
-                      off.
-                    </div>
-                    {aboveAmountDue && (
-                      <div className="text-xs text-destructive">{amountDueText}</div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+              {/* Reissue checkbox (full scope only) */}
+              {scope === 'full' && !fullScopeDisabled && (
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="reissue"
+                    checked={reissue}
+                    disabled={reissueDisabled}
+                    onCheckedChange={v => setReissue(v === true)}
+                    className="mt-0.5"
+                  />
+                  <Label
+                    htmlFor="reissue"
+                    className={`text-sm font-normal ${reissueDisabled ? 'opacity-50' : 'cursor-pointer'}`}
+                  >
+                    Also open a corrected draft invoice to reissue
+                    <span className="block text-xs text-muted-foreground">
+                      {reissueDisabled
+                        ? 'Unavailable when refunding purchased credit: the refund stops at the credit still unspent, so the invoice may not be fully credited. Create the corrected invoice afterwards.'
+                        : 'Creates an editable draft copy so you can fix the line items before reissuing. The cancelled invoice is kept on record.'}
+                    </span>
+                  </Label>
+                </div>
+              )}
 
-            {/* Reissue checkbox (full scope only) */}
-            {scope === 'full' && !fullScopeDisabled && (
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  id="reissue"
-                  checked={reissue}
-                  disabled={reissueDisabled}
-                  onCheckedChange={v => setReissue(v === true)}
-                  className="mt-0.5"
-                />
-                <Label
-                  htmlFor="reissue"
-                  className={`text-sm font-normal ${reissueDisabled ? 'opacity-50' : 'cursor-pointer'}`}
+              {/* Correction or goodwill */}
+              <div className="space-y-3">
+                <Label className="text-sm font-medium">What this credit is</Label>
+                <RadioGroup
+                  value={String(kind)}
+                  onValueChange={v => setChosenKind(Number(v) as CreditNoteKind)}
                 >
-                  Also open a corrected draft invoice to reissue
+                  <div className="flex items-start space-x-2">
+                    <RadioGroupItem
+                      value={String(CreditNoteKind.CORRECTION)}
+                      id="kind-correction"
+                      className="mt-1"
+                    />
+                    <Label htmlFor="kind-correction" className="text-sm font-normal cursor-pointer">
+                      A correction of what was billed
+                      <span className="block text-xs text-muted-foreground">
+                        A later plan change or cancellation in this period will not credit these
+                        days again.
+                      </span>
+                    </Label>
+                  </div>
+                  <div className="flex items-start space-x-2">
+                    <RadioGroupItem
+                      value={String(CreditNoteKind.GOODWILL)}
+                      id="kind-goodwill"
+                      className="mt-1"
+                    />
+                    <Label htmlFor="kind-goodwill" className="text-sm font-normal cursor-pointer">
+                      Goodwill
+                      <span className="block text-xs text-muted-foreground">
+                        Given on top: a later plan change or cancellation in this period still
+                        credits its unused time, within what the line has left.
+                      </span>
+                    </Label>
+                  </div>
+                </RadioGroup>
+              </div>
+
+              {/* Reason */}
+              <div className="space-y-2">
+                <Label htmlFor="reason" className="text-sm font-medium">
+                  Reason (optional)
                   <span className="block text-xs text-muted-foreground">
-                    {reissueDisabled
-                      ? 'Unavailable when refunding purchased credit: the refund stops at the credit still unspent, so the invoice may not be fully credited. Create the corrected invoice afterwards.'
-                      : 'Creates an editable draft copy so you can fix the line items before reissuing. The cancelled invoice is kept on record.'}
+                    Displayed on the credit note (visible to customer).
                   </span>
                 </Label>
+                <Input
+                  id="reason"
+                  placeholder="e.g., Customer requested refund, Service not provided"
+                  value={reason}
+                  onChange={e => setReason(e.target.value)}
+                />
               </div>
-            )}
 
-            {/* Correction or goodwill */}
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">What this credit is</Label>
-              <RadioGroup
-                value={String(kind)}
-                onValueChange={v => setChosenKind(Number(v) as CreditNoteKind)}
-              >
-                <div className="flex items-start space-x-2">
-                  <RadioGroupItem
-                    value={String(CreditNoteKind.CORRECTION)}
-                    id="kind-correction"
-                    className="mt-1"
-                  />
-                  <Label htmlFor="kind-correction" className="text-sm font-normal cursor-pointer">
-                    A correction of what was billed
-                    <span className="block text-xs text-muted-foreground">
-                      A later plan change or cancellation in this period will not credit these days
-                      again.
-                    </span>
-                  </Label>
-                </div>
-                <div className="flex items-start space-x-2">
-                  <RadioGroupItem
-                    value={String(CreditNoteKind.GOODWILL)}
-                    id="kind-goodwill"
-                    className="mt-1"
-                  />
-                  <Label htmlFor="kind-goodwill" className="text-sm font-normal cursor-pointer">
-                    Goodwill
-                    <span className="block text-xs text-muted-foreground">
-                      Given on top: a later plan change or cancellation in this period still credits
-                      its unused time, within what the line has left.
-                    </span>
-                  </Label>
-                </div>
-              </RadioGroup>
-            </div>
+              {/* Memo */}
+              <div className="space-y-2">
+                <Label htmlFor="memo" className="text-sm font-medium">
+                  Memo (optional)
+                  <span className="block text-xs text-muted-foreground">
+                    Internal note (not visible to customer).
+                  </span>
+                </Label>
+                <Textarea
+                  id="memo"
+                  placeholder="Internal notes about this credit note..."
+                  value={memo}
+                  onChange={e => setMemo(e.target.value)}
+                  rows={2}
+                />
+              </div>
 
-            {/* Reason */}
-            <div className="space-y-2">
-              <Label htmlFor="reason" className="text-sm font-medium">
-                Reason (optional)
-                <span className="block text-xs text-muted-foreground">
-                  Displayed on the credit note (visible to customer).
-                </span>
-              </Label>
-              <Input
-                id="reason"
-                placeholder="e.g., Customer requested refund, Service not provided"
-                value={reason}
-                onChange={e => setReason(e.target.value)}
+              {/* Custom properties (only renders if the tenant defined any for credit notes) */}
+              <CustomPropertiesFields
+                control={customPropsForm.control}
+                entityType={CustomPropertyEntityType.CREDIT_NOTE}
               />
             </div>
-
-            {/* Memo */}
-            <div className="space-y-2">
-              <Label htmlFor="memo" className="text-sm font-medium">
-                Memo (optional)
-                <span className="block text-xs text-muted-foreground">
-                  Internal note (not visible to customer).
-                </span>
-              </Label>
-              <Textarea
-                id="memo"
-                placeholder="Internal notes about this credit note..."
-                value={memo}
-                onChange={e => setMemo(e.target.value)}
-                rows={2}
-              />
-            </div>
-
-            {/* Custom properties (only renders if the tenant defined any for credit notes) */}
-            <CustomPropertiesFields
-              control={customPropsForm.control}
-              entityType={CustomPropertyEntityType.CREDIT_NOTE}
-            />
-          </div>
+          </SidePanelSection>
         </Form>
+      </SidePanelBody>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={submitDisabled}>
-            {submitLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <SidePanelFooter>
+        <SidePanelCancel />
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          data-panel-primary
+          onClick={handleSubmit}
+          disabled={submitDisabled}
+        >
+          {submitLabel}
+        </Button>
+      </SidePanelFooter>
+    </SidePanel>
   )
 }
 

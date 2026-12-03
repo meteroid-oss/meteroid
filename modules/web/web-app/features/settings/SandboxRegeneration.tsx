@@ -115,7 +115,7 @@ export const SandboxUpgradePrompt = () => {
               regenerate()
             }}
           >
-            Regenerate
+            Regenerate sandbox
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

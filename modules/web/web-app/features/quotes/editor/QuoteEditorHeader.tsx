@@ -9,7 +9,7 @@ import {
   TooltipTrigger,
   cn,
 } from '@md/ui'
-import { MoreHorizontal, X } from 'lucide-react'
+import { MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { QuoteStatusBadge } from '@/features/quotes/QuoteStatusBadge'
@@ -56,10 +56,12 @@ interface QuoteEditorHeaderProps {
   stepsLocked?: boolean
   /** Discards the draft and leaves; left out where there is no draft (a template). */
   onDiscard?: () => void
+  /** The step's own way on: its next step, or saving on the last. */
+  primaryAction?: ReactNode
 }
 
-/** The editor's top bar: close and name on the left, the steps in the middle, preview and
- *  actions on the right. Saving is the last step's own action, under the form. */
+/** The editor's top bar: close, name and its draft state on the left, the steps in the middle;
+ *  on the right the panel's toggle, the preview as the customer sees it and the step's way on. */
 export const QuoteEditorHeader = ({
   crumbs,
   title,
@@ -77,6 +79,7 @@ export const QuoteEditorHeader = ({
   onStepChange,
   stepsLocked = false,
   onDiscard,
+  primaryAction,
 }: QuoteEditorHeaderProps) => {
   const current = crumbs[crumbs.length - 1]
   const back = crumbs[crumbs.length - 2]?.to
@@ -142,7 +145,7 @@ export const QuoteEditorHeader = ({
               >
                 {id}
               </span>
-              <span className="hidden xl:inline">{label}</span>
+              <span className="hidden md:inline">{label}</span>
               {count > 0 && !locked && (
                 <span
                   className="text-[11px] tabular-nums text-warning"
@@ -158,8 +161,17 @@ export const QuoteEditorHeader = ({
 
       <div className="flex min-w-0 items-center justify-end gap-2">
         {templates}
-        <Button type="button" variant="secondary" size="sm" onClick={onTogglePreview}>
-          {previewOpen ? 'Hide preview' : 'Show preview'}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          hasIcon
+          aria-pressed={previewOpen}
+          onClick={onTogglePreview}
+          className="hidden lg:inline-flex [&_svg]:text-muted-foreground"
+        >
+          <PanelRight size={14} />
+          {previewOpen ? 'Hide panel' : 'Show panel'}
         </Button>
         <Button
           type="button"
@@ -170,13 +182,14 @@ export const QuoteEditorHeader = ({
         >
           Preview as customer
         </Button>
+        {primaryAction}
         {/* More: the templates, and discarding the draft (not shown when it has neither). */}
         {(templatesMenu || onDiscard) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="w-7 px-0"
                 aria-label="More actions"

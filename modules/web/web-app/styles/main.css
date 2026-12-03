@@ -11,6 +11,13 @@
     --card-foreground: 240 10% 3.9%;
     /* The list pages' table card. */
     --card-table: 0 0% 100%;
+    /* A contained element (a framed table, a summary) on the page: in light, the card's white. */
+    --contained: hsl(var(--card));
+    /* An island inside a contained element (the rows of a phase, a group of settings). */
+    --inset: hsl(240 4.8% 97.6%);
+    /* The chosen option of field tabs: a raised chip on the field's inset fill. */
+    --field-chip: hsl(0 0% 100%);
+    --field-chip-shadow: 0 1px 1px rgb(0 0 0 / 0.05);
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 3.9%;
     /* Dropdowns, selects, popovers: surface (drawn at 90→80%), text, hovered item (at 60%). */
@@ -86,6 +93,11 @@
     --card: 0 0% 11%;
     --card-table: 0 0% 14.5%; /* #252525 */
     --card-foreground: 0 0% 92%;
+    /* In dark, a veil of white over whatever is under it, not a solid grey. */
+    --contained: rgb(255 255 255 / 0.045);
+    --inset: rgb(255 255 255 / 0.03);
+    --field-chip: rgb(255 255 255 / 0.085);
+    --field-chip-shadow: 0 1px 1px rgb(0 0 0 / 0.22);
     --popover: 240 15% 5%;
     --popover-foreground: 0 0% 95%;
     --menu: 0 0% 22.7%; /* #3a3a3a */
@@ -502,7 +514,7 @@ div[data-radix-portal]:not(.portal--toast) {
 
   /* Switch */
   --motion-switch: 350ms;
-  --motion-switch-travel: 18px;
+  --motion-switch-travel: 12px;
 
   /* Toast. Sonner removes a closing toast from the DOM after 200ms, so closing can't take longer. */
   --motion-toast-in: 350ms;
@@ -555,11 +567,12 @@ div[data-radix-portal]:not(.portal--toast) {
   --check-on-border: hsl(var(--checkbox-checked));
   --check-on-fill: hsl(var(--checkbox-checked));
   --check-mark: #ffffff;
-  --switch-track: hsl(var(--muted-foreground));
-  --switch-track-on: hsl(var(--brand));
-  --switch-thumb: hsl(var(--background));
-  --switch-thumb-on: hsl(var(--background));
-  --switch-ring: rgba(0, 0, 0, 0.8);
+  /* Light: a pale grey track, the primary's ink once on, a white thumb (as the deal editors). */
+  --switch-track: hsl(240 5% 84%);
+  --switch-track-on: hsl(var(--primary));
+  --switch-thumb: hsl(0 0% 100%);
+  --switch-thumb-on: hsl(0 0% 100%);
+  --switch-ring: rgba(0, 0, 0, 0.08);
 }
 
 .dark {
@@ -675,6 +688,61 @@ div[data-radix-portal]:not(.portal--toast) {
   @media (prefers-reduced-motion: reduce) {
     .mt-unfold {
       animation: mt-fade-in 150ms linear both;
+    }
+  }
+
+  /* SortableList: a pressed row lifts (a little larger, a shadow), the rows it passes step aside
+     by its height (--sortable-shift), and on release it settles into its slot (--sortable-y). */
+  .mt-sortable {
+    position: relative;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .mt-sortable-item {
+    position: relative;
+    translate: 0 var(--sortable-shift, 0px);
+    transition: translate 250ms var(--motion-ease-out);
+  }
+  .mt-sortable:not([data-handle]):not([data-disabled]) > .mt-sortable-item:not([data-fixed]) {
+    cursor: grab;
+  }
+  .mt-sortable[data-dragging],
+  .mt-sortable[data-dragging] > .mt-sortable-item {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .mt-sortable-item:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+  .mt-sortable-item[data-state='dragging'] {
+    z-index: 10;
+    translate: 0 var(--sortable-y, 0px);
+    scale: 1.015;
+    border-radius: 8px;
+    box-shadow:
+      0 14px 30px -8px rgb(0 0 0 / 0.45),
+      0 0 0 0.5px hsl(var(--foreground) / 0.2);
+    transition:
+      scale 150ms var(--motion-ease-out),
+      box-shadow 150ms var(--motion-ease-out);
+  }
+  .mt-sortable-item[data-state='dropping'] {
+    z-index: 10;
+    translate: 0 var(--sortable-y, 0px);
+    scale: 1;
+    border-radius: 8px;
+    box-shadow: 0 0 0 0 transparent;
+    transition:
+      translate 220ms var(--motion-ease-out),
+      scale 220ms var(--motion-ease-out),
+      box-shadow 220ms var(--motion-ease-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mt-sortable-item,
+    .mt-sortable-item[data-state] {
+      transition: none;
     }
   }
 
@@ -826,16 +894,69 @@ div[data-radix-portal]:not(.portal--toast) {
       translate var(--motion-tabs) var(--motion-ease-out),
       width var(--motion-tabs) var(--motion-ease-out);
   }
+  /* Field tabs: a value picked in a form (or a period, a filter), shaped like an input. The chosen
+     option is a raised chip that slides like the pill. */
+  .mt-field-tabs {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    gap: 2px;
+    height: 32px;
+    padding: 2px;
+    border-radius: 6px;
+    border: 0.5px solid hsl(var(--foreground) / 0.14);
+    background: var(--inset);
+  }
+  .mt-field-tab {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 auto;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 0 10px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: hsl(var(--muted-foreground));
+    cursor: pointer;
+    transition: color var(--motion-tabs) var(--motion-ease-out);
+  }
+  .mt-field-tab:hover,
+  .mt-field-tab[data-state='active'] {
+    color: hsl(var(--foreground));
+  }
+  .mt-field-tab:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 1px;
+  }
+  .mt-field-tabs-chip {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 0;
+    z-index: 0;
+    width: var(--tabs-pill-w, 0px);
+    translate: var(--tabs-pill-x, 0px) 0;
+    border-radius: 4px;
+    border: 0.5px solid hsl(var(--foreground) / 0.13);
+    background: var(--field-chip);
+    box-shadow: var(--field-chip-shadow);
+    pointer-events: none;
+    transition:
+      translate var(--motion-tabs) var(--motion-ease-out),
+      width var(--motion-tabs) var(--motion-ease-out);
+  }
   /* Tabs, underlined style: the same movement with a line under the active tab. */
   .mt-tabs-line {
     position: absolute;
-    bottom: 0;
+    bottom: -0.5px;
     left: 0;
     z-index: 0;
-    height: 2px;
+    height: 1.5px;
+    border-radius: 1px;
     width: var(--tabs-pill-w, 0px);
     translate: var(--tabs-pill-x, 0px) 0;
-    background: hsl(var(--primary));
+    background: hsl(var(--foreground));
     pointer-events: none;
     transition:
       translate var(--motion-tabs) var(--motion-ease-out),
@@ -915,8 +1036,8 @@ div[data-radix-portal]:not(.portal--toast) {
   .mt-switch {
     position: relative;
     flex: none;
-    width: 40px;
-    height: 22px;
+    width: 28px;
+    height: 16px;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -928,10 +1049,10 @@ div[data-radix-portal]:not(.portal--toast) {
   }
   .mt-switch-thumb {
     position: absolute;
-    left: 3px;
-    top: 3px;
-    width: 16px;
-    height: 16px;
+    left: 2px;
+    top: 2px;
+    width: 12px;
+    height: 12px;
     border-radius: 999px;
     background: var(--switch-thumb);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
@@ -1120,6 +1241,51 @@ div[data-radix-portal]:not(.portal--toast) {
     display: block;
     height: 10px;
   }
+  /* A group's guide: a hairline from under its icon down the open sub-items; the current
+     sub-item marks its stretch of it. */
+  .mt-nav-group-inner {
+    position: relative;
+  }
+  .mt-nav-group-inner::before {
+    content: '';
+    position: absolute;
+    left: 15px;
+    top: 2px;
+    bottom: 12px;
+    width: 1px;
+    background: hsl(var(--foreground) / 0.1);
+  }
+  .mt-nav-sub {
+    position: relative;
+  }
+  .mt-nav-sub[data-active='true']::after {
+    content: '';
+    position: absolute;
+    /* As thick as the guide and on it: the guide's stretch beside the item, lit. */
+    left: 15px;
+    top: 7px;
+    bottom: 7px;
+    width: 1px;
+    background: hsl(var(--sidebar-accent-foreground));
+  }
+  /* The chevron that takes the icon's place on hover: right while folded, down while open. */
+  .mt-nav-lead-chevron {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    rotate: -90deg;
+    transition:
+      opacity 150ms var(--motion-ease-out),
+      rotate var(--motion-nav-expand) var(--motion-ease-out);
+  }
+  .mt-nav-lead-chevron path {
+    vector-effect: non-scaling-stroke;
+  }
+  .mt-nav-group[data-open='true'] .mt-nav-lead-chevron {
+    rotate: 0deg;
+  }
   .mt-nav-chevron {
     display: inline-flex;
     transform-origin: center;
@@ -1177,6 +1343,8 @@ div[data-radix-portal]:not(.portal--toast) {
     .mt-tabs-pill,
     .mt-tabs-line,
     .mt-tab,
+    .mt-field-tabs-chip,
+    .mt-field-tab,
     .mt-check,
     .mt-check::before,
     .mt-check svg path,
@@ -1189,6 +1357,7 @@ div[data-radix-portal]:not(.portal--toast) {
     .mt-nav-group-panel,
     .mt-nav-group-inner,
     .mt-nav-chevron,
+    .mt-nav-lead-chevron,
     .mt-selection-bar-surface {
       transition: none !important;
     }

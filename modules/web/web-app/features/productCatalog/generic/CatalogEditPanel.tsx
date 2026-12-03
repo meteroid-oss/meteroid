@@ -1,95 +1,82 @@
 import {
   Button,
   Form,
-  Modal,
-  Separator,
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSize,
 } from '@md/ui'
-import { useState } from 'react'
 import { z } from 'zod'
 
-import ConfirmationModal from '@/components/ConfirmationModal'
 import { Methods } from '@/hooks/useZodForm'
 
 export interface CatalogEditPanelProps<T extends z.ZodTypeAny> {
   title: string
+  description?: string
+  /** The primary action, verb + object: "Create product". */
+  submitLabel: string
   visible: boolean
   methods: Methods<T>
   closePanel: () => void
   onSubmit: (values: z.infer<T>) => Promise<void>
+  size?: SidePanelSize
+  /** Changes kept outside the form (e.g. a picked icon): closing asks first. */
+  dirty?: boolean
   children?: React.ReactNode
 }
+
+/** A short catalog form in the side panel: closes and starts afresh once saved. */
 export function CatalogEditPanel<T extends z.ZodTypeAny>({
   visible,
   closePanel,
   title,
+  description,
+  submitLabel,
   methods,
   onSubmit,
+  size = 'sm',
+  dirty = false,
   children,
 }: CatalogEditPanelProps<T>) {
-  const [isClosingPanel, setIsClosingPanel] = useState(false)
-
-  // TODO useConfirmationModal
-
-  const safeClosePanel = () => {
-    const isDirty = methods.formState.isDirty
-    if (isDirty) {
-      setIsClosingPanel(true)
-    } else {
-      methods.reset()
-      closePanel()
-    }
+  // Closing (asked first by the panel when there are changes) starts the next one afresh.
+  const close = () => {
+    methods.reset()
+    closePanel()
   }
 
   return (
-    <>
-      <Sheet key="TableEditor" open={visible} onOpenChange={safeClosePanel}>
-        <SheetContent size="small">
-          <Form {...methods}>
-            <form
-              onSubmit={methods.handleSubmit(async values => {
-                await onSubmit(values)
-                methods.reset()
-                closePanel()
-              })}
+    <SidePanel
+      open={visible}
+      onOpenChange={open => !open && close()}
+      size={size}
+      dirty={dirty || methods.formState.isDirty}
+    >
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(async values => {
+            await onSubmit(values)
+            close()
+          })}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader title={title} description={description} />
+          <SidePanelBody className="pt-4">{children}</SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              data-panel-primary
+              disabled={methods.formState.isSubmitting}
             >
-              <SheetHeader className="pb-2">
-                <SheetTitle>{title}</SheetTitle>
-                <Separator />
-              </SheetHeader>
-              <div className="flex flex-col gap-5">
-                {children}
-              </div>
-
-              <SheetFooter className="py-2">
-                <Button type="submit">Save</Button>
-              </SheetFooter>
-            </form>
-          </Form>
-        </SheetContent>
-      </Sheet>
-      <ConfirmationModal
-        visible={isClosingPanel}
-        header="Confirm to close"
-        buttonLabel="Confirm"
-        onSelectCancel={() => setIsClosingPanel(false)}
-        onSelectConfirm={() => {
-          setIsClosingPanel(false)
-          methods.reset()
-          closePanel()
-        }}
-      >
-        <Modal.Content>
-          <p className="py-4 text-sm text-muted-foreground">
-            There are unsaved changes. Are you sure you want to close the panel? Your changes will
-            be lost.
-          </p>
-        </Modal.Content>
-      </ConfirmationModal>
-    </>
+              {submitLabel}
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

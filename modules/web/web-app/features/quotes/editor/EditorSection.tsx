@@ -1,5 +1,7 @@
 import { cn } from '@md/ui'
 
+import { SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
+
 import type { QuoteSectionId } from '@/features/quotes/editor/editorSections'
 import type { ReactNode } from 'react'
 
@@ -11,8 +13,9 @@ interface EditorSectionProps {
     | 'quote-entitlements'
     | 'quote-discounts'
     | 'quote-before-saving'
-  title: ReactNode
-  /** Under the title: what the section is for, in a line. */
+  /** None: the section starts on its fields. */
+  title?: ReactNode
+  /** Kept for the callers: a section's title stands alone, nothing under it. */
   description?: ReactNode
   /** Right of the title: a switch or a select bound to the section. */
   aside?: ReactNode
@@ -20,32 +23,24 @@ interface EditorSectionProps {
   children: ReactNode
 }
 
-/** One block of the quote form: a flat band with an 18px title, divided from the next by a line. */
-export const EditorSection = ({
-  id,
-  title,
-  description,
-  aside,
-  className,
-  children,
-}: EditorSectionProps) => (
+/** One block of the quote form: a flat band with a 15px title, divided from the next by a line. */
+export const EditorSection = ({ id, title, aside, className, children }: EditorSectionProps) => (
   <section
     id={id}
     aria-labelledby={`${id}-title`}
     className={cn(
-      'flex scroll-mt-[4.5rem] flex-col gap-5 border-b border-border py-8 first:pt-10 last:border-b-0',
+      'flex scroll-mt-[4.5rem] flex-col gap-3 border-b-[0.5px] border-foreground/13 py-8 first:pt-8 last:border-b-0',
       className
     )}
   >
-    <div className="flex items-start justify-between gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h2 id={`${id}-title`} className="text-[18px] font-medium leading-7 text-foreground">
+    {(title || aside) && (
+      <div className="flex items-center justify-between gap-4">
+        <h2 id={`${id}-title`} className={cn(SECTION_TITLE, 'min-w-0 flex-1')}>
           {title}
         </h2>
-        {description && <p className="text-[13px] text-muted-foreground">{description}</p>}
+        {aside && <div className="flex shrink-0 items-center gap-2 pt-0.5">{aside}</div>}
       </div>
-      {aside && <div className="flex shrink-0 items-center gap-2 pt-0.5">{aside}</div>}
-    </div>
+    )}
     {children}
   </section>
 )

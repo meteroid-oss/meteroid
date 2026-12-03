@@ -77,7 +77,7 @@ export const UtmLinkDialog = ({
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-w-lg" aria-describedby={undefined}>
+      <DialogContent size="lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="truncate">Campaign link · {name}</DialogTitle>
         </DialogHeader>

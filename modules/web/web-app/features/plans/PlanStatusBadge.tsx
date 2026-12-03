@@ -11,7 +11,7 @@ export const PlanStatusBadge = ({ status }: Props) => {
     case PlanStatus.ACTIVE:
       return <Badge variant="success">Active</Badge>
     case PlanStatus.DRAFT:
-      return <Badge variant="ghost">Draft</Badge>
+      return <Badge variant="secondary">Draft</Badge>
     case PlanStatus.INACTIVE:
       return <Badge variant="secondary">Inactive</Badge>
     case PlanStatus.ARCHIVED:

@@ -62,7 +62,7 @@ export const EventCatalogPage = ({ hasV1Endpoints }: { hasV1Endpoints: boolean }
       </p>
       {hasV1Endpoints && (
         <Tabs value={payloads} onValueChange={value => setPayloads(value as Payloads)}>
-          <TabsList className="justify-start">
+          <TabsList variant="underline" className="w-full">
             <TabsTrigger value="v2">API v2 payloads</TabsTrigger>
             <TabsTrigger value="v1">API v1 payloads</TabsTrigger>
           </TabsList>

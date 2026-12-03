@@ -1,237 +1,125 @@
-import { create } from '@bufbuild/protobuf'
-import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
-import { Alert, AlertDescription, Skeleton } from '@md/ui'
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
+import { Alert, AlertDescription, Skeleton, cn } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@ui/components'
-import { useAtom } from 'jotai'
-import { Calendar, Package, PlusIcon, Shield, Tag, User } from 'lucide-react'
-import { useMemo } from 'react'
+import { Button } from '@ui/components'
+import { addDays, addMonths, differenceInCalendarDays, format } from 'date-fns'
+import { useAtomValue } from 'jotai'
 import { useNavigate } from 'react-router'
 import { useWizard } from 'react-use-wizard'
 import { toast } from 'sonner'
 
-import { PageSection } from '@/components/layouts/shared/PageSection'
-import { MinimumCommitmentDisplay, productScopeOptions } from '@/features/billing/minimumCommitment'
-import { serializeCustomProperties } from '@/features/customproperties/CustomPropertiesFields'
 import { productGroups } from '@/features/entitlements/productGroups'
 import { grantValueText } from '@/features/entitlements/rows/grantDisplay'
 import { draftsToSpecs } from '@/features/entitlements/rows/grantDraft'
-import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
-import {
-  buildExistingProductRef,
-  buildFeeStructure,
-  buildNewProductRef,
-  buildPriceInputs,
-  toPricingTypeFromFeeType,
-  wrapAsNewPriceEntries,
-} from '@/features/pricing'
+import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { termWords } from '@/features/quotes/editor/quoteSchedule'
 import { SubscribedForSummary } from '@/features/subscriptions/SubscribedFor'
-import { InvoicePreviewCard } from '@/features/subscriptions/UpcomingInvoiceCard'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
-import { mapDatev2 } from '@/lib/mapping'
-import { formatDefaultNetTerms, formatNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
-import { useDefaultNetTerms } from '@/pages/tenants/subscription/create/StepSettings'
-import {
-  createSubscriptionAtom,
-  CreateSubscriptionState,
-  PaymentMethodsConfigType,
-} from '@/pages/tenants/subscription/create/state'
-import {
-  offerRequest,
-  startOfferLabel,
-  trialLabel,
-  trialRefusal,
-  trialRequest,
-} from '@/pages/tenants/subscription/create/trial'
+import { useDefaultNetTerms } from '@/pages/tenants/subscription/create/BillingConfiguration'
+import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
+import { trialRefusal } from '@/pages/tenants/subscription/create/trial'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
-import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
-import { listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
-import { ListCouponRequest_CouponFilter } from '@/rpc/api/coupons/v1/coupons_pb'
-import { Coupon } from '@/rpc/api/coupons/v1/models_pb'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
-import { getOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { LineItemKind } from '@/rpc/api/invoices/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
-import {
-  ActivationCondition,
-  BankTransferSchema,
-  ExternalSchema,
-  OnlinePaymentSchema,
-  PaymentMethodsConfigSchema,
-} from '@/rpc/api/subscriptions/v1/models_pb'
+import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   createSubscription,
   listSubscriptions,
-  previewCreateSubscription,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
+import { formatCurrency, formatMajor } from '@/utils/numbers'
 
-import { StepActions } from './StepActions'
+import { StepActions } from './SubscriptionEditor'
+import { firstMinimum, minimumsOf } from './SubscriptionSummary'
+import { useSubscriptionTrial } from './SubscriptionTrialCard'
 import { leaveOnPurpose } from './leaveGuard'
+import { buildCreateSubscriptionMessage } from './request'
+import { useCreatePreview } from './useCreatePreview'
 
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
+import type { ReactNode } from 'react'
 
-// Build PaymentMethodsConfig from state (simple: just the type, no overrides)
-const buildProtoPaymentMethodsConfig = (
-  type: PaymentMethodsConfigType
-): PaymentMethodsConfig | undefined => {
-  switch (type) {
-    case 'online':
-      // Online without config = inherit from invoicing entity
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'online', value: create(OnlinePaymentSchema) },
-      })
-    case 'bankTransfer':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'bankTransfer', value: create(BankTransferSchema) },
-      })
-    case 'external':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'external', value: create(ExternalSchema) },
-      })
-    default:
-      return undefined
-  }
-}
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const day = (date: Date) => format(date, 'MMM d, yyyy')
 
-// Builds the CreateSubscription payload shared by the create call and the server-side
-// preview (Subscription Summary), so the previewed first invoice matches what creation bills.
-// Entitlements are resolved separately at create time and don't affect totals, so omitted here.
-const buildCreateSubscriptionMessage = (
-  state: CreateSubscriptionState,
-  currency: string,
-  option: string | undefined
-) => {
-  // Map billingDay to billingDayAnchor
-  // 'FIRST' = 1st of month (fixed day), 'SUB_START_DAY' = anniversary (undefined)
-  const billingDayAnchor = state.billingDay === 'FIRST' ? 1 : state.billingDayAnchor
+/** A labelled part of the review: its grey label, then what it holds. */
+const Part = ({ label, children }: { label: ReactNode; children: ReactNode }) => (
+  <section className="flex flex-col gap-3">
+    <span className="text-xs text-muted-foreground">{label}</span>
+    {children}
+  </section>
+)
 
-  return {
-    planVersionId: state.planVersionId,
-    customerId: state.customerId,
-    option,
-    startDate: mapDatev2(state.startDate),
-    endDate: state.endDate && mapDatev2(state.endDate),
-    billingDayAnchor,
-    netTerms: state.netTerms,
-    activationCondition: state.activationCondition,
-    trial: trialRequest(state),
-    offer: offerRequest(state),
-    invoiceMemo: state.invoiceMemo,
-    invoiceThreshold: state.invoiceThreshold,
-    purchaseOrder: state.purchaseOrder,
-    resourceId: state.resourceId,
-    autoAdvanceInvoices: state.autoAdvanceInvoices,
-    chargeAutomatically: state.chargeAutomatically,
-    paymentMethodsConfig: buildProtoPaymentMethodsConfig(state.paymentMethodsType),
-    skipPastInvoices: state.skipPastInvoices,
-    components: {
-      parameterizedComponents: state.components.parameterized.map(c => ({
-        componentId: c.componentId,
-        initialSlotCount: c.initialSlotCount,
-        committedCapacity: c.committedCapacity,
-      })),
-      overriddenComponents: state.components.overridden.map(c => {
-        const pricingType = toPricingTypeFromFeeType(
-          c.feeType,
-          c.feeType === 'usage' ? (c.formData.usageModel as string) : undefined
-        )
-        const priceEntries = wrapAsNewPriceEntries(
-          buildPriceInputs(pricingType, c.formData, currency)
-        )
-        return {
-          componentId: c.componentId,
-          name: c.name,
-          price: priceEntries[0],
-        }
-      }),
-      extraComponents: state.components.extra.map(c => {
-        const pricingType = toPricingTypeFromFeeType(
-          c.feeType,
-          c.feeType === 'usage' ? (c.formData.usageModel as string) : undefined
-        )
-        const priceEntries = wrapAsNewPriceEntries(
-          buildPriceInputs(pricingType, c.formData, currency)
-        )
-        return {
-          name: c.name,
-          product: c.productId ? buildExistingProductRef(c.productId) : buildNewProductRef(c.name),
-          price: priceEntries[0],
-          feeStructure: buildFeeStructure(c.feeType, c.formData),
-        }
-      }),
-      removeComponents: state.components.removed,
-    },
-    addOns: {
-      addOns: state.addOns.map(a => ({
-        addOnId: a.addOnId,
-        quantity: a.quantity ?? 1,
-        ...(a.parameterization && {
-          customization: {
-            case: 'parameterization' as const,
-            value: {
-              initialSlotCount: a.parameterization.initialSlotCount,
-              billingPeriod: a.parameterization.billingPeriod,
-              committedCapacity: a.parameterization.committedCapacity,
-            },
-          },
-        }),
-      })),
-    },
-    coupons: {
-      coupons: state.coupons.map(c => ({
-        couponId: c.couponId,
-      })),
-    },
-    minimumCommitmentOverride: state.minimumOverride,
-    dropMinimumCommitment: !!state.dropMinimum,
-    phases: state.phases ? { phases: state.phases } : undefined,
-    term: state.term,
-    customProperties: serializeCustomProperties(state.customProperties),
-  }
-}
+/** What on the left, its value on the right, with a quieter note under it. */
+const Kv = ({ rows }: { rows: [string, ReactNode, ReactNode?][] }) => (
+  <dl className={CONTAINER}>
+    {rows.map(([label, value, note]) => (
+      <div
+        key={label}
+        className="flex justify-between gap-3 px-3.5 py-2.5 [&+&]:border-t-[0.5px] [&+&]:border-foreground/[0.08]"
+      >
+        <dt className="whitespace-nowrap text-muted-foreground">{label}</dt>
+        <dd className="flex min-w-0 flex-col items-end text-right">
+          <span>{value}</span>
+          {note && <span className="text-xs text-muted-foreground">{note}</span>}
+        </dd>
+      </div>
+    ))}
+  </dl>
+)
 
+const Cell = ({
+  right = false,
+  muted = false,
+  children,
+}: {
+  right?: boolean
+  muted?: boolean
+  children?: ReactNode
+}) => (
+  <td
+    className={cn(
+      'whitespace-nowrap border-t-[0.5px] border-foreground/[0.08] px-3.5 py-2',
+      right && 'text-right tabular-nums',
+      muted && 'text-muted-foreground'
+    )}
+  >
+    {children}
+  </td>
+)
+
+/**
+ * Before creating: what happens when it is created, its first invoice as the server previews it,
+ * then what was set, part by part.
+ */
 export const StepReviewAndCreate = () => {
   const navigate = useNavigate()
   const basePath = useBasePath()
   const { previousStep } = useWizard()
-  const [state] = useAtom(createSubscriptionAtom)
+  const state = useAtomValue(createSubscriptionAtom)
+  const figures = useAtomValue(phaseFiguresAtom)
   const queryClient = useQueryClient()
 
-  // Fetch data for display
   const customerQuery = useQuery(
     getCustomerById,
     { id: state.customerId! },
     { enabled: !!state.customerId }
   )
-
   const planQuery = useQuery(
     getPlanWithVersionByVersionId,
     { localId: state.planVersionId! },
     { enabled: !!state.planVersionId }
   )
-
   const sale = useSubscriptionSale(state)
-
-  const addOnsQuery = useQuery(
-    listAddOns,
-    state.planVersionId
-      ? {
-          planVersionId: state.planVersionId,
-          pagination: {
-            perPage: 100,
-            page: 0,
-          },
-        }
-      : skipToken
-  )
-  const couponsQuery = useQuery(listCoupons, {
-    pagination: {
-      perPage: 100,
-      page: 0,
-    },
-    filter: ListCouponRequest_CouponFilter.ACTIVE, // TODO filter currency etc etc
+  const previewQuery = useCreatePreview(state)
+  const netTermsDefault = useDefaultNetTerms(state)
+  const plan = planQuery.data?.plan?.plan
+  const trial = useSubscriptionTrial({
+    planId: plan?.id,
+    planName: plan?.name,
+    planTrial: planQuery.data?.plan?.trial?.terms,
+    planLoaded: planQuery.isSuccess,
   })
 
   const createSubscriptionMutation = useMutation(createSubscription, {
@@ -245,57 +133,11 @@ export const StepReviewAndCreate = () => {
     },
   })
 
-  const netTermsDefault = useDefaultNetTerms(state)
-  const { planName } = useTrialPlans(planQuery.data?.plan?.plan?.id)
-  const catalogOfferName = useQuery(
-    getOffer,
-    state.startOfferMode === 'catalog' && state.startOfferId
-      ? { id: state.startOfferId }
-      : skipToken
-  ).data?.offer?.name
-
-  const allComponents = sale.components ?? []
-  const includedComponents = allComponents.filter(c => !state.components.removed.includes(c.id))
-  const currency = sale.currency
-  // The minimum commitment is set in the plan's currency (StepSettings).
-  const planCurrency = planQuery.data?.plan?.version?.currency
-
-  const selectedAddOns =
-    addOnsQuery.data?.addOns.filter(a => state.addOns.some(sa => sa.addOnId === a.id)) || []
-
-  const selectedCoupons =
-    couponsQuery.data?.coupons.filter(c => state.coupons.some(sc => sc.couponId === c.id)) || []
-
-  // Mirror backend discount.rs ordering: percentage first (customer-friendly),
-  // tiebreak by coupon.id. Used everywhere coupons are displayed/applied so
-  // the wizard matches the order the invoice will use.
-  const orderedCoupons = [...selectedCoupons].sort((a, b) => {
-    const typeOf = (c: Coupon) => (c.discount?.discountType?.case === 'percentage' ? 0 : 1)
-    const ta = typeOf(a)
-    const tb = typeOf(b)
-    if (ta !== tb) return ta - tb
-    return a.id.localeCompare(b.id)
-  })
-
-  // Server-computed first-invoice preview powering the Subscription Summary. It mirrors what
-  // creation will bill, so the totals reflect coupons, taxes and the minimum-commitment floor.
-  const previewInput = useMemo(
-    () =>
-      currency && state.customerId && state.planVersionId
-        ? buildCreateSubscriptionMessage(state, currency, sale.handle)
-        : undefined,
-    [state, currency, sale.handle]
-  )
-
-  const previewQuery = useQuery(
-    previewCreateSubscription,
-    previewInput ? { subscription: previewInput } : skipToken
-  )
-
   const refusal = trialRefusal(createSubscriptionMutation.error) ?? trialRefusal(previewQuery.error)
+  const currency = sale.currency
 
   if (!currency) {
-    return <div>Loading plan...</div>
+    return <Skeleton height={200} />
   }
 
   const handleCreate = async () => {
@@ -319,372 +161,350 @@ export const StepReviewAndCreate = () => {
     }
   }
 
-  const getActivationConditionText = (condition: ActivationCondition) => {
-    switch (condition) {
-      case ActivationCondition.ON_START:
-        return 'On Start Date'
-      case ActivationCondition.ON_CHECKOUT:
-        return 'On Checkout'
-      case ActivationCondition.MANUAL:
-        return 'Manual Activation'
-      default:
-        return 'Unknown'
-    }
-  }
+  const customer = customerQuery.data?.customer
+  const customerName = customer?.name ?? 'The customer'
+  const invoice = previewQuery.data?.invoice
+  const overlaps = previewQuery.data?.unfilteredOverlaps ?? []
+  const trialDays = trial.hasTrial ? trial.days : 0
+  const onDate = state.activationCondition === ActivationCondition.ON_START
+  const billingStart = onDate ? addDays(state.startDate, trialDays) : undefined
+  const firstOn = billingStart ? day(billingStart) : 'when billing starts'
+  const netTerms = state.netTerms ?? netTermsDefault?.netTerms ?? 0
+  const today = differenceInCalendarDays(state.startDate, new Date()) === 0
+  const offline =
+    state.paymentMethodsType === 'bankTransfer' || state.paymentMethodsType === 'external'
+
+  const happens = [
+    state.activationCondition === ActivationCondition.MANUAL
+      ? 'It waits until you activate it.'
+      : state.activationCondition === ActivationCondition.ON_CHECKOUT
+        ? `${customerName} gets a checkout link; it starts once they pay.`
+        : today
+          ? 'It starts today.'
+          : `It starts on ${day(state.startDate)}.`,
+    trialDays
+      ? `The ${trialDays}-day free trial runs first: nothing is billed until ${firstOn}.`
+      : undefined,
+    invoice ? (
+      <>
+        The first invoice, <b className="font-medium">{formatCurrency(invoice.total, currency)}</b>,
+        is issued {billingStart ? `on ${firstOn}` : firstOn}
+        {billingStart && netTerms
+          ? ` and due ${day(addDays(billingStart, netTerms))}`
+          : netTerms
+            ? `, due ${netTerms} days later`
+            : ', due on receipt'}
+        .
+      </>
+    ) : undefined,
+    state.paymentMethodsType === 'online'
+      ? state.chargeAutomatically
+        ? 'It is charged to the customer’s payment method automatically.'
+        : 'The customer pays it online; nothing is charged automatically.'
+      : state.paymentMethodsType === 'bankTransfer'
+        ? 'The customer pays it by bank transfer.'
+        : 'Its payment is recorded outside Meteroid.',
+    state.autoAdvanceInvoices ? undefined : 'Invoices wait as drafts until you finalize them.',
+    state.skipPastInvoices ? 'The periods before today are not invoiced (a migration).' : undefined,
+  ].filter(Boolean)
+
+  const regular = invoice?.lineItems.filter(l => l.kind !== LineItemKind.MINIMUM_SHORTFALL) ?? []
+  const topUp = invoice?.lineItems.filter(l => l.kind === LineItemKind.MINIMUM_SHORTFALL) ?? []
+  const topUpAmount = topUp.reduce((sum, l) => sum + Number(l.subtotal), 0)
+  const regularAmount = regular.reduce((sum, l) => sum + Number(l.subtotal), 0)
+  const discount =
+    Number(invoice?.discount ?? 0) +
+    (invoice?.couponLineItems.reduce((sum, c) => sum + Number(c.total), 0) ?? 0)
+  const prorated = invoice?.lineItems.find(l => l.isProrated)
+
+  const minimums = figures
+    ? minimumsOf(
+        figures,
+        firstMinimum(state, planQuery.data?.plan?.version?.minimumCommitment, currency)
+      )
+    : []
+  const months = figures?.reduce((sum, f) => sum + (f.months ?? 0), 0) ?? 0
+  const last = figures?.at(-1)
+  const ends = state.endDate
+    ? [day(state.endDate), undefined]
+    : last && last.months !== undefined && billingStart
+      ? [day(addMonths(billingStart, months)), `after ${plural(months, 'month')}`]
+      : last && last.months !== undefined
+        ? [`After ${plural(months, 'month')}`, undefined]
+        : ['Never: runs until cancelled', undefined]
 
   return (
-    <div className="space-y-6">
-      <PageSection
-        header={{
-          title: 'Review & Create Subscription',
-          subtitle: 'Review all configuration before creating the subscription',
-        }}
-      >
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-          {/* Left Column - Customer & Subscription Details */}
-          <div className="xl:col-span-2 space-y-6">
-            {/* Customer & Plan Info */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Card>
-                <CardHeader className="flex flex-row items-center gap-2">
-                  <User className="h-5 w-5" />
-                  <CardTitle className="text-base">Customer</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div>
-                    <div className="text-sm font-medium">
-                      {customerQuery.data?.customer?.name || 'Loading...'}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {customerQuery.data?.customer?.id}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex flex-row items-center gap-2">
-                  <Package className="h-5 w-5" />
-                  <CardTitle className="text-base">Plan</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div>
-                    <div className="text-sm font-medium">
-                      {planQuery.data?.plan?.plan?.name || 'Loading...'}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {planQuery.data?.plan?.plan?.description}
-                    </div>
-                  </div>
-                  {sale.options.length > 1 && sale.option && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Option</div>
-                      <div className="text-sm font-medium">{sale.option.name}</div>
-                    </div>
-                  )}
-                  <div>
-                    <div className="text-xs text-muted-foreground">Currency</div>
-                    <div className="text-sm font-medium">{currency}</div>
-                  </div>
-                  {state.customerId && (
-                    <SubscribedForSummary
-                      customerId={state.customerId}
-                      customerName={customerQuery.data?.customer?.name ?? ''}
-                      resourceId={state.resourceId}
-                      soldForTypeId={planQuery.data?.plan?.plan?.soldForResourceTypeId}
-                      metricsNotAttributed={previewQuery.data?.metricsNotAttributed}
-                    />
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Timeline & Settings */}
-            <Card>
-              <CardHeader className="flex flex-row items-center gap-2">
-                <Calendar className="h-5 w-5" />
-                <CardTitle className="text-base">Subscription Details</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-                  <div>
-                    <div className="text-xs text-muted-foreground">Start Date</div>
-                    <div className="font-medium">{state.startDate.toLocaleDateString()}</div>
-                  </div>
-                  {state.endDate && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">End Date</div>
-                      <div className="font-medium">{state.endDate.toLocaleDateString()}</div>
-                    </div>
-                  )}
-                  <div>
-                    <div className="text-xs text-muted-foreground">Start offer</div>
-                    <div className="font-medium">{startOfferLabel(state, catalogOfferName)}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Trial</div>
-                    <div className="font-medium">{trialLabel(state, planName)}</div>
-                    {refusal && <div className="text-xs text-destructive">{refusal}</div>}
-                  </div>
-                  {state.phases && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Schedule</div>
-                      <div className="font-medium">
-                        {state.phases.length === 0
-                          ? 'No phases'
-                          : `${state.phases.length} ${state.phases.length === 1 ? 'phase' : 'phases'}, in place of the plan’s`}
-                      </div>
-                    </div>
-                  )}
-                  {state.term && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Term</div>
-                      <div className="font-medium">
-                        {state.term.term ? termWords(state.term.term) : 'No term'}
-                      </div>
-                    </div>
-                  )}
-                  <div>
-                    <div className="text-xs text-muted-foreground">Billing Cycle</div>
-                    <div className="font-medium">
-                      {state.billingDay === 'FIRST' ? '1st of month' : 'Anniversary'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Net Terms</div>
-                    <div className="font-medium">
-                      {state.netTerms !== undefined
-                        ? formatNetTerms(state.netTerms)
-                        : netTermsDefault
-                          ? formatDefaultNetTerms(netTermsDefault)
-                          : '-'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Activation</div>
-                    <div className="font-medium">
-                      {getActivationConditionText(state.activationCondition)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Auto-advance</div>
-                    <div className="font-medium">{state.autoAdvanceInvoices ? 'Yes' : 'No'}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Charge auto.</div>
-                    <div className="font-medium">{state.chargeAutomatically ? 'Yes' : 'No'}</div>
-                  </div>
-                  {state.skipPastInvoices && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Migration Mode</div>
-                      <div className="font-medium">Skip past invoices</div>
-                    </div>
-                  )}
-                </div>
-
-                {(state.invoiceMemo || state.invoiceThreshold || state.purchaseOrder) && (
-                  <div className="mt-4 pt-4 border-t space-y-2">
-                    {state.purchaseOrder && (
-                      <div>
-                        <div className="text-xs text-muted-foreground">Purchase Order</div>
-                        <div className="text-sm">{state.purchaseOrder}</div>
-                      </div>
-                    )}
-                    {state.invoiceMemo && (
-                      <div>
-                        <div className="text-xs text-muted-foreground">Invoice Memo</div>
-                        <div className="text-sm">{state.invoiceMemo}</div>
-                      </div>
-                    )}
-                    {state.invoiceThreshold && (
-                      <div>
-                        <div className="text-xs text-muted-foreground">Invoice Threshold</div>
-                        <div className="text-sm">{state.invoiceThreshold}</div>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {(previewQuery.data?.unfilteredOverlaps ?? []).length > 0 && (
-                  <Alert variant="warning" className="mt-4">
-                    <AlertDescription className="text-xs">
-                      This subscription and{' '}
-                      {previewQuery
-                        .data!.unfilteredOverlaps.map(overlap => overlap.planName)
-                        .join(', ')}{' '}
-                      are for the same {state.resourceId ? 'resource' : 'customer'} and share
-                      metrics:
-                      {state.resourceId
-                        ? ' the older one bills them.'
-                        : ' both bill the same events.'}
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Add-ons & Coupons */}
-            {(selectedAddOns.length > 0 || selectedCoupons.length > 0) && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {selectedAddOns.length > 0 && (
-                  <Card>
-                    <CardHeader className="flex flex-row items-center gap-2">
-                      <PlusIcon className="h-5 w-5" />
-                      <CardTitle className="text-base">Add-ons ({selectedAddOns.length})</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-2">
-                        {selectedAddOns.map(addOn => {
-                          // const config = state.addOns.find(a => a.addOnId === addOn.id)
-                          return (
-                            <div key={addOn.id} className="flex items-center justify-between">
-                              <span className="text-sm">{addOn.name}</span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {selectedCoupons.length > 0 && (
-                  <Card>
-                    <CardHeader className="flex flex-row items-center gap-2">
-                      <Tag className="h-5 w-5" />
-                      <CardTitle className="text-base">
-                        Coupons ({selectedCoupons.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-2">
-                        {orderedCoupons.map(coupon => (
-                          <div key={coupon.id} className="flex items-center justify-between">
-                            <span className="text-sm">{coupon.code}</span>
-                            <Badge variant="secondary" size="sm">
-                              Applied
-                            </Badge>
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-              </div>
-            )}
-            {env.entitlementsEnabled && state.entitlements.length > 0 && (
-              <Card>
-                <CardHeader className="flex flex-row items-center gap-2">
-                  <Shield className="h-5 w-5" />
-                  <CardTitle className="text-base">
-                    Entitlements ({state.entitlements.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    {productGroups(state.entitlements, e => e.feature.product).map(
-                      (group, _, groups) => (
-                        <div key={group.key} className="space-y-2">
-                          {groups.length > 1 && (
-                            <div className="text-xs font-medium text-muted-foreground">
-                              {group.label}
-                            </div>
-                          )}
-                          {group.items.map(e => (
-                            <div
-                              key={e.spec.featureId}
-                              className="flex items-center justify-between gap-3 text-sm"
-                            >
-                              <span className="font-medium">{e.feature.name}</span>
-                              <span className="text-[13px] text-muted-foreground">
-                                {grantValueText(e.spec, e.feature, 'subscription')}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-            {/* Contract terms */}
-            {currency &&
-              (() => {
-                const planMinimum = planQuery.data?.plan?.version?.minimumCommitment
-                const effectiveMinimum =
-                  state.minimumOverride ?? (state.dropMinimum ? undefined : planMinimum)
-                // Only surface the card when there's something to say.
-                if (!effectiveMinimum && !state.dropMinimum) return null
-                const scopeOptions = productScopeOptions([
-                  ...includedComponents,
-                  ...state.components.extra.map(e => ({ name: e.name, productId: e.productId })),
-                ])
-                return (
-                  <Card>
-                    <CardHeader className="flex flex-row items-center gap-2">
-                      <CardTitle className="text-base">Contract terms</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <MinimumCommitmentDisplay
-                        currency={planCurrency ?? currency}
-                        components={scopeOptions}
-                        commitment={effectiveMinimum}
-                        badge={
-                          state.minimumOverride ? (
-                            <span className="inline-flex items-center rounded bg-brand/10 px-1.5 py-0.5 text-[11px] font-medium text-brand">
-                              Custom
-                            </span>
-                          ) : !state.dropMinimum && planMinimum ? (
-                            <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                              From plan
-                            </span>
-                          ) : undefined
-                        }
-                        emptyText="No minimum (plan default removed for this subscription)"
-                      />
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-          </div>
-
-          {/* Right Column - Server-computed first invoice preview */}
-          <div className="lg:col-span-1">
-            <div className="sticky top-6 space-y-2">
-              <h3 className="text-lg font-semibold">Subscription Summary</h3>
-              {previewQuery.isLoading ? (
-                <div className="bg-card rounded-lg border border-border shadow-sm p-4">
-                  <Skeleton height={20} width={200} className="mb-2" />
-                  <Skeleton height={14} width={150} />
-                </div>
-              ) : previewQuery.isError || !previewQuery.data?.invoice ? (
-                <div className="bg-card rounded-lg border border-border shadow-sm p-4 text-sm text-muted-foreground">
-                  Unable to compute the subscription summary. Review the configuration and try
-                  again.
-                </div>
-              ) : (
-                <InvoicePreviewCard
-                  invoice={previewQuery.data.invoice}
-                  currency={currency}
-                  subscriptionId=""
-                  title="First invoice"
-                  defaultExpanded
-                  hideUsageDetails
-                />
-              )}
-            </div>
-          </div>
+    <div className="flex flex-col gap-8">
+      <Part label={<span className={SECTION_TITLE}>Review</span>}>
+        <span className="text-xs text-muted-foreground">When you create it</span>
+        <div className={cn(CONTAINER, 'px-4 py-3')}>
+          <ul className="flex list-disc flex-col gap-1.5 pl-[18px]">
+            {happens.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+          {refusal && <p className="mt-2 text-xs text-destructive">{refusal}</p>}
         </div>
-      </PageSection>
+        {overlaps.length > 0 && (
+          <Alert variant="warning">
+            <AlertDescription className="text-xs">
+              This subscription and {overlaps.map(overlap => overlap.planName).join(', ')} are for
+              the same {state.resourceId ? 'resource' : 'customer'} and share metrics:
+              {state.resourceId ? ' the older one bills them.' : ' both bill the same events.'}
+            </AlertDescription>
+          </Alert>
+        )}
+      </Part>
 
-      <StepActions onBack={previousStep}>
+      <Part label={`First invoice${billingStart ? ` · ${firstOn}` : ''}`}>
+        {previewQuery.isLoading ? (
+          <div className={cn(CONTAINER, 'p-4')}>
+            <Skeleton height={20} width={200} className="mb-2" />
+            <Skeleton height={14} width={150} />
+          </div>
+        ) : !invoice ? (
+          <p className={cn(CONTAINER, 'px-4 py-6 text-center text-muted-foreground')}>
+            The first invoice can’t be computed as configured. Check the pricing and settings.
+          </p>
+        ) : (
+          <div className={cn(CONTAINER, 'overflow-x-auto')}>
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="px-3.5 py-2 font-normal">Item</th>
+                  <th className="px-3.5 py-2 text-right font-normal">Qty</th>
+                  <th className="px-3.5 py-2 text-right font-normal">Unit price</th>
+                  <th className="px-3.5 py-2 text-right font-normal">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {regular.map(line => (
+                  <tr key={line.id}>
+                    <Cell>{line.name}</Cell>
+                    <Cell right>{line.quantity ? Number(line.quantity).toLocaleString() : 1}</Cell>
+                    <Cell right muted>
+                      {line.unitPrice ? formatMajor(line.unitPrice, currency) : ''}
+                    </Cell>
+                    <Cell right>{formatCurrency(line.subtotal, currency)}</Cell>
+                  </tr>
+                ))}
+                {discount > 0 && (
+                  <tr>
+                    <Cell muted>Discounts</Cell>
+                    <Cell />
+                    <Cell />
+                    <Cell right>{formatCurrency(-discount, currency)}</Cell>
+                  </tr>
+                )}
+                <tr>
+                  <Cell muted>Subtotal</Cell>
+                  <Cell />
+                  <Cell />
+                  <Cell right>{formatCurrency(regularAmount - discount, currency)}</Cell>
+                </tr>
+                {topUpAmount > 0 && (
+                  <tr>
+                    <Cell>
+                      Minimum commitment top-up{' '}
+                      <span className="text-xs text-faint-foreground">
+                        to {formatCurrency(regularAmount - discount + topUpAmount, currency)}
+                      </span>
+                    </Cell>
+                    <Cell />
+                    <Cell />
+                    <Cell right>{formatCurrency(topUpAmount, currency)}</Cell>
+                  </tr>
+                )}
+                {Number(invoice.taxAmount) > 0 && (
+                  <tr>
+                    <Cell muted>Tax</Cell>
+                    <Cell />
+                    <Cell />
+                    <Cell right>{formatCurrency(invoice.taxAmount, currency)}</Cell>
+                  </tr>
+                )}
+                <tr>
+                  <Cell>
+                    <b className="font-medium">Total</b>
+                  </Cell>
+                  <Cell />
+                  <Cell />
+                  <Cell right>
+                    <b className="font-semibold">{formatCurrency(invoice.total, currency)}</b>
+                  </Cell>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        {prorated && (
+          <span className="text-xs text-faint-foreground">
+            Prorated: {prorated.startDate} – {prorated.endDate}.
+          </span>
+        )}
+      </Part>
+
+      <Part label="Customer and plan">
+        <Kv
+          rows={[
+            [
+              'Customer',
+              customer?.name ?? <Skeleton height={14} width={120} />,
+              customer?.alias || customer?.billingEmail,
+            ],
+            [
+              'Plan',
+              <>
+                {plan?.name ?? <Skeleton height={14} width={120} />}
+                {sale.options.length > 1 && sale.option && (
+                  <span className="text-muted-foreground"> · {sale.option.name}</span>
+                )}
+              </>,
+              currency,
+            ],
+          ]}
+        />
+        {state.customerId && (
+          // Renders only where the tenant has resource types; it carries its own label.
+          <div className={cn(CONTAINER, 'px-4 py-3 empty:hidden')}>
+            <SubscribedForSummary
+              customerId={state.customerId}
+              customerName={customer?.name ?? ''}
+              resourceId={state.resourceId}
+              soldForTypeId={plan?.soldForResourceTypeId}
+              metricsNotAttributed={previewQuery.data?.metricsNotAttributed}
+            />
+          </div>
+        )}
+      </Part>
+
+      <Part label="Start and end">
+        <Kv
+          rows={[
+            [
+              'Starts',
+              state.activationCondition === ActivationCondition.MANUAL
+                ? 'When you activate it'
+                : state.activationCondition === ActivationCondition.ON_CHECKOUT
+                  ? 'Once the customer completes checkout'
+                  : today
+                    ? `Today, ${day(state.startDate)}`
+                    : day(state.startDate),
+            ],
+            [
+              'Free trial',
+              trialDays ? plural(trialDays, 'day') : 'None',
+              trialDays ? `billing starts ${firstOn}` : undefined,
+            ],
+            ['Ends', ends[0], ends[1]],
+            ...(state.term
+              ? [
+                  [
+                    'Term',
+                    state.term.term ? termWords(state.term.term) : 'No term',
+                  ] as [string, ReactNode],
+                ]
+              : []),
+          ]}
+        />
+      </Part>
+
+      {figures && figures.length > 0 && (
+        <Part label={figures.length > 1 ? 'Phases' : 'Recurring'}>
+          <Kv
+            rows={figures.map((figure, i) => {
+              const monthly = Number(figure.monthly ?? 0)
+              const floor = Math.max(monthly, minimums[i] ?? 0)
+              return [
+                figures.length > 1 ? figure.label : 'Recurring',
+                `${formatMajor(floor, currency)} / month`,
+                [
+                  figure.plan ? `on ${figure.plan}` : undefined,
+                  floor > monthly + 0.004
+                    ? `minimum · charges ${formatMajor(monthly, currency)}`
+                    : undefined,
+                  figure.usage ? '+ usage' : undefined,
+                  figure.months ? plural(figure.months, 'month') : 'until the end',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              ]
+            })}
+          />
+        </Part>
+      )}
+
+      <Part label="Billing configuration">
+        <Kv
+          rows={[
+            [
+              'Billing cycle',
+              (figures?.length ?? 0) > 1
+                ? 'On the start day'
+                : state.billingDay === 'FIRST'
+                  ? '1st of the month'
+                  : 'Anniversary of the start date',
+              (figures?.length ?? 0) > 1
+                ? 'fixed while there are phases'
+                : prorated
+                  ? 'first period prorated'
+                  : undefined,
+            ],
+            [
+              'Payment',
+              {
+                online: 'Online (card, direct debit)',
+                bankTransfer: 'Bank transfer',
+                external: 'External',
+              }[state.paymentMethodsType],
+              `${netTerms ? `Net ${netTerms}` : 'Due on receipt'} · ${
+                state.chargeAutomatically && !offline
+                  ? 'collected automatically'
+                  : 'not collected automatically'
+              }`,
+            ],
+            [
+              'Invoices',
+              state.autoAdvanceInvoices ? 'Finalized automatically' : 'Reviewed before finalizing',
+              [
+                state.purchaseOrder ? `PO ${state.purchaseOrder}` : 'No PO',
+                state.invoiceMemo ? 'a memo' : undefined,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            ],
+          ]}
+        />
+      </Part>
+
+      {env.entitlementsEnabled && state.entitlements.length > 0 && (
+        <Part label="Features">
+          <Kv
+            rows={productGroups(state.entitlements, e => e.feature.product).flatMap(group =>
+              group.items.map(
+                e =>
+                  [e.feature.name, grantValueText(e.spec, e.feature, 'subscription')] as [
+                    string,
+                    ReactNode,
+                  ]
+              )
+            )}
+          />
+        </Part>
+      )}
+
+      <StepActions>
+        <Button type="button" variant="secondary" size="sm" onClick={previousStep}>
+          Back
+        </Button>
         <Button
+          type="button"
           onClick={handleCreate}
           disabled={createSubscriptionMutation.isPending}
-          className="min-w-[120px]"
           variant="primary"
           size="sm"
         >
-          {createSubscriptionMutation.isPending ? 'Creating...' : 'Create subscription'}
+          {createSubscriptionMutation.isPending ? 'Creating…' : 'Create subscription'}
         </Button>
       </StepActions>
     </div>

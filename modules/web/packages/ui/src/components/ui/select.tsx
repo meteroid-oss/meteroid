@@ -15,8 +15,11 @@ const SelectValue = SelectPrimitive.Value
 
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
+    /** The field's up-and-down chevrons, or one chevron down for a compact inline select. */
+    chevron?: 'double' | 'single'
+  }
+>(({ className, children, chevron = 'double', ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
@@ -28,7 +31,11 @@ const SelectTrigger = React.forwardRef<
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <SelectChevrons aria-hidden className="shrink-0" />
+      {chevron === 'single' ? (
+        <ChevronDownIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      ) : (
+        <SelectChevrons aria-hidden className="shrink-0" />
+      )}
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ))

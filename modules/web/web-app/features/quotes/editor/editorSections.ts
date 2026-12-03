@@ -4,27 +4,28 @@ import { PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 
 /**
- * The editor's three steps: what the quote sells and at what price, the terms it is sold on and
- * the document the customer reads, then the review and who signs it. The form keeps every field
- * across the steps; any step can be opened at any time.
+ * The editor's three steps: the deal (the subscription it sells, its terms and billing, as a new
+ * subscription's page), the document the customer reads and signs, then sending it. The form keeps
+ * every field across the steps; any step can be opened at any time.
  */
 export const QUOTE_STEPS = [
-  { id: 1, label: 'Details' },
-  { id: 2, label: 'Terms' },
-  { id: 3, label: 'Review' },
+  { id: 1, label: 'Deal', next: 'Next: Document' },
+  { id: 2, label: 'Document', next: 'Next: Send' },
+  { id: 3, label: 'Send', next: undefined },
 ] as const
 
 export type QuoteStep = (typeof QUOTE_STEPS)[number]['id']
 
 export const QUOTE_SECTIONS = [
   { id: 'quote-details', label: 'Quote details', step: 1 },
-  { id: 'quote-lines', label: 'Line items', step: 1 },
-  { id: 'quote-terms', label: 'Subscription terms', step: 2 },
-  { id: 'quote-payment', label: 'Payment & invoicing', step: 2 },
+  { id: 'quote-lines', label: 'Pricing', step: 1 },
+  { id: 'quote-coupons', label: 'Coupons', step: 1 },
+  { id: 'quote-terms', label: 'Terms', step: 1 },
+  { id: 'quote-payment', label: 'Billing configuration', step: 1 },
   { id: 'quote-document', label: 'Document', step: 2 },
-  { id: 'quote-internal', label: 'Internal', step: 2 },
-  { id: 'quote-summary', label: 'Summary', step: 3 },
   { id: 'quote-signers', label: 'Who signs', step: 3 },
+  { id: 'quote-internal', label: 'Internal', step: 3 },
+  { id: 'quote-summary', label: 'Summary', step: 3 },
 ] as const
 
 export type QuoteSectionId = (typeof QUOTE_SECTIONS)[number]['id']
@@ -54,9 +55,9 @@ export const DEAL_FIELDS: (keyof QuoteFormValues)[] = [
 
 export const TEMPLATE_SECTIONS: QuoteSectionLink[] = [
   { id: 'quote-details', label: 'Plan', step: 1 },
-  { id: 'quote-lines', label: 'Line items', step: 1 },
-  { id: 'quote-terms', label: 'Subscription terms', step: 2 },
-  { id: 'quote-payment', label: 'Payment & invoicing', step: 2 },
+  { id: 'quote-lines', label: 'Pricing', step: 1 },
+  { id: 'quote-coupons', label: 'Coupons', step: 1 },
+  { id: 'quote-payment', label: 'Billing configuration', step: 1 },
   { id: 'quote-document', label: 'Document', step: 2 },
   { id: 'quote-signers', label: 'Signing', step: 3 },
 ]
@@ -72,17 +73,17 @@ const FIELDS: Record<keyof QuoteFormValues, { section: QuoteSectionId; label: st
   expires_at: { section: 'quote-details', label: 'Expiry date' },
   valid_until: { section: 'quote-details', label: 'Valid until' },
   plan_version_id: { section: 'quote-details', label: 'Plan' },
-  start_date: { section: 'quote-terms', label: 'Start date' },
-  billing_start_date: { section: 'quote-terms', label: 'Billing start date' },
-  end_date: { section: 'quote-terms', label: 'End date' },
-  trial_duration: { section: 'quote-terms', label: 'Trial' },
-  trial_plan_id: { section: 'quote-terms', label: 'Trial' },
-  trial_end_action: { section: 'quote-terms', label: 'Trial' },
-  offer: { section: 'quote-terms', label: 'Offer' },
-  offer_id: { section: 'quote-terms', label: 'Offer' },
-  billing_day_anchor: { section: 'quote-terms', label: 'Billing day' },
-  activation_condition: { section: 'quote-terms', label: 'Becomes active' },
-  create_subscription_on_acceptance: { section: 'quote-terms', label: 'Subscription creation' },
+  start_date: { section: 'quote-lines', label: 'Start date' },
+  billing_start_date: { section: 'quote-lines', label: 'Billing start date' },
+  end_date: { section: 'quote-lines', label: 'End date' },
+  trial_duration: { section: 'quote-lines', label: 'Trial' },
+  trial_plan_id: { section: 'quote-lines', label: 'Trial' },
+  trial_end_action: { section: 'quote-lines', label: 'Trial' },
+  offer: { section: 'quote-lines', label: 'Offer' },
+  offer_id: { section: 'quote-lines', label: 'Offer' },
+  billing_day_anchor: { section: 'quote-payment', label: 'Billing day' },
+  activation_condition: { section: 'quote-lines', label: 'Becomes active' },
+  create_subscription_on_acceptance: { section: 'quote-signers', label: 'Subscription creation' },
   net_terms: { section: 'quote-payment', label: 'Net terms' },
   payment_methods_type: { section: 'quote-payment', label: 'Payment methods' },
   auto_advance_invoices: {

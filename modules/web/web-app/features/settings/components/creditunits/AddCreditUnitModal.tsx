@@ -34,7 +34,10 @@ const codeSchema = z
   .string()
   .trim()
   .toUpperCase()
-  .regex(/^[A-Z][A-Z0-9_]{3,15}$/, 'Code must be 4-16 characters: letters, digits or _, starting with a letter')
+  .regex(
+    /^[A-Z][A-Z0-9_]{3,15}$/,
+    'Code must be 4-16 characters: letters, digits or _, starting with a letter'
+  )
 
 const creditUnitSchema = z
   .object({
@@ -137,7 +140,7 @@ export const AddCreditUnitModal = ({ open, onClose, onSetValue }: AddCreditUnitM
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Add credit unit</DialogTitle>
           <DialogDescription>A denomination to price usage in, instead of money.</DialogDescription>

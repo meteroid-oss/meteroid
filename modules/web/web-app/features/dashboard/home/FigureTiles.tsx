@@ -1,9 +1,8 @@
-import { Skeleton, cn } from '@md/ui'
-import { Link } from 'react-router'
+import { cn } from '@md/ui'
 
+import { Stat, StatStrip } from '@/components/StatStrip'
 import { Sparkline } from '@/components/charts/Sparkline'
 import { deltaTone, toneClass } from '@/components/charts/format'
-import { DashboardCard, DashboardCardTitle } from '@/features/dashboard/cards/DashboardCard'
 import {
   formatCount,
   moneyFormatter,
@@ -154,65 +153,39 @@ const EMPTY_TILES: Tile[] = [
 }))
 
 export const FigureTiles = ({ range }: { range: HomeRangeKey }) => {
+  const basePath = useBasePath()
   const { data, isLoading } = useHomeFigures(range)
   const tiles = data ? buildTiles(data, range) : EMPTY_TILES
 
   return (
-    <section aria-label="Figures" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <StatStrip label="Figures">
       {tiles.map(tile => (
-        <FigureTile key={tile.id} tile={tile} loading={isLoading} />
+        <Stat
+          key={tile.id}
+          label={tile.label}
+          value={<span className="tabular-nums">{tile.value}</span>}
+          hint={<FigureHint tile={tile} />}
+          to={tile.href ? `${basePath}/${tile.href}` : undefined}
+          loading={isLoading}
+        />
       ))}
-    </section>
+    </StatStrip>
   )
 }
 
-const FigureTile = ({ tile, loading }: { tile: Tile; loading: boolean }) => {
-  const basePath = useBasePath()
+const FigureHint = ({ tile }: { tile: Tile }) => {
   const drawn = tile.series.length > 1 && tile.series.some(value => value !== 0)
-
-  const card = (
-    <DashboardCard
-      raised
-      className={cn(
-        'flex h-full min-w-0 flex-col gap-2 p-4',
-        tile.href && 'transition-colors group-hover:border-foreground/20'
-      )}
-    >
-      <DashboardCardTitle className="truncate leading-4">{tile.label}</DashboardCardTitle>
-      {loading ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton height="1.4rem" width="70%" />
-          <Skeleton height="0.8rem" width="90%" />
-          <Skeleton height="0.7rem" width="60%" />
-        </div>
-      ) : (
-        <>
-          <span className="truncate font-display text-[21px] leading-none tabular-nums">
-            {tile.value}
-          </span>
-          <span className={cn('truncate text-xs tabular-nums', toneClass[tile.tone])}>
-            {tile.change}
-          </span>
-          <span className="truncate text-[11px] text-muted-foreground">{tile.basis}</span>
-        </>
-      )}
-      <div className="mt-auto text-muted-foreground">
-        {drawn && !loading ? (
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className={cn('truncate tabular-nums', toneClass[tile.tone])}>{tile.change}</span>
+      <span className="truncate">{tile.basis}</span>
+      <span className="mt-1.5 block">
+        {drawn ? (
           <Sparkline values={tile.series} height={SPARK_HEIGHT} />
         ) : (
-          <div style={{ height: SPARK_HEIGHT }} />
+          <span className="block" style={{ height: SPARK_HEIGHT }} />
         )}
-      </div>
-    </DashboardCard>
-  )
-
-  if (!tile.href) return card
-  return (
-    <Link
-      to={`${basePath}/${tile.href}`}
-      className="group block rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {card}
-    </Link>
+      </span>
+    </span>
   )
 }

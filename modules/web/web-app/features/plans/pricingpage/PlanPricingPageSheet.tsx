@@ -1,34 +1,45 @@
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@md/ui'
+import { SidePanel, SidePanelHeader } from '@md/ui'
+import { useState, type ReactNode } from 'react'
 
 import { PlanPricingPageForm } from '@/features/plans/pricingpage/PlanPricingPageForm'
 
+/**
+ * A plan's card on the pricing page, in a medium side panel: the one panel opened from the
+ * pricing page preview and from the plan's "More for this plan".
+ */
 export const PlanPricingPageSheet = ({
   planId,
   planName,
   planVersionId,
+  readOnly,
+  notice,
   onClose,
 }: {
   planId: string
   planName: string
   planVersionId?: string
+  readOnly?: boolean
+  /** A line above the fields, e.g. why the card isn't shown yet. */
+  notice?: ReactNode
   onClose: () => void
-}) => (
-  <Sheet open onOpenChange={open => !open && onClose()}>
-    <SheetContent size="medium" className="flex flex-col">
-      <SheetHeader>
-        <SheetTitle>{planName} on the pricing page</SheetTitle>
-        <SheetDescription>
-          Marketing copy, not billing: editing it never makes a new plan version.
-        </SheetDescription>
-      </SheetHeader>
+}) => {
+  const [dirty, setDirty] = useState(false)
+  return (
+    <SidePanel open onOpenChange={open => !open && onClose()} size="md" dirty={dirty}>
+      <SidePanelHeader
+        title={`${planName} on the pricing page`}
+        description="Marketing copy, not billing: editing it never makes a new plan version."
+      />
       <PlanPricingPageForm
         planId={planId}
         planVersionId={planVersionId}
+        readOnly={readOnly}
+        layout="panel"
+        notice={notice}
         onCancel={onClose}
         onSaved={onClose}
-        className="flex-1 overflow-y-auto py-4"
-        actionsClassName="mt-auto border-t border-border pt-4"
+        onDraftChange={draft => setDirty(draft !== undefined)}
       />
-    </SheetContent>
-  </Sheet>
-)
+    </SidePanel>
+  )
+}

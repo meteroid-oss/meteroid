@@ -1,3 +1,5 @@
+import { cn } from '@md/ui'
+
 import { formatWalletAmount } from '@/features/credit/format'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { currencyPrecision } from '@/lib/data/currency-precision'
@@ -17,17 +19,20 @@ export const HatchedBar = ({
   addedPct = 0,
   tone,
   label,
+  thin,
 }: {
   usedPct: number
   projectedPct: number
   addedPct?: number
   tone: 'brand' | 'warning'
   label: string
+  /** 6px, as the other bars it stands beside (a wallet's top-up cap). */
+  thin?: boolean
 }) => (
   <div
     role="img"
     aria-label={label}
-    className="relative h-3 w-full overflow-hidden rounded-full bg-muted"
+    className={cn('relative w-full overflow-hidden rounded-full bg-muted', thin ? 'h-1.5' : 'h-3')}
   >
     {addedPct > 0 && (
       <div className="absolute inset-y-0 right-0 bg-brand/25" style={{ width: `${addedPct}%` }} />
@@ -81,6 +86,7 @@ export const PeriodUsageBar = ({
   resetsOn,
   note,
   utilization,
+  stacked,
 }: {
   available: bigint
   used: bigint
@@ -91,6 +97,9 @@ export const PeriodUsageBar = ({
   note?: string
   /** Measures the bar against the credit granted this period instead of `available`. */
   utilization?: PeriodUtilization
+  /** Label, figure and projection on lines of their own over a thin bar: the anatomy of the
+   * figures it stands beside in a wallet's frame (label, figure, note, bar). */
+  stacked?: boolean
 }) => {
   const amount = (minor: bigint) => formatWalletAmount(minor, denomination)
   const projected = projection?.projected
@@ -104,6 +113,55 @@ export const PeriodUsageBar = ({
   const projectionLabel = projection
     ? `about ${formatApprox(projection.projected, denomination)} by ${projection.periodEnd ? formatShortDay(projection.periodEnd) : 'period end'}, ${projection.outcome}`
     : undefined
+
+  const label = [
+    `Used this billing period${resetsOn ? ` (resets ${formatShortDay(resetsOn)})` : ''}`,
+    note,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const figure = utilization
+    ? `${utilization.label} (${amount(used)} of ${amount(utilization.total)}) used`
+    : `${amount(used)} used`
+  const bar = scale > 0n && (
+    <HatchedBar
+      thin={stacked}
+      usedPct={usedPct}
+      projectedPct={projectedPct}
+      addedPct={utilization ? pct(utilization.added) : 0}
+      tone={beyond ? 'warning' : 'brand'}
+      label={`${amount(used)} of ${amount(scale)} credit used this period${
+        utilization?.added ? `, ${amount(utilization.added)} of it added this period` : ''
+      }${projectionLabel ? `; ${projectionLabel}` : ''}`}
+    />
+  )
+
+  if (stacked)
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        <span className="text-[13px] font-medium tabular-nums text-foreground">{figure}</span>
+        {(projectionLabel || !!utilization?.added) && (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {[
+              projectionLabel && (
+                <span key="p" className={beyond ? 'text-warning' : undefined}>
+                  {projectionLabel}
+                </span>
+              ),
+              !!utilization?.added && (
+                <span key="a">
+                  {projectionLabel ? ' · ' : ''}
+                  {amount(utilization.added)} added this period
+                </span>
+              ),
+            ]}
+          </span>
+        )}
+        {/* At least 12px between the text and the bar, as the top-up cap beside it. */}
+        {bar && <div className="pt-1">{bar}</div>}
+      </div>
+    )
 
   return (
     <div className="flex flex-col gap-2">

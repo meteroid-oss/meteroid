@@ -1,13 +1,16 @@
 import { useMutation } from '@connectrpc/connect-query'
 import {
+  Button,
+  Dialog,
+  DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
-  Modal,
 } from '@md/ui'
-import { FolderSyncIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { syncToHubspot } from "@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery";
+import { syncToHubspot } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
 export const enum IntegrationType {
   Hubspot = 'Hubspot',
@@ -20,7 +23,12 @@ interface SubscriptionProps {
   onClose: () => void
 }
 
-export const SyncSubscriptionModal = ({ id, customerName, integrationType, onClose }: SubscriptionProps) => {
+export const SyncSubscriptionModal = ({
+  id,
+  customerName,
+  integrationType,
+  onClose,
+}: SubscriptionProps) => {
   const syncToHubspotMutation = useMutation(syncToHubspot, {
     onSuccess: () => {
       toast.success('Sync request sent!')
@@ -35,30 +43,42 @@ export const SyncSubscriptionModal = ({ id, customerName, integrationType, onClo
         })
       }
     } catch (error) {
-      toast.error(`Failed to send sync request: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      toast.error(
+        `Failed to send sync request: ${error instanceof Error ? error.message : 'Unknown error'}`
+      )
     }
     onClose()
   }
 
   return (
-    <Modal
-      header={
-        <>
-          <DialogTitle className="flex items-center gap-2 text-md">
-            <FolderSyncIcon className="w-6 h-6 text-blue"/>
-            <span>{customerName}: Sync subscription data to {integrationType}</span>
-          </DialogTitle>
-          <DialogDescription className="text-sm">
-            Send a request to sync subscription data to {integrationType}. It might take a few minutes
-            to get processed.
-          </DialogDescription>
-        </>
-      }
-      visible={true}
-      hideFooter={false}
-      onCancel={() => onClose()}
-      onConfirm={onConfirm}
-    >
-    </Modal>
+    <Dialog open onOpenChange={open => !open && onClose()}>
+      <DialogContent size="sm">
+        <form
+          className="grid gap-4"
+          onSubmit={event => {
+            event.preventDefault()
+            void onConfirm()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {customerName}: sync subscription data to {integrationType}
+            </DialogTitle>
+            <DialogDescription>
+              Send a request to sync subscription data to {integrationType}. It might take a few
+              minutes to get processed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" autoFocus>
+              Send sync request
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

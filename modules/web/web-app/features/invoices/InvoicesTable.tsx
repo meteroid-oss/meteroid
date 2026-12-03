@@ -26,6 +26,7 @@ import { useFinanceExport } from '@/features/finance-exports/useFinanceExport'
 import { InvoicePaymentBadge, InvoiceStatusBadge } from '@/features/invoices/InvoiceStatusBadge'
 import { MarkAsPaidDialog } from '@/features/invoices/MarkAsPaidDialog'
 import { amountFormat } from '@/features/invoices/amountFormat'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
@@ -142,7 +143,7 @@ const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
               finalizeMutation.mutateAsync({ id: invoiceId })
             }}
             icon={CheckCircleIcon}
-            title="Finalize & Send invoice"
+            title="Finalize & send invoice"
             description="Finalize this invoice and send it to the customer. Once finalized, the invoice cannot be edited."
             invoiceNumber={invoice.invoiceNumber}
           />
@@ -162,7 +163,9 @@ const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
         }}
       >
         <DropdownMenuTrigger asChild>
-          <MoreVerticalIcon size={16} className="cursor-pointer text-faint-foreground hover:text-foreground transition-colors" />
+          <button type="button" aria-label="Invoice options" className={ROW_MENU}>
+            <MoreVerticalIcon size={14} />
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => navigate(`${basePath}/invoices/${invoiceId}`)}>
@@ -177,7 +180,7 @@ const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
                   onClick={() => setShowMarkAsPaidDialog(true)}
                 >
                   <CheckCircleIcon size={16} className="mr-2" />
-                  Mark as Paid
+                  Mark as paid
                 </DropdownMenuItem>
               </span>
             </TooltipTrigger>
@@ -193,7 +196,7 @@ const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
                   onClick={() => setShowFinalizeConfirmation(true)}
                 >
                   <CheckCircleIcon size={16} className="mr-2" />
-                  Finalize & Send
+                  Finalize & send
                 </DropdownMenuItem>
               </span>
             </TooltipTrigger>
@@ -234,7 +237,7 @@ export const InvoicesTable = ({
     () => [
       {
         id: 'invoice_number',
-        header: 'Invoice Number',
+        header: 'Invoice number',
         cell: ({ row }) =>
           row.original.consolidatedIntoInvoiceId
             ? `Merged into ${row.original.consolidatedIntoInvoiceNumber ?? 'consolidated invoice'}`
@@ -278,7 +281,7 @@ export const InvoicesTable = ({
                 <TooltipTrigger asChild>
                   <TriangleAlertIcon
                     size={14}
-                    className="text-amber-600"
+                    className="text-warning"
                     aria-label="E-invoice not generated"
                   />
                 </TooltipTrigger>
@@ -292,7 +295,7 @@ export const InvoicesTable = ({
       },
       {
         id: 'payment_status',
-        header: 'Payment Status',
+        header: 'Payment status',
         enableSorting: true,
         // A merged child isn't charged on its own; its payment happens on the consolidated parent.
         cell: ({ row }) =>

@@ -1,8 +1,24 @@
-import { Badge, Button, Card, Skeleton, cn } from '@md/ui'
+import {
+  Badge,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  cn,
+} from '@md/ui'
+import { ChevronDown, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { useMembers } from '@/features/accounts/hooks/useMembers'
+import {
+  AddButton,
+  FrameEmptyState,
+  FrameGroup,
+  FrameSkeleton,
+  QuietButton,
+  TabFrame,
+  TabSection,
+} from '@/features/customers/cards/TabSection'
 import { overrideStatus } from '@/features/entitlements/customer/overrideStatus'
 import { displayValue } from '@/features/entitlements/explain/display'
 import {
@@ -14,8 +30,10 @@ import {
   levelKeyOf,
   levelLabel,
 } from '@/features/entitlements/model'
-import { productSections } from '@/features/entitlements/productGroups'
+import { productGroups } from '@/features/entitlements/productGroups'
 import { RowSheet } from '@/features/entitlements/rows/RowSheet'
+import { IslandRow } from '@/features/pricing/lines/Island'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from '@/hooks/useQueryState'
@@ -59,7 +77,7 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
   const ended = rows.filter(e => overrideStatus(e, now) === 'ended')
   const active = rows.filter(e => !ended.includes(e))
 
-  const card = (e: Entitlement) => (
+  const item = (e: Entitlement) => (
     <OverrideItem
       key={e.id}
       row={e}
@@ -71,73 +89,77 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
     />
   )
   const list = (items: Entitlement[]) => {
-    const sections = productSections(items, e => features.get(e.featureId)?.product)
-    return sections ? (
-      <div className="flex flex-col gap-4">
-        {sections.map(section => (
-          <div key={section.key} className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-muted-foreground">{section.label}</span>
-            {section.items.map(card)}
-          </div>
-        ))}
-      </div>
-    ) : (
-      <div className="flex flex-col gap-2">{items.map(card)}</div>
-    )
+    const groups = productGroups(items, e => features.get(e.featureId)?.product)
+    return groups.map(group => (
+      <FrameGroup
+        key={group.key}
+        label={groups.length > 1 || group.product ? group.name : undefined}
+      >
+        {group.items.map(item)}
+      </FrameGroup>
+    ))
   }
+  const add = () => setEditing({})
 
   return (
-    <Card className="flex flex-col gap-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Overrides</h3>
-        {canEdit && (
-          <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-0"
+    <TabSection
+      title="Overrides"
+      actions={
+        canEdit && (
+          <>
+            <QuietButton
+              icon={<Plus size={14} />}
               title="Add an override that ends on a date"
               onClick={() => setEditing({ temporary: true })}
             >
               Temporary
-            </Button>
-            <Button size="sm" variant="outline" className="mt-0" onClick={() => setEditing({})}>
-              Add override
-            </Button>
-          </div>
+            </QuietButton>
+            {/* Without an override, the empty frame holds the add. */}
+            {active.length > 0 && <AddButton label="Add override" onClick={add} />}
+          </>
+        )
+      }
+    >
+      <TabFrame>
+        {query.isLoading ? (
+          <FrameSkeleton rows={2} />
+        ) : query.error ? (
+          <FrameEmptyState tone="destructive" title={query.error.rawMessage} />
+        ) : (
+          <>
+            {active.length === 0 ? (
+              <FrameEmptyState
+                icon={SlidersHorizontal}
+                title="No overrides"
+                description="Raise a limit or switch a feature on for this customer alone."
+                action={canEdit && <AddButton label="Add override" onClick={add} />}
+              />
+            ) : (
+              list(active)
+            )}
+            {showEnded && ended.length > 0 && (
+              <FrameGroup label="Ended">{ended.map(item)}</FrameGroup>
+            )}
+          </>
         )}
-      </div>
-
-      {query.isLoading ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-        </div>
-      ) : query.error ? (
-        <PanelEmptyState tone="destructive" title={query.error.rawMessage} className="py-6" />
-      ) : (
-        <>
-          {active.length === 0 ? (
-            <PanelEmptyState quiet title="No overrides" className="py-6" />
-          ) : (
-            list(active)
-          )}
-          {ended.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-0 self-start text-muted-foreground"
-              onClick={() => setShowEnded(v => !v)}
-            >
-              {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
-            </Button>
-          )}
-          {showEnded && list(ended)}
-        </>
+      </TabFrame>
+      {!query.isLoading && ended.length > 0 && (
+        <QuietButton
+          className="-my-1 self-start px-0"
+          icon={
+            <ChevronDown
+              size={14}
+              className={cn('transition-transform', showEnded && 'rotate-180')}
+            />
+          }
+          onClick={() => setShowEnded(v => !v)}
+        >
+          {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
+        </QuietButton>
       )}
 
       {editing && <RowSheet owner={owner} {...editing} onClose={() => setEditing(undefined)} />}
-    </Card>
+    </TabSection>
   )
 }
 
@@ -156,45 +178,71 @@ const OverrideItem = ({
   const { byId: members } = useMembers()
   const clauses = clausesOf(row.condition)
   const level = levelKeyOf(row)
-  const scope = [
+  const author = actorName(row.createdBy, id => members.get(id)?.displayName)
+  const meta = [
     level !== 'feature' ? levelLabel(level, feature, types) : undefined,
     Object.keys(clauses).length ? `Only when ${conditionLabel(clauses, types)}` : undefined,
-  ].filter(Boolean)
-  const author = actorName(row.createdBy, id => members.get(id)?.displayName)
-  const meta = [author, row.reason && `“${row.reason}”`].filter(Boolean).join(' · ')
+    author,
+    row.reason && `“${row.reason}”`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const status = overrideStatus(row, now)
   const ended = status === 'ended'
+  const name = feature?.name ?? row.featureId
 
+  // The row opens the override; its ⋮ says so too.
   return (
-    <button
-      type="button"
-      disabled={!onOpen}
+    <div
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
       onClick={onOpen}
+      onKeyDown={e => {
+        if (onOpen && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
       className={cn(
-        'w-full space-y-1 rounded-md border border-border p-3 text-left transition-colors enabled:hover:bg-muted/40 disabled:cursor-default',
-        ended && 'text-muted-foreground'
+        onOpen &&
+          'cursor-pointer transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 truncate text-[13px] font-medium">
-          {feature?.name ?? row.featureId}
+      <IslandRow title={name} meta={meta || undefined} muted={ended}>
+        <span className="text-[13px] tabular-nums">
+          <span className="text-muted-foreground">{EFFECT[effectOf(row)].label}</span>{' '}
+          <span className={cn('font-medium', ended ? 'text-muted-foreground' : 'text-foreground')}>
+            {displayValue(row.value, feature)}
+          </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {status === 'endsSoon' && (
-            <Badge variant="warning" size="sm">
-              Ends soon
-            </Badge>
-          )}
-          {validity(row, now)}
-        </span>
-      </div>
-      <div className="flex items-baseline gap-1.5 text-[13px]">
-        <span className="text-xs font-medium">{EFFECT[effectOf(row)].label}</span>
-        <span className="tabular-nums">{displayValue(row.value, feature)}</span>
-      </div>
-      {scope.length > 0 && <div className="text-xs text-muted-foreground">{scope.join(' · ')}</div>}
-      {meta && <div className="truncate text-xs text-muted-foreground">{meta}</div>}
-    </button>
+        {status === 'endsSoon' ? (
+          <Badge variant="warning" size="sm">
+            {validity(row, now)}
+          </Badge>
+        ) : (
+          <span className="w-[92px] text-right text-xs text-muted-foreground">
+            {validity(row, now)}
+          </span>
+        )}
+        {onOpen && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Options for the ${name} override`}
+                className={ROW_MENU}
+                onClick={e => e.stopPropagation()}
+              >
+                <MoreVertical size={14} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
+              <DropdownMenuItem onSelect={onOpen}>Edit override</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </IslandRow>
+    </div>
   )
 }
 

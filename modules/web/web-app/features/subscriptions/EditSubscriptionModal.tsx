@@ -1,14 +1,18 @@
-import { create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf'
 import { ConnectError } from '@connectrpc/connect'
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
-  DialogDescription,
-  DialogTitle,
+  Button,
   Form,
   InputFormField,
-  Modal,
   SelectFormField,
   SelectItem,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   SwitchFormField,
   TextareaFormField,
   Tooltip,
@@ -17,7 +21,7 @@ import {
   TooltipTrigger,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { InfoIcon, Settings } from 'lucide-react'
+import { InfoIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -37,7 +41,7 @@ import {
   OnlinePaymentSchema,
   PaymentMethodsConfigSchema,
   Subscription,
-} from '@/rpc/api/subscriptions/v1/models_pb';
+} from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   getSubscriptionDetails,
   listSubscriptions,
@@ -45,21 +49,19 @@ import {
   updateSubscription,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb';
-
+import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
 
 type PaymentMethodsType = 'online' | 'bankTransfer' | 'external'
 
-const editSubscriptionSchema = z
-  .object({
-    chargeAutomatically: z.boolean(),
-    autoAdvanceInvoices: z.boolean(),
-    netTerms: z.coerce.number().int().min(0).max(365),
-    invoiceMemo: z.string().max(500).optional(),
-    purchaseOrder: z.string().max(100).optional(),
-    paymentMethodsType: z.enum(['online', 'bankTransfer', 'external']),
-    customProperties: z.record(z.string(), z.unknown()).optional(),
-  })
+const editSubscriptionSchema = z.object({
+  chargeAutomatically: z.boolean(),
+  autoAdvanceInvoices: z.boolean(),
+  netTerms: z.coerce.number().int().min(0).max(365),
+  invoiceMemo: z.string().max(500).optional(),
+  purchaseOrder: z.string().max(100).optional(),
+  paymentMethodsType: z.enum(['online', 'bankTransfer', 'external']),
+  customProperties: z.record(z.string(), z.unknown()).optional(),
+})
 
 type EditSubscriptionFormValues = z.infer<typeof editSubscriptionSchema>
 
@@ -80,19 +82,17 @@ const getPaymentMethodsTypeFromProto = (config?: PaymentMethodsConfig): PaymentM
 const buildProtoPaymentMethodsConfig = (type: PaymentMethodsType): PaymentMethodsConfig => {
   switch (type) {
     case 'online':
-      return create(
-        PaymentMethodsConfigSchema,
-        { config: { case: 'online', value: create(OnlinePaymentSchema) } }
-      );
+      return create(PaymentMethodsConfigSchema, {
+        config: { case: 'online', value: create(OnlinePaymentSchema) },
+      })
     case 'bankTransfer':
       return create(PaymentMethodsConfigSchema, {
         config: { case: 'bankTransfer', value: create(BankTransferSchema) },
-      });
+      })
     case 'external':
-      return create(
-        PaymentMethodsConfigSchema,
-        { config: { case: 'external', value: create(ExternalSchema) } }
-      );
+      return create(PaymentMethodsConfigSchema, {
+        config: { case: 'external', value: create(ExternalSchema) },
+      })
   }
 }
 
@@ -128,7 +128,10 @@ export const EditSubscriptionModal = ({
   })
 
   // Watch payment methods type and charge automatically for cross-validation
-  const [paymentMethodsType, chargeAutomatically] = methods.watch(['paymentMethodsType', 'chargeAutomatically'])
+  const [paymentMethodsType, chargeAutomatically] = methods.watch([
+    'paymentMethodsType',
+    'chargeAutomatically',
+  ])
   const [resourceId, setResourceId] = useState(subscription.resourceId)
 
   // Auto-disable chargeAutomatically when Bank or External payment methods selected
@@ -152,7 +155,7 @@ export const EditSubscriptionModal = ({
             subscriptionId: subscription.id,
           },
 
-          cardinality: 'finite'
+          cardinality: 'finite',
         }),
       })
       queryClient.invalidateQueries({
@@ -181,7 +184,8 @@ export const EditSubscriptionModal = ({
       purchaseOrder: values.purchaseOrder || undefined,
       paymentMethodsConfig: buildProtoPaymentMethodsConfig(values.paymentMethodsType),
       customProperties: serializeCustomProperties(values.customProperties),
-      resource: resourceEditable && resourceId !== subscription.resourceId ? { resourceId } : undefined,
+      resource:
+        resourceEditable && resourceId !== subscription.resourceId ? { resourceId } : undefined,
     })
   }
 
@@ -189,55 +193,49 @@ export const EditSubscriptionModal = ({
   const canChargeAutomatically = paymentMethodsType === 'online'
 
   return (
-    <Modal
-      header={
-        <>
-          <DialogTitle className="flex items-center gap-2 text-md">
-            <Settings className="w-5 h-5 text-muted-foreground" />
-            <span>Edit Billing Settings</span>
-          </DialogTitle>
-          <DialogDescription className="text-sm">
-            Update billing configuration for this subscription.
-          </DialogDescription>
-        </>
-      }
-      visible={true}
-      hideFooter={false}
-      onCancel={onClose}
-      onConfirm={methods.handleSubmit(onSubmit)}
-      confirmText={updateMutation.isPending ? 'Saving...' : 'Save Changes'}
-      confirmDisabled={updateMutation.isPending}
+    <SidePanel
+      open
+      onOpenChange={open => !open && onClose()}
+      size="md"
+      dirty={methods.formState.isDirty || resourceId !== subscription.resourceId}
     >
-      <Modal.Content>
-        <Form {...methods}>
-          <div className="space-y-5 py-4">
-            <SelectFormField
-              name="paymentMethodsType"
-              label="Payment Methods"
-              control={methods.control}
-              labelTooltip={
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-80">
-                      Online: Use card and/or direct debit payments.
-                      <br />
-                      Bank Transfer: Invoice with bank transfer instructions.
-                      <br />
-                      External: Manage payment collection outside the system.
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              }
-            >
-              <SelectItem value="online">Online (card / direct debit)</SelectItem>
-              <SelectItem value="bankTransfer">Bank transfer</SelectItem>
-              <SelectItem value="external">External</SelectItem>
-            </SelectFormField>
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(onSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader
+            title="Billing settings"
+            description="Update billing configuration for this subscription."
+          />
+          <SidePanelBody>
+            <SidePanelSection title="Payment">
+              <SelectFormField
+                name="paymentMethodsType"
+                label="Payment methods"
+                control={methods.control}
+                labelTooltip={
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-80">
+                        Online: Use card and/or direct debit payments.
+                        <br />
+                        Bank Transfer: Invoice with bank transfer instructions.
+                        <br />
+                        External: Manage payment collection outside the system.
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                }
+              >
+                <SelectItem value="online">Online (card / direct debit)</SelectItem>
+                <SelectItem value="bankTransfer">Bank transfer</SelectItem>
+                <SelectItem value="external">External</SelectItem>
+              </SelectFormField>
 
-            <div className="space-y-2 pt-2 border-t">
               <SwitchFormField
                 name="chargeAutomatically"
                 control={methods.control}
@@ -256,55 +254,71 @@ export const EditSubscriptionModal = ({
                 label="Auto-advance invoices"
                 description="Automatically finalize draft invoices"
               />
-            </div>
 
-            <InputFormField
-              name="netTerms"
-              control={methods.control}
-              label="Net Terms (days)"
-              description="Number of days until invoice is due (0 = due on issue)"
-              type="number"
-              min={0}
-              max={365}
-              placeholder="0"
-            />
+              <InputFormField
+                name="netTerms"
+                control={methods.control}
+                label="Net terms (days)"
+                description="Number of days until invoice is due (0 = due on issue)"
+                type="number"
+                min={0}
+                max={365}
+                placeholder="0"
+              />
+            </SidePanelSection>
 
-            <TextareaFormField
-              name="invoiceMemo"
-              control={methods.control}
-              label="Invoice Memo"
-              placeholder="Optional memo to include on invoices..."
-              rows={2}
-              maxLength={500}
-            />
+            <SidePanelSection title="On invoices">
+              <TextareaFormField
+                name="invoiceMemo"
+                control={methods.control}
+                label="Invoice memo"
+                placeholder="Optional memo to include on invoices..."
+                rows={2}
+                maxLength={500}
+              />
 
-            <InputFormField
-              name="purchaseOrder"
-              control={methods.control}
-              label="Purchase Order"
-              placeholder="PO-12345"
-              maxLength={100}
-            />
+              <InputFormField
+                name="purchaseOrder"
+                control={methods.control}
+                label="Purchase order"
+                placeholder="PO-12345"
+                maxLength={100}
+              />
 
-            <CustomPropertiesFields
-              control={methods.control}
-              entityType={CustomPropertyEntityType.SUBSCRIPTION}
-            />
+              <CustomPropertiesFields
+                control={methods.control}
+                entityType={CustomPropertyEntityType.SUBSCRIPTION}
+              />
+            </SidePanelSection>
 
             {resourceEditable && hasTypes && (
-              <div className="space-y-3 pt-2 border-t">
-                <h4 className="text-sm font-medium">Subscribed for</h4>
+              <SidePanelSection title="Subscribed for">
                 <SubscribedFor
                   customerId={subscription.customerId}
                   planName={subscription.planName}
                   value={resourceId}
                   onChange={setResourceId}
                 />
-              </div>
+              </SidePanelSection>
             )}
-          </div>
-        </Form>
-      </Modal.Content>
-    </Modal>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              data-panel-primary
+              disabled={
+                updateMutation.isPending ||
+                (!methods.formState.isDirty && resourceId === subscription.resourceId)
+              }
+            >
+              Save changes
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

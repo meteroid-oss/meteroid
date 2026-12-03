@@ -1,22 +1,21 @@
 import {
-  Badge,
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
-  Label,
+  Switch,
   Textarea,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  cn,
+  inlineLinkClassName,
 } from '@md/ui'
-import { ArrowDown, ArrowUp, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react'
+import { MoreVertical, Plus } from 'lucide-react'
 
-import { RowActionButton } from '@/components/RowActionButton'
-import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { Slot } from '@/edition'
-import { FrameFooter, framedList } from '@/features/customers/cards/ContainedTableSection'
+import { Island, IslandLabel, IslandRow } from '@/features/pricing/lines/Island'
+import { CONTAINER, QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import {
   canMoveSection,
@@ -24,87 +23,37 @@ import {
   moveSection,
   readingOrder,
 } from '@/features/quotes/editor/documentBlocks'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { QuoteSectionPlacement } from '@/rpc/api/quotes/v1/models_pb'
 
 import type { AttachmentState, QuoteV2State, SectionState } from '@/features/quotes/editor/quoteV2'
-import type { Dispatch, ReactNode, SetStateAction } from 'react'
-
-const summary = (text: string | undefined) => {
-  const trimmed = text?.trim() ?? ''
-  if (!trimmed) return 'Empty'
-  return trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed
-}
-
-interface BlockProps {
-  title: ReactNode
-  kind?: string
-  preview: string
-  defaultOpen: boolean
-  controls?: ReactNode
-  children: ReactNode
-}
-
-// A section of the document as a row of the framed list: its title, kind and a preview; opened,
-// its fields under it.
-const Block = ({ title, kind, preview, defaultOpen, controls, children }: BlockProps) => (
-  <Collapsible defaultOpen={defaultOpen}>
-    <div className="flex items-center gap-2 px-4 py-2.5">
-      <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 text-left">
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
-        <span className="truncate text-sm font-medium text-foreground">{title}</span>
-        {kind && (
-          <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
-            {kind}
-          </Badge>
-        )}
-        <span className="truncate text-[13px] text-muted-foreground group-data-[state=open]:hidden">
-          {preview}
-        </span>
-      </CollapsibleTrigger>
-      {controls}
-    </div>
-    <CollapsibleContent className="flex flex-col gap-3 border-t border-foreground/12 px-4 py-3">
-      {children}
-    </CollapsibleContent>
-  </Collapsible>
-)
-
-/** A row action with its name in a tooltip. */
-const RowAction = ({
-  label,
-  onClick,
-  disabled,
-  destructive,
-  children,
-}: {
-  label: string
-  onClick: () => void
-  disabled?: boolean
-  destructive?: boolean
-  children: ReactNode
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <RowActionButton
-        aria-label={label}
-        onClick={onClick}
-        disabled={disabled}
-        destructive={destructive}
-      >
-        {children}
-      </RowActionButton>
-    </TooltipTrigger>
-    <TooltipContent>{label}</TooltipContent>
-  </Tooltip>
-)
+import type { Dispatch, SetStateAction } from 'react'
 
 interface DocumentSectionProps {
   sections: SectionState[]
   attachments: AttachmentState[]
   setV2: Dispatch<SetStateAction<QuoteV2State>>
+  /** How the pricing reads on the document. */
+  displayOptions?: QuoteV2State['displayOptions']
+  /** The display options are in the plan. */
+  lineEditing?: boolean
+  /** What the pricing card reads from the Deal: "4 lines, 2 phases, and the terms". */
+  pricingSummary?: string
+  /** Back to the Deal, to change the pricing. */
+  onEditPricing?: () => void
 }
 
-export const DocumentSection = ({ sections, attachments, setV2 }: DocumentSectionProps) => {
+export const DocumentSection = ({
+  sections,
+  attachments,
+  setV2,
+  displayOptions,
+  lineEditing = true,
+  pricingSummary,
+  onEditPricing,
+}: DocumentSectionProps) => {
+  const setDisplay = (patch: Partial<QuoteV2State['displayOptions']>) =>
+    setV2(prev => ({ ...prev, displayOptions: { ...prev.displayOptions, ...patch } }))
   const ordered = readingOrder(sections)
   const beforeCount = ordered.filter(isBeforePricing).length
 
@@ -115,93 +64,108 @@ export const DocumentSection = ({ sections, attachments, setV2 }: DocumentSectio
   const updateAt = (index: number, patch: Partial<SectionState>) =>
     setSections(list => readingOrder(list).map((s, i) => (i === index ? { ...s, ...patch } : s)))
 
-  const sectionBlock = (section: SectionState, index: number) => (
-    <Block
-      key={index}
-      title={section.title.trim() || 'Untitled section'}
-      kind="Markdown"
-      preview={summary(section.body)}
-      defaultOpen={!section.body.trim()}
-      controls={
-        <div className="flex shrink-0 items-center gap-1">
-          <RowAction
-            label="Move up"
-            disabled={!canMoveSection(sections, index, -1)}
-            onClick={() => setSections(list => moveSection(list, index, -1))}
-          >
-            <ArrowUp />
-          </RowAction>
-          <RowAction
-            label="Move down"
-            disabled={!canMoveSection(sections, index, 1)}
-            onClick={() => setSections(list => moveSection(list, index, 1))}
-          >
-            <ArrowDown />
-          </RowAction>
-          <RowAction
-            label="Remove section"
-            destructive
-            onClick={() => setSections(list => readingOrder(list).filter((_, i) => i !== index))}
-          >
-            <Trash2 />
-          </RowAction>
+  // A section as a card, always open: its title, its text in Markdown under it, its menu.
+  const sectionBlock = (section: SectionState, index: number) => {
+    const before = isBeforePricing(section)
+    return (
+      <div key={index} className={cn(CONTAINER, 'flex items-start gap-2 p-3')}>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Input
+            value={section.title}
+            onChange={e => updateAt(index, { title: e.target.value })}
+            placeholder="Section title"
+            aria-label="Section title"
+            className="font-medium"
+          />
+          <Textarea
+            value={section.body}
+            onChange={e => updateAt(index, { body: e.target.value })}
+            placeholder="Write in Markdown"
+            aria-label={`${section.title || 'Section'} text`}
+            rows={2}
+            className="min-h-[60px] resize-none [field-sizing:content]"
+          />
         </div>
-      }
-    >
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`quoteSection-${index}-title`} className={FIELD_LABEL}>
-          Title
-        </Label>
-        <Input
-          id={`quoteSection-${index}-title`}
-          value={section.title}
-          onChange={e => updateAt(index, { title: e.target.value })}
-          placeholder="e.g. Scope of work"
-        />
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Options for ${section.title || 'the section'}`}
+              className={cn(ROW_MENU, 'mt-0.5')}
+            >
+              <MoreVertical size={14} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() =>
+                updateAt(index, {
+                  placement: before
+                    ? QuoteSectionPlacement.AFTER_PRICING
+                    : QuoteSectionPlacement.BEFORE_PRICING,
+                })
+              }
+            >
+              {before ? 'Move after the pricing' : 'Move before the pricing'}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!canMoveSection(sections, index, -1)}
+              onSelect={() => setSections(list => moveSection(list, index, -1))}
+            >
+              Move up
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!canMoveSection(sections, index, 1)}
+              onSelect={() => setSections(list => moveSection(list, index, 1))}
+            >
+              Move down
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={() => setSections(list => readingOrder(list).filter((_, i) => i !== index))}
+            >
+              Remove
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`quoteSection-${index}-body`} className={FIELD_LABEL}>
-          Content
-        </Label>
-        <Textarea
-          id={`quoteSection-${index}-body`}
-          value={section.body}
-          onChange={e => updateAt(index, { body: e.target.value })}
-          placeholder="Write in Markdown"
-          rows={5}
-        />
-      </div>
-    </Block>
-  )
+    )
+  }
 
   return (
     <EditorSection id="quote-document" title="Document">
       <div className="flex flex-col gap-4">
-        {/* The document's sections in reading order, pricing where it sits among them. */}
-        <div className={framedList}>
+        {/* The document's sections in the order they print, the pricing where it sits. */}
+        <div className="flex flex-col gap-2">
+          <IslandLabel>Sections, in the order they print</IslandLabel>
           {ordered.slice(0, beforeCount).map((section, i) => sectionBlock(section, i))}
 
-          <div className="flex items-center gap-2 px-4 py-2.5">
-            <span
-              aria-hidden
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-foreground/12 bg-foreground/[0.06] text-muted-foreground [&_svg]:size-3.5"
-            >
-              <Lock />
-            </span>
-            <span className="text-sm font-medium text-foreground">Pricing</span>
-            <span className="truncate text-[13px] text-muted-foreground">
-              The line items and totals. Sections sit before or after it.
-            </span>
+          <div className={cn(CONTAINER, 'flex items-center gap-3 px-3.5 py-3')}>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[13px] font-medium text-foreground">Pricing</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {pricingSummary
+                  ? `From the Deal: ${pricingSummary}`
+                  : 'The lines and totals, from the Deal'}
+              </span>
+            </div>
+            {onEditPricing && (
+              <button type="button" onClick={onEditPricing} className={inlineLinkClassName}>
+                Edit in Deal
+              </button>
+            )}
           </div>
 
           {ordered.slice(beforeCount).map((section, i) => sectionBlock(section, beforeCount + i))}
 
-          <FrameFooter>
+          <div className="flex justify-center">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               hasIcon
+              className={QUIET_BUTTON}
               onClick={() =>
                 setSections(list => [
                   ...readingOrder(list),
@@ -212,8 +176,47 @@ export const DocumentSection = ({ sections, attachments, setV2 }: DocumentSectio
               <Plus size={14} />
               Add section
             </Button>
-          </FrameFooter>
+          </div>
         </div>
+
+        {/* How the pricing reads on the document: with the rest of what the customer reads. */}
+        {displayOptions && (
+          <div className="flex flex-col gap-1.5">
+            <IslandLabel>Pricing table</IslandLabel>
+            <Island>
+              {[
+                {
+                  key: 'showListPrice' as const,
+                  label: 'Show list price',
+                  hint: 'Beside discounted prices',
+                },
+                {
+                  key: 'hideZeroLines' as const,
+                  label: 'Hide free lines',
+                  hint: 'Lines at zero stay off the document',
+                },
+              ].map(option => (
+                <IslandRow
+                  key={option.key}
+                  title={
+                    <span className="flex items-center gap-2">
+                      {option.label}
+                      {!lineEditing && <PlanLockChip />}
+                    </span>
+                  }
+                  meta={option.hint}
+                >
+                  <Switch
+                    aria-label={option.label}
+                    checked={displayOptions[option.key]}
+                    disabled={!lineEditing}
+                    onCheckedChange={checked => setDisplay({ [option.key]: checked })}
+                  />
+                </IslandRow>
+              ))}
+            </Island>
+          </div>
+        )}
 
         <Slot
           name="quoteCreate.attachments"

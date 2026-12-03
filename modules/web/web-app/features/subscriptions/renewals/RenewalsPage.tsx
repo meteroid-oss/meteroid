@@ -1,8 +1,9 @@
-import { Badge, Tabs, TabsList, TabsTrigger } from '@md/ui'
+import { Badge, cn } from '@md/ui'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { useMemo, useState } from 'react'
 
-import { ListPageLayout, RefreshButton } from '@/components/layouts'
+import { Stat, StatStrip } from '@/components/StatStrip'
+import { ListPageLayout, RefreshButton, ToolbarSelect } from '@/components/layouts'
 import { StandardTable } from '@/components/table/StandardTable'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { useBasePath } from '@/hooks/useBasePath'
@@ -18,6 +19,10 @@ import type { Renewal } from '@/rpc/api/renewals/v1/models_pb'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 
 const WINDOWS = [30, 90, 180, 365]
+const WINDOW_OPTIONS = WINDOWS.map(days => ({
+  value: String(days),
+  label: days === 365 ? '12 months' : `${days} days`,
+}))
 const OPT_OUT_SOON_DAYS = 14
 
 const lockLabel: Record<TermLock, string> = {
@@ -38,21 +43,6 @@ const modeCell = (renewal: Renewal) => {
       return <Badge variant="secondary">Ends</Badge>
   }
 }
-
-const Tile = ({ label, value, tone }: { label: string; value: number; tone?: 'warning' }) => (
-  <div className="flex-1 rounded-lg border border-border px-4 py-3">
-    <div className="text-xs text-muted-foreground">{label}</div>
-    <div
-      className={
-        tone === 'warning' && value > 0
-          ? 'text-xl font-semibold text-destructive'
-          : 'text-xl font-semibold'
-      }
-    >
-      {value}
-    </div>
-  </div>
-)
 
 /** Subscriptions › Renewals: the contract terms renewing or ending, by opt-out deadline. */
 export const RenewalsPage = () => {
@@ -127,27 +117,39 @@ export const RenewalsPage = () => {
       title="Subscriptions"
       tabs={<SubscriptionListTabs value="renewals" />}
       toolbar={
-        <Tabs value={String(within)} onValueChange={setWindow}>
-          <TabsList variant="ghost">
-            {WINDOWS.map(days => (
-              <TabsTrigger key={days} value={String(days)}>
-                {days === 365 ? '12 months' : `${days} days`}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <ToolbarSelect
+          label="Within"
+          value={String(within)}
+          options={WINDOW_OPTIONS}
+          onChange={setWindow}
+        />
       }
       toolbarTrailing={
         <RefreshButton isLoading={query.isLoading} onClick={() => query.refetch()} />
       }
     >
-      <div className="flex gap-3 px-3 py-3">
-        <Tile
-          label="Renewing"
-          value={renewals.filter(r => r.mode === RenewalMode.RENEWING).length}
-        />
-        <Tile label="Opt-out within 14 days" value={optOutSoon} tone="warning" />
-        <Tile label="Ending" value={renewals.filter(r => r.mode !== RenewalMode.RENEWING).length} />
+      <div className="shrink-0 p-3">
+        <StatStrip label="Renewals">
+          <Stat
+            label="Renewing"
+            value={renewals.filter(r => r.mode === RenewalMode.RENEWING).length}
+            loading={query.isLoading}
+          />
+          <Stat
+            label="Opt-out within 14 days"
+            value={
+              <span className={cn('tabular-nums', optOutSoon > 0 && 'text-destructive')}>
+                {optOutSoon}
+              </span>
+            }
+            loading={query.isLoading}
+          />
+          <Stat
+            label="Ending"
+            value={renewals.filter(r => r.mode !== RenewalMode.RENEWING).length}
+            loading={query.isLoading}
+          />
+        </StatStrip>
       </div>
       <StandardTable
         columns={columns}

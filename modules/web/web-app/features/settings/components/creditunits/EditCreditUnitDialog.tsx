@@ -77,7 +77,7 @@ export const EditCreditUnitDialog = ({
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Edit {unit.pluralName}</DialogTitle>
           <DialogDescription>Issued invoices keep the previous names.</DialogDescription>
@@ -117,7 +117,7 @@ export const EditCreditUnitDialog = ({
                 Cancel
               </Button>
               <Button type="submit" disabled={update.isPending || !methods.formState.isDirty}>
-                {update.isPending ? 'Saving...' : 'Save'}
+                {update.isPending ? 'Saving…' : 'Save changes'}
               </Button>
             </DialogFooter>
           </form>

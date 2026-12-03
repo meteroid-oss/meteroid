@@ -1,22 +1,22 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { Button } from '@md/ui'
+import { Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { SortingState } from '@tanstack/react-table'
 import { FunctionComponent, ReactNode, useCallback, useMemo, useState } from 'react'
 import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
+import { InlineLoading } from '@/components/Loading'
 import { EmptyState } from '@/components/empty-state/EmptyState'
+import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { AddIcon } from '@/components/icons/AppIcons'
 import { ListToolbarSearch, RefreshButton, TableCard } from '@/components/layouts'
 import { ListPageHeader } from '@/components/layouts/ListPageLayout'
 import { Slot, useModule } from '@/edition'
 import { FilterBar, optionField } from '@/features/filters/FilterBar'
 import { PlansTable } from '@/features/plans/PlansTable'
-import { LineSelect, PlansLadder, ProductLine } from '@/features/plans/ladder/PlansLadder'
-import { Switcher } from '@/features/plans/ladder/Switcher'
-import { ladderOf } from '@/features/plans/ladder/ladderOrder'
 import { LADDER_PAGE_SIZE } from '@/features/plans/ladder/useAddToPricingPage'
-import { PricingPagePreview } from '@/features/plans/pricingpage/PricingPagePreview'
+import { LineSelect, ProductLine } from '@/features/plans/storefront/LineSelect'
+import { StorefrontView } from '@/features/plans/storefront/StorefrontView'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
@@ -33,16 +33,16 @@ import { listProductFamilies } from '@/rpc/api/productfamilies/v1/productfamilie
 const DEFAULT_STATUSES = ['active', 'draft', 'inactive']
 const DEFAULT_TYPES = ['free', 'standard', 'custom']
 
-type PlansView = 'ladder' | 'pricing' | 'table'
+type PlansView = 'table' | 'storefront'
 const VIEWS: { value: PlansView; label: string }[] = [
-  { value: 'table', label: 'Table' },
-  { value: 'ladder', label: 'Ladder' },
-  { value: 'pricing', label: 'Pricing page' },
+  { value: 'table', label: 'All plans' },
+  { value: 'storefront', label: 'Storefront' },
 ]
 const VIEW_SERDE = {
   serialize: (value: PlansView) => value,
+  // The ladder and the pricing page were views of their own: links to them open the Storefront.
   deserialize: (value: string): PlansView =>
-    VIEWS.some(view => view.value === value) ? (value as PlansView) : 'table',
+    value === 'storefront' || value === 'ladder' || value === 'pricing' ? 'storefront' : 'table',
 }
 
 const STATUS_FIELD = optionField('status', 'Status', [
@@ -85,7 +85,6 @@ export const Plans: FunctionComponent = () => {
     [familiesQuery.data]
   )
   const familyId = line ?? lines[0]?.id
-  const lineName = lines.find(l => l.id === familyId)?.name
 
   const linePlansQuery = useQuery(
     listPlans,
@@ -98,7 +97,6 @@ export const Plans: FunctionComponent = () => {
   const anyPlanQuery = useQuery(listPlans, { pagination: { page: 0, perPage: 1 } })
   const planCount = anyPlanQuery.data?.paginationMeta?.totalItems
   const noPlan = planCount === 0
-  const onLadder = ladderOf(linePlans).length
 
   // Another line sells other currencies and options: its page picks its own. One update, as
   // updates in a row would each start from the same URL.
@@ -111,13 +109,6 @@ export const Plans: FunctionComponent = () => {
       return next
     })
 
-  const subtitle =
-    view === 'ladder' && lineName && linePlansQuery.data
-      ? `${lineName} · ${onLadder} ${onLadder === 1 ? 'plan' : 'plans'} on the ladder · ${
-          linePlans.length - onLadder
-        } off it`
-      : undefined
-
   const newPlanButton = (label: string) =>
     !isExpress && (
       <Gate perm="catalog:manage">
@@ -126,22 +117,50 @@ export const Plans: FunctionComponent = () => {
         </Button>
       </Gate>
     )
-  const quoteTemplates = hasQuotes && !isExpress && !noPlan && view !== 'pricing'
+  const quoteTemplates = hasQuotes && !isExpress && !noPlan
+  // The card's footer in every view, as on the table.
+  const footer = quoteTemplates ? (
+    <span className="text-[13px] text-muted-foreground">
+      Selling an enterprise deal?{' '}
+      <Link to={`${basePath}/quotes/templates`} className="text-foreground hover:underline">
+        Quote templates
+      </Link>
+    </span>
+  ) : undefined
 
   return (
     <div data-full-bleed className="flex min-h-0 flex-1 flex-col">
       <ListPageHeader
         title="Plans"
-        tabs={!noPlan && <Switcher label="View" value={view} items={VIEWS} onChange={setView} />}
-        actions={
-          !isExpress && (
-            <Gate perm="catalog:manage">
-              <Slot name="plans.listActions" />
-              <Button variant="primary" size="sm" hasIcon onClick={() => navigate('add-plan')}>
-                <AddIcon /> New plan
-              </Button>
-            </Gate>
+        tabs={
+          !noPlan && (
+            // The header's tabs, as on every other list page (see SectionTabs).
+            <Tabs value={view} onValueChange={value => setView(value as PlansView)}>
+              <TabsList variant="ghost" aria-label="View">
+                {VIEWS.map(item => (
+                  <TabsTrigger key={item.value} value={item.value}>
+                    {item.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           )
+        }
+        actions={
+          <>
+            {/* The Storefront shows one product line at a time. */}
+            {view === 'storefront' && !noPlan && (
+              <LineSelect lines={lines} value={familyId} onChange={onLine} />
+            )}
+            {!isExpress && (
+              <Gate perm="catalog:manage">
+                <Slot name="plans.listActions" />
+                <Button variant="primary" size="sm" hasIcon onClick={() => navigate('add-plan')}>
+                  <AddIcon /> New plan
+                </Button>
+              </Gate>
+            )}
+          </>
         }
       />
 
@@ -156,73 +175,32 @@ export const Plans: FunctionComponent = () => {
           />
         </TableCard>
       ) : view === 'table' ? (
-        <PlansTableView
-          line={line}
-          setLine={setLine}
-          lines={lines}
-          footer={
-            quoteTemplates && (
-              <span className="text-[13px] text-muted-foreground">
-                Selling an enterprise deal?{' '}
-                <Link
-                  to={`${basePath}/quotes/templates`}
-                  className="text-foreground hover:underline"
-                >
-                  Quote templates
-                </Link>
-              </span>
-            )
-          }
-        />
-      ) : (
-        <div className="flex flex-1 flex-col gap-5 px-3 pb-4">
-          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {!familyId ? (
-            <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-              {familiesQuery.isLoading ? 'Loading…' : 'No product line yet.'}
-            </div>
-          ) : view === 'pricing' ? (
-            <PricingPagePreview
-              familyId={familyId}
-              plans={linePlans}
-              canEdit={canEdit}
-              currency={currency}
-              option={option}
-              onCurrency={setCurrency}
-              onOption={setOption}
-              controls={
-                lines.length > 1 && <LineSelect lines={lines} value={familyId} onChange={onLine} />
-              }
-            />
+        <PlansTableView line={line} setLine={setLine} lines={lines} footer={footer} />
+      ) : !familyId ? (
+        <TableCard footer={footer}>
+          {familiesQuery.isLoading ? (
+            <InlineLoading />
           ) : (
-            <PlansLadder
-              familyId={familyId}
-              lines={lines}
-              onLine={onLine}
-              plans={linePlans}
-              isLoading={linePlansQuery.isLoading}
-              canEdit={canEdit}
-              currency={currency}
-              option={option}
-              onCurrency={setCurrency}
-              onOption={setOption}
+            <PanelEmptyState
+              title="No product line yet"
+              description="A ladder and a pricing page belong to a product line."
             />
           )}
-
-          {quoteTemplates && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3 text-sm">
-              <div>
-                <div className="font-medium">Selling an enterprise deal?</div>
-                <div className="text-muted-foreground">
-                  Contracts are quoted from templates, with the terms negotiated.
-                </div>
-              </div>
-              <Button variant="secondary" size="sm" asChild>
-                <Link to={`${basePath}/quotes/templates`}>Quote templates</Link>
-              </Button>
-            </div>
-          )}
-        </div>
+        </TableCard>
+      ) : (
+        <StorefrontView
+          familyId={familyId}
+          familyLocalId={familyId}
+          familyName={lines.find(l => l.id === familyId)?.name ?? ''}
+          plans={linePlans}
+          isLoading={linePlansQuery.isLoading}
+          canEdit={canEdit}
+          currency={currency}
+          option={option}
+          onCurrency={setCurrency}
+          onOption={setOption}
+          footer={footer}
+        />
       )}
       <Outlet />
     </div>

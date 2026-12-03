@@ -1,15 +1,15 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { GenericFormField, InputFormField, SelectFormField, SelectItem, cn } from '@md/ui'
 import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react'
+  GenericFormField,
+  InputFormField,
+  SelectFormField,
+  SelectItem,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  cn,
+} from '@md/ui'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { useController, useFormContext, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -23,6 +23,7 @@ import {
   useSelectedCreditUnit,
 } from '@/features/pricing/CreditUnitPriceFields'
 import { PricingFields, RateCardPricingFields } from '@/features/pricing/PricingFields'
+import { fieldTabsFor } from '@/features/pricing/lines/editorStyles'
 import { NewRateCardDialog } from '@/features/productCatalog/ratecards/NewRateCardDialog'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
@@ -280,9 +281,7 @@ export const ChargeComposer = ({
                     onChange={billing => answer({ billing })}
                   />
                 ) : (
-                  <span className="text-xs text-muted-foreground">
-                    {timingNote(shape)}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{timingNote(shape)}</span>
                 )}
               </div>
             </Question>
@@ -307,7 +306,8 @@ export const ChargeComposer = ({
               shape,
               {
                 ...values,
-                slotUnitName: (values.slotUnitName as string | undefined) || structural?.slotUnitName,
+                slotUnitName:
+                  (values.slotUnitName as string | undefined) || structural?.slotUnitName,
               },
               { currency, metricName, creditUnitName: creditUnit?.pluralName }
             )}
@@ -370,7 +370,12 @@ export const ChargePriceFields = ({
           return <MoneyField control={control} name="rate" label="Amount" currency={currency} />
         case 'per_unit':
           return (
-            <MoneyField control={control} name="unitPrice" label="Price per unit" currency={currency} />
+            <MoneyField
+              control={control}
+              name="unitPrice"
+              label="Price per unit"
+              currency={currency}
+            />
           )
         case 'credit_pack':
           return <PricingFields pricingType="credit" control={control} currency={currency} />
@@ -564,7 +569,7 @@ const Question = ({ label, children }: { label: string; children: ReactNode }) =
   const id = useId()
   return (
     <div className="grid grid-cols-[96px_1fr] items-start gap-3 p-3">
-      <span id={id} className="pt-1.5 text-xs font-medium text-muted-foreground">
+      <span id={id} className="pt-2 text-xs font-medium text-muted-foreground">
         {label}
       </span>
       <QuestionLabel.Provider value={id}>
@@ -595,70 +600,23 @@ export function Segmented<T extends string>({
   label?: string
 }) {
   const labelledBy = useContext(QuestionLabel)
-  const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const enabled = (option: SegmentedOption<T>) => !option.disabled || option.value === value
-  const current = options.findIndex(option => option.value === value)
-  const tabStop = current >= 0 ? current : options.findIndex(enabled)
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step =
-      event.key === 'ArrowRight' || event.key === 'ArrowDown'
-        ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-          ? -1
-          : 0
-    let target = -1
-    if (event.key === 'Home') target = options.findIndex(enabled)
-    else if (event.key === 'End') target = options.map(enabled).lastIndexOf(true)
-    else if (step !== 0) {
-      for (let i = 1; i <= options.length; i++) {
-        const index = (tabStop + step * i + options.length) % options.length
-        if (enabled(options[index])) {
-          target = index
-          break
-        }
-      }
-    } else return
-    event.preventDefault()
-    if (target < 0 || target === tabStop) return
-    buttons.current[target]?.focus()
-    onChange(options[target].value)
-  }
 
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      aria-labelledby={label ? undefined : labelledBy}
-      onKeyDown={onKeyDown}
-      className="inline-flex flex-wrap gap-0.5 rounded-md border border-border bg-muted p-0.5"
-    >
-      {options.map((option, index) => {
-        const checked = option.value === value
-        return (
-          <button
-            key={option.value}
-            ref={element => {
-              buttons.current[index] = element
-            }}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            tabIndex={index === tabStop ? 0 : -1}
-            disabled={!enabled(option)}
-            onClick={() => !checked && onChange(option.value)}
-            className={cn(
-              'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-              checked
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground',
-              'disabled:cursor-not-allowed disabled:opacity-40'
-            )}
-          >
+    // Controlled even with nothing picked yet: '' matches no tab.
+    <Tabs value={value ?? ''} onValueChange={next => next !== value && onChange(next as T)}>
+      <TabsList
+        variant="field"
+        aria-label={label}
+        aria-labelledby={label ? undefined : labelledBy}
+        className={fieldTabsFor(options.length)}
+      >
+        {options.map(option => (
+          <TabsTrigger key={option.value} value={option.value} disabled={!enabled(option)}>
             {option.label}
-          </button>
-        )
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   )
 }

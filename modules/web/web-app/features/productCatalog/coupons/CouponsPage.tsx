@@ -1,12 +1,13 @@
 import { SortingState } from '@tanstack/react-table'
 import { Button, Tabs, TabsList, TabsTrigger } from '@ui/components'
 import { FunctionComponent, useCallback, useState } from 'react'
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useMatch, useNavigate, useParams, useResolvedPath } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { AddIcon } from '@/components/icons/AppIcons'
 import { ListPageLayout, ListToolbarSearch, RefreshButton } from '@/components/layouts'
 import { OffersTabs } from '@/features/offers/OffersTabs'
+import { CouponCreatePanel } from '@/features/productCatalog/coupons/CouponCreatePanel'
 import { CouponDetails } from '@/features/productCatalog/coupons/CouponDetails'
 import { CouponsTable } from '@/features/productCatalog/coupons/CouponsTable'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -21,6 +22,8 @@ export const CouponsPage: FunctionComponent = () => {
   const navigate = useNavigate()
   const { couponLocalId } = useParams<{ couponLocalId?: string }>()
   const { search: query } = useLocation()
+  // New coupon (route `add-coupon`) opens where a coupon's details open.
+  const creating = Boolean(useMatch(useResolvedPath('add-coupon').pathname))
   const [search, setSearch] = useQueryState<string | undefined>('q', undefined)
 
   const [pagination, setPagination] = useListPagination()
@@ -33,7 +36,9 @@ export const CouponsPage: FunctionComponent = () => {
 
   const handleSortingChange = useCallback(
     (updaterOrValue: SortingState | ((old: SortingState) => SortingState)) => {
-      setSorting(prev => (typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue))
+      setSorting(prev =>
+        typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue
+      )
       setPagination(prev => ({ ...prev, pageIndex: 0 }))
     },
     [setPagination]
@@ -64,12 +69,16 @@ export const CouponsPage: FunctionComponent = () => {
         title="Offers"
         tabs={<OffersTabs active="coupons" />}
         panel={
-          couponLocalId && (
-            <CouponDetails
-              key={couponLocalId}
-              couponLocalId={couponLocalId}
-              onClose={() => navigate({ pathname: '.', search: query })}
-            />
+          creating ? (
+            <CouponCreatePanel key="new" />
+          ) : (
+            couponLocalId && (
+              <CouponDetails
+                key={couponLocalId}
+                couponLocalId={couponLocalId}
+                onClose={() => navigate({ pathname: '.', search: query })}
+              />
+            )
           )
         }
         footer={
@@ -97,7 +106,10 @@ export const CouponsPage: FunctionComponent = () => {
           />
         }
         toolbarTrailing={
-          <RefreshButton isLoading={couponsQuery.isLoading} onClick={() => couponsQuery.refetch()} />
+          <RefreshButton
+            isLoading={couponsQuery.isLoading}
+            onClick={() => couponsQuery.refetch()}
+          />
         }
       >
         <CouponsTable
@@ -109,7 +121,6 @@ export const CouponsPage: FunctionComponent = () => {
           selectedLocalId={couponLocalId}
         />
       </ListPageLayout>
-      <Outlet />
     </>
   )
 }

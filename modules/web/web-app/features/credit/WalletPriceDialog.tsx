@@ -27,15 +27,17 @@ import { configureWallet } from '@/rpc/api/wallets/v1/wallets-WalletsService_con
 import type { WalletSettingsDialogContext } from '@/edition/types'
 
 // Blank sells at the list price.
-const schema = z
-  .object({ unitPrice: z.string() })
-  .superRefine((values, ctx) => {
-    const issue = unitPriceIssue(values.unitPrice)
-    if (issue) ctx.addIssue({ code: 'custom', path: ['unitPrice'], message: issue })
-  })
+const schema = z.object({ unitPrice: z.string() }).superRefine((values, ctx) => {
+  const issue = unitPriceIssue(values.unitPrice)
+  if (issue) ctx.addIssue({ code: 'custom', path: ['unitPrice'], message: issue })
+})
 
 /** The agreed price per credit of a credit unit wallet, its only setting edited here. */
-export const WalletPriceDialog = ({ wallet, customerCurrency, onClose }: WalletSettingsDialogContext) => {
+export const WalletPriceDialog = ({
+  wallet,
+  customerCurrency,
+  onClose,
+}: WalletSettingsDialogContext) => {
   const queryClient = useQueryClient()
   const { listPrice, agreedPrice, staleAgreedPrice } = useWalletUnitPricing(
     wallet,
@@ -72,7 +74,7 @@ export const WalletPriceDialog = ({ wallet, customerCurrency, onClose }: WalletS
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>{walletTitle(wallet)} settings</DialogTitle>
           <DialogDescription>
@@ -94,7 +96,7 @@ export const WalletPriceDialog = ({ wallet, customerCurrency, onClose }: WalletS
                 Cancel
               </Button>
               <Button type="submit" disabled={mutation.isPending}>
-                {mutation.isPending ? 'Saving…' : 'Save'}
+                {mutation.isPending ? 'Saving…' : 'Save changes'}
               </Button>
             </DialogFooter>
           </form>

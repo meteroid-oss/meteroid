@@ -48,3 +48,15 @@ export const moveWithin = (
   let next = 0
   return ladder.map(planId => (shown.has(planId) ? moved[next++] : planId))
 }
+
+/** Whether a plan off the ladder may be put on it. */
+export const canJoinLadder = (plan: PlanOverview) =>
+  canBeRanked(plan) && plan.planStatus !== PlanStatus.INACTIVE
+
+/** Why a plan is not on the ladder, for the list of plans off it. */
+export const whyOff = (plan: PlanOverview) => {
+  if (plan.planStatus === PlanStatus.ARCHIVED) return 'Archived'
+  if (plan.planType === PlanType.CUSTOM) return 'Custom plans are sold by quote'
+  if (plan.planStatus === PlanStatus.INACTIVE) return 'Inactive'
+  return 'Not on the pricing page'
+}

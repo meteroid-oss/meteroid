@@ -52,13 +52,13 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
           queryKey: createConnectQueryKey({
             schema: getInvoice,
             input: { id: invoiceId },
-            cardinality: 'finite'
+            cardinality: 'finite',
           }),
         }),
         queryClient.invalidateQueries({
           queryKey: createConnectQueryKey({
             schema: listInvoices.parent,
-            cardinality: undefined
+            cardinality: undefined,
           }),
         }),
       ])
@@ -101,9 +101,9 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Mark Invoice as Paid</DialogTitle>
+          <DialogTitle>Mark invoice as paid</DialogTitle>
           <DialogDescription>
             Invoice {invoiceNumber} will be scheduled to be marked as paid. A manual payment
             transaction will be recorded for the entire amount due. The payment status will update
@@ -118,14 +118,14 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
               {formatCurrency(amountDue, currency)}
             </div>
             <div className="mt-2 text-xs">
-              For partial payments, please use the &quot;Add Manual Payment&quot; option instead.
+              For partial payments, please use the &quot;Add manual payment&quot; option instead.
             </div>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="paymentDate">Payment Date</Label>
+            <Label htmlFor="paymentDate">Payment date</Label>
             <Input
               id="paymentDate"
               type="datetime-local"
@@ -140,7 +140,7 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="reference">Reference / Note</Label>
+            <Label htmlFor="reference">Reference / note</Label>
             <Input
               id="reference"
               type="text"
@@ -158,7 +158,7 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Marking as Paid...' : 'Mark as Paid'}
+              {isSubmitting ? 'Marking as paid…' : 'Mark as paid'}
             </Button>
           </DialogFooter>
         </form>

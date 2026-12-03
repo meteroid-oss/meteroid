@@ -2,9 +2,10 @@ import { cn } from '@md/ui'
 import { Check } from 'lucide-react'
 import { useState } from 'react'
 
-import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import { ListPageHeader, TenantPageLayout } from '@/components/layouts'
+import { DetailPageSurface } from '@/components/layouts/DetailLayout'
 import { slotItems } from '@/edition'
+import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { gateProduct, lockedFeatures, useFeaturesQuery } from '@/hooks/useEntitlement'
 
 import { RequestTrialButton } from './RequestTrialButton'
@@ -62,11 +63,11 @@ export const ProductOverview = ({ section }: { section: string }) => {
     <TenantPageLayout>
       <div data-full-bleed className="flex min-h-0 flex-1 flex-col">
         <ListPageHeader title={section} />
-        <div className="px-6 pb-16 pt-6">
+        <DetailPageSurface>
           {isLoading ? null : showcases.length === 0 ? (
-            <SectionEmptyState className="bg-card">All included</SectionEmptyState>
+            <p className="px-6 py-16 text-center text-[13px] text-muted-foreground">All included</p>
           ) : (
-            <div className="flex max-w-6xl flex-col gap-6">
+            <div className="mx-auto flex w-full max-w-[1170px] flex-col gap-6 px-6 pb-8 pt-8">
               {shown.map((showcase, i) => (
                 <ProductShowcase
                   key={showcase.product?.code ?? ''}
@@ -91,7 +92,7 @@ export const ProductOverview = ({ section }: { section: string }) => {
               )}
             </div>
           )}
-        </div>
+        </DetailPageSurface>
       </div>
     </TenantPageLayout>
   )
@@ -117,34 +118,35 @@ const ProductShowcase = ({
   return (
     <section
       className={cn(
-        'grid overflow-hidden rounded-xl border border-border bg-card',
+        CONTAINER,
+        'grid overflow-hidden',
         media.length > 0 && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]'
       )}
     >
       <div
         className={cn(
-          'flex flex-col gap-6 p-6 lg:p-8',
+          'flex flex-col gap-5 p-6 lg:p-8',
           media.length > 0 && mediaFirst && 'lg:order-2'
         )}
       >
-        <div className="flex flex-col gap-2">
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">
-            {product?.name ?? fallbackName}
-          </h2>
+        <div className="flex flex-col gap-1">
+          <h2 className={SECTION_TITLE}>{product?.name ?? fallbackName}</h2>
           {product?.description && (
-            <p className="text-sm leading-relaxed text-muted-foreground">{product.description}</p>
+            <p className="text-[13px] leading-relaxed text-muted-foreground">
+              {product.description}
+            </p>
           )}
         </div>
-        <ul className="grid gap-4">
+        <ul className="grid gap-3.5">
           {listed.map(feature => (
             <li key={feature.name} className="flex gap-3">
-              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
-                <Check size={12} strokeWidth={3} />
+              <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-tag-success-bg text-tag-success">
+                <Check size={10} strokeWidth={3} />
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-medium text-foreground">{feature.name}</span>
+                <span className="text-[13px] font-medium text-foreground">{feature.name}</span>
                 {feature.description && (
-                  <span className="text-[13px] leading-snug text-muted-foreground">
+                  <span className="text-xs leading-snug text-muted-foreground">
                     {feature.description}
                   </span>
                 )}
@@ -167,8 +169,8 @@ const MediaPanel = ({ media }: { media: ProductMedia[] }) => {
   const shown = media[Math.min(index, media.length - 1)]
 
   return (
-    <div className="flex flex-col gap-3 border-t border-border bg-muted/40 p-4 lg:border-l lg:border-t-0 lg:p-6">
-      <div className="aspect-[16/10] overflow-hidden rounded-lg border border-border bg-background shadow-lg">
+    <div className="flex flex-col gap-3 border-t-[0.5px] border-foreground/[0.08] bg-inset p-4 lg:border-l-[0.5px] lg:border-t-0 lg:p-6">
+      <div className="aspect-[16/10] overflow-hidden rounded-md border-[0.5px] border-foreground/13 bg-background shadow-sm">
         <MediaItem key={shown.src} media={shown} />
       </div>
       {media.length > 1 && (
@@ -181,10 +183,10 @@ const MediaPanel = ({ media }: { media: ProductMedia[] }) => {
               aria-pressed={item === shown}
               onClick={() => setIndex(i)}
               className={cn(
-                'aspect-[16/10] w-20 overflow-hidden rounded-md border transition-opacity',
+                'aspect-[16/10] w-20 overflow-hidden rounded-md border-[0.5px] transition-opacity',
                 item === shown
                   ? 'border-foreground/40 opacity-100'
-                  : 'border-border opacity-60 hover:opacity-100'
+                  : 'border-foreground/13 opacity-60 hover:opacity-100'
               )}
             >
               <img

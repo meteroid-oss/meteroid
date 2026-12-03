@@ -1,8 +1,18 @@
-import { Button, Input } from '@md/ui'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { useController } from 'react-hook-form'
 
 import { Help, MoneyCell } from './TierEditor'
+import {
+  FIELD_INPUT,
+  FieldBox,
+  REMOVE_COL,
+  TABLE_ADD,
+  TABLE_FRAME,
+  TABLE_HEAD,
+  TABLE_REMOVE,
+  TABLE_TD,
+  TABLE_TH,
+} from './fieldParts'
 import { addLevel, percentOf } from './kinds'
 
 import type { LevelRow } from './kinds'
@@ -35,7 +45,7 @@ const levelsError = (error: unknown): string | undefined => {
  */
 export const LevelEditor = ({
   control,
-  currency,
+  symbol,
   per,
   unitPlural,
   perUnit,
@@ -43,7 +53,8 @@ export const LevelEditor = ({
   moneyUnit,
 }: {
   control: Control<FieldValues>
-  currency: string
+  /** Before each amount: the currency's symbol. */
+  symbol: string
   /** The period a fee is for: "month". */
   per: string
   unitPlural: string
@@ -63,85 +74,84 @@ export const LevelEditor = ({
   const several = levels.length > 1
 
   return (
-    <div className="space-y-3">
-      <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-xs text-muted-foreground">
+    <div className="space-y-2">
+      <div className={TABLE_FRAME}>
+        <table className="w-full min-w-[420px] table-fixed text-[13px]">
+          <colgroup>
+            <col />
+            <col />
+            <col />
+            {many && <col className={REMOVE_COL} />}
+          </colgroup>
+          <thead className={TABLE_HEAD}>
             <tr>
-              <th scope="col" className="px-3 py-2 text-left font-medium">
+              <th scope="col" className={TABLE_TH}>
                 {several ? 'Level' : 'Includes'}
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium">
+              <th scope="col" className={TABLE_TH}>
                 Price / {per}
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium">
+              <th scope="col" className={TABLE_TH}>
                 <Help
                   label={`Overage ${perUnit}`}
                   text={`Usage above the level, billed after each ${per}.`}
                 />
               </th>
               {many && (
-                <th scope="col" className="w-10 px-2 py-2">
+                <th scope="col" className={TABLE_TH}>
                   <span className="sr-only">Remove</span>
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y-[0.5px] divide-foreground/[0.08]">
             {levels.map((level, index) => (
               <tr key={index}>
-                <td className="whitespace-nowrap px-3 py-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                    Up to
-                    <Input
+                <td className={TABLE_TD}>
+                  <FieldBox suffix={unitPlural} align="end">
+                    <input
                       inputMode="numeric"
                       aria-label={`Usage included, level ${index + 1}`}
-                      className="h-8 w-32 font-mono tabular-nums"
+                      className={FIELD_INPUT}
                       value={grouped(level.included)}
                       onChange={e => {
                         const raw = digits(e.target.value)
                         patch(index, { included: raw === '' ? undefined : Number(raw) })
                       }}
                     />
-                    <span className="text-xs">{unitPlural}</span>
-                  </span>
+                  </FieldBox>
                 </td>
-                <td className="px-3 py-1.5">
+                <td className={TABLE_TD}>
                   <MoneyCell
-                    currency={currency}
+                    symbol={symbol}
                     label={`Price per ${per}, level ${index + 1}`}
                     value={level.rate}
                     onChange={rate => patch(index, { rate })}
                   />
                 </td>
-                <td className="whitespace-nowrap px-3 py-1.5">
-                  <span className="inline-flex items-center gap-2">
-                    <MoneyCell
-                      currency={currency}
-                      label={`Overage ${perUnit}, level ${index + 1}`}
-                      value={level.overageRate}
-                      onChange={overageRate => patch(index, { overageRate })}
-                    />
-                    {moneyUnit && level.overageRate && (
-                      <span className="text-xs text-muted-foreground">
-                        {percentOf(level.overageRate)}
-                      </span>
-                    )}
-                  </span>
+                <td className={TABLE_TD}>
+                  <MoneyCell
+                    symbol={symbol}
+                    label={`Overage ${perUnit}, level ${index + 1}`}
+                    value={level.overageRate}
+                    suffix={
+                      moneyUnit && level.overageRate ? percentOf(level.overageRate) : undefined
+                    }
+                    onChange={overageRate => patch(index, { overageRate })}
+                  />
                 </td>
                 {many && (
-                  <td className="px-2 py-1.5 text-right">
+                  <td className={TABLE_TD}>
+                    {/* The last level stays: a capacity charge has one at least. */}
                     {several && (
-                      <Button
+                      <button
                         type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
+                        className={TABLE_REMOVE}
                         aria-label={`Remove level ${index + 1}`}
                         onClick={() => update(levels.filter((_, i) => i !== index))}
                       >
-                        <XIcon size={12} />
-                      </Button>
+                        <XIcon size={13} />
+                      </button>
                     )}
                   </td>
                 )}
@@ -151,16 +161,14 @@ export const LevelEditor = ({
         </table>
       </div>
       {many && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
+        <div className="flex flex-wrap items-center gap-2">
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            hasIcon
+            className={`${TABLE_ADD} -ml-2`}
             onClick={() => update(addLevel(levels))}
           >
-            <PlusIcon size={12} /> Add a level
-          </Button>
+            <PlusIcon size={14} /> Add a level
+          </button>
           <span className="text-xs text-muted-foreground">
             The customer picks a level when they subscribe.
           </span>

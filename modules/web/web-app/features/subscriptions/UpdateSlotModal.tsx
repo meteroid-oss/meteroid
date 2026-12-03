@@ -1,5 +1,15 @@
 import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connect-query'
-import { DialogDescription, DialogTitle, Input, Label, Modal } from '@md/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { InfoIcon, Loader2, TrendingDown, TrendingUp } from 'lucide-react'
 import { useState } from 'react'
@@ -136,172 +146,184 @@ export const UpdateSlotModal = ({
   const newTotalCost = newSlots * unitRateNum
 
   return (
-    <Modal
-      header={
-        <>
-          <DialogTitle className="text-base font-semibold">Update {unit} count</DialogTitle>
-          <DialogDescription className="text-sm text-muted-foreground mt-1">
-            Current: {currentSlots} {unit}(s)
-            {perUnit && <> • {formatCurrencyNoRounding(unitRateNum, currency)} per {unit}</>}
-          </DialogDescription>
-        </>
-      }
-      visible={true}
-      hideFooter={false}
-      onCancel={onClose}
-      onConfirm={onConfirm}
-      confirmText={updateMutation.isPending ? 'Updating...' : 'Confirm Update'}
-      confirmDisabled={updateMutation.isPending || delta === 0}
-    >
-      <Modal.Content>
-        <div className="space-y-4 py-4">
-          <div>
-            <Label htmlFor="new-slots" className="text-sm font-medium mb-2 block">
-              New {unit} count
-            </Label>
-            <Input
-              id="new-slots"
-              type="number"
-              value={newSlots}
-              onChange={e => setNewSlots(parseInt(e.target.value) || 0)}
-              min={minSlots ?? 0}
-              max={maxSlots}
-              className="text-base"
-            />
-          </div>
-
-          {delta !== 0 && (
-            <div className="rounded-lg border border-border bg-muted/30 p-4">
-              {isLoadingPreview ? (
-                <div className="flex items-center justify-center py-6">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                  <span className="ml-2 text-sm text-muted-foreground">
-                    Calculating proration...
-                  </span>
-                </div>
-              ) : (
+    <Dialog open onOpenChange={open => !open && onClose()}>
+      <DialogContent size="md">
+        <form
+          className="grid gap-4"
+          onSubmit={event => {
+            event.preventDefault()
+            if (!updateMutation.isPending) void onConfirm()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Update {unit} count</DialogTitle>
+            <DialogDescription>
+              Current: {currentSlots} {unit}(s)
+              {perUnit && (
                 <>
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex-1">
-                      <div className="text-sm text-muted-foreground mb-1">
-                        {delta > 0 ? 'Adding' : 'Removing'} {Math.abs(delta)} {unit}(s)
-                      </div>
-                      <div className="text-2xl font-semibold tabular-nums">
-                        {delta > 0 ? '+' : '-'}
-                        {formatCurrencyNoRounding(fullPeriodAmount, currency)}
-                        <span className="text-sm font-normal text-muted-foreground ml-1">
-                          / month
-                        </span>
-                      </div>
-                      {isUpgrade && daysRemaining > 0 && (
-                        <div className="text-xs text-muted-foreground mt-2 space-y-0.5">
-                          <div className="font-medium">
-                            Prorated charge today:{' '}
-                            {formatCurrencyNoRounding(proratedAmount, currency)}
-                          </div>
-                          <div>{daysRemaining} days remaining in period</div>
-                        </div>
-                      )}
-                    </div>
-                    {delta > 0 ? (
-                      <TrendingUp className="w-5 h-5 text-success" />
-                    ) : (
-                      <TrendingDown className="w-5 h-5 text-warning" />
-                    )}
-                  </div>
-
-                  {perUnit && (
-                    <div className="text-xs text-muted-foreground border-t border-border pt-2">
-                      New monthly total: {formatCurrencyNoRounding(newTotalCost, currency)}
-                    </div>
-                  )}
+                  {' '}
+                  • {formatCurrencyNoRounding(unitRateNum, currency)} per {unit}
                 </>
               )}
-            </div>
-          )}
-
-          {isUpgrade && owes && (
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
             <div>
-              <Label className="text-sm font-medium mb-2 block">Billing & Activation</Label>
-              <div className="space-y-2">
-                <label
-                  className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                    billingMode === 'optimistic'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="billing-mode"
-                    value="optimistic"
-                    checked={billingMode === 'optimistic'}
-                    onChange={e => setBillingMode(e.target.value as BillingModeOption)}
-                    className="mt-0.5"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium">Optimistic</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      Activated immediately. <br />
-                      An adjustment invoice is emitted for the prorated amount for this period.
-                      {!isLoadingPreview && proratedAmount > 0 && (
-                        <>
-                          <br />
-                          Adjustment invoice amount (excl. tax):{' '}
-                          {formatCurrencyNoRounding(proratedAmount, currency)}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </label>
+              <Label htmlFor="new-slots" className="text-sm font-medium mb-2 block">
+                New {unit} count
+              </Label>
+              <Input
+                id="new-slots"
+                type="number"
+                value={newSlots}
+                onChange={e => setNewSlots(parseInt(e.target.value) || 0)}
+                min={minSlots ?? 0}
+                max={maxSlots}
+                autoFocus
+              />
+            </div>
 
-                <label
-                  className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                    billingMode === 'invoice_paid'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="billing-mode"
-                    value="invoice_paid"
-                    checked={billingMode === 'invoice_paid'}
-                    onChange={e => setBillingMode(e.target.value as BillingModeOption)}
-                    className="mt-0.5"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium">After payment</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      Activated on paid. <br />
-                      An adjustment invoice is emitted for the prorated amount for this period.
-                      {!isLoadingPreview && proratedAmount > 0 && (
-                        <>
-                          <br />
-                          Adjustment invoice amount (excl. tax):{' '}
-                          {formatCurrencyNoRounding(proratedAmount, currency)}
-                        </>
+            {delta !== 0 && (
+              <div className="rounded-lg border border-border bg-muted/30 p-4">
+                {isLoadingPreview ? (
+                  <div className="flex items-center justify-center py-6">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    <span className="ml-2 text-sm text-muted-foreground">
+                      Calculating proration...
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="flex-1">
+                        <div className="text-sm text-muted-foreground mb-1">
+                          {delta > 0 ? 'Adding' : 'Removing'} {Math.abs(delta)} {unit}(s)
+                        </div>
+                        <div className="text-2xl font-semibold tabular-nums">
+                          {delta > 0 ? '+' : '-'}
+                          {formatCurrencyNoRounding(fullPeriodAmount, currency)}
+                          <span className="text-sm font-normal text-muted-foreground ml-1">
+                            / month
+                          </span>
+                        </div>
+                        {isUpgrade && daysRemaining > 0 && (
+                          <div className="text-xs text-muted-foreground mt-2 space-y-0.5">
+                            <div className="font-medium">
+                              Prorated charge today:{' '}
+                              {formatCurrencyNoRounding(proratedAmount, currency)}
+                            </div>
+                            <div>{daysRemaining} days remaining in period</div>
+                          </div>
+                        )}
+                      </div>
+                      {delta > 0 ? (
+                        <TrendingUp className="w-5 h-5 text-success" />
+                      ) : (
+                        <TrendingDown className="w-5 h-5 text-warning" />
                       )}
                     </div>
-                  </div>
-                </label>
+
+                    {perUnit && (
+                      <div className="text-xs text-muted-foreground border-t border-border pt-2">
+                        New monthly total: {formatCurrencyNoRounding(newTotalCost, currency)}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-            </div>
-          )}
+            )}
 
-          {delta < 0 && (
-            <div className="flex gap-2 items-center text-xs text-muted-foreground bg-muted/30 rounded-lg p-3 border border-border">
-              <span>
-                <InfoIcon size={14} />
-              </span>
-              <span>
-                This downgrade will take effect at the end of the current billing period. The
-                customer will continue to have access to {currentSlots} {unit}(s) until then.
-              </span>
-            </div>
-          )}
-        </div>
-      </Modal.Content>
-    </Modal>
+            {isUpgrade && owes && (
+              <div>
+                <Label className="text-sm font-medium mb-2 block">Billing and activation</Label>
+                <div className="space-y-2">
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      billingMode === 'optimistic'
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-primary/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="billing-mode"
+                      value="optimistic"
+                      checked={billingMode === 'optimistic'}
+                      onChange={e => setBillingMode(e.target.value as BillingModeOption)}
+                      className="mt-0.5"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium">Optimistic</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Activated immediately. <br />
+                        An adjustment invoice is emitted for the prorated amount for this period.
+                        {!isLoadingPreview && proratedAmount > 0 && (
+                          <>
+                            <br />
+                            Adjustment invoice amount (excl. tax):{' '}
+                            {formatCurrencyNoRounding(proratedAmount, currency)}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      billingMode === 'invoice_paid'
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-primary/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="billing-mode"
+                      value="invoice_paid"
+                      checked={billingMode === 'invoice_paid'}
+                      onChange={e => setBillingMode(e.target.value as BillingModeOption)}
+                      className="mt-0.5"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium">After payment</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Activated on paid. <br />
+                        An adjustment invoice is emitted for the prorated amount for this period.
+                        {!isLoadingPreview && proratedAmount > 0 && (
+                          <>
+                            <br />
+                            Adjustment invoice amount (excl. tax):{' '}
+                            {formatCurrencyNoRounding(proratedAmount, currency)}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {delta < 0 && (
+              <div className="flex gap-2 items-center text-xs text-muted-foreground bg-muted/30 rounded-lg p-3 border border-border">
+                <span>
+                  <InfoIcon size={14} />
+                </span>
+                <span>
+                  This downgrade will take effect at the end of the current billing period. The
+                  customer will continue to have access to {currentSlots} {unit}(s) until then.
+                </span>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateMutation.isPending || delta === 0}>
+              {updateMutation.isPending ? 'Updating…' : `Update ${unit} count`}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

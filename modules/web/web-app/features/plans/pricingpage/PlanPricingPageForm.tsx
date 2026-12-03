@@ -33,6 +33,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
   Skeleton,
   Switch,
   Tooltip,
@@ -42,8 +45,6 @@ import {
 } from '@md/ui'
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   CheckIcon,
   ChevronDownIcon,
   EyeIcon,
@@ -54,15 +55,21 @@ import {
   TypeIcon,
   XIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { SortableGrip, SortableList } from '@/components/SortableList'
 import { productSections } from '@/features/entitlements/productGroups'
 import { plainValue } from '@/features/entitlements/rows/grantDisplay'
 import { inheritedValue } from '@/features/entitlements/rows/grantDraft'
 import { useFeatures } from '@/features/entitlements/rows/useFeatures'
 import { isEntitlementDisabled } from '@/features/entitlements/utils'
-import { type OrderRow, inOrder, movedOrder, orderRows } from '@/features/plans/pricingpage/cardOrder'
+import {
+  type OrderRow,
+  inOrder,
+  movedOrder,
+  orderRows,
+} from '@/features/plans/pricingpage/cardOrder'
 import { priceDisplay } from '@/features/plans/pricingpage/cardPrice'
 import {
   type DraftHighlight,
@@ -70,7 +77,6 @@ import {
   MAX_HIGHLIGHT_LENGTH,
   draftKey,
   fromHighlights,
-  moveItem,
   toHighlights,
 } from '@/features/plans/pricingpage/highlights'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -99,15 +105,30 @@ interface Props {
   onSaved?: () => void
   /** Classes of the actions row, e.g. to pin it to a sheet's bottom. */
   actionsClassName?: string
+  /**
+   * Inside a side panel (`SidePanel`, header included): the fields are its body, Cancel and
+   * Save changes its pinned footer.
+   */
+  layout?: 'panel'
+  /** A line above the fields, in the panel layout. */
+  notice?: ReactNode
+  /** The copy as it stands in the form, on every change: for a preview of the card elsewhere. */
+  onDraftChange?: (draft: PricingPageDraft | undefined) => void
   className?: string
+  /** Draws the form's fields another way (the Storefront's rows) from the same state; the form
+   * element and its submit stay here. */
+  renderFields?: (editor: PricingPageEditor) => ReactNode
 }
 
 /** The plan's public pricing page copy: how it's sold, tagline, popular mark, button and highlights. */
 export const PlanPricingPageForm = (props: Props) => {
   const query = useQuery(getPlanPricingPage, { planId: props.planId })
+  // In a side panel, what shows before the form is the panel's body too.
+  const inBody = (node: ReactNode) =>
+    props.layout === 'panel' ? <SidePanelBody className="pt-5">{node}</SidePanelBody> : node
 
   if (query.isLoading) {
-    return (
+    return inBody(
       <div className={cn('space-y-4', props.className)}>
         <Skeleton className="h-9 w-full" />
         <Skeleton className="h-9 w-full" />
@@ -116,7 +137,7 @@ export const PlanPricingPageForm = (props: Props) => {
     )
   }
   if (query.error) {
-    return (
+    return inBody(
       <div className={cn('flex items-center gap-3 text-sm', props.className)}>
         <span className="text-muted-foreground">
           {rpcErrorMessage(query.error, 'The pricing page could not be loaded')}
@@ -176,6 +197,9 @@ const payloadOf = (planId: string, draft: Draft) => ({
   hiddenProductIds: draft.hiddenProductIds,
 })
 
+/** The copy as the form would save it: what `getPricingPage` takes as a `draft` to preview. */
+export type PricingPageDraft = ReturnType<typeof payloadOf>
+
 interface Feature {
   id: string
   name: string
@@ -183,14 +207,13 @@ interface Feature {
   product?: ProductRef
 }
 
-const Editor = ({
+/** The copy being edited, what can be added to it, and how to save it. */
+const usePricingPageEditor = ({
   planId,
   planVersionId,
   readOnly,
-  onCancel,
   onSaved,
-  actionsClassName,
-  className,
+  onDraftChange,
   page,
   charges,
   familyId,
@@ -231,9 +254,7 @@ const Editor = ({
     })
   }
 
-  const picked = new Set(
-    draft.highlights.flatMap(h => (h.kind === 'feature' ? [h.featureId] : []))
-  )
+  const picked = new Set(draft.highlights.flatMap(h => (h.kind === 'feature' ? [h.featureId] : [])))
   const available = [...features.values()].filter(feature => !picked.has(feature.id))
   const availableGroups: { key: string; name: string; items: Feature[] }[] = productSections(
     available,
@@ -242,7 +263,13 @@ const Editor = ({
   const full = draft.highlights.length >= MAX_HIGHLIGHTS
 
   const payload = payloadOf(planId, draft)
-  const dirty = JSON.stringify(payload) !== saved
+  const payloadJson = JSON.stringify(payload)
+  const dirty = payloadJson !== saved
+  // Unsaved copy, for a preview elsewhere; undefined once it matches what is saved.
+  useEffect(() => {
+    onDraftChange?.(dirty ? (JSON.parse(payloadJson) as typeof payload) : undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payloadJson, dirty])
   // Nothing to order or leave off without a charge.
   const choosable = charges.length > 0
 
@@ -267,6 +294,10 @@ const Editor = ({
     { placeholderData: keepPreviousData }
   ).data?.page
   const previewCard = previewPage?.cards.find(card => card.planId === planId)
+  // The plan of this product line marked popular now, when it's another one.
+  const popularElsewhere = previewPage?.cards.find(
+    card => card.popular && card.planId !== planId
+  )?.planName
 
   const update = useMutation(updatePlanPricingPage, {
     onSuccess: async data => {
@@ -283,14 +314,80 @@ const Editor = ({
     onError: error => toast.error(rpcErrorMessage(error, 'The pricing page could not be saved')),
   })
 
-  return (
-    <form
-      className={cn('flex flex-col gap-5', className)}
-      onSubmit={event => {
-        event.preventDefault()
-        if (!readOnly && dirty) update.mutate({ page: payload })
-      }}
-    >
+  return {
+    planId,
+    readOnly,
+    charges,
+    draft,
+    set,
+    setHighlights,
+    features,
+    available,
+    availableGroups,
+    full,
+    dirty,
+    choosable,
+    previewCard,
+    previewPage,
+    popularElsewhere,
+    /** Whether the plan's features have loaded (a feature highlight shows its value then). */
+    featuresLoaded: entitlements !== undefined,
+    /** Whether features can be picked: a version to read them from, and entitlements on. */
+    canPickFeatures: !!planVersionId && env.entitlementsEnabled,
+    saving: update.isPending,
+    submit: (event: FormEvent) => {
+      event.preventDefault()
+      if (!readOnly && dirty) update.mutate({ page: payload })
+    },
+  }
+}
+
+export type PricingPageEditor = ReturnType<typeof usePricingPageEditor>
+
+const Editor = (
+  props: Props & { page?: PlanPricingPage; charges: PricingCharge[]; familyId?: string }
+) => {
+  const {
+    planId,
+    planVersionId,
+    readOnly,
+    onCancel,
+    actionsClassName,
+    className,
+    renderFields,
+    layout,
+    notice,
+  } = props
+  const editor = usePricingPageEditor(props)
+  const {
+    charges,
+    draft,
+    set,
+    setHighlights,
+    features,
+    available,
+    availableGroups,
+    full,
+    dirty,
+    choosable,
+    previewCard,
+    previewPage,
+    popularElsewhere,
+    featuresLoaded,
+    saving,
+    submit,
+  } = editor
+
+  if (renderFields) {
+    return (
+      <form className={className} onSubmit={submit}>
+        {renderFields(editor)}
+      </form>
+    )
+  }
+
+  const fields = (
+    <>
       <div className="space-y-1.5">
         <Label htmlFor={`pp-sold-${planId}`}>How it&apos;s sold</Label>
         <Select
@@ -401,7 +498,9 @@ const Editor = ({
         <div className="space-y-0.5">
           <Label htmlFor={`pp-popular-${planId}`}>Most popular</Label>
           <p className="text-xs text-muted-foreground">
-            Unmarks the other plans of this product line.
+            {popularElsewhere && !draft.popular
+              ? `${popularElsewhere} has it now: turning it on here moves it.`
+              : 'One plan per product line: turning it on unmarks the others.'}
           </p>
         </div>
       </div>
@@ -422,33 +521,36 @@ const Editor = ({
             No highlights yet. The card lists only what you add here.
           </div>
         ) : (
-          <ol className="space-y-1.5">
-            {draft.highlights.map((highlight, index) => (
+          // One contained list, as the ladder: drag a line by its grip, or Alt with an arrow.
+          <SortableList
+            items={draft.highlights}
+            getKey={highlight => highlight.key}
+            getLabel={highlight =>
+              highlight.kind === 'feature'
+                ? (features.get(highlight.featureId)?.name ?? 'Feature')
+                : highlight.text || 'Highlight'
+            }
+            handle
+            disabled={readOnly}
+            onReorder={next => setHighlights(() => next)}
+            className="rounded-md border-[0.5px] border-foreground/12 bg-card-table [&>li+li]:border-t-[0.5px] [&>li+li]:border-foreground/[0.102] [&>li:first-child]:rounded-t-md [&>li:last-child]:rounded-b-md [&>li]:bg-card-table"
+            renderItem={highlight => (
               <HighlightRow
-                key={highlight.key}
                 highlight={highlight}
                 feature={
                   highlight.kind === 'feature' ? features.get(highlight.featureId) : undefined
                 }
-                featuresLoaded={entitlements !== undefined}
+                featuresLoaded={featuresLoaded}
                 readOnly={readOnly}
                 onText={text =>
                   setHighlights(list =>
                     list.map(h => (h.key === highlight.key ? { ...h, text } : h))
                   )
                 }
-                onUp={index > 0 ? () => setHighlights(list => moveItem(list, index, -1)) : undefined}
-                onDown={
-                  index < draft.highlights.length - 1
-                    ? () => setHighlights(list => moveItem(list, index, 1))
-                    : undefined
-                }
-                onRemove={() =>
-                  setHighlights(list => list.filter(h => h.key !== highlight.key))
-                }
+                onRemove={() => setHighlights(list => list.filter(h => h.key !== highlight.key))}
               />
-            ))}
-          </ol>
+            )}
+          />
         )}
 
         {!readOnly && (
@@ -513,7 +615,43 @@ const Editor = ({
           </div>
         )}
       </div>
+    </>
+  )
 
+  if (layout === 'panel') {
+    return (
+      <form className="flex min-h-0 w-full flex-1 flex-col" onSubmit={submit}>
+        <SidePanelBody className={cn('pt-5', className)}>
+          <div className="flex flex-col gap-5">
+            {notice}
+            {fields}
+          </div>
+        </SidePanelBody>
+        <SidePanelFooter>
+          {readOnly ? (
+            <SidePanelCancel>Close</SidePanelCancel>
+          ) : (
+            <>
+              <SidePanelCancel />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-panel-primary
+                disabled={!dirty || saving}
+              >
+                Save changes
+              </Button>
+            </>
+          )}
+        </SidePanelFooter>
+      </form>
+    )
+  }
+
+  return (
+    <form className={cn('flex flex-col gap-5', className)} onSubmit={submit}>
+      {fields}
       {!readOnly && (
         <div className={cn('flex justify-end gap-2', actionsClassName)}>
           {onCancel && (
@@ -521,7 +659,7 @@ const Editor = ({
               Cancel
             </Button>
           )}
-          <Button type="submit" disabled={!dirty || update.isPending}>
+          <Button type="submit" disabled={!dirty || saving}>
             Save
           </Button>
         </div>
@@ -547,7 +685,7 @@ const Hint = ({ text }: { text: string }) => (
 
 /** The order the card reads its charges in, the first that can lead being its price, and the
  * usage it leaves off: by product, kept across versions. */
-const CardOrder = ({
+export const CardOrder = ({
   charges,
   card,
   currency,
@@ -571,10 +709,7 @@ const CardOrder = ({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
-  const rows = inOrder(
-    orderRows(card, charges, currency ?? '', hiddenProductIds),
-    productOrder
-  )
+  const rows = inOrder(orderRows(card, charges, currency ?? '', hiddenProductIds), productOrder)
   const preview = card && currency ? priceDisplay(card, currency) : undefined
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
@@ -595,7 +730,7 @@ const CardOrder = ({
         onDragEnd={onDragEnd}
       >
         <SortableContext items={rows.map(row => row.id)} strategy={verticalListSortingStrategy}>
-          <ul className="divide-y divide-border rounded-md border border-border">
+          <ul className="divide-y-[0.5px] divide-foreground/[0.102] rounded-md border-[0.5px] border-foreground/12 bg-card-table">
             {rows.map(row => (
               <OrderItem key={row.id} row={row} readOnly={readOnly} onShown={onShown} />
             ))}
@@ -626,8 +761,15 @@ const OrderItem = ({
   readOnly?: boolean
   onShown: (productIds: string[], shown: boolean) => void
 }) => {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: row.id, disabled: readOnly })
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: row.id, disabled: readOnly })
   return (
     <li
       ref={setNodeRef}
@@ -682,8 +824,6 @@ const HighlightRow = ({
   featuresLoaded,
   readOnly,
   onText,
-  onUp,
-  onDown,
   onRemove,
 }: {
   highlight: DraftHighlight
@@ -691,27 +831,23 @@ const HighlightRow = ({
   featuresLoaded: boolean
   readOnly?: boolean
   onText: (text: string) => void
-  onUp?: () => void
-  onDown?: () => void
   onRemove: () => void
 }) => (
-  <li className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5">
-    <CheckIcon size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+  <div className="group/row relative flex h-10 items-center gap-1 pl-2 pr-1.5">
+    {!readOnly && <SortableGrip handle />}
+    <CheckIcon size={14} className="mx-1 shrink-0 text-muted-foreground" aria-hidden />
     {highlight.kind === 'feature' ? (
-      <div className="flex min-w-0 flex-1 items-baseline gap-2 px-1 py-1 text-sm">
-        <span className="truncate font-medium">{feature?.name ?? 'Feature'}</span>
+      <div className="flex min-w-0 flex-1 items-baseline gap-2 px-2 text-[13px]">
+        <span className="truncate">{feature?.name ?? 'Feature'}</span>
         <span className="truncate text-xs text-muted-foreground">
-          {feature
-            ? feature.value
-            : featuresLoaded
-              ? 'Not granted by this plan'
-              : ''}
+          {feature ? feature.value : featuresLoaded ? 'Not granted by this plan' : ''}
         </span>
       </div>
     ) : (
+      // Borderless in its row: the list is the frame, the field shows on hover and focus.
       <Input
         aria-label="Highlight"
-        className="h-8 flex-1"
+        className="h-7 flex-1 border-transparent bg-transparent px-2 text-[13px] shadow-none hover:bg-foreground/[0.04] focus-visible:bg-background"
         value={highlight.text}
         maxLength={MAX_HIGHLIGHT_LENGTH}
         disabled={readOnly}
@@ -720,40 +856,16 @@ const HighlightRow = ({
       />
     )}
     {!readOnly && (
-      <div className="flex shrink-0 items-center">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          aria-label="Move up"
-          disabled={!onUp}
-          onClick={onUp}
-        >
-          <ArrowUpIcon size={14} />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          aria-label="Move down"
-          disabled={!onDown}
-          onClick={onDown}
-        >
-          <ArrowDownIcon size={14} />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          aria-label="Remove"
-          onClick={onRemove}
-        >
-          <XIcon size={14} />
-        </Button>
-      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100"
+        aria-label="Remove"
+        onClick={onRemove}
+      >
+        <XIcon size={14} />
+      </Button>
     )}
-  </li>
+  </div>
 )

@@ -21,6 +21,7 @@ import { createContext, useContext, useId, useState, type ReactNode } from 'reac
 import { createPortal } from 'react-dom'
 import { useWatch } from 'react-hook-form'
 
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import {
   formatPerUnit,
   metricUnitFromProto,
@@ -46,6 +47,7 @@ import { LevelEditor } from './LevelEditor'
 import { QuantityField } from './QuantityField'
 import { Help, TierEditor } from './TierEditor'
 import { bestFit, billingsFor, normalizeShape, shapeFits, valuesForShape } from './compile'
+import { FIELD_INPUT, FieldBox, TABLE_ADD } from './fieldParts'
 import {
   KIND_LABELS,
   MENU_KINDS,
@@ -226,21 +228,15 @@ export const UnitField = ({
     control={control}
     name={name}
     render={({ field, fieldState }) => (
-      <FormItem className="space-y-1.5">
-        <FormLabel className="text-xs font-normal text-muted-foreground">{label}</FormLabel>
-        <div
-          className={cn(
-            'flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-sm focus-within:ring-1 focus-within:ring-ring',
-            fieldState.error && 'border-destructive'
-          )}
-        >
-          {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
+      <FormItem className="space-y-1">
+        <FormLabel className={FIELD_LABEL}>{label}</FormLabel>
+        <FieldBox prefix={prefix} suffix={suffix} invalid={Boolean(fieldState.error)}>
           <input
             ref={field.ref}
             name={field.name}
             inputMode={kind === 'money' ? 'decimal' : 'numeric'}
             aria-label={label}
-            className="min-w-0 flex-1 bg-transparent font-mono tabular-nums outline-none"
+            className={FIELD_INPUT}
             value={kind === 'money' ? String(field.value ?? '') : grouped(field.value)}
             onBlur={field.onBlur}
             onChange={e => {
@@ -251,8 +247,7 @@ export const UnitField = ({
               return field.onChange(digits === '' ? undefined : Number(digits))
             }}
           />
-          {suffix && <span className="shrink-0 text-xs text-muted-foreground">{suffix}</span>}
-        </div>
+        </FieldBox>
         <FormMessage className="text-xs" />
       </FormItem>
     )}
@@ -266,18 +261,20 @@ export const UnitField = ({
  * column keeps the form's height steady as fields come and go.
  */
 /**
- * Where a charge form shows its preview and its actions when it opens in a slide-out: the panel's
- * aside and footer. None (the plan editor's list, a dialog): under and beside the fields.
+ * Where a charge form shows its actions when it opens in a slide-out: the panel's footer (a panel
+ * shows no invoice preview). None (the plan editor's list, a dialog): beside and under the fields.
  */
 export interface ChargeSlots {
-  aside: HTMLElement | null
   footer: HTMLElement | null
+  /** A side panel (ConfigurePricePanel): its sections are the body's, its footer the panel's. */
+  panel?: boolean
 }
 export const ChargeSlotsContext = createContext<ChargeSlots | null>(null)
 export const useChargeSlots = () => useContext(ChargeSlotsContext)
 
 export const ChargeLayout = (props: {
-  preview: ReactNode
+  /** What it puts on an invoice, beside the form (in place only). */
+  preview?: ReactNode
   footer: ReactNode
   children: ReactNode
 }) => {
@@ -285,8 +282,7 @@ export const ChargeLayout = (props: {
   if (!slots) return <InPlaceLayout {...props} />
   return (
     <>
-      <div className="min-w-0 space-y-4">{props.children}</div>
-      {slots.aside && createPortal(props.preview, slots.aside)}
+      {slots.panel ? props.children : <div className="min-w-0 space-y-4">{props.children}</div>}
       {slots.footer && createPortal(props.footer, slots.footer)}
     </>
   )
@@ -297,7 +293,7 @@ const InPlaceLayout = ({
   footer,
   children,
 }: {
-  preview: ReactNode
+  preview?: ReactNode
   footer: ReactNode
   children: ReactNode
 }) => (
@@ -355,7 +351,7 @@ export interface ChargeBodyContext {
   metricId?: string
 }
 
-const MODEL_OPTIONS: Record<ChargeShape['source'], [RatingModel, string][]> = {
+export const MODEL_OPTIONS: Record<ChargeShape['source'], [RatingModel, string][]> = {
   fixed: [
     ['flat', 'One amount'],
     ['per_unit', 'Per unit'],
@@ -381,7 +377,7 @@ const MODEL_OPTIONS: Record<ChargeShape['source'], [RatingModel, string][]> = {
 }
 
 /** What the rating models mean, beside the "Priced" choice. */
-const pricedHelp = (symbol: string) => (
+export const pricedHelp = (symbol: string) => (
   <span className="block space-y-1.5">
     <span className="block">
       <strong>Graduated</strong>: each tier prices only its own units. 1,500 units, the first 1,000
@@ -404,7 +400,11 @@ const pricedHelp = (symbol: string) => (
   </span>
 )
 
-export const ChargeBody = ({
+/**
+ * The state of a charge's fields and the answers that change its shape (model, billing, cadence,
+ * tiers), kept valid and fitting the lock: shared by the in-place body and the panel's sections.
+ */
+export function useChargeShape({
   shape,
   onShapeChange,
   methods,
@@ -414,10 +414,6 @@ export const ChargeBody = ({
   context,
   newProduct,
   familyLocalId,
-  manyLevels = false,
-  name,
-  lead,
-  footer,
 }: {
   shape: ChargeShape
   onShapeChange: (shape: ChargeShape) => void
@@ -427,24 +423,12 @@ export const ChargeBody = ({
   lock?: ChargeLock
   context: ChargeBodyContext
   newProduct: boolean
-  /** The product family a new usage product's metric is picked from. */
   familyLocalId?: string
-  /** A capacity charge keeps several levels (a plan's); otherwise the one level priced. */
-  manyLevels?: boolean
-  /** The charge's name, its invoice line's. */
-  name?: string
-  /** Above the fields: what it charges for, notes. */
-  lead?: ReactNode
-  footer: {
-    remove?: { label: string; onClick: () => void; disabled?: boolean }
-    actions: ReactNode
-  }
-}) => {
+}) {
   const control = methods.control as unknown as Control<FieldValues>
   const values = (useWatch({ control }) ?? {}) as ChargeValues
   const s = normalizeShape(shape)
   const [asTiers, setAsTiers] = useState(false)
-  const [more, setMore] = useState(false)
   const creditUnit = useSelectedCreditUnit(control)
 
   // The charge's metric is picked here, unless its shape is fixed.
@@ -513,6 +497,102 @@ export const ChargeBody = ({
   const setCadence = (next: Cadence) => methods.setValue('term', next, { shouldDirty: true })
   const models = MODEL_OPTIONS[s.source].filter(([model]) => model === s.model || !!fits({ model }))
   const billings = billingsFor(s).filter(billing => billing === s.billing || fits({ billing }))
+  return {
+    control,
+    values,
+    s,
+    asTiers,
+    creditUnit,
+    metricId,
+    metric,
+    unit,
+    moneyUnit,
+    seat,
+    cadence,
+    per,
+    recurring,
+    allowance,
+    applyShape,
+    fits,
+    setIncluded,
+    addTier,
+    pickModel,
+    setCadence,
+    models,
+    billings,
+  }
+}
+
+export const ChargeBody = ({
+  shape,
+  onShapeChange,
+  methods,
+  currency,
+  term,
+  lock,
+  context,
+  newProduct,
+  familyLocalId,
+  manyLevels = false,
+  name,
+  lead,
+  footer,
+}: {
+  shape: ChargeShape
+  onShapeChange: (shape: ChargeShape) => void
+  methods: Methods<z.ZodType>
+  currency: string
+  term: BillingPeriod
+  lock?: ChargeLock
+  context: ChargeBodyContext
+  newProduct: boolean
+  /** The product family a new usage product's metric is picked from. */
+  familyLocalId?: string
+  /** A capacity charge keeps several levels (a plan's); otherwise the one level priced. */
+  manyLevels?: boolean
+  /** The charge's name, its invoice line's. */
+  name?: string
+  /** Above the fields: what it charges for, notes. */
+  lead?: ReactNode
+  footer: {
+    remove?: { label: string; onClick: () => void; disabled?: boolean }
+    actions: ReactNode
+  }
+}) => {
+  const {
+    control,
+    values,
+    s,
+    creditUnit,
+    metricId,
+    metric,
+    unit,
+    moneyUnit,
+    seat,
+    cadence,
+    per,
+    recurring,
+    allowance,
+    applyShape,
+    fits,
+    setIncluded,
+    addTier,
+    pickModel,
+    setCadence,
+    models,
+    billings,
+  } = useChargeShape({
+    shape,
+    onShapeChange,
+    methods,
+    currency,
+    term,
+    lock,
+    context,
+    newProduct,
+    familyLocalId,
+  })
+  const [more, setMore] = useState(false)
   const pricedBy = s.model !== 'credit_pack' && s.model !== 'included' && models.length > 1
   const charged = s.source === 'fixed' && s.model !== 'credit_pack'
   const hasMore = (recurring && billings.length > 1) || s.source === 'seats'
@@ -671,13 +751,13 @@ export const ChargeBody = ({
 
 const OptionRow = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="grid gap-2 sm:grid-cols-[88px_1fr] sm:items-start">
-    <span className="pt-1 text-xs text-muted-foreground">{label}</span>
+    <span className="pt-2 text-xs text-muted-foreground">{label}</span>
     <div>{children}</div>
   </div>
 )
 
 /** The usage included each period, none by default: a free first tier when set. */
-const IncludedField = ({
+export const IncludedField = ({
   value,
   per,
   units,
@@ -690,29 +770,28 @@ const IncludedField = ({
 }) => {
   const id = useId()
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-xs text-muted-foreground">
+    <div className="space-y-1">
+      <label htmlFor={id} className={cn('block', FIELD_LABEL)}>
         <Help
           label={`Included each ${per}`}
           text={`Usage up to this amount each ${per} is free; the price applies above it. None: every unit is billed.`}
         />
       </label>
-      <div className="flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-sm shadow-sm focus-within:ring-1 focus-within:ring-ring">
+      <FieldBox suffix={units}>
         <input
           id={id}
           inputMode="numeric"
           placeholder="None"
-          className="min-w-0 flex-1 bg-transparent font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-muted-foreground/60"
+          className={FIELD_INPUT}
           value={value > BigInt(0) ? grouped(value.toString()) : ''}
           onChange={e => onChange(digitsOnly(e.target.value))}
         />
-        <span className="shrink-0 text-xs text-muted-foreground">{units}</span>
-      </div>
+      </FieldBox>
     </div>
   )
 }
 
-const Fields = ({
+export const Fields = ({
   shape,
   control,
   currency,
@@ -726,6 +805,8 @@ const Fields = ({
   onIncluded,
   onAddTier,
   levels,
+  money,
+  fullWidth = false,
 }: {
   shape: ChargeShape
   control: Control<FieldValues>
@@ -743,20 +824,25 @@ const Fields = ({
   /** Turns a price per unit into tiers, one added. */
   onAddTier: () => void
   levels: { many: boolean; moneyUnit: boolean }
+  /** What an amount is in, before it: the currency's symbol, or a credit unit's name. */
+  money?: string
+  /** A field without a pair takes the whole width (the panel); otherwise half, as if paired. */
+  fullWidth?: boolean
 }) => {
-  const symbol = currencySymbol(currency)
+  const symbol = money ?? currencySymbol(currency)
   const perUnit = formatPerUnit(unit)
   const units = pluralOfUnit(unit)
   // What a priced unit is: "token", or "1M tokens" when it is itself many.
   const priced = perUnit.replace(/^per /, '')
   const grid = 'grid gap-3 sm:grid-cols-2'
+  const single = fullWidth ? 'grid gap-3' : grid
   const quantity = (
     <UnitField control={control} name="quantity" label="Quantity" kind="count" suffix="units" />
   )
   const tiers = (unitSingular: string) => (
     <TierEditor
       control={control}
-      currency={currency}
+      symbol={symbol}
       mode={shape.model === 'volume' ? 'volume' : 'graduated'}
       unitSingular={unitSingular}
     />
@@ -785,7 +871,7 @@ const Fields = ({
       switch (shape.model) {
         case 'flat':
           return (
-            <div className={grid}>
+            <div className={single}>
               <UnitField
                 control={control}
                 name="rate"
@@ -812,14 +898,14 @@ const Fields = ({
         case 'volume':
           return (
             <>
-              <div className={grid}>{quantity}</div>
+              <div className={single}>{quantity}</div>
               {tiers('unit')}
             </>
           )
         case 'package':
           return (
             <>
-              <div className={grid}>{quantity}</div>
+              <div className={single}>{quantity}</div>
               {pack('units')}
             </>
           )
@@ -830,7 +916,7 @@ const Fields = ({
       switch (shape.model) {
         case 'per_unit':
           return (
-            <div className={grid}>
+            <div className={single}>
               <UnitField
                 control={control}
                 name="unitPrice"
@@ -872,12 +958,8 @@ const Fields = ({
                 onChange={onIncluded}
               />
             </div>
-            <button
-              type="button"
-              onClick={onAddTier}
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <PlusIcon size={12} /> Add a tier
+            <button type="button" onClick={onAddTier} className={cn(TABLE_ADD, '-ml-2')}>
+              <PlusIcon size={14} /> Add a tier
             </button>
           </div>
         )
@@ -887,7 +969,7 @@ const Fields = ({
           return (
             <LevelEditor
               control={control}
-              currency={currency}
+              symbol={symbol}
               per={per}
               unitPlural={units}
               perUnit={perUnit}

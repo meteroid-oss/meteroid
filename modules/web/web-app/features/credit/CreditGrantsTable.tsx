@@ -1,6 +1,10 @@
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Skeleton,
   Table,
   TableBody,
@@ -10,7 +14,7 @@ import {
   TableRow,
 } from '@md/ui'
 import { cn } from '@ui/lib'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, MoreVertical } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -25,6 +29,8 @@ import {
   isUsedUp,
   usedUpToggleLabel,
 } from '@/features/credit/usedUpGrants'
+import { FrameEmpty, framedTable } from '@/features/customers/cards/ContainedTableSection'
+import { QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { formatCurrency } from '@/lib/utils/numbers'
@@ -94,7 +100,11 @@ export const CreditGrantsTable = ({
   const usedUpCount = storedUsedUp + drained.length
   if (live.length === 0 && usedUp.isLoading) return <Skeleton height={60} />
   if (live.length === 0 && usedUpCount === 0 && !usedUp.isError) {
-    return <p className="text-xs text-muted-foreground">No grants yet.</p>
+    return (
+      <div className={framedTable}>
+        <FrameEmpty>No grants yet.</FrameEmpty>
+      </div>
+    )
   }
 
   const row = (grant: CreditGrant, grantActivity?: GrantActivity, state = activityState) => (
@@ -112,21 +122,23 @@ export const CreditGrantsTable = ({
   )
 
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">Credit is used in this order.</p>
+    <div className="flex flex-col gap-2">
       {activityState === 'error' && (
         <p className="text-xs text-destructive" role="alert">
           How the grants were consumed could not be loaded.
         </p>
       )}
-      <div className="overflow-x-auto">
-        <Table className="min-w-[560px] text-xs">
+      <div className={cn(framedTable, 'overflow-x-auto')}>
+        <Table className="min-w-[560px]">
           <TableHeader>
             <TableRow>
-              <TableHead className="text-xs">Grant</TableHead>
-              <TableHead className="w-[28%] text-xs">Used</TableHead>
-              <TableHead className="text-right text-xs">Left</TableHead>
-              <TableHead className="text-right text-xs">Expires</TableHead>
+              <TableHead>Grant</TableHead>
+              <TableHead className="w-[28%]">Used</TableHead>
+              <TableHead className="text-right">Left</TableHead>
+              <TableHead className="text-right">Expires</TableHead>
+              <TableHead className="w-10">
+                <span className="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -137,6 +149,7 @@ export const CreditGrantsTable = ({
           </TableBody>
         </Table>
       </div>
+      <p className="text-xs text-faint-foreground">Credit is used in this order.</p>
       {usedUp.isError && (
         <p className="text-xs text-destructive" role="alert">
           The used-up grants could not be loaded.
@@ -145,9 +158,9 @@ export const CreditGrantsTable = ({
       {usedUpCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button
-            variant="link"
+            variant="ghost"
             size="sm"
-            className="h-auto p-0 text-xs"
+            className={cn(QUIET_BUTTON, 'h-7 px-0')}
             onClick={() => setShowUsedUp(!showUsedUp)}
           >
             {usedUpToggleLabel(usedUpCount, showUsedUp)}
@@ -245,18 +258,6 @@ const GrantRow = ({
             <div className="min-w-0">
               <span className="font-medium text-foreground">{name}</span>
               <GrantSource grant={grant} activity={activity} />
-              {canRemove && (
-                <div>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0 text-xs"
-                    onClick={onRemove}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
         </TableCell>
@@ -298,10 +299,32 @@ const GrantRow = ({
               ? formatDate(grant.expiresAt)
               : 'Never'}
         </TableCell>
+        <TableCell className="!pl-0 !pr-2 text-right">
+          {canRemove && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label={`Options for ${name}`} className={ROW_MENU}>
+                  <MoreVertical size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={onRemove}
+                >
+                  Remove credit
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </TableCell>
       </TableRow>
       {open && (
-        <TableRow id={detailsId} className="bg-muted/30 hover:bg-muted/30">
-          <TableCell colSpan={4} className="space-y-2 pl-7">
+        <TableRow
+          id={detailsId}
+          className="!h-auto bg-foreground/[0.02] hover:bg-foreground/[0.02]"
+        >
+          <TableCell colSpan={5} className="space-y-2 !py-3 !pl-10 text-xs">
             <p className="text-muted-foreground tabular-nums">
               {[
                 `Added ${formatDate(grant.effectiveAt)}`,

@@ -19,6 +19,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   FieldLabel,
   Input,
   InputWithIcon,
@@ -30,6 +34,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Skeleton,
   Table,
   TableBody,
@@ -48,6 +58,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
+  MoreVerticalIcon,
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -57,7 +68,8 @@ import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state/EmptyState'
 import { ListPageLayout } from '@/components/layouts'
-import { DEVELOPERS_CRUMB, DeveloperTabs } from '@/features/developers/DeveloperTabs'
+import { DEVELOPERS_CRUMB } from '@/features/developers/DeveloperTabs'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import {
   AccessLevel,
   ApiKeyKind,
@@ -157,6 +169,14 @@ export const ApiKeysTab: FunctionComponent = () => {
 
   const refused = kind === 'publishable' ? invalidOrigins(originsText) : []
   const grantsNothing = kind === 'secret' && restricted && !grantsAnything(levels)
+  const canCreate = !!tokenName.trim() && !loading && refused.length === 0 && !grantsNothing
+
+  const createDirty =
+    tokenName !== '' ||
+    kind !== 'secret' ||
+    originsText !== '' ||
+    restricted ||
+    lifetime !== 'never'
 
   const resetForm = () => {
     setIsCreateDialogOpen(false)
@@ -283,7 +303,6 @@ export const ApiKeysTab: FunctionComponent = () => {
       <ListPageLayout
         title="API keys"
         breadcrumbs={[DEVELOPERS_CRUMB]}
-        tabs={<DeveloperTabs />}
         actions={
           <>
             <Button variant="ghost" size="sm" hasIcon asChild>
@@ -355,7 +374,7 @@ export const ApiKeysTab: FunctionComponent = () => {
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <span>
-                                <Badge variant="outline" size="sm">
+                                <Badge variant="secondary" size="sm">
                                   Restricted
                                 </Badge>
                               </span>
@@ -423,29 +442,36 @@ export const ApiKeysTab: FunctionComponent = () => {
                       {token.lastUsedAt ? parseAndFormatDateTime(token.lastUsedAt) : 'Never'}
                     </TableCell>
                     <TableCell className="w-px whitespace-nowrap">
-                      {rollable && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          title="Roll the key"
-                          onClick={() => {
-                            setRollGrace('24')
-                            setTokenToRoll({ id: token.id, name: token.name })
-                          }}
-                          className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-                        >
-                          <RefreshCwIcon size={16} />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title="Revoke the key"
-                        onClick={() => setTokenToDelete({ id: token.id, name: token.name })}
-                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2Icon size={16} />
-                      </Button>
+                      {/* The key's actions in its row's ⋮, as the other Developers lists. */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={`Actions on ${token.name}`}
+                            className={cn(ROW_MENU, 'ml-auto')}
+                          >
+                            <MoreVerticalIcon size={14} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          {rollable && (
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                setRollGrace('24')
+                                setTokenToRoll({ id: token.id, name: token.name })
+                              }}
+                            >
+                              <RefreshCwIcon size={14} className="mr-2" /> Roll key…
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onSelect={() => setTokenToDelete({ id: token.id, name: token.name })}
+                          >
+                            <Trash2Icon size={14} className="mr-2" /> Revoke key…
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                   </TableRow>
                 )
@@ -456,7 +482,7 @@ export const ApiKeysTab: FunctionComponent = () => {
       </ListPageLayout>
 
       <Dialog open={!!displayed} onOpenChange={open => !open && setDisplayed(undefined)}>
-        <DialogContent>
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>
               {displayed?.kind === 'publishable' ? 'Publishable key created' : 'API key created'}
@@ -481,61 +507,63 @@ export const ApiKeysTab: FunctionComponent = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <SidePanel
         open={isCreateDialogOpen}
         onOpenChange={open => (open ? setIsCreateDialogOpen(true) : resetForm())}
+        size="md"
+        dirty={createDirty}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create API key</DialogTitle>
-            <DialogDescription>Name it to tell it apart later.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <FieldLabel htmlFor="token-name">Name</FieldLabel>
-              <Input
-                id="token-name"
-                placeholder="e.g., Production server"
-                value={tokenName}
-                onChange={e => setTokenName(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    createApiToken()
-                  }
-                }}
-              />
-            </div>
-            <RadioGroup
-              value={kind}
-              onValueChange={value => setKind(value as ApiKeyKind)}
-              className="gap-2"
-            >
-              {KINDS.map(option => {
-                const id = `api-key-kind-${option.value}`
-                return (
-                  <Label
-                    key={option.value}
-                    htmlFor={id}
-                    className={cn(
-                      'flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card p-3 font-normal',
-                      kind === option.value && 'border-primary'
-                    )}
-                  >
-                    <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
-                    <span className="space-y-0.5">
-                      <span className="block text-[13px] font-medium">{option.label}</span>
-                      <span className="block text-xs leading-snug text-muted-foreground">
-                        {option.description}
+        <form
+          className="flex min-h-0 w-full flex-1 flex-col"
+          onSubmit={event => {
+            event.preventDefault()
+            if (canCreate) createApiToken()
+          }}
+        >
+          <SidePanelHeader title="Create API key" description="Name it to tell it apart later." />
+          <SidePanelBody>
+            <SidePanelSection>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="token-name">Name</FieldLabel>
+                <Input
+                  id="token-name"
+                  placeholder="e.g., Production server"
+                  value={tokenName}
+                  onChange={e => setTokenName(e.target.value)}
+                  autoFocus
+                />
+              </div>
+              <RadioGroup
+                value={kind}
+                onValueChange={value => setKind(value as ApiKeyKind)}
+                className="gap-2"
+              >
+                {KINDS.map(option => {
+                  const id = `api-key-kind-${option.value}`
+                  return (
+                    <Label
+                      key={option.value}
+                      htmlFor={id}
+                      className={cn(
+                        'flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card p-3 font-normal',
+                        kind === option.value && 'border-primary'
+                      )}
+                    >
+                      <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
+                      <span className="space-y-0.5">
+                        <span className="block text-[13px] font-medium">{option.label}</span>
+                        <span className="block text-xs leading-snug text-muted-foreground">
+                          {option.description}
+                        </span>
                       </span>
-                    </span>
-                  </Label>
-                )
-              })}
-            </RadioGroup>
+                    </Label>
+                  )
+                })}
+              </RadioGroup>
+            </SidePanelSection>
             {kind === 'secret' && (
-              <div className="space-y-3">
+              <SidePanelSection title="Access">
                 <div className="space-y-2">
-                  <FieldLabel>Access</FieldLabel>
                   <RadioGroup
                     value={restricted ? 'restricted' : 'full'}
                     onValueChange={value => setRestricted(value === 'restricted')}
@@ -614,57 +642,60 @@ export const ApiKeysTab: FunctionComponent = () => {
                     </p>
                   )}
                 </div>
-              </div>
+              </SidePanelSection>
             )}
             {kind === 'publishable' && (
-              <Collapsible open={originsOpen} onOpenChange={setOriginsOpen} className="space-y-2">
-                <CollapsibleTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    <ChevronRightIcon
-                      size={12}
-                      className={cn('transition-transform', originsOpen && 'rotate-90')}
+              <SidePanelSection>
+                <Collapsible open={originsOpen} onOpenChange={setOriginsOpen} className="space-y-2">
+                  <CollapsibleTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronRightIcon
+                        size={12}
+                        className={cn('transition-transform', originsOpen && 'rotate-90')}
+                      />
+                      Restrict to your websites
+                    </button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-1.5">
+                    <Textarea
+                      id="token-origins"
+                      placeholder={'https://www.example.com\nhttp://localhost:3000'}
+                      value={originsText}
+                      onChange={e => setOriginsText(e.target.value)}
+                      rows={3}
                     />
-                    Restrict to your websites
-                  </button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="space-y-1.5">
-                  <Textarea
-                    id="token-origins"
-                    placeholder={'https://www.example.com\nhttp://localhost:3000'}
-                    value={originsText}
-                    onChange={e => setOriginsText(e.target.value)}
-                    rows={3}
-                  />
-                  <p
-                    className={cn(
-                      'text-xs',
-                      refused.length > 0 ? 'text-destructive' : 'text-muted-foreground'
-                    )}
-                  >
-                    {refused.length > 0
-                      ? `Not an origin: ${refused.join(', ')}. Use scheme://host[:port].`
-                      : 'One origin per line. Browsers on other sites are refused; empty accepts any.'}
-                  </p>
-                </CollapsibleContent>
-              </Collapsible>
+                    <p
+                      className={cn(
+                        'text-xs',
+                        refused.length > 0 ? 'text-destructive' : 'text-muted-foreground'
+                      )}
+                    >
+                      {refused.length > 0
+                        ? `Not an origin: ${refused.join(', ')}. Use scheme://host[:port].`
+                        : 'One origin per line. Browsers on other sites are refused; empty accepts any.'}
+                    </p>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidePanelSection>
             )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={resetForm}>
-              Cancel
-            </Button>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
             <Button
-              onClick={createApiToken}
-              disabled={!tokenName.trim() || loading || refused.length > 0 || grantsNothing}
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-panel-primary
+              disabled={!canCreate}
             >
-              {loading ? 'Creating...' : 'Create key'}
+              {loading ? 'Creating…' : 'Create key'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </SidePanelFooter>
+        </form>
+      </SidePanel>
 
       <AlertDialog open={!!tokenToRoll} onOpenChange={() => setTokenToRoll(null)}>
         <AlertDialogContent>

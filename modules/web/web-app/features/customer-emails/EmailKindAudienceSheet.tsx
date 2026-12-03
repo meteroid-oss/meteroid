@@ -5,14 +5,15 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -97,30 +98,42 @@ interface Props {
   defaultCurrency?: string
 }
 
-export const EmailKindAudienceSheet = ({ open, onOpenChange, kindLabel, ...rest }: Props) => (
-  <Sheet open={open} onOpenChange={onOpenChange}>
-    <SheetContent size="large">
-      <SheetHeader>
-        <SheetTitle>{kindLabel}: send to</SheetTitle>
-        <SheetDescription>
-          Checked on current data each time this email is about to go out, so a change applies from
-          the next email. Resends and test emails always go out.
-        </SheetDescription>
-      </SheetHeader>
-      <AudienceForm onClose={() => onOpenChange(false)} kindLabel={kindLabel} {...rest} />
-    </SheetContent>
-  </Sheet>
-)
+export const EmailKindAudienceSheet = ({ open, onOpenChange, kindLabel, ...rest }: Props) => {
+  // The form inside reports whether it differs from the stored rule, for the close guard.
+  const [dirty, setDirty] = useState(false)
+  const setOpen = (next: boolean) => {
+    if (!next) setDirty(false)
+    onOpenChange(next)
+  }
+  return (
+    <SidePanel open={open} onOpenChange={setOpen} size="md" dirty={dirty}>
+      <SidePanelHeader
+        title={`${kindLabel}: send to`}
+        description="Checked on current data each time this email is about to go out."
+      />
+      <AudienceForm
+        onClose={() => setOpen(false)}
+        onDirtyChange={setDirty}
+        kindLabel={kindLabel}
+        {...rest}
+      />
+    </SidePanel>
+  )
+}
 
-// Mounted with the sheet content, so each opening starts from the stored rule.
+// Mounted with the panel content, so each opening starts from the stored rule.
 const AudienceForm = ({
   onClose,
+  onDirtyChange,
   entityId,
   kindLabel,
   info,
   settingsQueryKey,
   defaultCurrency,
-}: Omit<Props, 'open' | 'onOpenChange'> & { onClose: () => void }) => {
+}: Omit<Props, 'open' | 'onOpenChange'> & {
+  onClose: () => void
+  onDirtyChange: (dirty: boolean) => void
+}) => {
   const queryClient = useQueryClient()
   const canManage = usePermissions().has('settings:manage')
   const customerLevel =
@@ -134,6 +147,16 @@ const AudienceForm = ({
   const [error, setError] = useState<string | null>(null)
 
   const clean = useMemo(() => sanitizeAudience(predicates), [predicates])
+  const [stored] = useState(() => ({
+    sendTo: sendToOf(info),
+    audience: serializeAudience(sanitizeAudience(parseAudience(info.audience?.audience))),
+  }))
+  const dirty =
+    sendTo !== stored.sendTo ||
+    (sendTo !== 'everyone' && serializeAudience(clean) !== stored.audience)
+  useEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty, onDirtyChange])
   const audienceJson = useDebounceValue(serializeAudience(clean), 400)
   const preview = useQuery(
     previewEmailKindAudience,
@@ -201,59 +224,76 @@ const AudienceForm = ({
 
   return (
     <>
-      <fieldset disabled={!canManage} className="flex flex-1 flex-col gap-5 overflow-y-auto py-4">
-        <RadioGroup value={sendTo} onValueChange={v => setSendTo(v as SendTo)}>
-          {SEND_TO_OPTIONS.map(o => (
-            <div key={o.value} className="flex items-start space-x-2">
-              <RadioGroupItem value={o.value} id={`send-to-${o.value}`} className="mt-1" />
-              <Label htmlFor={`send-to-${o.value}`} className="cursor-pointer text-sm font-normal">
-                {o.label}
-                <span className="block text-xs text-muted-foreground">{o.help}</span>
-              </Label>
-            </div>
-          ))}
-        </RadioGroup>
-
-        {sendTo !== 'everyone' && (
-          <div className="space-y-2 rounded-lg border border-border p-3">
-            <AudienceBuilder
-              predicates={predicates}
-              onChange={v => {
-                setPredicates(v)
-                setError(null)
-              }}
-              defaultCurrency={defaultCurrency}
-              customerLevelOnly={customerLevel}
-              emptyLabel="no conditions yet"
-              help={
-                customerLevel
-                  ? 'Quotes have no invoice yet: only customer, country and customer property conditions apply.'
-                  : 'Conditions are matched against the invoice the email is about (for credit notes, the credited invoice).'
-              }
-            />
-            {error && <p className="text-xs text-destructive">{error}</p>}
+      <SidePanelBody>
+        <fieldset disabled={!canManage} className="contents">
+          <SidePanelSection>
             <p className="text-[13px] text-muted-foreground">
-              {clean.length === 0
-                ? 'Add a condition to see how many emails it would affect.'
-                : preview.error?.code === Code.Unimplemented
-                  ? 'Live counts are not available on this server yet.'
-                  : preview.isError
-                    ? preview.error.rawMessage || 'Could not count matching emails.'
-                    : previewData
-                      ? countLabel(previewData, customerLevel)
-                      : 'Counting…'}
+              A change applies from the next email. Resends and test emails always go out.
             </p>
-          </div>
-        )}
-      </fieldset>
-      <div className="mt-auto flex justify-end gap-2 border-t border-border pt-4">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
+            <RadioGroup value={sendTo} onValueChange={v => setSendTo(v as SendTo)}>
+              {SEND_TO_OPTIONS.map(o => (
+                <div key={o.value} className="flex items-start space-x-2">
+                  <RadioGroupItem value={o.value} id={`send-to-${o.value}`} className="mt-1" />
+                  <Label
+                    htmlFor={`send-to-${o.value}`}
+                    className="cursor-pointer text-sm font-normal"
+                  >
+                    {o.label}
+                    <span className="block text-xs text-muted-foreground">{o.help}</span>
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </SidePanelSection>
+
+          {sendTo !== 'everyone' && (
+            <SidePanelSection title="Conditions">
+              <div className="space-y-2">
+                <AudienceBuilder
+                  predicates={predicates}
+                  onChange={v => {
+                    setPredicates(v)
+                    setError(null)
+                  }}
+                  defaultCurrency={defaultCurrency}
+                  customerLevelOnly={customerLevel}
+                  emptyLabel="no conditions yet"
+                  help={
+                    customerLevel
+                      ? 'Quotes have no invoice yet: only customer, country and customer property conditions apply.'
+                      : 'Conditions are matched against the invoice the email is about (for credit notes, the credited invoice).'
+                  }
+                />
+                {error && <p className="text-xs text-destructive">{error}</p>}
+                <p className="text-[13px] text-muted-foreground">
+                  {clean.length === 0
+                    ? 'Add a condition to see how many emails it would affect.'
+                    : preview.error?.code === Code.Unimplemented
+                      ? 'Live counts are not available on this server yet.'
+                      : preview.isError
+                        ? preview.error.rawMessage || 'Could not count matching emails.'
+                        : previewData
+                          ? countLabel(previewData, customerLevel)
+                          : 'Counting…'}
+                </p>
+              </div>
+            </SidePanelSection>
+          )}
+        </fieldset>
+      </SidePanelBody>
+      <SidePanelFooter>
+        <SidePanelCancel />
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          data-panel-primary
+          onClick={save}
+          disabled={submitting || !canManage || !dirty}
+        >
+          Save changes
         </Button>
-        <Button type="button" onClick={save} disabled={submitting || !canManage}>
-          Save
-        </Button>
-      </div>
+      </SidePanelFooter>
     </>
   )
 }

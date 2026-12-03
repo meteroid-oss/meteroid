@@ -36,8 +36,9 @@ export const InvoicePreviewCard = ({
   const [expanded, setExpanded] = useState(defaultExpanded)
 
   return (
-    <div className="bg-card rounded-lg border border-border shadow-sm">
+    <div className="bg-contained rounded-lg border border-border shadow-sm">
       <button
+        type="button"
         className="w-full p-4 flex items-center justify-between cursor-pointer hover:bg-muted/5 transition-colors"
         onClick={() => setExpanded(!expanded)}
       >

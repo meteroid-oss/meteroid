@@ -1,9 +1,15 @@
-import { Skeleton, cn } from '@md/ui'
+import { cn } from '@md/ui'
 import { keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { Sparkline } from '@/components/charts/Sparkline'
-import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
+import { FrameEmpty } from '@/features/customers/cards/ContainedTableSection'
+import {
+  FRAME_RULE_ABOVE,
+  FrameSkeleton,
+  TabFrame,
+  TabSection,
+} from '@/features/customers/cards/TabSection'
 import { LoadError } from '@/features/dashboard/home/LoadError'
 import { moneyFormatter, signedMoney } from '@/features/dashboard/home/format'
 import { HOME_RANGE_PROTO } from '@/features/dashboard/home/range'
@@ -49,25 +55,19 @@ export const BiggestMoves = ({ range, className }: { range: HomeRangeKey; classN
   const money = moneyFormatter(data?.currency ?? '')
 
   return (
-    <DashboardCard className={cn('flex min-w-0 flex-col p-0', className)}>
-      <section aria-labelledby="home-moves-title" className="flex flex-col">
-        <div className="border-b border-border px-5 py-3">
-          <h2 id="home-moves-title" className="text-sm font-medium">
-            Biggest moves
-          </h2>
-        </div>
+    <TabSection title="Biggest moves" className={cn('min-w-0', className)}>
+      <TabFrame>
         {query.isLoading ? (
-          <div className="flex flex-col gap-3 px-5 py-4">
-            {Array.from({ length: PER_SIDE * 2 }, (_, i) => (
-              <Skeleton key={i} height="2rem" width="100%" />
-            ))}
-          </div>
+          <FrameSkeleton rows={PER_SIDE * 2} />
         ) : query.isError ? (
-          <LoadError onRetry={() => query.refetch()} className="px-5 py-4" />
+          <LoadError
+            onRetry={() => query.refetch()}
+            className={cn(FRAME_RULE_ABOVE, 'px-3.5 py-2')}
+          />
         ) : movers.length === 0 ? (
-          <p className="px-5 py-4 text-[13px] text-muted-foreground">No MRR movements</p>
+          <FrameEmpty>No MRR movements</FrameEmpty>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul>
             {movers.map(mover => (
               <li key={mover.customerId}>
                 <MoverRow mover={mover} money={money} />
@@ -75,8 +75,8 @@ export const BiggestMoves = ({ range, className }: { range: HomeRangeKey; classN
             ))}
           </ul>
         )}
-      </section>
-    </DashboardCard>
+      </TabFrame>
+    </TabSection>
   )
 }
 
@@ -87,7 +87,10 @@ const MoverRow = ({ mover, money }: { mover: HomeMover; money: Money }) => {
   return (
     <Link
       to={`${basePath}/customers/${mover.customerId}`}
-      className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className={cn(
+        FRAME_RULE_ABOVE,
+        'flex items-center gap-3 py-2.5 pl-3.5 pr-3 transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+      )}
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-[13px] font-medium">{mover.customerName}</span>

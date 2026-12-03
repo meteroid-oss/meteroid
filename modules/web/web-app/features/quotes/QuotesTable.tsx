@@ -13,6 +13,7 @@ import {
   useCustomPropertyColumns,
   withCustomPropertyColumns,
 } from '@/features/customproperties/useCustomPropertyColumns'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { ChangesRequestedBadge, QuoteStatusBadge } from '@/features/quotes/QuoteStatusBadge'
 import { SendQuoteDialog } from '@/features/quotes/SendQuoteDialog'
 import { useDuplicateQuote } from '@/features/quotes/detail/useQuoteActions'
@@ -217,7 +218,9 @@ const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePa
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <MoreVerticalIcon size={16} className="cursor-pointer text-faint-foreground hover:text-foreground transition-colors" />
+          <button type="button" aria-label="Quote options" className={ROW_MENU}>
+            <MoreVerticalIcon size={14} />
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>

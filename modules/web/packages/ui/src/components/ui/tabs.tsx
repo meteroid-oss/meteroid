@@ -9,12 +9,17 @@ const Tabs = TabsPrimitive.Root
 const tabsListVariants = cva('', {
   variants: {
     variant: {
-      // Contained: a rounded bar with a pill that slides to the active tab (`mt-tabs` in main.css).
+      // Pill: switches how the same thing is shown (a preview, table or chart, summary or preview).
+      // A rounded bar with a pill that slides to the active tab (`mt-tabs` in main.css).
       default: 'mt-tabs',
       ghost: 'inline-flex items-center text-muted-foreground h-[30px] gap-0 bg-transparent p-0.5',
-      // Underlined: a line under the active tab that slides the same way.
+      // Underlined: views inside the content (sections, panels, sheets). A hairline across, a
+      // line under the active tab that slides the same way.
       underline:
-        'relative inline-flex h-auto items-center justify-start gap-6 rounded-none border-b border-border bg-transparent p-0',
+        'relative flex h-auto items-center justify-start gap-5 rounded-none border-b-[0.5px] border-foreground/[0.13] bg-transparent p-0',
+      // Field: a value picked in a form, a period or a filter; shaped like an input
+      // (`mt-field-tabs` in main.css). Add `w-full` to fill the field.
+      field: 'mt-field-tabs',
     },
   },
   defaultVariants: {
@@ -31,7 +36,8 @@ const tabsTriggerVariants = cva(
         ghost:
           'ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 h-full rounded-md px-3 text-[13px] leading-4 text-faint-foreground hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-card-foreground',
         underline:
-          'relative z-[1] ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-none border-b-2 border-transparent px-0 pb-2.5 text-sm text-muted-foreground hover:text-foreground data-[state=active]:text-foreground',
+          'relative z-[1] ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 h-9 gap-1.5 rounded-none px-0 text-[13px] text-muted-foreground hover:text-foreground data-[state=active]:text-foreground',
+        field: 'mt-field-tab gap-1.5',
       },
     },
     defaultVariants: {
@@ -119,7 +125,13 @@ const TabsList = React.forwardRef<
 >(({ className, variant, children, ...props }, ref) => {
   const resolved = variant ?? 'default'
   const indicator =
-    resolved === 'default' ? 'mt-tabs-pill' : resolved === 'underline' ? 'mt-tabs-line' : null
+    resolved === 'default'
+      ? 'mt-tabs-pill'
+      : resolved === 'underline'
+        ? 'mt-tabs-line'
+        : resolved === 'field'
+          ? 'mt-field-tabs-chip'
+          : null
   const { listRef, indicatorRef } = useActiveTabIndicator(indicator !== null)
 
   const setRefs = React.useCallback(

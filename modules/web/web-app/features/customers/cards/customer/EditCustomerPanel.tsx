@@ -1,7 +1,16 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
-import { Form, Modal } from '@md/ui'
+import {
+  Button,
+  Form,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ComponentProps, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -31,11 +40,14 @@ import {
 } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { Customer, CustomerType } from '@/rpc/api/customers/v1/models_pb'
 
-type Props = Pick<ComponentProps<typeof Modal>, 'visible' | 'onCancel'> & {
+type Props = {
   customer: Customer
+  visible: boolean
+  onCancel: () => void
 }
 
-export const EditCustomerModal = ({ customer, visible, onCancel }: Props) => {
+/** Edit customer: the same panel as New customer, filled. */
+export const EditCustomerPanel = ({ customer, visible, onCancel }: Props) => {
   const queryClient = useQueryClient()
   const isExpress = useIsExpressOrganization()
   const saveOwner = useSaveOwner()
@@ -139,32 +151,47 @@ export const EditCustomerModal = ({ customer, visible, onCancel }: Props) => {
     })
     if (!isExpress) await saveOwner(customer.id, savedOwner, owner)
     toast.success('Customer updated')
-    onCancel?.()
+    onCancel()
   }
 
   const hasShippingAddress = Boolean(customer.shippingAddress?.address)
 
+  const dirty = methods.formState.isDirty || owner !== savedOwner
+  const submitting = methods.formState.isSubmitting
+
   return (
-    <Modal
-      header={<>Edit customer</>}
-      visible={visible}
-      onCancel={onCancel}
-      onConfirm={() => methods.handleSubmit(onSubmit)()}
-      size="large"
-    >
-      <Modal.Content>
-        <Form {...methods}>
-          <form className="max-h-[70vh] overflow-y-auto pr-2">
-            <div className="py-4 w-full space-y-6">
-              {!isExpress && <OwnerField value={owner} onChange={setOwner} />}
-              <CustomerFormFields
-                control={methods.control}
-                initialShowShippingAddress={hasShippingAddress}
-              />
-            </div>
-          </form>
-        </Form>
-      </Modal.Content>
-    </Modal>
+    <SidePanel open={visible} onOpenChange={open => !open && onCancel()} size="md" dirty={dirty}>
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(onSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader title={customer.name} />
+          <SidePanelBody>
+            {!isExpress && (
+              <SidePanelSection title="Account">
+                <OwnerField value={owner} onChange={setOwner} />
+              </SidePanelSection>
+            )}
+            <CustomerFormFields
+              control={methods.control}
+              initialShowShippingAddress={hasShippingAddress}
+            />
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              data-panel-primary
+              disabled={!dirty || submitting}
+            >
+              Save changes
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

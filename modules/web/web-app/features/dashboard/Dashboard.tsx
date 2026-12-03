@@ -1,10 +1,9 @@
-import { Button, Separator, Skeleton } from '@md/ui'
+import { Button, Separator, Skeleton, cn } from '@md/ui'
 import { SettingsIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { QuickActions } from '@/features/dashboard/QuickActions'
-import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
 import { AttentionCard } from '@/features/dashboard/home/AttentionCard'
 import { BiggestMoves } from '@/features/dashboard/home/BiggestMoves'
 import { FigureTiles } from '@/features/dashboard/home/FigureTiles'
@@ -12,6 +11,7 @@ import { NextThirtyDays } from '@/features/dashboard/home/NextThirtyDays'
 import { RangeBar } from '@/features/dashboard/home/RangeBar'
 import { RevenueCard } from '@/features/dashboard/home/RevenueCard'
 import { useHomeRange } from '@/features/dashboard/home/range'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -54,54 +54,56 @@ export const Dashboard = () => {
   }, [defaultEntity, isLoadingEntity])
 
   return (
-    <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-4 pt-4 pb-10">
-      <header className="flex flex-col gap-3">
-        <h1 className="font-display text-2xl leading-none font-medium">
-          Good {timeOfDay}
-          {username ? `, ${username}` : null}
-        </h1>
-        <span className="text-[13px] leading-none tracking-[-0.13px] text-foreground/60">
-          {date}
-        </span>
-      </header>
-      {!isExpress && <QuickActions />}
-      <Separator className="bg-foreground/[0.07]" />
+    <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 pt-4 pb-10">
+      <div className="flex flex-col gap-4">
+        <header className="flex flex-col gap-3">
+          <h1 className="font-display text-2xl leading-none font-medium">
+            Good {timeOfDay}
+            {username ? `, ${username}` : null}
+          </h1>
+          <span className="text-[13px] leading-none tracking-[-0.13px] text-foreground/60">
+            {date}
+          </span>
+        </header>
+        {!isExpress && <QuickActions />}
+        <Separator className="bg-foreground/[0.07]" />
+      </div>
       {showAddressSetup && !isExpress && (
-        <DashboardCard>
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm font-semibold pb-1">Complete your setup</div>
-              <div className="text-xs text-muted-foreground">
-                Add your business address to start generating invoices
-              </div>
-            </div>
-            <Button variant="primary" size="sm" hasIcon asChild>
-              <Link to="settings/merchant">
-                <SettingsIcon size={14} />
-                Configure
-              </Link>
-            </Button>
+        <div className={cn(CONTAINER, 'flex items-center gap-3 py-3 pl-3.5 pr-3')}>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[13px] font-medium">Complete your setup</span>
+            <span className="text-xs text-muted-foreground">
+              Add your business address to start generating invoices
+            </span>
           </div>
-        </DashboardCard>
+          <Button variant="primary" size="sm" hasIcon asChild>
+            <Link to="settings/merchant">
+              <SettingsIcon size={14} />
+              Add address
+            </Link>
+          </Button>
+        </div>
       )}
       <AttentionCard />
       {permissions.isLoading ? (
-        <Skeleton height={124} className="w-full rounded-[6px]" />
+        <Skeleton height={124} className="w-full rounded-lg" />
       ) : (
         <>
           {(analytics || !isExpress) && (
-            <RangeBar
-              range={range}
-              onRangeChange={setRange}
-              showRange={analytics}
-              showAside={!isExpress}
-            />
+            <div className="flex flex-col gap-3">
+              <RangeBar
+                range={range}
+                onRangeChange={setRange}
+                showRange={analytics}
+                showAside={!isExpress}
+              />
+              {analytics && <FigureTiles range={range} />}
+            </div>
           )}
-          {analytics && <FigureTiles range={range} />}
           {!isExpress && (
             <>
               {analytics && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                   <RevenueCard range={range} className="lg:col-span-2" />
                   <BiggestMoves range={range} />
                 </div>

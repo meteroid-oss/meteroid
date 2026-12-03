@@ -1,5 +1,4 @@
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query';
-import { useQueryClient } from '@tanstack/react-query'
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,12 +10,10 @@ import {
   AlertDialogTitle,
   Button,
   DatePicker,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Flex,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Form,
   GenericFormField,
   Input,
@@ -25,585 +22,257 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  SwitchFormField,
+  Switch,
   Textarea,
-} from '@ui/components'
-import Decimal from 'decimal.js'
-import { Edit, XIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from '@md/ui'
+import { useQueryClient } from '@tanstack/react-query'
+import { MoreVertical, Package, PanelRight, Plus, Ticket, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useFieldArray } from 'react-hook-form'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import PageHeading from '@/components/PageHeading/PageHeading'
 import { UncontrolledPriceInput } from '@/components/form/PriceInput'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import {
   CustomPropertiesFields,
   serializeCustomProperties,
 } from '@/features/customproperties/CustomPropertiesFields'
-import { DatePickerWithRange } from '@/features/dashboard/DateRangePicker'
+import {
+  Island,
+  IslandFoot,
+  IslandRow,
+  SettingsGroup,
+  SettingsRow,
+} from '@/features/pricing/lines/Island'
+import {
+  ADD_BUTTON,
+  CONTAINER,
+  QUIET_BUTTON,
+  ROW_MENU,
+  SECTION_TITLE,
+} from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
 import { schemas } from '@/lib/schemas'
-import { InvoiceLineSchema } from '@/lib/schemas/invoices'
 import { formatCurrencyNoRounding, formatMajor, percentToRate } from '@/lib/utils/numbers'
-import { resizeSvgContent } from '@/pages/tenants/invoice/utils'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import {
   createInvoice,
   listInvoices,
-  previewNewInvoiceSvg,
 } from '@/rpc/api/invoices/v1/invoices-InvoicesService_connectquery'
 import { getInvoicingEntity } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
-const lineTotal = (quantity: number, unitPrice: number, currency: string) =>
-  formatMajor(new Decimal(quantity || 0).mul(unitPrice || 0), currency || 'USD')
+import { InvoiceCreateRail } from './create/InvoiceCreateRail'
+import { LineItemDialog } from './create/LineItemDialog'
+import { lineAmount } from './create/draftTotals'
 
-const AddLineItemModal = ({
-  isOpen,
-  onClose,
-  onAdd,
-  currency,
-  taxInclusive,
+import type { RailTab } from './create/InvoiceCreateRail'
+import type { ReactNode } from 'react'
+
+type CreateInvoiceForm = ReturnType<typeof useZodForm<typeof schemas.invoices.createInvoiceSchema>>
+
+const shortDate = (date: Date) =>
+  date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
+/** One block of the editor: a 15px title, then its content; a hairline under it. */
+const EditorSection = ({
+  title,
+  aside,
+  children,
 }: {
-  isOpen: boolean
-  onClose: () => void
-  onAdd: (item: InvoiceLineSchema) => void
-  currency: string
-  taxInclusive: boolean
-}) => {
-  const [formData, setFormData] = useState<InvoiceLineSchema>(() => {
-    const startDate = new Date()
-    const endDate = new Date(startDate)
-    endDate.setDate(endDate.getDate() + 1)
-    return {
-      product: '',
-      startDate,
-      endDate,
-      quantity: 1.0,
-      unitPrice: 1.0,
-      taxRate: 20.0,
-    }
-  })
-
-  const handleSubmit = () => {
-    if (formData.product.trim()) {
-      onAdd(formData)
-      onClose()
-      // Reset form for next use
-      const startDate = new Date()
-      const endDate = new Date(startDate)
-      endDate.setDate(endDate.getDate() + 1)
-      setFormData({
-        product: '',
-        startDate,
-        endDate,
-        quantity: 1.0,
-        unitPrice: 1.0,
-        taxRate: 20.0,
-      })
-    }
-  }
-
-  const handleDateRangeChange = (dateRange: { from?: Date; to?: Date } | undefined) => {
-    const newStartDate = dateRange?.from || new Date()
-    let newEndDate = dateRange?.to || new Date()
-
-    if (newEndDate <= newStartDate) {
-      newEndDate = new Date(newStartDate)
-      newEndDate.setDate(newEndDate.getDate() + 1)
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      startDate: newStartDate,
-      endDate: newEndDate,
-    }))
-  }
-
-  return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Add Line Item</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <label className="text-sm font-medium mb-2 block">Product</label>
-            <Input
-              placeholder="Product name"
-              value={formData.product}
-              onChange={e => setFormData(prev => ({ ...prev, product: e.target.value }))}
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Date Range</label>
-            <DatePickerWithRange
-              range={{ from: formData.startDate, to: formData.endDate }}
-              setRange={range => handleDateRangeChange(range)}
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Quantity</label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={formData.quantity}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, quantity: Number(e.target.value) || 0.0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Unit Price</label>
-            <UncontrolledPriceInput
-              currency={currency}
-              showCurrency={false}
-              precision={8}
-              value={formData.unitPrice}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, unitPrice: Number(e.target.value) || 0.0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Tax Rate (%)</label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
-              max="100"
-              value={formData.taxRate}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, taxRate: Number(e.target.value) || 0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div className="pt-2">
-            <div className="text-sm font-medium mb-2">
-              Total ({taxInclusive ? 'incl. tax' : 'excl. tax'})
-            </div>
-            <div className="text-right font-medium">
-              {lineTotal(formData.quantity, formData.unitPrice, currency)}
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={!formData.product.trim()}>
-            Add Item
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const EditLineItemModal = ({
-  isOpen,
-  onClose,
-  onSave,
-  currency,
-  taxInclusive,
-  initialData,
-}: {
-  isOpen: boolean
-  onClose: () => void
-  onSave: (item: InvoiceLineSchema) => void
-  currency: string
-  taxInclusive: boolean
-  initialData: InvoiceLineSchema
-}) => {
-  const [formData, setFormData] = useState<InvoiceLineSchema>(initialData)
-
-  useEffect(() => {
-    setFormData(initialData)
-  }, [initialData])
-
-  const handleSubmit = () => {
-    if (formData.product.trim()) {
-      onSave(formData)
-      onClose()
-    }
-  }
-
-  const handleDateRangeChange = (dateRange: { from?: Date; to?: Date } | undefined) => {
-    const newStartDate = dateRange?.from || new Date()
-    let newEndDate = dateRange?.to || new Date()
-
-    if (newEndDate <= newStartDate) {
-      newEndDate = new Date(newStartDate)
-      newEndDate.setDate(newEndDate.getDate() + 1)
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      startDate: newStartDate,
-      endDate: newEndDate,
-    }))
-  }
-
-  return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Edit Line Item</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <label className="text-sm font-medium mb-2 block">Product</label>
-            <Input
-              placeholder="Product name"
-              value={formData.product}
-              onChange={e => setFormData(prev => ({ ...prev, product: e.target.value }))}
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Date Range</label>
-            <DatePickerWithRange
-              range={{ from: formData.startDate, to: formData.endDate }}
-              setRange={range => handleDateRangeChange(range)}
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Quantity</label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={formData.quantity}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, quantity: Number(e.target.value) || 0.0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Unit Price</label>
-            <UncontrolledPriceInput
-              currency={currency}
-              showCurrency={false}
-              precision={8}
-              value={formData.unitPrice}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, unitPrice: Number(e.target.value) || 0.0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-2 block">Tax Rate (%)</label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
-              max="100"
-              value={formData.taxRate}
-              onChange={e =>
-                setFormData(prev => ({ ...prev, taxRate: Number(e.target.value) || 0 }))
-              }
-              autoComplete="off"
-            />
-          </div>
-          <div className="pt-2">
-            <div className="text-sm font-medium mb-2">
-              Total ({taxInclusive ? 'incl. tax' : 'excl. tax'})
-            </div>
-            <div className="text-right font-medium">
-              {lineTotal(formData.quantity, formData.unitPrice, currency)}
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={!formData.product.trim()}>
-            Save
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const InvoiceLineItemDisplay = ({
-  item,
-  index,
-  currency,
-  onRemove,
-  onEdit,
-}: {
-  item: InvoiceLineSchema
-  index: number
-  currency: string
-  onRemove: (index: number) => void
-  onEdit: (index: number) => void
-}) => {
-  return (
-    <div className="py-2">
-      <div className="flex justify-between items-start">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <div className="text-[13px] font-medium">{item.product}</div>
-          </div>
-          {item.startDate && item.endDate && (
-            <div className="text-[11px] text-muted-foreground mt-1">
-              {item.startDate.toLocaleDateString()} → {item.endDate.toLocaleDateString()}
-            </div>
-          )}
-        </div>
-        <div className="text-right flex items-center gap-2">
-          <div>
-            <div className="text-[11px] text-muted-foreground">
-              {item.quantity} × {formatCurrencyNoRounding(item.unitPrice, currency || 'USD')}
-            </div>
-            <div className="text-[13px] font-medium">
-              {lineTotal(item.quantity, item.unitPrice, currency)}
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="link"
-              size="icon"
-              onClick={() => onEdit(index)}
-              className="h-6 w-6 p-0"
-            >
-              <Edit size={14} />
-            </Button>
-            <Button
-              type="button"
-              variant="link"
-              size="icon"
-              onClick={() => onRemove(index)}
-              className="h-6 w-6 p-0"
-            >
-              <XIcon size={14} />
-            </Button>
-          </div>
-        </div>
+  title?: ReactNode
+  aside?: ReactNode
+  children: ReactNode
+}) => (
+  <section className="flex flex-col gap-3 border-b-[0.5px] border-foreground/13 py-8 last:border-b-0">
+    {(title || aside) && (
+      <div className="flex min-h-7 items-center justify-between gap-4">
+        <h2 className={cn(SECTION_TITLE, 'min-w-0 flex-1')}>{title}</h2>
+        {aside && <div className="flex shrink-0 items-center gap-2">{aside}</div>}
       </div>
-    </div>
-  )
-}
+    )}
+    {children}
+  </section>
+)
 
-const InvoiceLineTable = ({
-  methods,
-  currency,
-}: {
-  methods: ReturnType<typeof useZodForm<typeof schemas.invoices.createInvoiceSchema>>
-  currency: string
-}) => {
-  const { fields, append, remove, update } = useFieldArray({
+/**
+ * The invoice's lines as an island: each line's name over its period and tax, its quantity and
+ * price, its amount and its ⋮ (edit, duplicate, remove); a line is added in a dialog. Then its
+ * discount, as a row of its own once added.
+ */
+const InvoiceLines = ({ methods, currency }: { methods: CreateInvoiceForm; currency: string }) => {
+  const { fields, append, remove, update, insert } = useFieldArray({
     control: methods.control,
     name: 'lines',
   })
   const taxInclusive = methods.watch('taxInclusive') ?? false
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const discount = methods.watch('discount') ?? 0
+  const [dialog, setDialog] = useState<{ index?: number } | null>(null)
+  // The discount's row stays once added, even at 0, until removed.
+  const [discountShown, setDiscountShown] = useState(discount > 0)
+  const linesError = methods.formState.errors.lines?.message
 
-  const addInvoiceLine = useCallback(
-    (item: InvoiceLineSchema) => {
-      append(item)
-    },
-    [append]
-  )
-
-  const editInvoiceLine = useCallback((index: number) => {
-    setEditingIndex(index)
-    setIsEditModalOpen(true)
-  }, [])
-
-  const saveEditedLine = useCallback(
-    (item: InvoiceLineSchema) => {
-      if (editingIndex !== null) {
-        update(editingIndex, item)
-        setEditingIndex(null)
-      }
-    },
-    [editingIndex, update]
+  const addButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      hasIcon
+      className={ADD_BUTTON}
+      onClick={() => setDialog({})}
+    >
+      <Plus size={14} />
+      Add line
+    </Button>
   )
 
   return (
     <>
-      <div className="space-y-2">
-        {fields.map((field, index) => (
-          <InvoiceLineItemDisplay
-            key={field.id}
-            item={field}
-            index={index}
-            currency={currency}
-            onRemove={remove}
-            onEdit={editInvoiceLine}
-          />
-        ))}
-      </div>
+      <Island>
+        {fields.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+            <span className="text-[13px] text-muted-foreground">
+              No lines yet: add what this invoice bills.
+            </span>
+            {addButton}
+          </div>
+        ) : (
+          <>
+            {fields.map((line, index) => (
+              <IslandRow
+                key={line.id}
+                icon={<Package />}
+                title={line.product}
+                meta={[
+                  line.startDate && line.endDate
+                    ? `${shortDate(line.startDate)} – ${shortDate(line.endDate)}`
+                    : undefined,
+                  `${line.taxRate || 0}% tax`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              >
+                <span className="text-muted-foreground">
+                  {line.quantity} × {formatCurrencyNoRounding(line.unitPrice, currency)}
+                </span>
+                <span className="min-w-[88px] text-right font-medium">
+                  {formatMajor(lineAmount(line), currency)}
+                </span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${line.product}`}
+                      className={ROW_MENU}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setDialog({ index })}>Edit</DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        const { id: _id, ...copy } = line
+                        insert(index + 1, copy)
+                      }}
+                    >
+                      Duplicate
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => remove(index)}
+                    >
+                      Remove
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </IslandRow>
+            ))}
+            <IslandFoot>{addButton}</IslandFoot>
+          </>
+        )}
+      </Island>
+      {linesError && <p className="text-xs font-medium text-destructive">{linesError}</p>}
 
-      <Button type="button" variant="link" onClick={() => setIsModalOpen(true)} className="mt-2">
-        + Add Line
-      </Button>
+      {discountShown ? (
+        <Island>
+          <IslandRow
+            icon={<Ticket />}
+            title="Discount"
+            meta={
+              taxInclusive
+                ? 'A fixed amount off the tax-included total'
+                : 'A fixed amount off the subtotal, before tax'
+            }
+          >
+            <GenericFormField
+              control={methods.control}
+              name="discount"
+              render={({ field }) => (
+                <UncontrolledPriceInput
+                  {...field}
+                  aria-label="Discount"
+                  currency={currency}
+                  showCurrency={false}
+                  className="w-[132px]"
+                  step="0.1"
+                  onChange={e => field.onChange(Number(e.target.value) || 0)}
+                  autoComplete="off"
+                />
+              )}
+            />
+            <button
+              type="button"
+              aria-label="Remove the discount"
+              title="Remove"
+              className={ROW_MENU}
+              onClick={() => {
+                methods.setValue('discount', 0)
+                setDiscountShown(false)
+              }}
+            >
+              <X size={14} />
+            </button>
+          </IslandRow>
+        </Island>
+      ) : (
+        <div className="-ml-2 flex">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            hasIcon
+            className={QUIET_BUTTON}
+            onClick={() => setDiscountShown(true)}
+          >
+            <Plus size={14} />
+            Discount
+          </Button>
+        </div>
+      )}
 
-      <AddLineItemModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onAdd={addInvoiceLine}
+      <LineItemDialog
+        open={dialog !== null}
+        onClose={() => setDialog(null)}
+        onSave={item => {
+          if (dialog?.index !== undefined) update(dialog.index, item)
+          else append(item)
+        }}
         currency={currency}
         taxInclusive={taxInclusive}
+        initial={dialog?.index !== undefined ? fields[dialog.index] : undefined}
       />
-
-      {editingIndex !== null && (
-        <EditLineItemModal
-          isOpen={isEditModalOpen}
-          onClose={() => {
-            setIsEditModalOpen(false)
-            setEditingIndex(null)
-          }}
-          onSave={saveEditedLine}
-          taxInclusive={taxInclusive}
-          currency={currency}
-          initialData={fields[editingIndex]}
-        />
-      )}
     </>
-  )
-}
-
-const CreateInvoicePreview = ({
-  methods,
-}: {
-  methods: ReturnType<typeof useZodForm<typeof schemas.invoices.createInvoiceSchema>>
-}) => {
-  const watchedCustomerId = methods.watch('customerId')
-  const watchedLines = methods.watch('lines')
-  const watchedCurrency = methods.watch('currency')
-  const watchedInvoiceDate = methods.watch('invoiceDate')
-  const watchedDueDate = methods.watch('dueDate')
-  const watchedDiscount = methods.watch('discount')
-  const watchedTaxInclusive = methods.watch('taxInclusive')
-  const watchedPurchaseOrder = methods.watch('purchaseOrder')
-  const watchedMemo = methods.watch('memo')
-  const watchedReference = methods.watch('reference')
-
-  const [previewSvgs, setPreviewSvgs] = useState<string[]>([])
-  const previewInvoiceMutation = useMutation(previewNewInvoiceSvg)
-
-  const generatePreview = useCallback(async () => {
-    if (!watchedCustomerId || !watchedCurrency || !watchedInvoiceDate || !watchedLines?.length) {
-      setPreviewSvgs([])
-      return
-    }
-
-    try {
-      const response = await previewInvoiceMutation.mutateAsync({
-        invoice: {
-          customerId: watchedCustomerId,
-          invoiceDate: mapDatev2(watchedInvoiceDate),
-          dueDate: watchedDueDate ? mapDatev2(watchedDueDate) : undefined,
-          currency: watchedCurrency,
-          purchaseOrder: methods.getValues('purchaseOrder') || undefined,
-          memo: watchedMemo || undefined,
-          reference: watchedReference || undefined,
-          discount: watchedDiscount ? watchedDiscount.toString() : undefined,
-          taxInclusive: watchedTaxInclusive ?? false,
-          lineItems: watchedLines?.map(line => ({
-            product: line.product,
-            startDate: mapDatev2(line.startDate),
-            endDate: mapDatev2(line.endDate),
-            quantity: line.quantity.toString(),
-            unitPrice: line.unitPrice.toString(),
-            taxRate: percentToRate(line.taxRate || 0),
-          })),
-        },
-      })
-
-      const svgContents =
-        response.svgs.map(svg => {
-          const scaledHtml = svg ? resizeSvgContent(svg, 1) : ''
-
-          // Extract just the SVG from the HTML
-          const parser = new DOMParser()
-          const doc = parser.parseFromString(scaledHtml, 'text/html')
-          const svgElement = doc.querySelector('svg')
-          return svgElement?.outerHTML || ''
-        }) ?? []
-
-      setPreviewSvgs(svgContents || [])
-    } catch (error) {
-      setPreviewSvgs([])
-    }
-  }, [
-    watchedCustomerId,
-    watchedLines,
-    watchedDiscount,
-    watchedTaxInclusive,
-    watchedCurrency,
-    watchedInvoiceDate,
-    watchedDueDate,
-    watchedPurchaseOrder,
-    watchedMemo,
-    watchedReference,
-  ])
-
-  useEffect(() => {
-    const timeoutId = setTimeout(generatePreview, 500)
-    return () => clearTimeout(timeoutId)
-  }, [generatePreview])
-
-  if (!watchedCustomerId || !watchedCurrency || !watchedInvoiceDate || !watchedLines?.length) {
-    return (
-      <div className="h-full flex items-center justify-center bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
-        <div className="text-center">
-          <div className="text-lg font-medium text-gray-500 mb-2">Invoice Preview</div>
-          <div className="text-sm text-gray-400">
-            Fill in the form on the left to preview the invoice
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (previewInvoiceMutation.isPending) {
-    return (
-      <div className="h-full flex items-center justify-center bg-white rounded-lg border">
-        <div className="text-sm text-muted-foreground">Generating preview...</div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="w-full h-full flex flex-col">
-      <div
-        className="flex flex-col items-center justify-center gap-5 bg-gray-100 py-10 relative"
-        style={{ minHeight: 'fit-content' }}
-      >
-        {previewSvgs.map((svgContent, i) => (
-          <div
-            className="  bg-white"
-            key={`svg-${i}`}
-            style={{
-              boxShadow: '0px 4px 12px rgba(89, 85, 101, .2)',
-            }}
-            dangerouslySetInnerHTML={{ __html: svgContent }}
-          />
-        ))}
-      </div>
-    </div>
   )
 }
 
@@ -613,6 +282,8 @@ export const InvoiceCreate = () => {
   const basePath = useBasePath()
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
+  const [railOpen, setRailOpen] = useState(true)
+  const [railTab, setRailTab] = useState<RailTab>('preview')
 
   const activeCurrenciesQuery = useQuery(listTenantCurrencies)
   const activeCurrencies = activeCurrenciesQuery.data?.currencies ?? []
@@ -636,6 +307,7 @@ export const InvoiceCreate = () => {
 
   const watchedCustomerId = methods.watch('customerId')
   const watchedInvoiceDate = methods.watch('invoiceDate')
+  const currency = methods.watch('currency') || 'USD'
 
   const prevCustomerIdRef = useRef(watchedCustomerId)
   const [showConfirmDialog, setShowConfirmDialog] = useState(false)
@@ -717,6 +389,7 @@ export const InvoiceCreate = () => {
     },
     { enabled: Boolean(customerQuery.data?.customer?.invoicingEntityId) }
   )
+  const netTerms = invoicingEntityQuery.data?.entity?.netTerms
 
   useEffect(() => {
     if (watchedInvoiceDate && invoicingEntityQuery.data?.entity?.netTerms) {
@@ -744,204 +417,249 @@ export const InvoiceCreate = () => {
 
   const createInvoiceMutation = useMutation(createInvoice, {
     onSuccess: async () => {
-      queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listInvoices.parent,
-        cardinality: undefined
-      }) })
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listInvoices.parent,
+          cardinality: undefined,
+        }),
+      })
     },
   })
 
+  const customerCurrency = customerQuery.data?.customer?.currency
+
   return (
-    <>
-      <PageHeading>Create invoice</PageHeading>
-      <Flex className="flex-col lg:flex-row lg:h-full">
-        {/* Left Panel - Invoice Form */}
-        <Flex
-          direction="column"
-          className="w-full lg:w-1/3 border-b lg:border-b-0 lg:border-r border-border"
-        >
-          <div className="flex-1 overflow-auto p-6">
-            <Form {...methods}>
-              <form onSubmit={methods.handleSubmit(onSubmit)}>
-                <div className="flex flex-col gap-4">
+    <Form {...methods}>
+      <form onSubmit={methods.handleSubmit(onSubmit)} className="contents">
+        {/* Over the whole window, as the other editors: the page scrolls as one, its bar and the
+            side pane held in place. */}
+        <div className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-background text-[13px]">
+          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    to={`${basePath}/invoices`}
+                    aria-label="Close"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <X className="h-4 w-4" />
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Close</TooltipContent>
+              </Tooltip>
+              <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
+              <h1 className="truncate text-[13px] font-medium text-foreground">New invoice</h1>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                hasIcon
+                aria-pressed={railOpen}
+                onClick={() => setRailOpen(open => !open)}
+                className="hidden min-[1060px]:inline-flex [&_svg]:text-muted-foreground"
+              >
+                <PanelRight size={14} />
+                {railOpen ? 'Hide panel' : 'Show panel'}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={createInvoiceMutation.isPending}
+              >
+                {createInvoiceMutation.isPending ? 'Creating…' : 'Create invoice'}
+              </Button>
+            </div>
+          </header>
+
+          <div className="flex flex-1 flex-col min-[1060px]:flex-row min-[1060px]:items-start">
+            <div className="min-w-0 flex-1 px-4 sm:px-[max(16px,3vw)]">
+              <div className="mx-auto flex w-full max-w-[720px] flex-col">
+                <EditorSection>
                   <GenericFormField
                     control={methods.control}
-                    layout="horizontal"
+                    layout="vertical"
                     label="Customer"
                     name="customerId"
                     render={({ field }) => (
-                      <CustomerSelect value={field.value} onChange={handleCustomerChange} />
-                    )}
-                  />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Currency"
-                    name="currency"
-                    render={({ field }) => (
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <SelectTrigger className="min-w-[13em]">
-                          <SelectValue placeholder="Select a currency" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {activeCurrencies.map((a, i) => (
-                            <SelectItem value={a} key={`item` + i}>
-                              {a}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Invoice date"
-                    name="invoiceDate"
-                    render={({ field }) => (
-                      <DatePicker
-                        mode="single"
-                        captionLayout="dropdown"
-                        className="min-w-[13em]"
-                        date={field.value}
-                        onSelect={field.onChange}
+                      <CustomerSelect
+                        value={field.value}
+                        onChange={handleCustomerChange}
+                        variant="card"
+                        placeholder="Select a customer…"
                       />
                     )}
                   />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Due date"
-                    name="dueDate"
-                    render={({ field }) => (
-                      <DatePicker
-                        mode="single"
-                        captionLayout="dropdown"
-                        className="min-w-[13em]"
-                        date={field.value}
-                        onSelect={field.onChange}
-                      />
-                    )}
-                  />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Purchase Order"
-                    name="purchaseOrder"
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        placeholder="Order № (optional)"
-                        className="min-w-[13em]"
-                        autoComplete="off"
-                      />
-                    )}
-                  />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Reference"
-                    name="reference"
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        placeholder="Reference (optional)"
-                        className="min-w-[13em]"
-                        autoComplete="off"
-                      />
-                    )}
-                  />
-                  <GenericFormField
-                    control={methods.control}
-                    layout="horizontal"
-                    label="Memo"
-                    name="memo"
-                    render={({ field }) => (
-                      <Textarea
-                        {...field}
-                        placeholder="Internal notes... (optional)"
-                        className="min-w-[13em]"
-                        rows={2}
-                      />
-                    )}
-                  />
+                </EditorSection>
 
-                  <CustomPropertiesFields
-                    control={methods.control}
-                    entityType={CustomPropertyEntityType.INVOICE}
-                    layout="horizontal"
-                    title={null}
-                  />
+                <EditorSection title="Line items">
+                  <InvoiceLines methods={methods} currency={currency} />
+                </EditorSection>
 
-                  <div className="space-y-2 border-t pt-4">
-                    <div>
-                      <h3 className="text-lg font-medium">Line Items</h3>
-                      {methods.formState.errors.lines && (
-                        <div className="text-[0.8rem] font-medium text-destructive mt-1">
-                          {methods.formState.errors.lines.message}
-                        </div>
-                      )}
-                    </div>
-
-                    <InvoiceLineTable
-                      methods={methods}
-                      currency={methods.watch('currency') || 'USD'}
-                    />
-
-                    <div className="border-t pt-4 space-y-4">
-                      <SwitchFormField
-                        name="taxInclusive"
-                        control={methods.control}
+                <EditorSection title="Invoice details">
+                  <div className={cn(CONTAINER, 'px-3.5 py-1')}>
+                    <SettingsGroup title="Dates">
+                      <SettingsRow label="Invoice date">
+                        <GenericFormField
+                          control={methods.control}
+                          name="invoiceDate"
+                          render={({ field }) => (
+                            <DatePicker
+                              mode="single"
+                              captionLayout="dropdown"
+                              className="w-full"
+                              date={field.value}
+                              onSelect={field.onChange}
+                            />
+                          )}
+                        />
+                      </SettingsRow>
+                      <SettingsRow
+                        label="Due date"
+                        hint={
+                          netTerms
+                            ? `Net ${netTerms} days, the invoicing entity’s terms.`
+                            : 'Optional.'
+                        }
+                      >
+                        <GenericFormField
+                          control={methods.control}
+                          name="dueDate"
+                          render={({ field }) => (
+                            <DatePicker
+                              mode="single"
+                              captionLayout="dropdown"
+                              className="w-full"
+                              date={field.value}
+                              onSelect={field.onChange}
+                            />
+                          )}
+                        />
+                      </SettingsRow>
+                    </SettingsGroup>
+                    <SettingsGroup title="Pricing">
+                      <SettingsRow
+                        label="Currency"
+                        hint={
+                          customerCurrency && customerCurrency === methods.watch('currency')
+                            ? 'The customer’s currency.'
+                            : undefined
+                        }
+                      >
+                        <GenericFormField
+                          control={methods.control}
+                          name="currency"
+                          render={({ field }) => (
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <SelectTrigger aria-label="Currency">
+                                <SelectValue placeholder="Select a currency" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {activeCurrencies.map((a, i) => (
+                                  <SelectItem value={a} key={`item` + i}>
+                                    {a}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                      </SettingsRow>
+                      <SettingsRow
                         label="Prices include tax"
-                        description="Line prices and the discount are entered tax-included; the tax is carved out of them instead of being added on top."
-                      />
-                      <GenericFormField
+                        hint="Line prices and the discount are entered tax-included; the tax is carved out of them instead of being added on top."
+                      >
+                        <GenericFormField
+                          control={methods.control}
+                          name="taxInclusive"
+                          render={({ field }) => (
+                            <div className="flex justify-end">
+                              <Switch
+                                checked={field.value ?? false}
+                                onCheckedChange={field.onChange}
+                                aria-label="Prices include tax"
+                              />
+                            </div>
+                          )}
+                        />
+                      </SettingsRow>
+                    </SettingsGroup>
+                    <SettingsGroup title="On the invoice">
+                      <SettingsRow label="Purchase order" htmlFor="invoice-po">
+                        <GenericFormField
+                          control={methods.control}
+                          name="purchaseOrder"
+                          render={({ field }) => (
+                            <Input
+                              {...field}
+                              id="invoice-po"
+                              placeholder="Order № (optional)"
+                              autoComplete="off"
+                            />
+                          )}
+                        />
+                      </SettingsRow>
+                      <SettingsRow label="Reference" htmlFor="invoice-reference">
+                        <GenericFormField
+                          control={methods.control}
+                          name="reference"
+                          render={({ field }) => (
+                            <Input
+                              {...field}
+                              id="invoice-reference"
+                              placeholder="Reference (optional)"
+                              autoComplete="off"
+                            />
+                          )}
+                        />
+                      </SettingsRow>
+                      <SettingsRow label="Memo" htmlFor="invoice-memo" stacked>
+                        <GenericFormField
+                          control={methods.control}
+                          name="memo"
+                          render={({ field }) => (
+                            <Textarea
+                              {...field}
+                              id="invoice-memo"
+                              placeholder="Notes (optional)"
+                              rows={2}
+                            />
+                          )}
+                        />
+                      </SettingsRow>
+                    </SettingsGroup>
+                    {/* Empty, and so hidden, when invoices have no custom properties. */}
+                    <div className="border-t-[0.5px] border-foreground/[0.08] py-3 empty:hidden">
+                      <CustomPropertiesFields
                         control={methods.control}
+                        entityType={CustomPropertyEntityType.INVOICE}
                         layout="horizontal"
-                        label="Discount"
-                        name="discount"
-                        render={({ field }) => (
-                          <UncontrolledPriceInput
-                            {...field}
-                            currency={methods.watch('currency') || 'USD'}
-                            showCurrency={false}
-                            className="min-w-[13em]"
-                            step="0.1"
-                            onChange={e => field.onChange(Number(e.target.value) || 0)}
-                            autoComplete="off"
-                          />
-                        )}
+                        title="Custom properties"
+                        titleClassName="text-xs font-normal text-muted-foreground"
                       />
                     </div>
                   </div>
+                </EditorSection>
+              </div>
+            </div>
 
-                  <div className="flex gap-2 pt-4">
-                    <Link to={`${basePath}/invoices`}>
-                      <Button type="button" variant="secondary" title="Cancel">
-                        Cancel
-                      </Button>
-                    </Link>
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      disabled={createInvoiceMutation.isPending}
-                    >
-                      {createInvoiceMutation.isPending ? 'Creating...' : 'Create'}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            </Form>
-          </div>
-        </Flex>
-
-        {/* Right Panel - Invoice Preview */}
-        <div className="w-full lg:w-2/3 flex flex-col">
-          <div className="flex-1 overflow-auto p-6">
-            <CreateInvoicePreview methods={methods} />
+            {railOpen && (
+              <aside
+                aria-label="Summary and preview"
+                className={cn(
+                  'flex shrink-0 flex-col gap-5 border-t border-border bg-[hsl(240_4.8%_97.6%)] px-6 py-7 dark:bg-black/[0.18]',
+                  'min-[1060px]:sticky min-[1060px]:top-12 min-[1060px]:h-[calc(100vh-48px)] min-[1060px]:w-[max(400px,33vw)] min-[1060px]:overflow-auto min-[1060px]:border-l min-[1060px]:border-t-0'
+                )}
+              >
+                <InvoiceCreateRail methods={methods} tab={railTab} onTabChange={setRailTab} />
+              </aside>
+            )}
           </div>
         </div>
-      </Flex>
+      </form>
 
       <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
         <AlertDialogContent>
@@ -958,6 +676,6 @@ export const InvoiceCreate = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </Form>
   )
 }

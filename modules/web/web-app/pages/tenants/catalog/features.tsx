@@ -1,5 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, Skeleton } from '@md/ui'
+import { SidePanel, SidePanelBody, SidePanelHeader, Skeleton } from '@md/ui'
 import { Outlet, useNavigate, useParams } from 'react-router'
 
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
@@ -29,11 +29,9 @@ export const FeatureEdit = () => {
   if (feature) return <FeatureCreateSheet key={feature.id} feature={feature} />
 
   return (
-    <Sheet open onOpenChange={() => navigate('..')}>
-      <SheetContent size="xlarge">
-        <SheetHeader>
-          <SheetTitle>Edit feature</SheetTitle>
-        </SheetHeader>
+    <SidePanel open onOpenChange={() => navigate('..')} size="lg">
+      <SidePanelHeader title="Edit feature" />
+      <SidePanelBody>
         {featureQuery.isLoading ? (
           <div className="flex flex-col gap-4 py-4">
             <Skeleton className="h-9 w-full max-w-xl" />
@@ -43,7 +41,7 @@ export const FeatureEdit = () => {
         ) : (
           <PanelEmptyState title="Feature not found" />
         )}
-      </SheetContent>
-    </Sheet>
+      </SidePanelBody>
+    </SidePanel>
   )
 }

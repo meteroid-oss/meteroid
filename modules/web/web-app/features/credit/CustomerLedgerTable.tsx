@@ -6,11 +6,15 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
+import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import Pagination from '@/components/table/CustomTable/components/Pagination'
 import { SimpleTable } from '@/components/table/SimpleTable'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
 import { formatDate, ledgerMovementLabel } from '@/features/credit/labels'
 import { LEDGER_PAGE_SIZE, customerLedgerCsvUrl } from '@/features/credit/ledgerExport'
+import { FrameFooter, framedTable } from '@/features/customers/cards/ContainedTableSection'
+import { dashedLink } from '@/features/dashboard/cards/DashboardCard'
+import { QUIET_BUTTON } from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -185,7 +189,7 @@ export const CustomerLedgerTable = ({
         id: 'date',
         cell: ({ row }) =>
           isPending(row.original) ? (
-            <Badge size="sm" variant="ghost">
+            <Badge size="sm" variant="secondary">
               Pending
             </Badge>
           ) : (
@@ -274,11 +278,17 @@ export const CustomerLedgerTable = ({
 
   if (query.isError) {
     return (
-      <div className="space-y-2" role="alert">
-        <p className="text-xs text-destructive">The ledger could not be loaded.</p>
-        <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
+      <div className={framedTable} role="alert">
+        <PanelEmptyState
+          tone="destructive"
+          title="The ledger could not be loaded."
+          className="py-8"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          }
+        />
       </div>
     )
   }
@@ -299,41 +309,46 @@ export const CustomerLedgerTable = ({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="overflow-x-auto">
-        <SimpleTable
-          columns={columns}
-          data={rows}
-          isLoading={query.isLoading}
-          emptyMessage="No movements yet."
-          containerClassName="min-w-[520px] text-xs"
-          headTrClasses="[&_th]:text-xs"
-        />
-      </div>
-      {totalCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {truncated ? (
-            <Button
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-xs"
-              onClick={() => setShowAll(true)}
-            >
-              View all {totalCount} movements
-            </Button>
-          ) : (
-            <span />
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={exportLedger.isPending}
-            onClick={() => void exportCsv()}
-          >
-            <Download size={14} /> {exportLedger.isPending ? 'Exporting…' : 'Export CSV'}
-          </Button>
+    <div className="flex flex-col gap-3">
+      <div className={cn(framedTable, '[&_td]:!border-x-0 [&_th]:!border-x-0')}>
+        <div className="overflow-x-auto">
+          <SimpleTable
+            columns={columns}
+            data={rows}
+            isLoading={query.isLoading}
+            emptyMessage={<span className="block text-center">No movements yet.</span>}
+            containerClassName="min-w-[520px]"
+          />
         </div>
-      )}
+        {totalCount > 0 && (
+          <FrameFooter className="justify-between py-2 pr-2">
+            {truncated ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={cn(QUIET_BUTTON, 'h-7 px-0')}
+                onClick={() => setShowAll(true)}
+              >
+                View all {totalCount} movements
+              </Button>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {totalCount} movement{totalCount === 1 ? '' : 's'}
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              hasIcon
+              className={cn('h-7', QUIET_BUTTON)}
+              disabled={exportLedger.isPending}
+              onClick={() => void exportCsv()}
+            >
+              <Download size={14} /> {exportLedger.isPending ? 'Exporting…' : 'Export CSV'}
+            </Button>
+          </FrameFooter>
+        )}
+      </div>
       {showAll && (
         <Dialog open onOpenChange={setShowAll}>
           <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
@@ -372,12 +387,12 @@ const LedgerDescription = ({ row, basePath }: { row: CustomerLedgerEntry; basePa
   if (!entry) return null
   const detail = movementDetail(row)
   const invoice = entry.invoiceId && (
-    <Link className="underline" to={`${basePath}/invoices/${entry.invoiceId}`}>
+    <Link className={dashedLink} to={`${basePath}/invoices/${entry.invoiceId}`}>
       {row.invoiceNumber ?? 'invoice'}
     </Link>
   )
   const creditNote = entry.creditNoteId && (
-    <Link className="underline" to={`${basePath}/invoices/credit-notes/${entry.creditNoteId}`}>
+    <Link className={dashedLink} to={`${basePath}/invoices/credit-notes/${entry.creditNoteId}`}>
       {row.creditNoteNumber ?? 'credit note'}
     </Link>
   )

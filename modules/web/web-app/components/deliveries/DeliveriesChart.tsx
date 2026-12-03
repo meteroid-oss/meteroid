@@ -1,4 +1,4 @@
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@md/ui'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from '@md/ui'
 
 import {
   type DeliveryOutcomes,
@@ -6,6 +6,7 @@ import {
   outcomesTotal,
   successRate,
 } from '@/components/deliveries/outcomes'
+import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 
 /** One day's deliveries by outcome: a webhook endpoint's or a notification channel's. */
 export interface DailyOutcomeCounts {
@@ -18,6 +19,11 @@ export interface DailyOutcomeCounts {
 
 const DAYS = 7
 const BAR_AREA_PX = 96
+/** The chart's whole height (the rate, its line, the bars and their labels): an empty or loading
+ * chart keeps it, so the page does not jump when the numbers arrive. */
+const CHART_HEIGHT_PX = 180
+/** Without a delivery: the frame keeps a chart's presence, for its one line. */
+const EMPTY_HEIGHT_PX = 128
 
 interface Day extends DeliveryOutcomes {
   key: string
@@ -51,7 +57,6 @@ const lastDays = (stats: DailyOutcomeCounts[]): Day[] => {
 
 const summary = (totals: DeliveryOutcomes): string => {
   const total = outcomesTotal(totals)
-  if (total === 0) return 'No deliveries in the last 7 days'
   const parts = [`${total.toLocaleString()} deliveries`]
   if (totals.failed > 0) parts.push(`${totals.failed.toLocaleString()} failed`)
   if (totals.retrying > 0) parts.push(`${totals.retrying.toLocaleString()} retrying`)
@@ -59,8 +64,37 @@ const summary = (totals: DeliveryOutcomes): string => {
   return `succeeded · ${parts.join(', ')}`
 }
 
-/** Headline success rate over 7 days, with daily bars by outcome below it. */
-export const DeliveriesChart = ({ stats }: { stats: DailyOutcomeCounts[] }) => {
+/**
+ * "Deliveries · last 7 days": the section's title, then the chart in its one frame. A webhook
+ * endpoint's overview and a notification channel's.
+ */
+export const DeliveriesSection = ({
+  stats,
+  isLoading = false,
+}: {
+  stats: DailyOutcomeCounts[]
+  isLoading?: boolean
+}) => (
+  <section className="flex flex-col gap-3">
+    <h3 className={SECTION_TITLE}>Deliveries · last 7 days</h3>
+    <div className={cn(CONTAINER, 'p-4')}>
+      <DeliveriesChart stats={stats} isLoading={isLoading} />
+    </div>
+  </section>
+)
+
+/**
+ * Headline success rate over 7 days, with daily bars by outcome below it. Without a delivery in
+ * those days, one line in the chart's place (no empty bars, no rate).
+ */
+export const DeliveriesChart = ({
+  stats,
+  isLoading = false,
+}: {
+  stats: DailyOutcomeCounts[]
+  /** Still fetching: the chart's room, blank. */
+  isLoading?: boolean
+}) => {
   const days = lastDays(stats)
   const totals: DeliveryOutcomes = {
     succeeded: days.reduce((sum, d) => sum + d.succeeded, 0),
@@ -74,11 +108,22 @@ export const DeliveriesChart = ({ stats }: { stats: DailyOutcomeCounts[] }) => {
     .reverse()
     .filter(s => ALWAYS_IN_LEGEND.includes(s.key) || totals[s.key] > 0)
 
+  if (isLoading || outcomesTotal(totals) === 0) {
+    return (
+      <div
+        className="flex items-center justify-center text-[13px] text-muted-foreground"
+        style={{ height: isLoading ? CHART_HEIGHT_PX : EMPTY_HEIGHT_PX }}
+      >
+        {isLoading ? null : 'No deliveries in the last 7 days.'}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <div className="text-2xl font-semibold">{rate ?? '–'}</div>
+          <div className="text-2xl font-semibold">{rate}</div>
           <div className="text-xs text-muted-foreground">{summary(totals)}</div>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -109,7 +154,7 @@ export const DeliveriesChart = ({ stats }: { stats: DailyOutcomeCounts[] }) => {
                           style={{ height: Math.max(bar.px, 2) }}
                         />
                       ))}
-                      {bars.length === 0 && <div className="h-px w-full bg-border" />}
+                      {bars.length === 0 && <div className="h-px w-full bg-foreground/12" />}
                     </div>
                     <span className="text-[11px] text-muted-foreground">{day.label}</span>
                   </div>

@@ -1,11 +1,14 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { Badge, Input, Skeleton, Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
+import { Badge, Input, Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { ReactElement, useMemo, useState } from 'react'
 
+import { FRAME_RULE } from '@/features/customers/cards/ContainedTableSection'
+import { FrameSkeleton, TabFrame } from '@/features/customers/cards/TabSection'
 import { clausesOf, resolvedEntitlementValue } from '@/features/entitlements/model'
 import { productGroups } from '@/features/entitlements/productGroups'
 import { plainValue } from '@/features/entitlements/rows/grantDisplay'
+import { fieldTabsFor } from '@/features/pricing/lines/editorStyles'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { useQuery } from '@/lib/connectrpc'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -112,6 +115,11 @@ const originLabel = (origin: ResolvedOrigin | undefined) => {
 
 const EVERYONE = '__everyone__'
 
+const ROW = 'h-10 border-t-[0.5px] border-foreground/[0.08]'
+const SUBHEAD_ROW = cn(ROW, 'h-8 bg-foreground/[0.025]')
+const SUBHEAD_TOGGLE =
+  'flex w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground'
+
 const holdingLabel = (h: Holding | undefined) => {
   if (!h) return 'Not available'
   if (h.kind === 'priced') return 'Priced'
@@ -208,13 +216,16 @@ export const ProductEntitlements = ({
     suffix?: string,
     inGroup = false
   ) => (
-    <tr key={f.id} className="h-9 border-t border-border/60">
-      <th scope="row" className={cn(inGroup ? 'pl-14' : 'pl-8', 'pr-3 text-left font-normal')}>
+    <tr key={f.id} className={ROW}>
+      <th
+        scope="row"
+        className={cn(inGroup ? 'pl-14' : 'pl-[34px]', 'pr-3 text-left font-medium')}
+      >
         {f.name}
-        {suffix && <span className="text-xs text-muted-foreground"> · {suffix}</span>}
+        {suffix && <span className="text-xs font-normal text-muted-foreground"> · {suffix}</span>}
       </th>
-      <td className="px-2 text-muted-foreground">{catalog}</td>
-      <td className="px-2">
+      <td className="px-2.5 tabular-nums text-muted-foreground">{catalog}</td>
+      <td className="px-2.5 pr-4 tabular-nums">
         <span className={cn(v.strong ? 'font-medium' : 'text-muted-foreground')}>
           {isResolving ? '…' : v.text}
         </span>
@@ -249,8 +260,8 @@ export const ProductEntitlements = ({
         })
       const list = members.get(f.group) ?? []
       return [
-        <tr key={groupKey} className="h-9 border-t border-border/60">
-          <th scope="row" colSpan={3} className="pl-8 pr-3 text-left font-normal">
+        <tr key={groupKey} className={ROW}>
+          <th scope="row" colSpan={3} className="pl-[34px] pr-3 text-left font-normal">
             <button
               type="button"
               onClick={toggleGroup}
@@ -269,7 +280,7 @@ export const ProductEntitlements = ({
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
         <Input
           value={search}
           onChange={e => setSearch(e.target.value)}
@@ -286,7 +297,11 @@ export const ProductEntitlements = ({
                 onPreviewChange(v === ANY ? undefined : { key: attribute.key, value: v })
               }
             >
-              <TabsList variant="ghost">
+              <TabsList
+                variant="field"
+                aria-label="Preview as"
+                className={fieldTabsFor(attribute.values.length + 1)}
+              >
                 <TabsTrigger value={ANY}>Any</TabsTrigger>
                 {attribute.values.map(v => (
                   <TabsTrigger key={v} value={v}>
@@ -300,19 +315,23 @@ export const ProductEntitlements = ({
       </div>
 
       {isLoading ? (
-        <Skeleton className="h-40 w-full" />
+        <TabFrame>
+          <FrameSkeleton rows={4} />
+        </TabFrame>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
+        <div
+          className={cn('overflow-x-auto rounded-lg border-[0.5px] bg-contained', FRAME_RULE)}
+        >
+          <table className="w-full min-w-[640px] border-collapse text-[13px]">
             <thead>
-              <tr className="h-8 text-left text-xs text-muted-foreground">
-                <th scope="col" className="px-3 font-medium">
+              <tr className="h-8 text-left text-[13px] text-foreground/60">
+                <th scope="col" className="px-4 font-medium">
                   Feature
                 </th>
-                <th scope="col" className="w-36 px-2 font-medium">
+                <th scope="col" className="w-36 px-2.5 font-medium">
                   Catalog default
                 </th>
-                <th scope="col" className="px-2 font-medium">
+                <th scope="col" className="px-2.5 pr-4 font-medium">
                   On {ownerName}
                   {preview ? ` · ${preview.value}` : ''}
                 </th>
@@ -320,13 +339,13 @@ export const ProductEntitlements = ({
             </thead>
             {band.length > 0 && (
               <tbody>
-                <tr className="h-9 border-t border-border bg-muted/40">
-                  <th scope="rowgroup" colSpan={3} className="px-2 text-left font-medium">
+                <tr className={SUBHEAD_ROW}>
+                  <th scope="rowgroup" colSpan={3} className="px-3.5 text-left font-normal">
                     <button
                       type="button"
                       onClick={() => toggle(EVERYONE)}
                       aria-expanded={!closed.has(EVERYONE)}
-                      className="flex w-full items-center gap-2"
+                      className={SUBHEAD_TOGGLE}
                     >
                       {closed.has(EVERYONE) ? (
                         <ChevronRight size={14} />
@@ -334,9 +353,7 @@ export const ProductEntitlements = ({
                         <ChevronDown size={14} />
                       )}
                       <span>Reaches everyone</span>
-                      <span className="text-xs font-normal text-muted-foreground">
-                        {band.length}
-                      </span>
+                      <span className="tabular-nums text-faint-foreground">{band.length}</span>
                     </button>
                   </th>
                 </tr>
@@ -356,17 +373,17 @@ export const ProductEntitlements = ({
               const isOpen = !closed.has(g.key)
               return (
                 <tbody key={g.key || 'none'}>
-                  <tr className="h-9 border-t border-border bg-muted/40">
-                    <th scope="rowgroup" colSpan={3} className="px-2 text-left font-medium">
+                  <tr className={SUBHEAD_ROW}>
+                    <th scope="rowgroup" colSpan={3} className="px-3.5 text-left font-normal">
                       <button
                         type="button"
                         onClick={() => toggle(g.key)}
                         aria-expanded={isOpen}
-                        className="flex w-full items-center gap-2"
+                        className={SUBHEAD_TOGGLE}
                       >
                         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         <span>{g.name}</span>
-                        <span className="text-xs font-normal text-muted-foreground">
+                        <span className="tabular-nums text-faint-foreground">
                           {g.items.length}
                         </span>
                         <Badge
@@ -396,11 +413,11 @@ export const ProductEntitlements = ({
             })}
             {notHeld.length > 0 && (
               <tbody>
-                <tr className="h-9 border-t border-border bg-muted/40">
+                <tr className={SUBHEAD_ROW}>
                   <th
                     scope="rowgroup"
                     colSpan={3}
-                    className="px-2 text-left font-normal text-muted-foreground"
+                    className="px-3.5 pr-4 text-left text-xs font-normal text-muted-foreground"
                   >
                     {notHeld.length} products not on {ownerName}:{' '}
                     {notHeld.map(g => g.name).join(', ')}

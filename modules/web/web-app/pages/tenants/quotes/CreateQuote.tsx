@@ -11,15 +11,17 @@ import { toast } from 'sonner'
 
 import { Slot, hasSlot } from '@/edition'
 import { scopeOptionsWithPending } from '@/features/billing/minimumCommitment'
+import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
 import { draftsToSpecs } from '@/features/entitlements/rows/grantDraft'
+import { phaseBaseline } from '@/features/pricing/lines/baseline'
+import { PERIOD_WORDS } from '@/features/pricing/lines/editorStyles'
 import {
   DraftConflictBanner,
   DraftRestoreBanner,
   StaleQuoteBanner,
 } from '@/features/quotes/editor/AutosaveBanners'
-import { DetailsSection } from '@/features/quotes/editor/DetailsSection'
+import { DetailsSection, ExpiryField } from '@/features/quotes/editor/DetailsSection'
 import { DocumentSection } from '@/features/quotes/editor/DocumentSection'
-import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { EntitlementsBlock } from '@/features/quotes/editor/EntitlementsBlock'
 import { InternalSection } from '@/features/quotes/editor/InternalSection'
 import { LinesSection } from '@/features/quotes/editor/LinesSection'
@@ -30,10 +32,10 @@ import {
   scrollToSection,
   useEditorIssues,
 } from '@/features/quotes/editor/QuoteSectionNav'
+import { QuoteEndSegment, QuoteStartSegment } from '@/features/quotes/editor/QuoteTimeline'
 import { SignersSection } from '@/features/quotes/editor/SignersSection'
 import { SubscribedForBlock } from '@/features/quotes/editor/SubscribedForBlock'
-import { SummarySection } from '@/features/quotes/editor/SummarySection'
-import { PaymentSection, TermsSection } from '@/features/quotes/editor/TermsSection'
+import { PaymentSection, SubscriptionCreationRow } from '@/features/quotes/editor/TermsSection'
 import { buildCreateQuote, previewFormValues } from '@/features/quotes/editor/buildCreateQuote'
 import { fromTemplatePayload, toTemplatePayload } from '@/features/quotes/editor/draftPayload'
 import { QUOTE_STEPS, stepOfSection } from '@/features/quotes/editor/editorSections'
@@ -57,8 +59,10 @@ import { QuoteFormSeed, emptyPriceComponentsState } from '@/features/quotes/quot
 import { optionCadences } from '@/features/quotes/quoteWording'
 import { useCustomerResources, useResourceTypes } from '@/features/resources/hooks'
 import { MetricsNotAttributed } from '@/features/subscriptions/SubscribedFor'
+import { salesCadence } from '@/features/subscriptions/pricecomponents/ChargeDialogs'
 import {
   PriceComponentsState,
+  deriveFeeType,
   pricingConfigurationErrors,
   pricingTransitions,
 } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
@@ -69,7 +73,7 @@ import {
   optionHandle,
 } from '@/features/subscriptions/pricecomponents/planOption'
 import { useBasePath } from '@/hooks/useBasePath'
-import { entitlementCodes, useGate, useListed } from '@/hooks/useEntitlement'
+import { entitlementCodes, useEntitlement, useGate, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -87,10 +91,7 @@ import {
   getInvoicingEntityProviders,
 } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
-import {
-  getPlanWithVersionByVersionId,
-  listPlans,
-} from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 import { QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import {
@@ -100,10 +101,13 @@ import {
   updateQuote,
 } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 import { CreateQuoteRequestSchema, UpdateQuoteRequestSchema } from '@/rpc/api/quotes/v1/quotes_pb'
+import { toMajor } from '@/utils/numbers'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
+import type { PhaseFigure } from '@/edition/types'
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { EditorCrumb } from '@/features/quotes/editor/QuoteEditorHeader'
+import type { RailTab } from '@/features/quotes/editor/QuoteEditorRail'
 import type {
   QuoteSectionId,
   QuoteStep,
@@ -263,6 +267,7 @@ export const CreateQuote = ({
 
   const multipleSigners = useGate(entitlementCodes.CPQ)
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
+  const contractEntitled = useEntitlement('contract_terms')
   const [customerId, planVersionId] = methods.watch(['customer_id', 'plan_version_id'])
 
   // Component customizations reference the plan's components, so they don't survive a plan change.
@@ -311,15 +316,10 @@ export const CreateQuote = ({
   )
 
   // Fetch all plans for resolving trialing plan name
-  const plansQuery = useQuery(listPlans, {})
 
   const planCurrency = planQuery.data?.plan?.version?.currency
   const planTrial = planQuery.data?.plan?.trial?.terms
   const planDefaultMinimum = planQuery.data?.plan?.version?.minimumCommitment
-
-  const trialingPlanName = planTrial?.trialPlanId
-    ? plansQuery.data?.plans.find(p => p.id === planTrial.trialPlanId)?.name
-    : undefined
 
   const invoicingEntityQuery = useQuery(
     getInvoicingEntity,
@@ -358,6 +358,24 @@ export const CreateQuote = ({
     [rawPlanComponents, planOption, planCurrency]
   )
   const optionSent = planOption && optionHandle(planOption)
+  // Seats start at one, as on a new subscription: a count to change, not one to fill in.
+  useEffect(() => {
+    if (!planComponents) return
+    const unset = planComponents.filter(
+      c =>
+        deriveFeeType(c) === 'slot' &&
+        priceComponentsState.components.parameterized.find(p => p.componentId === c.id)
+          ?.initialSlotCount === undefined
+    )
+    if (unset.length)
+      setPriceComponentsState(prev =>
+        unset.reduce(
+          (next, c) => pricingTransitions.updateConfiguration(next, c.id, { initialSlotCount: 1 }),
+          prev
+        )
+      )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planComponents])
   const optionsByCadence = useMemo(
     () =>
       Boolean(
@@ -712,7 +730,8 @@ export const CreateQuote = ({
     : submitLabel
 
   // A new quote starts from its customer: the rest of the form appears once one is chosen.
-  const awaitingCustomer = !isTemplate && !customerId
+  // The rest of the form waits for the customer and the plan: it is priced from both.
+  const awaitingCustomer = (!isTemplate && !customerId) || !planVersionId
 
   // The editor's step; every step can be opened at any time, the form keeps all of them.
   const [step, setStep] = useState<QuoteStep>(1)
@@ -725,6 +744,13 @@ export const CreateQuote = ({
     setStep(stepOfSection(section))
     requestAnimationFrame(() => requestAnimationFrame(() => scrollToSection(section)))
   }
+
+  // The panel's tab: the summary while dealing, the document's preview after.
+  const [railTab, setRailTab] = useState<RailTab>('summary')
+  useEffect(() => {
+    setRailTab(step === 1 ? 'summary' : 'preview')
+  }, [step])
+  const [phaseFigures, setPhaseFigures] = useState<PhaseFigure[]>()
 
   // The live document beside the form; on narrow windows the form gets the room.
   const [sidePreview, setSidePreview] = useState(
@@ -798,7 +824,6 @@ export const CreateQuote = ({
     )
   }
 
-  const customerName = customerQuery.data?.customer?.name
   const planName = planQuery.data?.plan?.plan?.name
 
   const editorIssues: SectionIssue[] = [
@@ -808,6 +833,60 @@ export const CreateQuote = ({
       : []),
   ]
 
+  // When the subscription starts and ends: one control in the pricing's header (a template has
+  // no dates; it asks when it becomes active with the billing).
+  const timelineStart = isTemplate ? undefined : (
+    <QuoteStartSegment
+      checkoutAvailable={hasOnlinePaymentProvider && paymentMethodsType === 'online'}
+    />
+  )
+  const timelineEnd = isTemplate ? undefined : (
+    <QuoteEndSegment
+      schedule={schedule ?? emptySchedule()}
+      onScheduleChange={setSchedule}
+      contractAvailable={contractEntitled && hasSlot('quoteCreate.term')}
+    />
+  )
+  const timeline =
+    timelineStart && timelineEnd ? (
+      <SpanFrame>
+        {timelineStart}
+        <span aria-hidden className="flex items-center px-2 text-muted-foreground">
+          →
+        </span>
+        {timelineEnd}
+      </SpanFrame>
+    ) : undefined
+
+  // The Document's pricing card: what it reads from the Deal.
+  const phaseCount = schedule?.phases.filter(p => p.offsetMonths > 0).length ?? 0
+  const pricingSummary = [
+    `${orderedLines.length} ${orderedLines.length === 1 ? 'line' : 'lines'}`,
+    phaseCount ? `${phaseCount + 1} phases` : undefined,
+    schedule?.term ? 'the terms' : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .replace(/, ([^,]*)$/, ', and $1')
+
+  // The step's way on, in the top bar and under the step: the next step, or saving on the last.
+  const nextStep = QUOTE_STEPS.find(s => s.id === step + 1)
+  const primaryAction = awaitingCustomer ? undefined : nextStep ? (
+    <Button type="button" variant="primary" size="sm" onClick={() => changeStep(nextStep.id)}>
+      {QUOTE_STEPS.find(s => s.id === step)?.next}
+    </Button>
+  ) : (
+    <Button
+      type="button"
+      variant="primary"
+      size="sm"
+      onClick={() => void save()}
+      disabled={!canSave}
+    >
+      {saveLabel}
+    </Button>
+  )
+
   const minimumCommitmentField =
     planVersionId &&
     (customerId || isTemplate) &&
@@ -816,7 +895,9 @@ export const CreateQuote = ({
     hasSlot('quoteCreate.minimumCommitment') ? (
       <Slot
         name="quoteCreate.minimumCommitment"
+        period={PERIOD_WORDS[salesCadence(planComponents ?? [])]}
         currency={planCurrency}
+        planName={planQuery.data?.plan?.plan?.name}
         allowPending
         components={scopeOptionsWithPending([
           ...(planComponents ?? []).filter(
@@ -885,6 +966,7 @@ export const CreateQuote = ({
             step={step}
             onStepChange={changeStep}
             stepsLocked={awaitingCustomer}
+            primaryAction={primaryAction}
             onDiscard={
               templateEditing
                 ? undefined
@@ -915,9 +997,9 @@ export const CreateQuote = ({
           />
 
           <div className="flex flex-1 items-start">
-            <div className="@container min-w-0 flex-1">
-              {/* The form column: the other half beside the preview (at most 960px without it). */}
-              <div className="mx-auto flex w-full max-w-[960px] flex-col px-6 @3xl:px-10">
+            <div className="@container min-w-0 flex-1 px-4 sm:px-[max(16px,3vw)]">
+              {/* The form column: 720px at most, centred beside the panel. */}
+              <div className="mx-auto flex w-full max-w-[720px] flex-col">
                 {(templateEditing?.details ||
                   template ||
                   (staleSave && editQuoteId) ||
@@ -970,7 +1052,7 @@ export const CreateQuote = ({
                     <DetailsSection
                       currency={planCurrency}
                       dealFields={!isTemplate}
-                      customerOnly={awaitingCustomer}
+                      customerOnly={!isTemplate && !customerId}
                       planOptions={planOptions}
                       planOption={planOption}
                       optionsByCadence={optionsByCadence}
@@ -997,6 +1079,51 @@ export const CreateQuote = ({
                           coupons={selectedCoupons}
                           setCoupons={setSelectedCoupons}
                           availableCoupons={availableCoupons}
+                          planId={planQuery.data?.plan?.plan?.id}
+                          planName={planName}
+                          planTrial={planTrial}
+                          timeline={timeline}
+                          features={
+                            env.entitlementsEnabled && planVersionId && !isEdit
+                              ? addTarget => (
+                                  <SelectionGrantsEditor
+                                    selection={{
+                                      planVersionId,
+                                      addOnIds: selectedAddOns.map(a => a.addOnId),
+                                      extraProductIds,
+                                      removedProductIds,
+                                    }}
+                                    drafts={pendingEntitlements}
+                                    onChange={setPendingEntitlements}
+                                    islandAddTarget={addTarget}
+                                  />
+                                )
+                              : undefined
+                          }
+                          priceSchedule={
+                            !isTemplate && hasSlot('quoteCreate.priceSchedule')
+                              ? startTargets => (
+                                  <Slot
+                                    key={`schedule-${scheduleKey}`}
+                                    name="quoteCreate.priceSchedule"
+                                    quoteId={editQuoteId}
+                                    planVersionId={planVersionId}
+                                    currency={planCurrency}
+                                    customerId={customerId}
+                                    option={optionSent}
+                                    startDate={startDate ? mapDatev2(startDate) : undefined}
+                                    value={schedule ?? emptySchedule()}
+                                    baseline={phaseBaseline(priceComponentsState, selectedAddOns)}
+                                    startTargets={startTargets}
+                                    startControl={timelineStart}
+                                    endControl={timelineEnd}
+                                    onChange={setSchedule}
+                                    onFigures={setPhaseFigures}
+                                    trialDays={Number(methods.watch('trial_duration')) || 0}
+                                  />
+                                )
+                              : undefined
+                          }
                           exampleAmountByKey={exampleAmountByKey}
                           v2={v2}
                           setV2={setV2}
@@ -1009,19 +1136,29 @@ export const CreateQuote = ({
                           quoteId={editQuoteId}
                         />
 
-                        {!isTemplate && hasSlot('quoteCreate.phases') && (
-                          <Slot
-                            key={`schedule-${scheduleKey}`}
-                            name="quoteCreate.phases"
-                            quoteId={editQuoteId}
-                            planVersionId={planVersionId}
-                            currency={planCurrency}
-                            customerId={customerId}
-                            option={optionSent}
-                            startDate={startDate ? mapDatev2(startDate) : undefined}
-                            value={schedule ?? emptySchedule()}
-                            onChange={setSchedule}
+                        {env.entitlementsEnabled && planVersionId && !isEdit && (
+                          <EntitlementsBlock
+                            selection={{
+                              planVersionId,
+                              addOnIds: selectedAddOns.map(a => a.addOnId),
+                              extraProductIds,
+                            }}
                           />
+                        )}
+
+                        {!isTemplate && hasSlot('quoteCreate.term') && (
+                          <div className="border-b-[0.5px] border-foreground/13 py-8">
+                            <Slot
+                              key={`term-${scheduleKey}-${schedule?.term?.termMonths ?? 0}`}
+                              name="quoteCreate.term"
+                              quoteId={editQuoteId}
+                              value={schedule ?? emptySchedule()}
+                              onChange={setSchedule}
+                              suggestedMonths={wholeMonthsBetween(startDate, endDate)}
+                              currency={planCurrency}
+                              prefillFrom={isEdit ? undefined : planVersionId}
+                            />
+                          </div>
                         )}
 
                         {planVersionId && customerId && !isEdit && hasTypes && (
@@ -1034,89 +1171,54 @@ export const CreateQuote = ({
                           />
                         )}
 
-                        {env.entitlementsEnabled && planVersionId && !isEdit && (
-                          <EntitlementsBlock
-                            selection={{
-                              planVersionId,
-                              addOnIds: selectedAddOns.map(a => a.addOnId),
-                              extraProductIds,
-                              removedProductIds,
-                            }}
-                            pending={pendingEntitlements}
-                            onChange={setPendingEntitlements}
-                          />
-                        )}
+                        <PaymentSection
+                          netTermsDefault={netTermsDefault}
+                          hasOnlinePaymentProvider={hasOnlinePaymentProvider}
+                          isLoadingProviders={isLoadingProviders}
+                          rules={rules}
+                          // A template has no timeline: when it becomes active is asked here.
+                          withActivation={isTemplate}
+                          paymentSchedule={
+                            !isTemplate && hasSlot('quoteCreate.phases') ? (
+                              <Slot
+                                key={`schedule-${scheduleKey}`}
+                                name="quoteCreate.phases"
+                                quoteId={editQuoteId}
+                                planVersionId={planVersionId}
+                                currency={planCurrency}
+                                customerId={customerId}
+                                option={optionSent}
+                                startDate={startDate ? mapDatev2(startDate) : undefined}
+                                value={schedule ?? emptySchedule()}
+                                onChange={setSchedule}
+                              />
+                            ) : undefined
+                          }
+                        />
                       </>
                     )}
                   </>
                 )}
 
-                {/* Step 2 · Terms: when the subscription runs and how it is paid, then
-                    what the customer reads and the internal notes. */}
+                {/* Step 2 · Document: what the customer reads and signs. */}
                 {step === 2 && !awaitingCustomer && (
-                  <>
-                    <TermsSection
-                      planVersionId={planVersionId}
-                      planId={planQuery.data?.plan?.plan?.id}
-                      trial={planTrial}
-                      trialingPlanName={trialingPlanName}
-                      hasOnlinePaymentProvider={hasOnlinePaymentProvider}
-                      isLoadingProviders={isLoadingProviders}
-                      hideDates={isTemplate}
-                      rules={rules}
-                      termField={
-                        !isTemplate &&
-                        hasSlot('quoteCreate.term') && (
-                          <Slot
-                            key={`term-${scheduleKey}`}
-                            name="quoteCreate.term"
-                            quoteId={editQuoteId}
-                            value={schedule ?? emptySchedule()}
-                            onChange={setSchedule}
-                            suggestedMonths={wholeMonthsBetween(startDate, endDate)}
-                            currency={planCurrency}
-                            prefillFrom={isEdit ? undefined : planVersionId}
-                          />
-                        )
-                      }
-                    />
-
-                    <PaymentSection
-                      netTermsDefault={netTermsDefault}
-                      hasOnlinePaymentProvider={hasOnlinePaymentProvider}
-                      isLoadingProviders={isLoadingProviders}
-                    />
-                    <DocumentSection
-                      sections={v2.sections}
-                      attachments={v2.attachments}
-                      setV2={setV2}
-                    />
-                    {!isTemplate && (
-                      <InternalSection
-                        hubspotDealId={v2.hubspotDealId}
-                        setV2={setV2}
-                        allowHubspot={v2Gates.hubspot}
-                      />
-                    )}
-                  </>
+                  <DocumentSection
+                    sections={v2.sections}
+                    attachments={v2.attachments}
+                    setV2={setV2}
+                    displayOptions={
+                      v2Gates.lineEditing === 'hidden' ? undefined : v2.displayOptions
+                    }
+                    lineEditing={v2Gates.lineEditing === 'open'}
+                    pricingSummary={pricingSummary}
+                    onEditPricing={() => changeStep(1)}
+                  />
                 )}
 
-                {/* Step 3 · Review: the totals, who signs, and what still blocks saving. */}
+                {/* Step 3 · Send: who signs and how it reaches them, what happens once signed,
+                    and what still blocks saving. */}
                 {step === 3 && !awaitingCustomer && (
                   <>
-                    {!isTemplate && (
-                      <SummarySection
-                        customerName={customerName}
-                        planName={planName}
-                        currency={planCurrency}
-                        netTermsDefault={netTermsDefault}
-                        buildTotalsRequest={buildTotalsRequest}
-                        totalsBlockedReason={totalsBlockedReason}
-                        totalsLoading={totalsLoading}
-                        schedule={schedule}
-                        quoteId={editQuoteId}
-                      />
-                    )}
                     <SignersSection
                       v2={v2}
                       setV2={setV2}
@@ -1126,10 +1228,23 @@ export const CreateQuote = ({
                       allowCustomerActions={v2Gates.customerActions}
                       onRecipientsChange={touch}
                       dealFields={!isTemplate}
+                      afterSigning={<SubscriptionCreationRow />}
+                      expiry={isTemplate ? undefined : <ExpiryField />}
+                      after={
+                        <>
+                          {!isTemplate && (
+                            <InternalSection
+                              hubspotDealId={v2.hubspotDealId}
+                              setV2={setV2}
+                              allowHubspot={v2Gates.hubspot}
+                            />
+                          )}
+                          {!isTemplate && (
+                            <BeforeSaving editorIssues={editorIssues} onSelect={goToSection} />
+                          )}
+                        </>
+                      }
                     />
-                    {!isTemplate && (
-                      <BeforeSaving editorIssues={editorIssues} onSelect={goToSection} />
-                    )}
                   </>
                 )}
 
@@ -1151,8 +1266,8 @@ export const CreateQuote = ({
             {sidePreview && (
               <aside
                 aria-label="Live preview"
-                // Half the window, held under the top bar; the sheet scales to fit it.
-                className="mt-dot-grid sticky top-12 hidden h-[calc(100dvh-3rem)] w-1/2 shrink-0 flex-col overflow-y-auto border-l border-border px-8 py-8 lg:flex"
+                // A third of the window (460px at least), held under the top bar.
+                className="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[max(460px,33.333vw)] shrink-0 flex-col gap-5 overflow-y-auto border-l border-border bg-[hsl(240_4.8%_97.6%)] px-10 py-7 lg:flex dark:bg-black/[0.18]"
               >
                 <QuoteEditorRail
                   buildPreview={buildPreview}
@@ -1164,6 +1279,16 @@ export const CreateQuote = ({
                   onOpenPreview={openPreview}
                   withTotals={!isTemplate}
                   quoteId={editQuoteId}
+                  tab={railTab}
+                  onTabChange={setRailTab}
+                  figures={phaseFigures}
+                  firstMinimum={
+                    effectiveMinimum && planCurrency
+                      ? Number(
+                          toMajor(BigInt(effectiveMinimum.amountSubunit.toString()), planCurrency)
+                        )
+                      : 0
+                  }
                 />
               </aside>
             )}
@@ -1181,7 +1306,7 @@ export const CreateQuote = ({
 const EditorShell = ({ children }: { children: ReactNode }) => (
   <div
     id={EDITOR_SHELL_ID}
-    className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-background"
+    className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-background text-[13px]"
   >
     {children}
   </div>
@@ -1221,9 +1346,8 @@ const StepFooter = ({
   const first = stepIssues[0]
 
   return (
-    // Over the last section's bottom rule (-mt-px), so the two lines read as one; above what
-    // sticks inside the sections (the phases table's first column is z-10).
-    <div className="sticky bottom-0 z-20 -mx-6 -mt-px flex items-center gap-3 border-t-[0.5px] border-foreground/[0.102] bg-background px-6 py-3 @3xl:-mx-10 @3xl:px-10">
+    // Over the last section's bottom rule (-mt-px), so the two lines read as one.
+    <div className="-mt-px mb-6 flex items-center gap-3 border-t-[0.5px] border-foreground/13 pt-4">
       {previous ? (
         <Button
           type="button"
@@ -1255,7 +1379,7 @@ const StepFooter = ({
       </div>
       {next ? (
         <Button type="button" variant="primary" size="sm" onClick={() => onStepChange(next.id)}>
-          Next
+          {QUOTE_STEPS[index].next}
         </Button>
       ) : (
         <Button type="button" variant="primary" size="sm" onClick={onSave} disabled={saveDisabled}>
@@ -1275,14 +1399,22 @@ const BeforeSaving = ({
   onSelect: (section: QuoteSectionId) => void
 }) => {
   const issues = useEditorIssues(editorIssues, false)
+  // Nothing to say once it can be sent; else what blocks it, each taking you to its field.
+  if (issues.length === 0) return null
   return (
-    // A section as the others, its title and rule included.
-    <EditorSection id="quote-before-saving" title="Before saving">
-      {issues.length === 0 ? (
-        <p className="text-[13px] text-success">Everything is in place: ready to save.</p>
-      ) : (
-        <IssueList issues={issues} onSelect={onSelect} />
-      )}
-    </EditorSection>
+    <div
+      id="quote-before-saving"
+      className="flex flex-col gap-2 rounded-lg bg-warning/[0.12] px-3 py-2.5 text-[12.5px] text-warning"
+    >
+      <span>Before it can be sent:</span>
+      <IssueList issues={issues} onSelect={onSelect} />
+    </div>
   )
 }
+
+/** The timeline's frame, where no price schedule draws it: segments split by hairlines. */
+const SpanFrame = ({ children }: { children: ReactNode }) => (
+  <div className="inline-flex h-7 items-stretch overflow-hidden rounded-md border-[0.5px] border-foreground/12 bg-foreground/[0.03] text-xs [&>*+*]:border-l-[0.5px] [&>*+*]:border-foreground/12">
+    {children}
+  </div>
+)

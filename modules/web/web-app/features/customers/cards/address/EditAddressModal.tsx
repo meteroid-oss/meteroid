@@ -1,7 +1,17 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
-import { CheckboxFormField, Form, InputFormField, Modal } from '@md/ui'
+import {
+  Button,
+  CheckboxFormField,
+  Form,
+  InputFormField,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
+} from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ComponentProps } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -14,19 +24,22 @@ import {
 } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { Customer } from '@/rpc/api/customers/v1/models_pb'
 
-type Props = Pick<ComponentProps<typeof Modal>, 'visible' | 'onCancel'> & {
+type Props = {
+  visible: boolean
+  onCancel: () => void
   customer: Customer
 }
 
-export const EditAddressModal = ({customer, ...props}: Props) => {
+/** The customer's billing and shipping addresses, in a side panel. */
+export const EditAddressModal = ({ customer, visible, onCancel }: Props) => {
   const queryClient = useQueryClient()
   const updateCustomerMutation = useMutation(updateCustomer, {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: createConnectQueryKey({
           schema: getCustomerById,
-          input: {id: customer.id},
-          cardinality: 'finite'
+          input: { id: customer.id },
+          cardinality: 'finite',
         }),
       })
     },
@@ -45,6 +58,12 @@ export const EditAddressModal = ({customer, ...props}: Props) => {
   })
   const sameShippingAddress = methods.watch('shipping_address.sameAsBilling')
 
+  // Closing (asked first by the panel when there are changes) drops the edits.
+  const close = () => {
+    methods.reset()
+    onCancel()
+  }
+
   const onSubmit = async (data: z.infer<typeof addressesSchema>) => {
     await updateCustomerMutation.mutateAsync({
       customer: {
@@ -54,8 +73,9 @@ export const EditAddressModal = ({customer, ...props}: Props) => {
       },
     })
     toast.success('Address updated')
-    props.onCancel?.()
-    methods.reset()
+    // The saved addresses are the next opening's starting point.
+    methods.reset(data)
+    onCancel()
   }
   const inputProps = {
     control: methods.control,
@@ -63,20 +83,29 @@ export const EditAddressModal = ({customer, ...props}: Props) => {
   }
 
   return (
-    <Modal header={<>Edit address</>} {...props} onConfirm={() => methods.handleSubmit(onSubmit)()}>
-      <Modal.Content>
-        <Form {...methods}>
-          <form>
-            <div className="py-4 w-full space-y-4">
-              <h3 className="font-semibold">Billing address</h3>
+    <SidePanel
+      open={visible}
+      onOpenChange={open => !open && close()}
+      size="md"
+      dirty={methods.formState.isDirty}
+    >
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(onSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader title="Edit address" />
+          <SidePanelBody>
+            <SidePanelSection title="Billing address">
               <InputFormField label="Line 1" name="billing_address.line1" {...inputProps} />
               <InputFormField label="Line 2" name="billing_address.line2" {...inputProps} />
               <InputFormField label="City" name="billing_address.city" {...inputProps} />
               <CountrySelect name="billing_address.country" control={methods.control} />
               <InputFormField label="State" name="billing_address.state" {...inputProps} />
-              <InputFormField label="Zip Code" name="billing_address.zipcode" {...inputProps} />
+              <InputFormField label="Zip code" name="billing_address.zipcode" {...inputProps} />
+            </SidePanelSection>
 
-              <h3 className="font-semibold">Shipping address</h3>
+            <SidePanelSection title="Shipping address">
               <CheckboxFormField
                 name="shipping_address.sameAsBilling"
                 label="Same as billing address"
@@ -101,23 +130,38 @@ export const EditAddressModal = ({customer, ...props}: Props) => {
                     name="shipping_address.address.city"
                     {...inputProps}
                   />
-                  <CountrySelect name="shipping_address.address.country" control={methods.control} />
+                  <CountrySelect
+                    name="shipping_address.address.country"
+                    control={methods.control}
+                  />
                   <InputFormField
                     label="State"
                     name="shipping_address.address.state"
                     {...inputProps}
                   />
                   <InputFormField
-                    label="Zip Code"
+                    label="Zip code"
                     name="shipping_address.address.zipcode"
                     {...inputProps}
                   />
                 </>
               )}
-            </div>
-          </form>
-        </Form>
-      </Modal.Content>
-    </Modal>
+            </SidePanelSection>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              data-panel-primary
+              disabled={!methods.formState.isDirty || methods.formState.isSubmitting}
+            >
+              Save changes
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

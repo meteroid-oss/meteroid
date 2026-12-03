@@ -68,7 +68,7 @@ const GrantDialogShell = ({
   children: ReactNode
 }) => (
   <Dialog open onOpenChange={open => !open && onClose()}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
+    <DialogContent size="md">
       <DialogHeader>
         <DialogTitle>
           {`${editing ? 'Edit' : 'Add'} ${GRANT_KIND_LABELS[kind].toLowerCase()}`}
@@ -88,7 +88,7 @@ const GrantDialogShell = ({
             Cancel
           </Button>
           <Button type="submit" variant="primary">
-            {editing ? 'Save' : 'Add'}
+            {editing ? 'Save changes' : `Add ${GRANT_KIND_LABELS[kind].toLowerCase()}`}
           </Button>
         </DialogFooter>
       </form>

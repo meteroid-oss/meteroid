@@ -12,8 +12,10 @@ import { ArchiveIcon, ArchiveRestoreIcon, MoreVerticalIcon, PlusIcon, XIcon } fr
 import { useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 
+import { CopyIconButton } from '@/components/CopyToClipboard'
 import { Gate } from '@/components/Gate'
 import { StandardTable } from '@/components/table/StandardTable'
+import { PlanStatusBadge } from '@/features/plans/PlanStatusBadge'
 import { HeadlinePrice, SoldIn } from '@/features/plans/currencies/PlanPrice'
 import { priceLabel } from '@/features/plans/currencies/headline'
 import { usePrefetchPlan } from '@/features/plans/hooks/usePlan'
@@ -184,7 +186,7 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
         enableSorting: true,
         cell: ({ row }) => (
           <div className={box}>
-            <StatusDot status={row.original.planStatus} />
+            <PlanStatusBadge status={row.original.planStatus} />
           </div>
         ),
       },
@@ -203,8 +205,11 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
         header: 'API Handle',
         id: 'localId',
         cell: ({ row }) => (
-          <div className={`${box} font-mono text-xs text-muted-foreground`}>
-            {row.original.localId}
+          <div className="flex min-h-10 items-center gap-1 text-sm">
+            <span className="truncate font-mono text-xs text-muted-foreground">
+              {row.original.localId}
+            </span>
+            <CopyIconButton value={row.original.localId} label="API handle" revealOnRowHover />
           </div>
         ),
         enableSorting: false,
@@ -301,21 +306,3 @@ export const planKind = (plan: PlanOverview): string | undefined =>
   (plan.pricedOptions.length > 0 && plan.pricedOptions.every(p => priceLabel(p) === 'Free'))
     ? 'Free'
     : undefined)
-
-const STATUS: Record<PlanStatus, { label: string; dot: string }> = {
-  [PlanStatus.ACTIVE]: { label: 'Active', dot: 'bg-success' },
-  [PlanStatus.DRAFT]: { label: 'Draft', dot: 'bg-muted-foreground' },
-  [PlanStatus.INACTIVE]: { label: 'Inactive', dot: 'bg-warning' },
-  [PlanStatus.ARCHIVED]: { label: 'Archived', dot: 'bg-muted-foreground/50' },
-}
-
-/** A quiet status: a coloured dot and its word, readable in a dense list. */
-const StatusDot = ({ status }: { status: PlanStatus }) => {
-  const { label, dot } = STATUS[status] ?? { label: '—', dot: 'bg-muted-foreground' }
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden className={`size-1.5 rounded-full ${dot}`} />
-      {label}
-    </span>
-  )
-}

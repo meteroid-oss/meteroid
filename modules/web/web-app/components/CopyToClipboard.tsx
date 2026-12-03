@@ -70,6 +70,51 @@ export const CopyToClipboardButton = ({
 }
 
 /**
+ * A copy button that is only an icon, beside a value shown on its own (an API handle in a list).
+ * In a table row it stays hidden until the row is hovered (`revealOnRowHover`, see `ROW_GROUP` in
+ * StandardTable) or the button has keyboard focus; where there is no hover (touch) it always
+ * shows. It keeps its space while hidden, so the row doesn't shift. The tooltip says "Copy"; a
+ * toast confirms the copy.
+ */
+export const CopyIconButton = ({
+  value,
+  label,
+  revealOnRowHover = false,
+  className,
+}: {
+  value: string
+  /** What is copied, for screen readers ("Copy API handle"); the tooltip just says "Copy". */
+  label: string
+  revealOnRowHover?: boolean
+  className?: string
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <button
+        type="button"
+        aria-label={`Copy ${label}`}
+        onClick={event => {
+          // Inside a linked row: copy, don't open the row.
+          event.stopPropagation()
+          event.preventDefault()
+          copyToClipboard(value, () => toast.success('Copied to clipboard!'))
+        }}
+        className={cn(
+          // 24px square, the 30px toolbar buttons' hover fill (see ListToolbarSearch).
+          'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[opacity,background-color,color] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+          revealOnRowHover &&
+            'opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100',
+          className
+        )}
+      >
+        <CopyIcon size={13} aria-hidden />
+      </button>
+    </TooltipTrigger>
+    <TooltipContent side="top">Copy</TooltipContent>
+  </Tooltip>
+)
+
+/**
  * A read-only value in a field, with a Copy button closing the field's end: one border and fill,
  * so the button reads as part of it. The value itself can't be focused or selected: the button
  * is the one way to copy it.

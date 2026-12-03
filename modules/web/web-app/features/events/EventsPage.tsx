@@ -23,7 +23,7 @@ import { ListPageLayout, ListToolbarSearch, RefreshButton } from '@/components/l
 import { StandardTable } from '@/components/table/StandardTable'
 import { slotItems, useVisibleItems } from '@/edition'
 import { DatePickerWithRange } from '@/features/dashboard/DateRangePicker'
-import { DEVELOPERS_CRUMB, DeveloperTabs } from '@/features/developers/DeveloperTabs'
+import { DEVELOPERS_CRUMB } from '@/features/developers/DeveloperTabs'
 import {
   EventCustomerLink,
   EventDetailsDialog,
@@ -290,7 +290,6 @@ export const EventsPage: FunctionComponent = () => {
     <ListPageLayout
       title="Events"
       breadcrumbs={[DEVELOPERS_CRUMB]}
-      tabs={<DeveloperTabs />}
       actions={
         // Import runs as a batch job (developers:manage); events:read alone only views.
         <Gate perm="developers:manage">

@@ -1,10 +1,4 @@
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@md/ui'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@md/ui'
 import { UseQueryResult } from '@tanstack/react-query'
 import { ColumnDef, PaginationState } from '@tanstack/react-table'
 import {
@@ -24,6 +18,7 @@ import { KindCell } from '@/features/entitlements/features/featureKind'
 import { appliesPerLabel, clausesOf } from '@/features/entitlements/model'
 import { productRows } from '@/features/entitlements/productGroups'
 import { plainValue } from '@/features/entitlements/rows/grantDisplay'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { ListFeaturesResponse } from '@/rpc/api/entitlements/v1/entitlements_pb'
 import { Entitlement, Feature, FeatureStatus } from '@/rpc/api/entitlements/v1/models_pb'
@@ -73,7 +68,7 @@ export const FeaturesTable = ({
         cell: ({ row }) => (
           <div className="flex min-w-0 flex-col">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-sm font-medium">{row.original.name}</span>
+              <span className="truncate text-[13px] font-medium">{row.original.name}</span>
               {/* Faded in, its room kept: the columns don't move on hover. */}
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
                 {row.original.code}
@@ -98,7 +93,7 @@ export const FeaturesTable = ({
               id: 'appliesPer',
               header: 'Applies per',
               cell: ({ row }) => (
-                <span className="text-sm">{appliesPerLabel(row.original, typesById)}</span>
+                <span className="text-[13px]">{appliesPerLabel(row.original, typesById)}</span>
               ),
             } satisfies ColumnDef<Feature>,
           ]
@@ -110,7 +105,7 @@ export const FeaturesTable = ({
               id: 'product',
               header: 'Product',
               cell: ({ row }) => (
-                <span className="text-sm text-muted-foreground">
+                <span className="text-[13px] text-muted-foreground">
                   {row.original.product?.name ?? '—'}
                 </span>
               ),
@@ -130,7 +125,7 @@ export const FeaturesTable = ({
         id: 'created_at',
         header: 'Created',
         cell: ({ row }) => (
-          <span className="text-sm text-muted-foreground">
+          <span className="text-[13px] tabular-nums text-muted-foreground">
             {parseAndFormatDate(row.original.createdAt)}
           </span>
         ),
@@ -146,26 +141,25 @@ export const FeaturesTable = ({
             <Gate perm="catalog:manage">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-faint-foreground hover:text-foreground"
+                  <button
+                    type="button"
+                    className={ROW_MENU}
                     aria-label="Actions"
                     onClick={e => e.stopPropagation()}
                   >
-                    <MoreVerticalIcon size={16} />
-                  </Button>
+                    <MoreVerticalIcon size={14} />
+                  </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
                   {archived ? (
                     <DropdownMenuItem onClick={() => onAction(f, FeatureStatus.ACTIVE)}>
-                      <ArchiveRestoreIcon size={16} className="mr-2" />
+                      <ArchiveRestoreIcon size={14} className="mr-2" />
                       Restore
                     </DropdownMenuItem>
                   ) : (
                     <>
                       <DropdownMenuItem onClick={() => navigate(`edit/${f.id}`)}>
-                        <PencilIcon size={16} className="mr-2" />
+                        <PencilIcon size={14} className="mr-2" />
                         Edit
                       </DropdownMenuItem>
                       <DropdownMenuItem
@@ -178,11 +172,14 @@ export const FeaturesTable = ({
                           )
                         }
                       >
-                        <PowerIcon size={16} className="mr-2" />
+                        <PowerIcon size={14} className="mr-2" />
                         {f.status === FeatureStatus.ACTIVE ? 'Disable' : 'Enable'}
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => onAction(f, FeatureStatus.ARCHIVED)}>
-                        <ArchiveIcon size={16} className="mr-2" />
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onClick={() => onAction(f, FeatureStatus.ARCHIVED)}
+                      >
+                        <ArchiveIcon size={14} className="mr-2" />
                         Archive
                       </DropdownMenuItem>
                     </>
@@ -247,7 +244,7 @@ const DefaultCell = ({ feature }: { feature: Feature }) => {
   const everyone = defaultRows(feature, 'everyone')
   const held = defaultRows(feature, 'held')
   if (everyone.length + held.length === 0)
-    return <span className="text-sm text-muted-foreground">Granted by plans</span>
+    return <span className="text-[13px] text-muted-foreground">Granted by plans</span>
   const everyoneValue = plain(everyone)
   const heldValue = plain(held)
   const parts = [
@@ -259,7 +256,7 @@ const DefaultCell = ({ feature }: { feature: Feature }) => {
   ].filter(Boolean)
   const conditioned = everyone.length + held.length - parts.length
   return (
-    <span className="text-sm">
+    <span className="text-[13px]">
       {parts.join(' · ') || '—'}
       {conditioned > 0 && (
         <span className="text-muted-foreground">

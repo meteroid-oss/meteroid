@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf'
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
@@ -30,7 +30,7 @@ import {
   BankAccountDataSchema,
   IbanBicSwiftSchema,
   SortCodeAccountNumberSchema,
-} from '@/rpc/api/bankaccounts/v1/models_pb';
+} from '@/rpc/api/bankaccounts/v1/models_pb'
 
 const baseSchema = z.object({
   currency: z.string().min(3, 'Currency is required'),
@@ -85,7 +85,7 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
       queryClient.invalidateQueries({
         queryKey: createConnectQueryKey({
           schema: listBankAccounts,
-          cardinality: 'finite'
+          cardinality: 'finite',
         }),
       })
       toast.success('Bank account created successfully')
@@ -161,16 +161,16 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Add Bank Account</DialogTitle>
+          <DialogTitle>Add bank account</DialogTitle>
           <DialogDescription>
-            Add a new bank account to receive payments via bank transfer
+            Add a new bank account to receive payments via bank transfer.
           </DialogDescription>
         </DialogHeader>
 
         <Form {...methods}>
-          <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={methods.handleSubmit(onSubmit)} className="grid gap-4">
             <div className="grid grid-cols-2 gap-4">
               <CurrencySelect
                 name="currency"
@@ -191,14 +191,14 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
 
             <InputFormField
               name="bankName"
-              label="Bank Name"
+              label="Bank name"
               placeholder="Bank of America"
               control={methods.control}
             />
 
             <SelectFormField
               name="format"
-              label="Account Format"
+              label="Account format"
               placeholder="Select account format"
               control={methods.control}
             >
@@ -219,7 +219,7 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
                 <div className="grid grid-cols-2 gap-4">
                   <InputFormField
                     name="bicSwift"
-                    label="BIC / SWIFT (Optional)"
+                    label="BIC / SWIFT (optional)"
                     placeholder="COBADEFF"
                     control={methods.control}
                   />
@@ -231,14 +231,14 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
               <>
                 <InputFormField
                   name="accountNumber"
-                  label="Account Number"
+                  label="Account number"
                   placeholder="123456789"
                   control={methods.control}
                 />
                 <div className="grid grid-cols-2 gap-4">
                   <InputFormField
                     name="bicSwift"
-                    label="BIC / SWIFT (Optional)"
+                    label="BIC / SWIFT (optional)"
                     placeholder="COBADEFF"
                     control={methods.control}
                   />
@@ -250,13 +250,13 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
               <div className="space-y-4">
                 <InputFormField
                   name="accountNumber"
-                  label="Account Number"
+                  label="Account number"
                   placeholder="123456789"
                   control={methods.control}
                 />
                 <InputFormField
                   name="routingNumber"
-                  label="Routing Number"
+                  label="Routing number"
                   placeholder="026009593"
                   control={methods.control}
                 />
@@ -267,13 +267,13 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
               <div className="space-y-4">
                 <InputFormField
                   name="sortCode"
-                  label="Sort Code"
+                  label="Sort code"
                   placeholder="12-34-56"
                   control={methods.control}
                 />
                 <InputFormField
                   name="accountNumber"
-                  label="Account Number"
+                  label="Account number"
                   placeholder="12345678"
                   control={methods.control}
                 />
@@ -285,7 +285,7 @@ export const AddBankAccountModal = ({ open, onClose }: AddBankAccountModalProps)
                 Cancel
               </Button>
               <Button type="submit" disabled={createBankAccountMut.isPending}>
-                {createBankAccountMut.isPending ? 'Creating...' : 'Create Bank Account'}
+                {createBankAccountMut.isPending ? 'Creating…' : 'Add bank account'}
               </Button>
             </DialogFooter>
           </form>

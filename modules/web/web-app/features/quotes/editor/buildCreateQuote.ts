@@ -6,6 +6,7 @@ import {
   buildFeeStructure,
   buildNewProductRef,
   buildPriceInputs,
+  existingPriceEntries,
   toPricingTypeFromFeeType,
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
@@ -125,9 +126,12 @@ export function buildCreateQuote({
       return create(CreateSubscriptionComponents_ComponentOverrideSchema, {
         componentId: c.componentId,
         name: c.name,
-        price: wrapAsNewPriceEntries(
-          buildPriceInputs(pricingType, c.formData as Record<string, unknown>, currency)
-        )[0],
+        // A price picked from the product's catalog is quoted as it is.
+        price: c.priceId
+          ? existingPriceEntries([c.priceId])[0]
+          : wrapAsNewPriceEntries(
+              buildPriceInputs(pricingType, c.formData as Record<string, unknown>, currency)
+            )[0],
       })
     }),
     extraComponents: extra.map(c => {
@@ -139,9 +143,12 @@ export function buildCreateQuote({
         name: c.name,
         product: c.productId ? buildExistingProductRef(c.productId) : buildNewProductRef(c.name),
         feeStructure: buildFeeStructure(c.feeType, c.formData as Record<string, unknown>),
-        price: wrapAsNewPriceEntries(
-          buildPriceInputs(pricingType, c.formData as Record<string, unknown>, currency)
-        )[0],
+        price:
+          c.priceId && c.productId
+            ? existingPriceEntries([c.priceId])[0]
+            : wrapAsNewPriceEntries(
+                buildPriceInputs(pricingType, c.formData as Record<string, unknown>, currency)
+              )[0],
       })
     }),
     removeComponents: removed,

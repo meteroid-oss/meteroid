@@ -22,10 +22,11 @@ import {
   chartTooltipTitleClass,
 } from '@/components/charts/chartTheme'
 import { makeAxisFormatter } from '@/components/charts/format'
-import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
+import { TabSection } from '@/features/customers/cards/TabSection'
 import { dayRange, majorUnits, moneyFormatter, signedMoney } from '@/features/dashboard/home/format'
 import { useHomeFigures } from '@/features/dashboard/home/range'
 import { Switcher } from '@/features/plans/ladder/Switcher'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { mapDateFromGrpc, mapDatev2 } from '@/lib/mapping'
 import { HomeGrain } from '@/rpc/api/stats/v1/home_pb'
 
@@ -124,20 +125,14 @@ export const RevenueCard = ({ range, className }: { range: HomeRangeKey; classNa
   const grain = data?.grain ?? HomeGrain.DAY
 
   return (
-    <DashboardCard className={cn('flex min-w-0 flex-col gap-3', className)}>
-      <section aria-labelledby="home-revenue-title" className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 id="home-revenue-title" className="flex-1 text-sm font-medium">
-            Revenue
-          </h2>
-          <Switcher
-            value={view}
-            items={VIEWS}
-            onChange={setView}
-            label="Revenue measure"
-            size="sm"
-          />
-        </div>
+    <TabSection
+      title="Revenue"
+      className={cn('min-w-0', className)}
+      actions={
+        <Switcher value={view} items={VIEWS} onChange={setView} label="Revenue measure" size="sm" />
+      }
+    >
+      <div className={cn(CONTAINER, 'p-4')}>
         <div style={{ height: HEIGHT }}>
           {query.isLoading ? (
             <Skeleton height="100%" width="100%" />
@@ -152,8 +147,8 @@ export const RevenueCard = ({ range, className }: { range: HomeRangeKey; classNa
             />
           )}
         </div>
-      </section>
-    </DashboardCard>
+      </div>
+    </TabSection>
   )
 }
 

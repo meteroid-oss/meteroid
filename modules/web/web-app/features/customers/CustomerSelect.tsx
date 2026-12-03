@@ -1,6 +1,7 @@
 import { keepPreviousData } from '@tanstack/react-query'
 import SelectChevrons from '@ui/assets/select-chevrons.svg?react'
 import {
+  Badge,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -31,7 +32,7 @@ interface Props {
   clearable?: boolean
   /** `filter` matches the toolbar filter buttons (auto width, outline, xs); `default`
    * is the standalone 180px select; `card` fills its field and shows the chosen customer's
-   * initial, name and billing email. */
+   * initial, name, alias (or billing email) and currency. */
   variant?: 'default' | 'filter' | 'card'
   /** Extra classes for the trigger, e.g. to match a compact toolbar height. */
   triggerClassName?: string
@@ -94,19 +95,32 @@ export const CustomerSelect = ({
           )}
         >
           {variant === 'card' && chosen ? (
-            <span className="flex min-w-0 items-center gap-3">
-              <InitialAvatar name={chosen.name} className="size-7 rounded-md text-xs" />
-              <span className="flex min-w-0 flex-col gap-1 leading-none">
-                <span className="truncate font-medium text-foreground">{chosen.name}</span>
-                {chosen.billingEmail && (
-                  <span className="truncate text-xs font-normal text-muted-foreground">
-                    {chosen.billingEmail}
-                  </span>
-                )}
+            <>
+              <span className="flex min-w-0 flex-1 items-center gap-3">
+                <InitialAvatar name={chosen.name} className="size-7 rounded-md text-xs" />
+                <span className="flex min-w-0 flex-col gap-1 leading-none">
+                  <span className="truncate font-medium text-foreground">{chosen.name}</span>
+                  {(chosen.alias || chosen.billingEmail) && (
+                    <span className="truncate text-xs font-normal text-muted-foreground">
+                      {chosen.alias || chosen.billingEmail}
+                    </span>
+                  )}
+                </span>
               </span>
-            </span>
+              {chosen.currency && (
+                <Badge variant="secondary" size="sm" className="font-normal">
+                  {chosen.currency}
+                </Badge>
+              )}
+            </>
           ) : (
-            <span className={cn('truncate', !chosen && 'text-field-placeholder')}>
+            <span
+              className={cn(
+                'truncate',
+                !chosen && 'text-field-placeholder',
+                variant === 'card' && !chosen && 'flex-1 font-normal'
+              )}
+            >
               {chosen?.name ?? placeholder ?? 'Choose one'}
             </span>
           )}
@@ -171,6 +185,9 @@ const CustomerItems = ({
         {customers.map(customer => (
           <CommandItem key={customer.id} value={customer.id} onSelect={onSelect}>
             <span className="truncate">{customer.name}</span>
+            {customer.alias && (
+              <span className="truncate text-xs text-muted-foreground">{customer.alias}</span>
+            )}
             {customer.id === value && (
               <Check className="ml-auto h-3.5 w-3.5 text-menu-foreground" />
             )}

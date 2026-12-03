@@ -575,7 +575,7 @@ const ViewNameDialog = ({
 
   return (
     <Dialog open={!!state} onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{state?.mode === 'rename' ? 'Rename view' : 'New view'}</DialogTitle>
           {state?.mode === 'create' && (

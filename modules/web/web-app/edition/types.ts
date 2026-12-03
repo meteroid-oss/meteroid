@@ -2,6 +2,8 @@ import type { NavIcon } from '@/components/layouts/TenantLayout/components/NavMa
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { Denomination } from '@/features/plans/creditRule'
+import type { PreviewTheme } from '@/features/plans/storefront/previewTheme'
+import type { ComponentFeeType } from '@/features/pricing'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { AttachmentState } from '@/features/quotes/editor/quoteV2'
 import type { PortalCreditValues } from '@/features/settings/components/portalCreditForm'
@@ -18,6 +20,7 @@ import type { InvoiceAnnex } from '@/rpc/api/invoices/v1/models_pb'
 import type {
   CreditUnitRule,
   MinimumCommitment,
+  PlanOverview,
   PlanTrial,
   PlanVersion,
 } from '@/rpc/api/plans/v1/models_pb'
@@ -66,6 +69,27 @@ export interface PlanVersionContext {
   planVersionId: string
 }
 
+/** A product line's Storefront: its plans (every one, offered or not) and the preview currency. */
+export interface StorefrontContext {
+  familyId: string
+  familyLocalId: string
+  familyName: string
+  plans: PlanOverview[]
+  canEdit: boolean
+  /** The currency the pricing page preview shows. */
+  currency?: string
+  /** The colour mode and accent the previews show customers' surfaces in. */
+  previewTheme?: PreviewTheme
+  /** The plan the portal preview shows a customer on (the preview's "On …" select). */
+  customerPlanId?: string
+}
+
+/** One plan of a Storefront's list. */
+export interface StorefrontPlanContext {
+  familyId: string
+  plan: PlanOverview
+}
+
 /** The plan a rollout would start from: its active version, by id and number. */
 export interface PlanRolloutsContext {
   planId?: string
@@ -102,6 +126,38 @@ export interface PlanDetailExtra {
  * A quote's price schedule in its editor, before anything is saved: `value` is sent with the
  * quote (CreateQuote and UpdateQuote `schedule`), and priced live with it.
  */
+/**
+ * What a new subscription or quote bills from the start, its lines: what its phases build on and
+ * compare with. The phases after the start can't price the fees added at the start.
+ */
+export interface PhaseBaseline {
+  /** The plan's charges left out. */
+  removed: string[]
+  /** The plan's charges at a custom price: the price's form, by plan component. */
+  overridden: {
+    componentId: string
+    feeType: ComponentFeeType
+    formData: Record<string, unknown>
+  }[]
+  /** The seats bought, by plan component. */
+  seats: Record<string, number>
+  addOns: { addOnId: string; quantity: number }[]
+  /** The fees added at the start, by name. */
+  extras: string[]
+}
+
+/** Places in the lines' frame a module fills: its top, a row under the lines, the footer's end. */
+export interface StartTargets {
+  /** At the top of the first phase: its title and length. */
+  header: HTMLElement | null
+  /** In the first phase's discounts: the module's discount from the start, as rows. */
+  band: HTMLElement | null
+  /** In the first phase's foot, after its own adds. */
+  footer: HTMLElement | null
+  /** Offers the module's discount on the invoice in the first phase's discount menus. */
+  setInvoiceDiscount: (open: (() => void) | undefined) => void
+}
+
 export interface QuotePhasesFieldContext {
   /** The draft edited, once saved. */
   quoteId?: string
@@ -113,12 +169,26 @@ export interface QuotePhasesFieldContext {
   option?: string
   /** The subscription's start (yyyy-MM-dd); unset: the day the quote is accepted. */
   startDate?: string
+  /** The quote's lines, which the phases build on. */
+  baseline?: PhaseBaseline
+  /** In the lines' frame: a row under them and the footer's end, for a discount from the start. */
+  startTargets?: StartTargets
+  /** Picks when the subscription starts, in the lines' header. */
+  startControl?: ReactNode
+  /** Picks when it ends; shown with the start while there are no phases. */
+  endControl?: ReactNode
   value: QuoteScheduleState
   onChange: (value: QuoteScheduleState) => void
+  /** What each phase bills a month, the first included, as the phases are edited. */
+  onFigures?: (figures: PhaseFigure[]) => void
+  /** The free trial's days before the first phase: shown in its length, as fixed. */
+  trialDays?: number
 }
 
 /** A quote's contract term in its editor, among the subscription terms; saved with the quote. */
 export interface QuoteTermFieldContext {
+  /** Under the pricing, its length picked in the timeline: no switch and no length of its own. */
+  embedded?: boolean
   /** The draft edited, once saved. */
   quoteId?: string
   value: QuoteScheduleState
@@ -142,6 +212,22 @@ export interface StartOfferFieldContext {
  * The phases a subscription being created starts with: unset `value` takes the plan version's
  * template; a value replaces it (`CreateSubscription.phases`), empty for none.
  */
+/** What a phase bills a month, for a summary: before its minimum, and the minimum in force. */
+export interface PhaseFigure {
+  /** "Phase 2", or its own name. */
+  label: string
+  /** How long it lasts; none for the last, until changed. */
+  months?: number
+  /** Its recurring charges a month (major units); none while one can't be priced. */
+  monthly?: string
+  /** Its own minimum (major units), none from it on (`ended`), or the one before it (`kept`). */
+  minimum: { mode: 'kept' } | { mode: 'ended' } | { mode: 'amount'; amount: string }
+  /** It also bills usage. */
+  usage: boolean
+  /** The plan it switches to, by name. */
+  plan?: string
+}
+
 export interface SubscriptionScheduleFieldContext {
   planVersionId: string
   currency: string
@@ -149,12 +235,29 @@ export interface SubscriptionScheduleFieldContext {
   customerId?: string
   /** The billing start (yyyy-MM-dd). */
   startDate?: string
+  /** The free trial's days before the first phase: shown in its length, as fixed. */
+  trialDays?: number
   /** The plan option bought, by alias. */
   option?: string
   /** The day of the month it renews on; unset: the billing start's. */
   billingDayAnchor?: number
+  /** The subscription's lines, which the phases build on. */
+  baseline?: PhaseBaseline
+  /** In the lines' frame: a row under them and the footer's end, for a discount from the start. */
+  startTargets?: StartTargets
+  /** Picks when the subscription starts, in the lines' header. */
+  startControl?: ReactNode
+  /** Picks when it ends; shown with the start while there are no phases. */
+  endControl?: ReactNode
   value?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]
   onChange: (phases?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]) => void
+  /** What each phase bills a month, the first included, as the phases are edited. */
+  onFigures?: (figures: PhaseFigure[]) => void
+  /**
+   * Picks when it ends, counted from `from`: the first phase's length while it is the only one,
+   * the last's as how the subscription ends (`ending`). In place of `endControl`.
+   */
+  renderEnd?: (from: Date, ending: boolean) => ReactNode
 }
 
 /**
@@ -567,6 +670,12 @@ export interface MinimumCommitmentFieldContext {
   allowDrop: boolean
   /** Inline new-product extras can be scoped: the server resolves them at creation. */
   allowPending: boolean
+  /** The plan's name, for where its minimum comes from ("From the Growth plan"). */
+  planName?: string
+  /** The period it is per, in a word ("month"); unset: "period". */
+  period?: string
+  /** Where its add goes while there is none (the phase's foot); unset: in its own place. */
+  addTarget?: HTMLElement | null
 }
 
 /** A billable metric's breakdown key field, bound to the metric's create or edit form. */
@@ -916,8 +1025,10 @@ export interface ComponentSlots {
   'quoteCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** In the Document section of the quote form, after the sections; without one, an edited quote keeps its files. */
   'quoteCreate.attachments': QuoteAttachmentsFieldContext
-  /** In the quote editor, after its line items; not in a template. */
+  /** In the quote editor, after its pricing: e.g. its payment schedule; not in a template. */
   'quoteCreate.phases': QuotePhasesFieldContext
+  /** In the quote editor's pricing, under its lines: the prices that change later; not in a template. */
+  'quoteCreate.priceSchedule': QuotePhasesFieldContext
   /** In the quote editor's subscription terms, after the end; not in a template. */
   'quoteCreate.term': QuoteTermFieldContext
   /** In the quote's document, before the signatures: the files signed with it. */
@@ -939,6 +1050,13 @@ export interface ComponentSlots {
   'subscriptionList.actions': Record<never, never>
   /** In the Plans list header, before New plan; for members managing the catalog. */
   'plans.listActions': Record<never, never>
+  /** The Storefront's sections after "Plans on offer": how customers sign up and change plan. The
+   * first one is used; without one, the core shows them as available with the customer portal. */
+  'storefront.sections': StorefrontContext
+  /** The Storefront preview's Portal tab: what a customer can change to. The first one is used. */
+  'storefront.portalPreview': StorefrontContext
+  /** Marks beside an offered plan's name, e.g. the sign-up plan. */
+  'storefront.planTags': StorefrontPlanContext
   /** Above the quote list: pending approvals. */
   'quoteList.aside': Record<never, never>
   /** In the quote list header, before New Quote. */

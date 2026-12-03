@@ -1,9 +1,14 @@
-import { Skeleton, cn } from '@md/ui'
+import { Badge, Skeleton, cn } from '@md/ui'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { slotItems } from '@/edition'
-import { DashboardCard } from '@/features/dashboard/cards/DashboardCard'
+import {
+  FRAME_RULE_ABOVE,
+  FrameSubhead,
+  TabFrame,
+  TabSection,
+} from '@/features/customers/cards/TabSection'
 import { LoadError } from '@/features/dashboard/home/LoadError'
 import {
   ATTENTION_GROUPS,
@@ -20,10 +25,10 @@ import { homeAttention } from '@/rpc/api/stats/v1/stats-StatsService_connectquer
 
 import type { HomeAttentionRow } from '@/edition/types'
 
-const TONE_DOT: Record<HomeAttentionRow['tone'], string> = {
-  critical: 'bg-destructive',
-  warning: 'bg-warning',
-  info: 'bg-brand',
+const TONE_TAG: Record<HomeAttentionRow['tone'], 'destructive' | 'warning' | 'info'> = {
+  critical: 'destructive',
+  warning: 'warning',
+  info: 'info',
 }
 
 // Only as many columns as there are groups to show, up to 2 (medium) and 4 (wide).
@@ -56,7 +61,7 @@ export const AttentionCard = () => {
   })).filter(group => group.rows.length > 0)
 
   if (permissions.isLoading || query.isLoading) {
-    return <Skeleton height={150} className="w-full rounded-[6px]" />
+    return <Skeleton height={150} className="w-full rounded-lg" />
   }
 
   // A member reading none of core's rows gets no card, not "Nothing needs attention".
@@ -67,45 +72,49 @@ export const AttentionCard = () => {
   const atStake = Number(query.data?.atStake ?? 0n)
 
   return (
-    <DashboardCard className="p-0">
-      <section aria-labelledby="home-attention-title">
-        <div className="flex items-center gap-3 border-b border-border px-5 py-3">
-          <h2 id="home-attention-title" className="flex-1 text-sm font-medium">
-            Needs attention
-          </h2>
-          {query.data && atStake > 0 && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {moneyFormatter(query.data.currency)(atStake)} at stake
-            </span>
+    <TabSection
+      title="Needs attention"
+      actions={
+        query.data &&
+        atStake > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {moneyFormatter(query.data.currency)(atStake)} at stake
+          </span>
+        )
+      }
+    >
+      {groups.length === 0 && !query.isError ? (
+        <p className="py-6 text-center text-[13px] text-muted-foreground">
+          Nothing needs attention
+        </p>
+      ) : (
+        <TabFrame>
+          {groups.length > 0 && (
+            // Pulled left, so the first column's divider falls under the frame's edge.
+            <div className={cn('-ml-px grid', COLUMNS[groups.length])}>
+              {groups.map(group => (
+                <div key={group.id} className="min-w-0 border-l-[0.5px] border-foreground/[0.08]">
+                  <FrameSubhead>{group.title}</FrameSubhead>
+                  <ul>
+                    {group.rows.map(row => (
+                      <li key={row.id}>
+                        <AttentionRowLink row={row} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
-        </div>
-        {groups.length > 0 && (
-          <div className={cn('grid gap-x-6 gap-y-2 px-3 py-2', COLUMNS[groups.length])}>
-            {groups.map(group => (
-              <div key={group.id} className="min-w-0 py-1">
-                <h3 className="px-2 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {group.title}
-                </h3>
-                <ul>
-                  {group.rows.map(row => (
-                    <li key={row.id}>
-                      <AttentionRowLink row={row} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-        {query.isError ? (
-          <LoadError onRetry={() => query.refetch()} className="px-5 py-4" />
-        ) : (
-          groups.length === 0 && (
-            <p className="px-5 py-4 text-[13px] text-muted-foreground">Nothing needs attention</p>
-          )
-        )}
-      </section>
-    </DashboardCard>
+          {query.isError && (
+            <LoadError
+              onRetry={() => query.refetch()}
+              className={cn(FRAME_RULE_ABOVE, 'px-3.5 py-2')}
+            />
+          )}
+        </TabFrame>
+      )}
+    </TabSection>
   )
 }
 
@@ -114,25 +123,22 @@ const AttentionRowLink = ({ row }: { row: HomeAttentionRow }) => {
   return (
     <Link
       to={`${basePath}/${row.href}`}
-      className="flex items-start gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        FRAME_RULE_ABOVE,
+        'flex flex-col gap-0.5 py-2.5 pl-3.5 pr-3 transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+      )}
     >
-      <span
-        aria-hidden
-        className={cn('mt-[6px] size-[7px] shrink-0 rounded-full', TONE_DOT[row.tone])}
-      />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{row.label}</span>
-          <span className="font-display text-[13px] font-medium tabular-nums">
-            {formatCompactCount(row.count)}
-          </span>
-        </span>
-        {row.detail && (
-          <span className="truncate text-xs text-muted-foreground tabular-nums" title={row.detail}>
-            {row.detail}
-          </span>
-        )}
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{row.label}</span>
+        <Badge variant={TONE_TAG[row.tone]} size="sm" className="tabular-nums">
+          {formatCompactCount(row.count)}
+        </Badge>
       </span>
+      {row.detail && (
+        <span className="truncate text-xs text-muted-foreground tabular-nums" title={row.detail}>
+          {row.detail}
+        </span>
+      )}
     </Link>
   )
 }

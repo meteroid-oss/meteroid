@@ -1,18 +1,18 @@
 import { useMutation } from '@connectrpc/connect-query'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
   InputFormField,
   SelectFormField,
   SelectGroup,
   SelectItem,
   SelectLabel,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   SwitchFormField,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
@@ -220,156 +220,176 @@ export const PurchaseLinkDialog = ({
   }
 
   return (
-    <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{link ? 'Edit purchase link' : 'New purchase link'}</DialogTitle>
-          <DialogDescription>
-            A public URL anyone can use to buy this plan: it creates the customer and sends them to
-            checkout.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...methods}>
-          <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
-            <InputFormField
-              name="name"
-              label="Name"
-              control={methods.control}
-              placeholder="e.g. Website pricing page"
-              description="Internal, to tell your links apart."
-            />
-            <InputFormField
-              name="successUrl"
-              label="Success URL"
-              control={methods.control}
-              placeholder="https://example.com/welcome"
-              description="Where buyers land after paying. Leave empty for the default confirmation page."
-            />
-            <InputFormField
-              name="cancelUrl"
-              label="Cancel URL"
-              control={methods.control}
-              placeholder="https://example.com/pricing"
-              description="Where buyers go if they leave the checkout."
-            />
-            <SelectFormField name="allowedBuyerTypes" label="Buyers" control={methods.control}>
-              {buyerTypeKeys.map(value => (
-                <SelectItem key={value} value={value}>
-                  {buyerTypeLabels[value]}
-                </SelectItem>
-              ))}
-            </SelectFormField>
+    <SidePanel
+      open
+      onOpenChange={open => !open && onClose()}
+      size="md"
+      dirty={methods.formState.isDirty}
+    >
+      <Form {...methods}>
+        <form
+          onSubmit={methods.handleSubmit(onSubmit)}
+          className="flex min-h-0 w-full flex-1 flex-col"
+        >
+          <SidePanelHeader
+            title={link ? 'Edit purchase link' : 'New purchase link'}
+            description="A public URL anyone can use to buy this plan."
+          />
+          <SidePanelBody>
+            <SidePanelSection title="Link">
+              <p className="text-[13px] text-muted-foreground">
+                It creates the customer and sends them to checkout.
+              </p>
+              <InputFormField
+                name="name"
+                label="Name"
+                control={methods.control}
+                placeholder="e.g. Website pricing page"
+                description="Internal, to tell your links apart."
+              />
+              <InputFormField
+                name="successUrl"
+                label="Success URL"
+                control={methods.control}
+                placeholder="https://example.com/welcome"
+                description="Where buyers land after paying. Leave empty for the default confirmation page."
+              />
+              <InputFormField
+                name="cancelUrl"
+                label="Cancel URL"
+                control={methods.control}
+                placeholder="https://example.com/pricing"
+                description="Where buyers go if they leave the checkout."
+              />
+            </SidePanelSection>
+            <SidePanelSection title="Checkout">
+              <SelectFormField name="allowedBuyerTypes" label="Buyers" control={methods.control}>
+                {buyerTypeKeys.map(value => (
+                  <SelectItem key={value} value={value}>
+                    {buyerTypeLabels[value]}
+                  </SelectItem>
+                ))}
+              </SelectFormField>
 
-            {allowedBuyerTypes !== 'INDIVIDUALS_ONLY' && (
+              {allowedBuyerTypes !== 'INDIVIDUALS_ONLY' && (
                 <SelectFormField
-                    name="taxIdCollection"
-                    label="Company tax ID"
-                    control={methods.control}
+                  name="taxIdCollection"
+                  label="Company tax ID"
+                  control={methods.control}
                 >
                   {taxIdKeys.map(value => (
-                      <SelectItem key={value} value={value}>
-                        {taxIdLabels[value]}
-                      </SelectItem>
-                  ))}
-                </SelectFormField>
-            )}
-            <SwitchFormField
-              name="requireBillingAddress"
-              control={methods.control}
-              label="Require a billing address"
-              description="Buyers enter their full address. When off, only their country is required, unless the default invoicing entity requires billing information at checkout."
-            />
-
-            <SwitchFormField
-              name="allowCouponCodes"
-              control={methods.control}
-              label="Allow coupon codes"
-              description="Buyers can enter a coupon code at checkout."
-            />
-            {showListed && (
-              <SwitchFormField
-                name="listed"
-                control={methods.control}
-                label="Offer in licensed software"
-                disabled={!planIssuesLicense && !listed}
-                description={
-                  planIssuesLicense
-                    ? 'Licensed installations list this link as a way to subscribe, and get their license once the purchase completes.'
-                    : 'Only for plans that issue licenses: turn on "Issues a license" in the plan settings first.'
-                }
-              />
-            )}
-            <AdvancedSection
-              label="More options"
-              summary={moreSummary}
-              defaultOpen={link?.option !== undefined || appliedValue(link) !== APPLIED_NONE}
-              forceOpen={moreInvalid}
-            >
-              {showOption && (
-                <SelectFormField
-                  name="option"
-                  label="Option"
-                  control={methods.control}
-                  labelTooltip="What buyers subscribe to, among the plan's options."
-                >
-                  <SelectItem value={DEFAULT_OPTION}>Default</SelectItem>
-                  {options.map(option => (
-                    <SelectItem key={option.id} value={option.alias}>
-                      {option.name}
+                    <SelectItem key={value} value={value}>
+                      {taxIdLabels[value]}
                     </SelectItem>
                   ))}
-                  {link?.option !== undefined && !options.some(o => o.alias === link.option) && (
-                    <SelectItem value={link.option}>{link.option} (no longer sold)</SelectItem>
-                  )}
                 </SelectFormField>
               )}
-              <SelectFormField name="applied" label="Applied at purchase" control={methods.control}>
-                <SelectItem value={APPLIED_NONE}>None</SelectItem>
-                {(offers.length > 0 || ownOffer) && (
-                  <SelectGroup>
-                    <SelectLabel>Offers</SelectLabel>
-                    {offers.map(offer => (
-                      <SelectItem key={offer.id} value={offerValue(offer.id)}>
-                        {offer.name} · {offerSummary(offer, grantNames)}
+              <SwitchFormField
+                name="requireBillingAddress"
+                control={methods.control}
+                label="Require a billing address"
+                description="Buyers enter their full address. When off, only their country is required, unless the default invoicing entity requires billing information at checkout."
+              />
+
+              <SwitchFormField
+                name="allowCouponCodes"
+                control={methods.control}
+                label="Allow coupon codes"
+                description="Buyers can enter a coupon code at checkout."
+              />
+              {showListed && (
+                <SwitchFormField
+                  name="listed"
+                  control={methods.control}
+                  label="Offer in licensed software"
+                  disabled={!planIssuesLicense && !listed}
+                  description={
+                    planIssuesLicense
+                      ? 'Licensed installations list this link as a way to subscribe, and get their license once the purchase completes.'
+                      : 'Only for plans that issue licenses: turn on "Issues a license" in the plan settings first.'
+                  }
+                />
+              )}
+              <AdvancedSection
+                label="More options"
+                summary={moreSummary}
+                defaultOpen={link?.option !== undefined || appliedValue(link) !== APPLIED_NONE}
+                forceOpen={moreInvalid}
+              >
+                {showOption && (
+                  <SelectFormField
+                    name="option"
+                    label="Option"
+                    control={methods.control}
+                    labelTooltip="What buyers subscribe to, among the plan's options."
+                  >
+                    <SelectItem value={DEFAULT_OPTION}>Default</SelectItem>
+                    {options.map(option => (
+                      <SelectItem key={option.id} value={option.alias}>
+                        {option.name}
                       </SelectItem>
                     ))}
-                    {ownOffer && (
-                      <SelectItem value={ownOffer.value}>
-                        {ownOffer.label}
-                        {link?.appliedArchived ? ' (archived)' : ''}
-                      </SelectItem>
+                    {link?.option !== undefined && !options.some(o => o.alias === link.option) && (
+                      <SelectItem value={link.option}>{link.option} (no longer sold)</SelectItem>
                     )}
-                  </SelectGroup>
+                  </SelectFormField>
                 )}
-                {(coupons.length > 0 || ownCoupon) && (
-                  <SelectGroup>
-                    <SelectLabel>Coupons</SelectLabel>
-                    {coupons.map(coupon => (
-                      <SelectItem key={coupon.id} value={couponValue(coupon.code)}>
-                        {coupon.code} · {couponGivesLabel(coupon)}
-                      </SelectItem>
-                    ))}
-                    {ownCoupon && (
-                      <SelectItem value={ownCoupon.value}>
-                        {ownCoupon.label}
-                        {link?.appliedArchived ? ' (archived)' : ''}
-                      </SelectItem>
-                    )}
-                  </SelectGroup>
-                )}
-              </SelectFormField>
-            </AdvancedSection>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending ? 'Saving...' : link ? 'Save' : 'Create link'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+                <SelectFormField
+                  name="applied"
+                  label="Applied at purchase"
+                  control={methods.control}
+                >
+                  <SelectItem value={APPLIED_NONE}>None</SelectItem>
+                  {(offers.length > 0 || ownOffer) && (
+                    <SelectGroup>
+                      <SelectLabel>Offers</SelectLabel>
+                      {offers.map(offer => (
+                        <SelectItem key={offer.id} value={offerValue(offer.id)}>
+                          {offer.name} · {offerSummary(offer, grantNames)}
+                        </SelectItem>
+                      ))}
+                      {ownOffer && (
+                        <SelectItem value={ownOffer.value}>
+                          {ownOffer.label}
+                          {link?.appliedArchived ? ' (archived)' : ''}
+                        </SelectItem>
+                      )}
+                    </SelectGroup>
+                  )}
+                  {(coupons.length > 0 || ownCoupon) && (
+                    <SelectGroup>
+                      <SelectLabel>Coupons</SelectLabel>
+                      {coupons.map(coupon => (
+                        <SelectItem key={coupon.id} value={couponValue(coupon.code)}>
+                          {coupon.code} · {couponGivesLabel(coupon)}
+                        </SelectItem>
+                      ))}
+                      {ownCoupon && (
+                        <SelectItem value={ownCoupon.value}>
+                          {ownCoupon.label}
+                          {link?.appliedArchived ? ' (archived)' : ''}
+                        </SelectItem>
+                      )}
+                    </SelectGroup>
+                  )}
+                </SelectFormField>
+              </AdvancedSection>
+            </SidePanelSection>
+          </SidePanelBody>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-panel-primary
+              disabled={isPending || (!!link && !methods.formState.isDirty)}
+            >
+              {isPending ? 'Saving…' : link ? 'Save changes' : 'Create link'}
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }

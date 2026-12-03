@@ -105,8 +105,9 @@ export const ResourcesTab = ({ customerId, customerName, type: fixed }: Props) =
   if (!type) return null
   const switcher =
     !fixed && types.length > 1 ? (
+      // The frame's first row: the hairline under the tabs runs edge to edge.
       <Tabs value={type.id} onValueChange={setPicked}>
-        <TabsList variant="ghost">
+        <TabsList variant="underline" className="w-full px-4">
           {types.map(t => (
             <TabsTrigger key={t.id} value={t.id}>
               {t.pluralName}
@@ -208,8 +209,8 @@ const ResourcesCard = ({
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
+      {switcher}
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-        {switcher}
         <ListToolbarSearch
           value={search}
           onChange={setSearch}

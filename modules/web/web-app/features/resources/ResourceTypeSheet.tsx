@@ -4,22 +4,23 @@ import {
   Form,
   GenericFormField,
   InputFormField,
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelError,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelSection,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@md/ui'
 import { InfoIcon, PlusIcon, XIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useFieldArray, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import ConfirmationModal from '@/components/ConfirmationModal'
 import { ValuesTagInput } from '@/components/form'
 import { TypeCoverage } from '@/features/resources/TypeDetail'
 import { useInvalidateResources } from '@/features/resources/hooks'
@@ -85,13 +86,13 @@ export const ResourceTypeSheet = ({ type, onClose }: Props) => {
   const form = useZodForm({ schema, defaultValues: toForm(type) })
   const attributes = useFieldArray({ control: form.control, name: 'attributes' })
   const [name, keys] = useWatch({ control: form.control, name: ['name', 'keys'] })
-  const [confirmClose, setConfirmClose] = useState(false)
 
   useEffect(() => {
     if (!type && !form.getFieldState('code').isDirty) form.setValue('code', slugify(name ?? ''))
   }, [name]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onError = (err: Error) => form.setError('root', { message: err.message.replace(/^\[\w+\]\s*/, '') })
+  const onError = (err: Error) =>
+    form.setError('root', { message: err.message.replace(/^\[\w+\]\s*/, '') })
   const create = useMutation(createResourceType, { onError })
   const update = useMutation(updateResourceType, { onError })
 
@@ -102,7 +103,9 @@ export const ResourceTypeSheet = ({ type, onClose }: Props) => {
       keyList.push(type.keys[0])
       toast.info(`${type.keys[0]} is kept as an alias`)
     }
-    const attrs = Object.fromEntries(data.attributes.map(a => [a.name.trim(), { values: a.values }]))
+    const attrs = Object.fromEntries(
+      data.attributes.map(a => [a.name.trim(), { values: a.values }])
+    )
     const saved = type
       ? await update.mutateAsync({
           idOrCode: type.id,
@@ -122,136 +125,139 @@ export const ResourceTypeSheet = ({ type, onClose }: Props) => {
     onClose(saved.resourceType)
   })
 
-  const safeClose = () => (form.formState.isDirty ? setConfirmClose(true) : onClose())
   const canonical = keys?.[0]?.trim()
   const pending = create.isPending || update.isPending
   const attributesError =
     form.formState.errors.attributes?.message ?? form.formState.errors.attributes?.root?.message
 
   return (
-    <>
-      <Sheet open onOpenChange={open => !open && safeClose()}>
-        <SheetContent size="medium" className="p-0">
-          <Form {...form}>
-            <form onSubmit={onSubmit} className="flex h-full w-full flex-col">
-              <SheetHeader className="ml-6 mt-4">
-                <SheetTitle>{type ? `Edit ${type.name}` : 'New resource type'}</SheetTitle>
-              </SheetHeader>
+    <SidePanel
+      open
+      onOpenChange={open => !open && onClose()}
+      size="md"
+      dirty={form.formState.isDirty}
+    >
+      <Form {...form}>
+        <form onSubmit={onSubmit} className="flex min-h-0 w-full flex-1 flex-col">
+          <SidePanelHeader title={type ? type.name : 'New resource type'} />
 
-              <div className="flex-1 overflow-y-auto">
-                <div className="space-y-6 p-6">
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
-                      <InputFormField name="name" label="Name" placeholder="Site" required control={form.control} />
-                      <InputFormField
-                        name="pluralName"
-                        label="Plural name"
-                        placeholder="Sites"
-                        required
-                        control={form.control}
-                      />
-                    </div>
-                    <InputFormField
-                      name="code"
-                      label="Code"
-                      placeholder="site"
-                      required
-                      disabled={!!type}
-                      className="font-mono"
-                      control={form.control}
-                    />
-                    <GenericFormField
-                      name="keys"
-                      label="Identified by"
-                      required
-                      control={form.control}
-                      labelTooltip={<Hint>The first key is canonical; the others are aliases.</Hint>}
-                      render={({ field }) => (
-                        <ValuesTagInput value={field.value} onChange={field.onChange} placeholder="site_id" />
-                      )}
-                    />
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold">Attributes</h3>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        hasIcon
-                        onClick={() => attributes.append({ name: '', values: [] })}
-                      >
-                        <PlusIcon size={14} /> Add attribute
-                      </Button>
-                    </div>
-                    {attributes.fields.map((f, i) => (
-                      <div key={f.id} className="flex items-start gap-2">
-                        <InputFormField
-                          name={`attributes.${i}.name`}
-                          placeholder="environment"
-                          aria-label="Attribute code"
-                          containerClassName="w-40 shrink-0"
-                          className="font-mono"
-                          control={form.control}
-                        />
-                        <GenericFormField
-                          name={`attributes.${i}.values`}
-                          control={form.control}
-                          containerClassName="min-w-0 flex-1"
-                          render={({ field }) => (
-                            <ValuesTagInput value={field.value} onChange={field.onChange} placeholder="Allowed values" />
-                          )}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Remove attribute"
-                          onClick={() => attributes.remove(i)}
-                        >
-                          <XIcon size={14} />
-                        </Button>
-                      </div>
-                    ))}
-                    {attributesError && <p className="text-sm text-destructive">{attributesError}</p>}
-                  </div>
-
-                  {type && canonical && canonical !== type.keys[0] && (
-                    <TypeCoverage type={type} canonical={canonical} />
-                  )}
-
-                  {form.formState.errors.root?.message && (
-                    <p className="text-sm text-destructive">{form.formState.errors.root.message}</p>
-                  )}
-                </div>
+          <SidePanelBody>
+            <SidePanelSection>
+              <div className="grid grid-cols-2 gap-3">
+                <InputFormField
+                  name="name"
+                  label="Name"
+                  placeholder="Site"
+                  required
+                  control={form.control}
+                />
+                <InputFormField
+                  name="pluralName"
+                  label="Plural name"
+                  placeholder="Sites"
+                  required
+                  control={form.control}
+                />
               </div>
+              <InputFormField
+                name="code"
+                label="Code"
+                placeholder="site"
+                required
+                disabled={!!type}
+                className="font-mono"
+                control={form.control}
+              />
+              <GenericFormField
+                name="keys"
+                label="Identified by"
+                required
+                control={form.control}
+                labelTooltip={<Hint>The first key is canonical; the others are aliases.</Hint>}
+                render={({ field }) => (
+                  <ValuesTagInput
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder="site_id"
+                  />
+                )}
+              />
+            </SidePanelSection>
 
-              <SheetFooter className="border-t border-border p-3">
-                <Button type="button" variant="outline" onClick={safeClose}>
-                  Cancel
+            <SidePanelSection
+              title="Attributes"
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  hasIcon
+                  className="text-muted-foreground"
+                  onClick={() => attributes.append({ name: '', values: [] })}
+                >
+                  <PlusIcon size={14} /> Add attribute
                 </Button>
-                <Button type="submit" disabled={pending}>
-                  {type ? 'Save' : 'Create resource type'}
-                </Button>
-              </SheetFooter>
-            </form>
-          </Form>
-        </SheetContent>
-      </Sheet>
+              }
+            >
+              {attributes.fields.map((f, i) => (
+                <div key={f.id} className="flex items-start gap-2">
+                  <InputFormField
+                    name={`attributes.${i}.name`}
+                    placeholder="environment"
+                    aria-label="Attribute code"
+                    containerClassName="w-40 shrink-0"
+                    className="font-mono"
+                    control={form.control}
+                  />
+                  <GenericFormField
+                    name={`attributes.${i}.values`}
+                    control={form.control}
+                    containerClassName="min-w-0 flex-1"
+                    render={({ field }) => (
+                      <ValuesTagInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        placeholder="Allowed values"
+                      />
+                    )}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove attribute"
+                    onClick={() => attributes.remove(i)}
+                  >
+                    <XIcon size={14} />
+                  </Button>
+                </div>
+              ))}
+              {attributesError && <p className="text-sm text-destructive">{attributesError}</p>}
+            </SidePanelSection>
 
-      <ConfirmationModal
-        visible={confirmClose}
-        danger
-        header="Discard unsaved changes?"
-        buttonLabel="Discard"
-        onSelectCancel={() => setConfirmClose(false)}
-        onSelectConfirm={() => {
-          setConfirmClose(false)
-          onClose()
-        }}
-      />
-    </>
+            {type && canonical && canonical !== type.keys[0] && (
+              <SidePanelSection>
+                <TypeCoverage type={type} canonical={canonical} />
+              </SidePanelSection>
+            )}
+          </SidePanelBody>
+
+          <SidePanelError>{form.formState.errors.root?.message}</SidePanelError>
+          <SidePanelFooter>
+            <SidePanelCancel />
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-panel-primary
+              disabled={pending || (!!type && !form.formState.isDirty)}
+            >
+              {type ? 'Save changes' : 'Create resource type'}
+            </Button>
+          </SidePanelFooter>
+        </form>
+      </Form>
+    </SidePanel>
   )
 }
 

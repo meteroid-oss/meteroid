@@ -2,6 +2,12 @@ import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/conne
 import {
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -50,10 +56,7 @@ import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { copyToClipboard } from '@/lib/helpers'
 import { getInstance } from '@/rpc/api/instance/v1/instance-InstanceService_connectquery'
-import {
-  assignRole,
-  listRoles,
-} from '@/rpc/api/rbac/v1/rbac-RbacService_connectquery'
+import { assignRole, listRoles } from '@/rpc/api/rbac/v1/rbac-RbacService_connectquery'
 import { OrganizationUserRole, UserWithRole } from '@/rpc/api/users/v1/models_pb'
 import {
   inviteMember,
@@ -115,16 +118,27 @@ export const UsersTab = () => {
 
   const meData = useQuery(me).data
   const currentUserId = meData?.user?.id
-  const { data: usersQueryData, refetch: refetchUsers, isFetching: isFetchingUsers } = useQuery(listUsers)
+  const {
+    data: usersQueryData,
+    refetch: refetchUsers,
+    isFetching: isFetchingUsers,
+  } = useQuery(listUsers)
   const usersData = usersQueryData?.users
   const isAdmin = usersData?.find(u => u.id === currentUserId)?.role === OrganizationUserRole.ADMIN
   // Owner implies members:manage; custom governance roles can hold it without being Owner.
   const { has } = usePermissions()
   const canManageMembers = has('members:manage')
-  const { data: pendingInvitesQueryData, refetch: refetchInvites, isFetching: isFetchingInvites } = useQuery(listPendingInvites, canManageMembers ? undefined : skipToken)
+  const {
+    data: pendingInvitesQueryData,
+    refetch: refetchInvites,
+    isFetching: isFetchingInvites,
+  } = useQuery(listPendingInvites, canManageMembers ? undefined : skipToken)
   const pendingInvitesData = pendingInvitesQueryData?.invites
   const isRefreshing = isFetchingUsers || isFetchingInvites
-  const handleRefresh = () => { refetchUsers(); if (canManageMembers) refetchInvites() }
+  const handleRefresh = () => {
+    refetchUsers()
+    if (canManageMembers) refetchInvites()
+  }
   const adminCount = usersData?.filter(u => u.role === OrganizationUserRole.ADMIN).length ?? 0
   const disableLeaveOrg = isAdmin && adminCount <= 1
 
@@ -154,15 +168,18 @@ export const UsersTab = () => {
       role !== OrganizationUserRole.ADMIN && customRoleId
         ? roleNameById.get(customRoleId)
         : undefined
-    return customName
-      ? <Badge variant="secondary" size="sm">{customName}</Badge>
-      : <span>{userRoleMapping[role]}</span>
+    return customName ? (
+      <Badge variant="secondary" size="sm">
+        {customName}
+      </Badge>
+    ) : (
+      <span>{userRoleMapping[role]}</span>
+    )
   }
 
   const [memberToAssign, setMemberToAssign] = useState<UserWithRole | null>(null)
   const [assignValue, setAssignValue] = useState<string>(MEMBER_VALUE)
-  const isAssignLastOwner =
-    memberToAssign?.role === OrganizationUserRole.ADMIN && adminCount <= 1
+  const isAssignLastOwner = memberToAssign?.role === OrganizationUserRole.ADMIN && adminCount <= 1
 
   const openAssign = (user: UserWithRole) => {
     setAssignValue(currentRoleValue(user))
@@ -185,16 +202,27 @@ export const UsersTab = () => {
     assignRoleMut.mutate({ userId: memberToAssign.id, ...roleValueToAssignment(assignValue) })
   }
 
+  const closeInvite = () => {
+    setInviteVisible(false)
+    setInviteUrl(null)
+    inviteForm.reset()
+    setInviteRoleValue(MEMBER_VALUE)
+  }
+
   const inviteMemberMut = useMutation(inviteMember, {
     onSuccess: data => {
-      void queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listPendingInvites,
-        cardinality: 'finite'
-      }) })
-      void queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listUsers,
-        cardinality: 'finite'
-      }) })
+      void queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPendingInvites,
+          cardinality: 'finite',
+        }),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listUsers,
+          cardinality: 'finite',
+        }),
+      })
       inviteForm.reset()
       setInviteRoleValue(MEMBER_VALUE)
       if (!mailerEnabled) {
@@ -211,10 +239,12 @@ export const UsersTab = () => {
 
   const resendInviteMut = useMutation(resendInvite, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listPendingInvites,
-        cardinality: 'finite'
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPendingInvites,
+          cardinality: 'finite',
+        }),
+      })
       toast.success('Invite resent')
     },
     onError: () => toast.error('Failed to resend invite'),
@@ -222,10 +252,12 @@ export const UsersTab = () => {
 
   const revokeInviteMut = useMutation(revokeInvite, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listPendingInvites,
-        cardinality: 'finite'
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPendingInvites,
+          cardinality: 'finite',
+        }),
+      })
       setInviteToRevoke(null)
       toast.success('Invite revoked')
     },
@@ -234,10 +266,12 @@ export const UsersTab = () => {
 
   const removeMemberMut = useMutation(removeMember, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listUsers,
-        cardinality: 'finite'
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listUsers,
+          cardinality: 'finite',
+        }),
+      })
       toast.success('Member removed')
     },
     onError: () => toast.error('Failed to remove member'),
@@ -259,7 +293,9 @@ export const UsersTab = () => {
         <div className="flex items-center gap-2">
           {row.original.email}
           {row.original.id === currentUserId && (
-            <Badge variant="outline" size="sm">You</Badge>
+            <Badge variant="outline" size="sm">
+              You
+            </Badge>
           )}
         </div>
       ),
@@ -269,75 +305,100 @@ export const UsersTab = () => {
       cell: ({ row }) => renderRoleCell(row.original.role, row.original.customRoleId),
     },
     ...(canManageMembers
-      ? [{
-        id: 'actions',
-        cell: ({ row }: { row: { original: UserWithRole } }) => {
-          if (row.original.id === currentUserId || !canChangeMember(row.original)) return null
-          return (
-            <div className="flex justify-end">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm"><MoreVerticalIcon size={16}/></Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => openAssign(row.original)}>
-                    <UserCogIcon size={16} className="mr-2"/>Change role
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setMemberToRemove(row.original)}>
-                    <UserMinusIcon size={16} className="mr-2"/>Remove
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )
-        },
-      } satisfies ColumnDef<UserWithRole>]
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }: { row: { original: UserWithRole } }) => {
+              if (row.original.id === currentUserId || !canChangeMember(row.original)) return null
+              return (
+                <div className="flex justify-end">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm">
+                        <MoreVerticalIcon size={16} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => openAssign(row.original)}>
+                        <UserCogIcon size={16} className="mr-2" />
+                        Change role
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setMemberToRemove(row.original)}>
+                        <UserMinusIcon size={16} className="mr-2" />
+                        Remove
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<UserWithRole>,
+        ]
       : []),
   ]
 
   const inviteColumns: ColumnDef<OrganizationInvite>[] = [
     { header: 'Email', accessorKey: 'invitedEmail' },
-    { header: 'Role', cell: ({ row }) => renderRoleCell(row.original.role, row.original.customRoleId) },
+    {
+      header: 'Role',
+      cell: ({ row }) => renderRoleCell(row.original.role, row.original.customRoleId),
+    },
     { header: 'Invited by', accessorKey: 'invitedByEmail' },
     {
       header: 'Expires',
       cell: ({ row }) => {
         const date = new Date(row.original.expiresAt)
         const label = formatDistanceToNow(date, { addSuffix: true })
-        return row.original.isExpired
-          ? <Badge variant="destructive" size="sm">Expired {label}</Badge>
-          : <span className="text-sm text-muted-foreground">{label}</span>
+        return row.original.isExpired ? (
+          <Badge variant="destructive" size="sm">
+            Expired {label}
+          </Badge>
+        ) : (
+          <span className="text-sm text-muted-foreground">{label}</span>
+        )
       },
     },
     ...(canManageMembers
-      ? [{
-        id: 'actions',
-        cell: ({ row }: { row: { original: OrganizationInvite } }) => (
-          <div className="flex justify-end">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm"><MoreVerticalIcon size={16}/></Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => copyToClipboard(
-                  buildInviteUrl(row.original.id),
-                  () => toast.success('Invite link copied')
-                )}>
-                  <CopyIcon size={16} className="mr-2"/>Copy invite link
-                </DropdownMenuItem>
-                {!row.original.isExpired && mailerEnabled && (
-                  <DropdownMenuItem onClick={() => resendInviteMut.mutate({ inviteId: row.original.id })}>
-                    <RefreshCwIcon size={16} className="mr-2"/>Resend invite
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onClick={() => setInviteToRevoke(row.original)}>
-                  <XIcon size={16} className="mr-2"/>Revoke invite
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
-      } satisfies ColumnDef<OrganizationInvite>]
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }: { row: { original: OrganizationInvite } }) => (
+              <div className="flex justify-end">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      <MoreVerticalIcon size={16} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={() =>
+                        copyToClipboard(buildInviteUrl(row.original.id), () =>
+                          toast.success('Invite link copied')
+                        )
+                      }
+                    >
+                      <CopyIcon size={16} className="mr-2" />
+                      Copy invite link
+                    </DropdownMenuItem>
+                    {!row.original.isExpired && mailerEnabled && (
+                      <DropdownMenuItem
+                        onClick={() => resendInviteMut.mutate({ inviteId: row.original.id })}
+                      >
+                        <RefreshCwIcon size={16} className="mr-2" />
+                        Resend invite
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onClick={() => setInviteToRevoke(row.original)}>
+                      <XIcon size={16} className="mr-2" />
+                      Revoke invite
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ),
+          } satisfies ColumnDef<OrganizationInvite>,
+        ]
       : []),
   ]
 
@@ -358,12 +419,7 @@ export const UsersTab = () => {
           <div className="flex items-center gap-2">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isRefreshing}
-                  onClick={handleRefresh}
-                >
+                <Button variant="outline" size="sm" disabled={isRefreshing} onClick={handleRefresh}>
                   <RefreshCwIcon size={14} className={isRefreshing ? 'animate-spin' : ''} />
                 </Button>
               </TooltipTrigger>
@@ -416,73 +472,86 @@ export const UsersTab = () => {
         ]}
       />
 
-      {/* Invite modal */}
-      <Modal
-        visible={inviteVisible}
-        onCancel={() => {
-          setInviteVisible(false)
-          setInviteUrl(null)
-          inviteForm.reset()
-          setInviteRoleValue(MEMBER_VALUE)
-        }}
-        header={<>Invite member</>}
-        onConfirm={() => {
-          if (inviteUrl) {
-            setInviteVisible(false)
-            setInviteUrl(null)
-          } else {
-            inviteForm.handleSubmit(({ email }) =>
-              inviteMemberMut.mutate({ email, ...roleValueToAssignment(inviteRoleValue) })
-            )()
-          }
-        }}
-        confirmText={inviteUrl ? 'Done' : mailerEnabled ? 'Send invite' : 'Create invite'}
-        confirmDisabled={!inviteUrl && !canGrantValue(inviteRoleValue)}
-      >
-        {inviteUrl ? (
-          <div className="p-6 space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Share this invite link with your teammate:
-            </p>
-            <CopyToClipboardButton text={inviteUrl} />
-          </div>
-        ) : (
-          <Form {...inviteForm}>
-            <div className="p-6 space-y-4">
-              <InputFormField
-                control={inviteForm.control}
-                name="email"
-                label="Email address"
-                placeholder="colleague@company.com"
-                type="email"
-              />
-              <div className="space-y-1">
-                <FieldLabel>Role</FieldLabel>
-                <Select value={inviteRoleValue} onValueChange={setInviteRoleValue}>
-                  <SelectTrigger><SelectValue/></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={MEMBER_VALUE} disabled={!canGrantValue(MEMBER_VALUE)}>
-                      Member
-                    </SelectItem>
-                    <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
-                      Owner
-                    </SelectItem>
-                    {rbacEnabled && customRoles.map(role => (
-                      <SelectItem
-                        key={role.id}
-                        value={customValue(role.id)}
-                        disabled={!canGrantValue(customValue(role.id))}
-                      >
-                        {role.name}
+      {/* Invite member */}
+      <Dialog open={inviteVisible} onOpenChange={open => !open && closeInvite()}>
+        <DialogContent size="md">
+          {inviteUrl ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Invite member</DialogTitle>
+                <DialogDescription>Share this invite link with your teammate.</DialogDescription>
+              </DialogHeader>
+              <CopyToClipboardButton text={inviteUrl} />
+              <DialogFooter>
+                <Button type="button" onClick={closeInvite}>
+                  Done
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <Form {...inviteForm}>
+              <form
+                className="grid gap-4"
+                onSubmit={inviteForm.handleSubmit(({ email }) =>
+                  inviteMemberMut.mutate({ email, ...roleValueToAssignment(inviteRoleValue) })
+                )}
+              >
+                <DialogHeader>
+                  <DialogTitle>Invite member</DialogTitle>
+                  <DialogDescription className="sr-only">
+                    Invite a teammate to this organization.
+                  </DialogDescription>
+                </DialogHeader>
+                <InputFormField
+                  control={inviteForm.control}
+                  name="email"
+                  label="Email address"
+                  placeholder="colleague@company.com"
+                  type="email"
+                  autoFocus
+                />
+                <div className="space-y-1">
+                  <FieldLabel>Role</FieldLabel>
+                  <Select value={inviteRoleValue} onValueChange={setInviteRoleValue}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={MEMBER_VALUE} disabled={!canGrantValue(MEMBER_VALUE)}>
+                        Member
                       </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </Form>
-        )}
-      </Modal>
+                      <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
+                        Owner
+                      </SelectItem>
+                      {rbacEnabled &&
+                        customRoles.map(role => (
+                          <SelectItem
+                            key={role.id}
+                            value={customValue(role.id)}
+                            disabled={!canGrantValue(customValue(role.id))}
+                          >
+                            {role.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={closeInvite}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={inviteMemberMut.isPending || !canGrantValue(inviteRoleValue)}
+                  >
+                    {mailerEnabled ? 'Send invite' : 'Create invite'}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </Form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Revoke invite modal */}
       <Modal
@@ -497,8 +566,8 @@ export const UsersTab = () => {
       >
         <div className="p-6">
           <p className="text-sm">
-            Revoke the invite sent to <strong>{inviteToRevoke?.invitedEmail}</strong>? They will no longer be able to
-            use this link.
+            Revoke the invite sent to <strong>{inviteToRevoke?.invitedEmail}</strong>? They will no
+            longer be able to use this link.
           </p>
         </div>
       </Modal>
@@ -522,53 +591,76 @@ export const UsersTab = () => {
         </div>
       </Modal>
 
-      {/* Change role modal */}
-      <Modal
-        visible={!!memberToAssign}
-        onCancel={() => setMemberToAssign(null)}
-        header={<>Change role</>}
-        onConfirm={submitAssign}
-        confirmText="Save"
-        confirmDisabled={assignRoleMut.isPending || !canGrantValue(assignValue)}
-        loading={assignRoleMut.isPending}
-      >
-        <div className="p-6 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Set the role for <strong className="text-foreground">{memberToAssign?.email}</strong>.
-          </p>
-          <div className="space-y-1">
-            <FieldLabel>Role</FieldLabel>
-            <Select value={assignValue} onValueChange={setAssignValue}>
-              <SelectTrigger><SelectValue/></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
-                  Owner
-                </SelectItem>
-                <SelectItem
-                  value={MEMBER_VALUE}
-                  disabled={isAssignLastOwner || !canGrantValue(MEMBER_VALUE)}
-                >
-                  Member
-                </SelectItem>
-                {rbacEnabled && customRoles.map(role => (
-                  <SelectItem
-                    key={role.id}
-                    value={customValue(role.id)}
-                    disabled={isAssignLastOwner || !canGrantValue(customValue(role.id))}
-                  >
-                    {role.name}
+      {/* Change role */}
+      <Dialog open={!!memberToAssign} onOpenChange={open => !open && setMemberToAssign(null)}>
+        <DialogContent size="sm">
+          <form
+            className="grid gap-4"
+            onSubmit={event => {
+              event.preventDefault()
+              submitAssign()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Change role</DialogTitle>
+              <DialogDescription>
+                Set the role for{' '}
+                <strong className="text-foreground">{memberToAssign?.email}</strong>.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1">
+              <FieldLabel>Role</FieldLabel>
+              <Select value={assignValue} onValueChange={setAssignValue}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={OWNER_VALUE} disabled={!canGrantValue(OWNER_VALUE)}>
+                    Owner
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {isAssignLastOwner && (
-            <p className="text-xs text-muted-foreground">
-              This is the last owner. Assign another owner before changing this member&apos;s role.
-            </p>
-          )}
-        </div>
-      </Modal>
+                  <SelectItem
+                    value={MEMBER_VALUE}
+                    disabled={isAssignLastOwner || !canGrantValue(MEMBER_VALUE)}
+                  >
+                    Member
+                  </SelectItem>
+                  {rbacEnabled &&
+                    customRoles.map(role => (
+                      <SelectItem
+                        key={role.id}
+                        value={customValue(role.id)}
+                        disabled={isAssignLastOwner || !canGrantValue(customValue(role.id))}
+                      >
+                        {role.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {isAssignLastOwner && (
+              <p className="text-xs text-muted-foreground">
+                This is the last owner. Assign another owner before changing this member&apos;s
+                role.
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setMemberToAssign(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  assignRoleMut.isPending ||
+                  !canGrantValue(assignValue) ||
+                  (!!memberToAssign && assignValue === currentRoleValue(memberToAssign))
+                }
+              >
+                Save role
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

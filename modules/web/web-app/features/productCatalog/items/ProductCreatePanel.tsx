@@ -93,10 +93,12 @@ export const ProductCreatePanel = ({ visible, onClose, onCreated }: ProductCreat
       visible={visible}
       closePanel={onClose}
       title="New product"
+      submitLabel="Create product"
+      dirty={Boolean(appearance.icon || appearance.color)}
       methods={methods}
       onSubmit={onSubmit}
     >
-      <div className="flex flex-col gap-4 mt-4">
+      <div className="flex flex-col gap-4">
         <div className="flex items-end gap-2">
           <div className="pb-1">
             <ProductAppearancePicker {...appearance} onChange={setAppearance} />
@@ -131,8 +133,8 @@ export const ProductCreatePanel = ({ visible, onClose, onCreated }: ProductCreat
           ))}
         </SelectFormField>
         <p className="text-xs text-muted-foreground">
-          How it is billed and its prices are set when it is added to a plan or add-on: each
-          charge may bill it its own way.
+          How it is billed and its prices are set when it is added to a plan or add-on: each charge
+          may bill it its own way.
         </p>
       </div>
     </CatalogEditPanel>

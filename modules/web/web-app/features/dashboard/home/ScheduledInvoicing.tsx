@@ -100,10 +100,11 @@ export const ScheduledInvoicing = ({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline gap-3">
-        <span className="flex-1 text-xs text-muted-foreground">
-          Scheduled invoicing · committed fees only
+        <span className="flex flex-1 flex-wrap items-baseline gap-x-2">
+          <span className="text-[13px] font-medium">Scheduled invoicing</span>
+          <span className="text-xs text-faint-foreground">Committed fees only</span>
         </span>
-        <span className="font-display text-xl leading-none tabular-nums">{money(total)}</span>
+        <span className="font-display text-[21px] leading-7 tabular-nums">{money(total)}</span>
       </div>
       {first && last && (
         <p className="sr-only">{`Scheduled invoicing ${money(total)}, ${dayRange(first, last)}`}</p>

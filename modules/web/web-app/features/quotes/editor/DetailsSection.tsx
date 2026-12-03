@@ -1,6 +1,16 @@
-import { DatePicker, GenericFormField, Input, Label } from '@md/ui'
-import { addDays, startOfDay } from 'date-fns'
-import { useFormContext, useWatch } from 'react-hook-form'
+import {
+  DatePicker,
+  GenericFormField,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@md/ui'
+import { addDays, format, isSameDay, startOfDay } from 'date-fns'
+import { useState } from 'react'
+import { useFormContext } from 'react-hook-form'
 
 import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
@@ -37,7 +47,7 @@ interface DetailsSectionProps {
 
 /** What the quote is: for whom, under which number until when, and on which plan. */
 export const DetailsSection = ({
-  currency,
+  currency: _currency,
   dealFields = true,
   customerOnly = false,
   planOptions,
@@ -47,18 +57,17 @@ export const DetailsSection = ({
 }: DetailsSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
   const basePath = useBasePath()
-  const quoteNumber = useWatch({ control, name: 'quote_number' })
 
   return (
-    <EditorSection id="quote-details" title={dealFields ? 'Quote details' : 'Plan'}>
-      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
+    <EditorSection id="quote-details" title={dealFields ? undefined : 'Plan'}>
+      <div className="grid grid-cols-1 gap-4">
         {dealFields && (
           <GenericFormField
             control={control}
             layout="vertical"
             label="Customer"
             name="customer_id"
-            containerClassName="@md:col-span-2"
+
             render={({ field }) => (
               <CustomerSelect
                 value={field.value}
@@ -72,47 +81,12 @@ export const DetailsSection = ({
 
         {!customerOnly && (
           <>
-            {dealFields && (
-              <>
-                {/* Numbered by the server, in sequence, when saved: shown, not typed. Out of the
-                    form's own disabled state, which would drop a saved quote's number. */}
-                <div className="space-y-1">
-                  <Label htmlFor="quoteNumber" className={FIELD_LABEL}>
-                    Quote number
-                  </Label>
-                  <Input
-                    id="quoteNumber"
-                    disabled
-                    value={quoteNumber ?? ''}
-                    placeholder="Assigned when saved"
-                  />
-                </div>
-                <GenericFormField
-                  control={control}
-                  layout="vertical"
-                  label="Expires on"
-                  name="expires_at"
-                  render={({ field }) => (
-                    <DatePicker
-                      mode="single"
-                      captionLayout="dropdown"
-                      placeholder="No expiry"
-                      date={field.value}
-                      onSelect={field.onChange}
-                      presets={expiryPresets()}
-                      clearable
-                    />
-                  )}
-                />
-              </>
-            )}
             <GenericFormField
               control={control}
               name="plan_version_id"
               label="Plan"
               layout="vertical"
-              containerClassName="@md:col-span-2"
-              description={currency ? `Priced in ${currency}` : undefined}
+
               render={({ field }) => (
                 <SubscribablePlanVersionSelect
                   value={field.value}
@@ -124,7 +98,7 @@ export const DetailsSection = ({
               )}
             />
             {planOptions.length > 1 && (
-              <div className="flex flex-col gap-2 @md:col-span-2">
+              <div className="flex flex-col gap-2">
                 <Label className={FIELD_LABEL}>{optionLabel(optionsByCadence)}</Label>
                 <OptionSelect
                   options={planOptions}
@@ -138,5 +112,67 @@ export const DetailsSection = ({
         )}
       </div>
     </EditorSection>
+  )
+}
+
+/**
+ * Until when the quote can be signed, as a select: none, in so many days from today, or a date
+ * picked (shown among the choices once set).
+ */
+export const ExpiryField = () => {
+  const { control } = useFormContext<QuoteFormValues>()
+  const [picking, setPicking] = useState(false)
+  return (
+    <GenericFormField
+      control={control}
+      name="expires_at"
+      render={({ field }) => {
+        const value: Date | undefined = field.value
+        const preset = value ? expiryPresets().find(p => isSameDay(p.date, value)) : undefined
+        const current = !value ? 'none' : preset ? preset.label : 'date'
+        return (
+          <div className="flex flex-col gap-2">
+            <Select
+              value={current}
+              onValueChange={next => {
+                if (next === 'none') field.onChange(undefined)
+                else if (next === 'pick') setPicking(true)
+                else if (next !== 'date')
+                  field.onChange(expiryPresets().find(p => p.label === next)?.date)
+              }}
+            >
+              <SelectTrigger aria-label="Expires">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No expiry</SelectItem>
+                {expiryPresets().map(p => (
+                  <SelectItem key={p.label} value={p.label}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+                {value && !preset && (
+                  <SelectItem value="date">On {format(value, 'MMM d, yyyy')}</SelectItem>
+                )}
+                <SelectItem value="pick">On a date…</SelectItem>
+              </SelectContent>
+            </Select>
+            {picking && (
+              <DatePicker
+                mode="single"
+                captionLayout="dropdown"
+                className="w-full"
+                placeholder="Pick a date"
+                date={value}
+                onSelect={date => {
+                  field.onChange(date)
+                  setPicking(false)
+                }}
+              />
+            )}
+          </div>
+        )
+      }}
+    />
   )
 }

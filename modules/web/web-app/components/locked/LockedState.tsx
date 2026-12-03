@@ -1,9 +1,12 @@
+import { cn } from '@md/ui'
 import { LockIcon } from 'lucide-react'
 import { ReactNode } from 'react'
 
-import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
+import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { TenantPageLayout } from '@/components/layouts'
+import { DetailPageSurface } from '@/components/layouts/DetailLayout'
 import { NotFound } from '@/features/NotFound'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { useFeaturesQuery, useGateProduct, useGates } from '@/hooks/useEntitlement'
 
 import { RequestTrialButton } from './RequestTrialButton'
@@ -22,13 +25,13 @@ export const LockedState = ({
 }) => {
   const product = useGateProduct(gates)
   return (
-    <SectionEmptyState
-      icon={<LockIcon />}
-      action={<RequestTrialButton product={product} />}
-      className={className ?? 'bg-card'}
-    >
-      <span className="font-medium text-foreground">{product?.name ?? label}</span>
-    </SectionEmptyState>
+    <div className={cn(CONTAINER, className)}>
+      <PanelEmptyState
+        icon={LockIcon}
+        title={product?.name ?? label}
+        action={<RequestTrialButton product={product} />}
+      />
+    </div>
   )
 }
 
@@ -79,7 +82,7 @@ export const GatedPage = ({
   return <LockedPage gates={gates} label={label} header={header} />
 }
 
-/** A page's header over the locked state, in the list pages' frame. */
+/** A page's header over the locked state, on the detail pages' surface. */
 export const LockedPage = ({
   gates,
   label,
@@ -92,9 +95,11 @@ export const LockedPage = ({
   <TenantPageLayout>
     <div data-full-bleed className="flex min-h-0 flex-1 flex-col">
       {header}
-      <div className="px-6 pb-10 pt-6">
-        <LockedState gates={gates} label={label} />
-      </div>
+      <DetailPageSurface>
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-12 pt-10">
+          <LockedState gates={gates} label={label} />
+        </div>
+      </DetailPageSurface>
     </div>
   </TenantPageLayout>
 )

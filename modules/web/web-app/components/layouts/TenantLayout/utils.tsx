@@ -47,24 +47,27 @@ const NAV_SECONDARY_PERMISSIONS: Record<string, string[]> = {
 
 type NavSubItem = Omit<NavMainItem, 'permission'> & { disabled?: boolean; count?: number }
 
-/** The tabs of Developers the caller sees, in order (see DeveloperTabs), when none is passed. */
-export const CORE_DEVELOPER_PATHS = [
-  'developers/events',
-  'developers/webhooks',
-  'developers/api-keys',
+/** A section of Developers in the nav: its name and its path under the tenant. */
+export type DeveloperNavItem = { title: string; url: string; beta?: boolean }
+
+/** The sections of Developers the caller sees, in order (see DeveloperTabs), when none is passed. */
+export const CORE_DEVELOPER_ITEMS: DeveloperNavItem[] = [
+  { title: 'Events', url: 'developers/events' },
+  { title: 'Webhooks', url: 'developers/webhooks' },
+  { title: 'API keys', url: 'developers/api-keys' },
 ]
 
-// One entry for every page of Developers: it opens the first tab the caller may see, stays
-// selected on the others, and leaves when there is none.
-const developersEntry = (paths: string[]) =>
-  paths.length === 0
+// Developers folds open as Catalog does: one entry per section the caller may open, none when
+// there is no section. Its other pages (a batch job) keep its icon in the page header.
+const developersEntry = (items: DeveloperNavItem[]) =>
+  items.length === 0
     ? []
     : [
         {
           title: 'Developers',
-          url: paths[0],
           icon: SquareTerminal,
-          also: [...paths.slice(1), 'developers'],
+          also: ['developers'],
+          items: items.map(({ title, url, beta }) => ({ title, url, beta })),
         },
       ]
 
@@ -77,7 +80,7 @@ export const getFilteredSidebarItems = (
   canView: (permission: string) => boolean = () => true,
   moduleNavSecondary: NavSecondaryItem[] = [],
   moduleNavMain: NavMainSectionState[] = [],
-  developerPaths: string[] = CORE_DEVELOPER_PATHS
+  developerItems: DeveloperNavItem[] = CORE_DEVELOPER_ITEMS
 ) => {
   const byPermission = (item: { title: string }) => {
     const required = NAV_READ_PERMISSION[item.title]
@@ -124,7 +127,7 @@ export const getFilteredSidebarItems = (
       sidebarItems.mainNav.filter(item => 'items' in item && item.items).map(item => item.title)
     )
     // A module section titled like a core folder adds its entries to the folder.
-    const coreNav = [...sidebarItems.mainNav, ...developersEntry(developerPaths)]
+    const coreNav = [...sidebarItems.mainNav, ...developersEntry(developerItems)]
       .filter(byPermission)
       .map(item =>
         'items' in item && item.items
@@ -194,7 +197,7 @@ export const getFilteredSidebarItems = (
           },
         ],
       },
-      ...developersEntry(developerPaths),
+      ...developersEntry(developerItems),
     ],
     navSecondary: [
       {

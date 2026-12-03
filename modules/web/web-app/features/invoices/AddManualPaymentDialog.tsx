@@ -49,7 +49,7 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
         queryKey: createConnectQueryKey({
           schema: getInvoice,
           input: { id: invoiceId },
-          cardinality: 'finite'
+          cardinality: 'finite',
         }),
       })
     },
@@ -106,15 +106,15 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Add Manual Payment</DialogTitle>
+          <DialogTitle>Add manual payment</DialogTitle>
           <DialogDescription>
             Record a payment received outside the system (e.g., bank transfer, cash, check).
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="grid gap-4">
           <div className="space-y-2">
             <Label htmlFor="amount">
               Amount<span className="text-destructive ml-1">*</span>
@@ -142,7 +142,7 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="paymentDate">Payment Date</Label>
+            <Label htmlFor="paymentDate">Payment date</Label>
             <Input
               id="paymentDate"
               type="datetime-local"
@@ -157,7 +157,7 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="reference">Reference / Note</Label>
+            <Label htmlFor="reference">Reference / note</Label>
             <Input
               id="reference"
               type="text"
@@ -175,7 +175,7 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Adding Payment...' : 'Add Payment'}
+              {isSubmitting ? 'Adding payment…' : 'Add manual payment'}
             </Button>
           </DialogFooter>
         </form>

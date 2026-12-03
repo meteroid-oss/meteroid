@@ -70,7 +70,7 @@ export const RemoveCreditDialog = ({ open, onOpenChange, wallet, grant }: Props)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Remove credit</DialogTitle>
           <DialogDescription>

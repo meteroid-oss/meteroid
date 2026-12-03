@@ -1,11 +1,13 @@
-import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connect-query';
+import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connect-query'
 import { useQueryClient } from '@tanstack/react-query'
-import { InputFormField, MultiSelectFormField, MultiSelectItem } from '@ui/components'
+import { Button, Form, InputFormField, MultiSelectFormField, MultiSelectItem } from '@ui/components'
 import { customAlphabet } from 'nanoid'
 import { FunctionComponent, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
+import { DiscardChangesDialog, PanelFooter, PanelHead } from '@/components/layouts'
 import { emptyEligibility, fromDraft, isOpen } from '@/features/eligibility/eligibility'
 import {
   CouponDiscountField,
@@ -31,16 +33,23 @@ const nanoid = customAlphabet('23456789ABCDEFGHJKLMNPQRSTUVWXYZ')
 interface CouponCreatePanelProps {
   /** Prefills the plans. */
   planId?: string
-  /** Called once saved or closed; without it, the panel is a route and goes back to its parent. */
+  /** Opened in place (a plan's coupons): a side panel, called once saved or closed. */
   onClose?: () => void
 }
 
+/**
+ * New coupon: docked beside the coupons list where a coupon's details open (route `add-coupon`),
+ * or in a side panel over the page that opened it (`onClose`).
+ */
 export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
   planId,
   onClose,
 }) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  // Rendered by the coupons page: '.' is the list.
+  const close = onClose ?? (() => navigate('.'))
+  const [confirmingClose, setConfirmingClose] = useState(false)
 
   const createCouponMut = useMutation(createCoupon, {
     onSuccess: async () => {
@@ -92,98 +101,147 @@ export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
     }
   }, [gives, discountType])
 
-  return (
-    <CatalogEditPanel
-      visible={true}
-      closePanel={onClose ?? (() => navigate('..'))}
-      title="Create coupon"
-      methods={methods}
-      onSubmit={a => {
-        const limits = {
-          code: a.code,
-          description: a.description,
-          validFrom: couponDate(a.validFrom),
-          expiresAt: couponDate(a.expiresAt),
-          redemptionLimit: a.redemptionLimit,
-          planIds: a.planIds ?? [],
-          eligibility: isOpen(fromDraft(eligibility)) ? undefined : fromDraft(eligibility),
-        }
-        const request =
-          a.gives === 'offer'
-            ? {
-                ...limits,
-                terms: { case: 'offerId' as const, value: a.offerId },
-                reusable: a.reusable ?? false,
-                addOnIds: [],
-              }
-            : {
-                ...limits,
-                terms: { case: 'discount' as const, value: couponDiscountOf(a) },
-                // Once is the first invoice; months count from the first paid period.
-                recurringValue:
-                  a.discountType !== 'credit' && a.duration === 'once' ? 1 : undefined,
-                durationMonths:
-                  a.discountType !== 'credit' && a.duration === 'months'
-                    ? a.durationMonths
-                    : undefined,
-                reusable: a.discountType === 'credit' ? false : (a.reusable ?? false),
-                addOnIds: a.addOnIds ?? [],
-              }
-        return createCouponMut.mutateAsync(request).then(() => void 0)
-      }}
-    >
-      <div className="mt-4 space-y-5 pb-4">
-        <div className="grid grid-cols-[2fr_3fr] gap-3">
-          <InputFormField
-            name="code"
-            label="Code"
-            required
-            control={methods.control}
-            type="text"
-            placeholder="Coupon code"
-          />
-          <InputFormField
-            name="description"
-            label="Description"
-            control={methods.control}
-            type="text"
-            placeholder="YC deal: 30% off for the first 6 months"
-          />
-        </div>
+  const dirty =
+    methods.formState.isDirty || eligibility.restricted || eligibility.conditions.length > 0
+  const requestClose = () => (dirty ? setConfirmingClose(true) : close())
 
-        <CouponGivesField control={termsControl} />
+  const onSubmit = (a: z.infer<typeof schemas.coupons.createCouponSchema>) => {
+    const limits = {
+      code: a.code,
+      description: a.description,
+      validFrom: couponDate(a.validFrom),
+      expiresAt: couponDate(a.expiresAt),
+      redemptionLimit: a.redemptionLimit,
+      planIds: a.planIds ?? [],
+      eligibility: isOpen(fromDraft(eligibility)) ? undefined : fromDraft(eligibility),
+    }
+    const request =
+      a.gives === 'offer'
+        ? {
+            ...limits,
+            terms: { case: 'offerId' as const, value: a.offerId },
+            reusable: a.reusable ?? false,
+            addOnIds: [],
+          }
+        : {
+            ...limits,
+            terms: { case: 'discount' as const, value: couponDiscountOf(a) },
+            // Once is the first invoice; months count from the first paid period.
+            recurringValue: a.discountType !== 'credit' && a.duration === 'once' ? 1 : undefined,
+            durationMonths:
+              a.discountType !== 'credit' && a.duration === 'months' ? a.durationMonths : undefined,
+            reusable: a.discountType === 'credit' ? false : (a.reusable ?? false),
+            addOnIds: a.addOnIds ?? [],
+          }
+    return createCouponMut.mutateAsync(request).then(() => void 0)
+  }
 
-        {gives === 'offer' ? (
-          <CouponOfferField control={termsControl} />
-        ) : (
-          <>
-            <CouponDiscountField control={termsControl} />
-            {discountType !== 'credit' && <CouponDurationField control={termsControl} withOnce />}
-          </>
-        )}
-
-        <MultiSelectFormField
-          name="planIds"
-          label="Plans"
+  const fields = (
+    <>
+      <div className="grid grid-cols-[2fr_3fr] gap-3">
+        <InputFormField
+          name="code"
+          label="Code"
+          required
           control={methods.control}
-          placeholder="All plans"
-          hasSearch
-        >
-          {plansQuery.data?.plans?.map(plan => (
-            <MultiSelectItem key={plan.id} value={plan.id}>
-              {plan.name}
-            </MultiSelectItem>
-          ))}
-        </MultiSelectFormField>
-
-        <MoreConditions
-          control={termsControl}
-          kind={kind}
-          creating
-          eligibility={eligibility}
-          onEligibilityChange={setEligibility}
+          type="text"
+          placeholder="Coupon code"
+        />
+        <InputFormField
+          name="description"
+          label="Description"
+          control={methods.control}
+          type="text"
+          placeholder="YC deal: 30% off for the first 6 months"
         />
       </div>
-    </CatalogEditPanel>
+
+      <CouponGivesField control={termsControl} />
+
+      {gives === 'offer' ? (
+        <CouponOfferField control={termsControl} />
+      ) : (
+        <>
+          <CouponDiscountField control={termsControl} />
+          {discountType !== 'credit' && <CouponDurationField control={termsControl} withOnce />}
+        </>
+      )}
+
+      <MultiSelectFormField
+        name="planIds"
+        label="Plans"
+        control={methods.control}
+        placeholder="All plans"
+        hasSearch
+      >
+        {plansQuery.data?.plans?.map(plan => (
+          <MultiSelectItem key={plan.id} value={plan.id}>
+            {plan.name}
+          </MultiSelectItem>
+        ))}
+      </MultiSelectFormField>
+
+      <MoreConditions
+        control={termsControl}
+        kind={kind}
+        creating
+        eligibility={eligibility}
+        onEligibilityChange={setEligibility}
+      />
+    </>
+  )
+
+  if (onClose)
+    return (
+      <CatalogEditPanel
+        visible
+        closePanel={onClose}
+        title="New coupon"
+        submitLabel="Create coupon"
+        methods={methods}
+        onSubmit={onSubmit}
+        size="md"
+        dirty={dirty}
+      >
+        <div className="space-y-5">{fields}</div>
+      </CatalogEditPanel>
+    )
+
+  return (
+    <Form {...methods}>
+      <form
+        onSubmit={methods.handleSubmit(async values => {
+          await onSubmit(values)
+          close()
+        })}
+      >
+        <PanelHead
+          title={<div className="pt-1 text-[15px] font-medium">New coupon</div>}
+          onClose={requestClose}
+        />
+        <div className="space-y-5 px-4 py-4">{fields}</div>
+        <PanelFooter>
+          <Button type="button" variant="ghost" size="sm" onClick={requestClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={methods.formState.isSubmitting}
+          >
+            Create coupon
+          </Button>
+        </PanelFooter>
+      </form>
+      <DiscardChangesDialog
+        open={confirmingClose}
+        onKeep={() => setConfirmingClose(false)}
+        onDiscard={() => {
+          setConfirmingClose(false)
+          close()
+        }}
+      />
+    </Form>
   )
 }

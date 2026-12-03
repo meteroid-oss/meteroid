@@ -1,5 +1,4 @@
 import { Button } from '@md/ui'
-import { FileUpIcon } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -201,16 +200,15 @@ export const Subscriptions = () => {
         isExpress ? undefined : (
           <>
             <Slot name="subscriptionList.actions" />
-            <Button variant="secondary" size="sm" onClick={() => setImportVisible(true)}>
-              <FileUpIcon className="h-4 w-4 mr-2" />
-              Import CSV
+            <Button variant="outline" size="sm" onClick={() => setImportVisible(true)}>
+              Import
             </Button>
             <Gate perm="billing:subscriptions:manage">
-              <Link to="create">
-                <Button variant="primary" size="sm" hasIcon>
+              <Button asChild variant="primary" size="sm" hasIcon>
+                <Link to="create">
                   <AddIcon /> New subscription
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </Gate>
           </>
         )
@@ -268,7 +266,7 @@ export const Subscriptions = () => {
             isExpress ? undefined : (
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setImportVisible(true)}>
-                  Import CSV
+                  Import
                 </Button>
                 <Gate perm="billing:subscriptions:manage">
                   <Button size="sm" variant="default" asChild>

@@ -1,4 +1,4 @@
-import { Button, cn } from '@md/ui'
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from '@md/ui'
 import { ChevronRight, RefreshCwIcon, XIcon } from 'lucide-react'
 import { Fragment, ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -257,6 +257,45 @@ export const ListToolbarSearch = ({
 /** Thin vertical rule between toolbar controls. */
 export const ToolbarDivider = () => (
   <span aria-hidden className="h-4 w-px shrink-0 bg-foreground/[0.102]" />
+)
+
+/**
+ * A choice in the card toolbar (a product line, a currency): a ghost 30px control like the
+ * toolbar's other buttons, its label quiet before the value ("Prices in USD"). The customers
+ * list's status picker is drawn the same way.
+ */
+export const ToolbarSelect = ({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  /** Before the value, and the control's name for screen readers. */
+  label: string
+  value: string | undefined
+  options: { value: string; label: ReactNode }[]
+  onChange: (value: string) => void
+  disabled?: boolean
+}) => (
+  <Select value={value} onValueChange={onChange} disabled={disabled}>
+    <SelectTrigger
+      aria-label={label}
+      className="h-[30px] w-auto gap-1.5 border-0 bg-transparent px-2 text-[13px] font-normal text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-100"
+    >
+      <span>{label}</span>
+      <span className="text-foreground">
+        <SelectValue />
+      </span>
+    </SelectTrigger>
+    <SelectContent align="start">
+      {options.map(option => (
+        <SelectItem key={option.value} value={option.value}>
+          {option.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
 )
 
 interface RefreshButtonProps {

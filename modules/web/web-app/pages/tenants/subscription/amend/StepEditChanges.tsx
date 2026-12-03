@@ -28,8 +28,8 @@ import { formDataToPrice } from '@/features/pricing'
 import { protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
 import { levelAppliesNow, levelMove, levelWords } from '@/features/subscriptions/capacityLevels'
 import {
-  CustomPriceDialog,
-  FeeDialog,
+  CustomPricePanel,
+  FeePanel,
   usePlanVersionFamily,
 } from '@/features/subscriptions/pricecomponents/ChargeDialogs'
 import {
@@ -792,7 +792,7 @@ export const StepEditChanges = () => {
 
       {/* Add ad-hoc component */}
       {showAddComponent && (
-        <FeeDialog
+        <FeePanel
           currency={currency}
           cadence={cadence}
           familyLocalId={familyLocalId}
@@ -803,7 +803,7 @@ export const StepEditChanges = () => {
 
       {/* Edit an added ad-hoc component */}
       {editExtraIndex !== null && state.componentChanges.added[editExtraIndex] && (
-        <FeeDialog
+        <FeePanel
           fee={state.componentChanges.added[editExtraIndex]}
           currency={currency}
           cadence={cadence}
@@ -889,6 +889,7 @@ const FeePriceDialog = ({
   fee,
   period,
   currency,
+  productId,
   onClose,
   onSave,
 }: {
@@ -896,19 +897,22 @@ const FeePriceDialog = ({
   fee?: SubscriptionFee
   period: SubscriptionFeeBillingPeriod
   currency: string
+  /** Its product: its other prices are offered beside it, copied into a new price. */
+  productId?: string
   onClose: () => void
   onSave: (charge: StoredCharge) => void
 }) => {
   const { lock, product } = feeCharge(fee)
   const metric = useComponentMetric(product.metricId)
   return (
-    <CustomPriceDialog
+    <CustomPricePanel
       name={name}
       currency={currency}
       cadence={termFromFormValue(periodToCadence(period))}
       lock={lock}
       product={{ ...product, metric }}
       initial={{ feeType: lock.feeType, formData: subscriptionFeeToFormData(fee, period) ?? {} }}
+      productId={productId}
       onClose={onClose}
       onSave={onSave}
     />
@@ -931,6 +935,7 @@ const OverridePriceModal = ({
     fee={component.fee}
     period={component.period}
     currency={currency}
+    productId={component.productId}
     onClose={onClose}
     onSave={charge =>
       onSave({ subscriptionComponentId: component.id, name: component.name, ...charge })
@@ -981,7 +986,7 @@ const AddAddOnModal = ({
 
   return (
     <Dialog open={true} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[480px] max-h-[80vh] overflow-y-auto">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Add add-on</DialogTitle>
         </DialogHeader>

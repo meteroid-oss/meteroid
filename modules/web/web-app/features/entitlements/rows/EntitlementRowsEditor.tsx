@@ -25,6 +25,8 @@ import { HelpCircle, HistoryIcon, Pencil, PlusIcon, Trash2 } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { framedList } from '@/features/customers/cards/ContainedTableSection'
+import { FrameEmptyState, FrameSkeleton, TabFrame } from '@/features/customers/cards/TabSection'
 import { creditGrantOf, creditsUnusable } from '@/features/entitlements/creditGrants'
 import {
   type LevelKey,
@@ -46,6 +48,7 @@ import {
   GrantWhen,
   isOverrideSource,
 } from '@/features/entitlements/rows/grantDisplay'
+import { ADD_BUTTON, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { useQuery } from '@/lib/connectrpc'
 import {
   deleteEntitlement,
@@ -175,61 +178,73 @@ export const EntitlementRowsEditor = ({
       </Badge>
     ) : undefined
 
+  const loading = query.isLoading || otherQuery.isLoading
+  const empty = !loading && items.length === 0
+  const addControl = !canEdit ? null : addable.length > 1 ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          variant="secondary"
+          hasIcon
+          className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+        >
+          <PlusIcon size={14} /> Add default
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {addable.map(r => (
+          <DropdownMenuItem
+            key={r.owner.case}
+            onSelect={() => setEditing({ feature: fixedFeature, owner: r.owner })}
+          >
+            {r.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : (
+    <Button
+      size="sm"
+      variant="secondary"
+      hasIcon
+      className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+      onClick={() => setEditing({ feature: fixedFeature, owner: addable[0]?.owner })}
+    >
+      <PlusIcon size={14} />{' '}
+      {isDefaultSource(source)
+        ? 'Add default'
+        : isOverrideSource(source)
+          ? 'Add override'
+          : 'Add entitlement'}
+    </Button>
+  )
+  // Empty, the add sits in the empty frame instead of the heading.
+  const headingAdd = empty ? null : addControl
+
   return (
     <section className="flex flex-col gap-3">
-      {(heading || title || canEdit) && (
+      {(heading || title || headingAdd) && (
         <div
           className={cn(
-            'flex items-center gap-2',
+            'flex min-h-7 items-center gap-2',
             heading || title ? 'justify-between' : 'justify-end'
           )}
         >
-          {heading ?? (title && <h3 className="text-sm font-semibold">{title}</h3>)}
-          {canEdit && addable.length > 1 ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" hasIcon>
-                  <PlusIcon size={14} /> Add default
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {addable.map(r => (
-                  <DropdownMenuItem
-                    key={r.owner.case}
-                    onSelect={() => setEditing({ feature: fixedFeature, owner: r.owner })}
-                  >
-                    {r.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            canEdit && (
-              <Button
-                size="sm"
-                variant="outline"
-                hasIcon
-                onClick={() => setEditing({ feature: fixedFeature, owner: addable[0]?.owner })}
-              >
-                <PlusIcon size={14} />{' '}
-                {isDefaultSource(source)
-                  ? 'Add default'
-                  : isOverrideSource(source)
-                    ? 'Add override'
-                    : 'Add entitlement'}
-              </Button>
-            )
-          )}
+          {heading ?? (title && <h3 className={SECTION_TITLE}>{title}</h3>)}
+          {headingAdd}
         </div>
       )}
       {children}
 
-      {query.isLoading || otherQuery.isLoading ? (
-        <Skeleton className="h-24 w-full" />
-      ) : items.length === 0 ? (
-        <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          {emptyText}
-        </p>
+      {loading ? (
+        <TabFrame>
+          <FrameSkeleton rows={2} />
+        </TabFrame>
+      ) : empty ? (
+        <TabFrame>
+          <FrameEmptyState title={emptyText} action={addControl} className="py-8" />
+        </TabFrame>
       ) : (
         <GrantsTable
           rows={items.map((item, i): GrantsTableRow => {
@@ -252,7 +267,7 @@ export const EntitlementRowsEditor = ({
                     <CreditAmounts grant={item.credits} feature={feature} />
                   </div>
                 ),
-                when: <span className="text-sm text-muted-foreground">—</span>,
+                when: <span className="text-[13px] text-muted-foreground">—</span>,
                 actions:
                   canEdit && feature
                     ? [{ label: 'Grant', icon: PlusIcon, onSelect: () => setEditing({ feature }) }]
@@ -385,18 +400,18 @@ export const HistoryDialog = ({
   const query = useQuery(listEntitlementHistory, row.id ? { id: row.id } : skipToken)
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>History · {feature?.name ?? row.featureId}</DialogTitle>
         </DialogHeader>
         {query.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : (
-          <ol className="divide-y divide-border rounded-lg border border-border">
+          <ol className={framedList}>
             {(query.data?.entitlements ?? []).map(revision => (
               <li
                 key={`${revision.updatedAt}-${revision.revokedAt ?? 'open'}`}
-                className="flex items-start justify-between gap-4 p-3"
+                className="flex items-start justify-between gap-4 px-4 py-3"
               >
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <GrantValue row={revision} feature={feature} source={source} />

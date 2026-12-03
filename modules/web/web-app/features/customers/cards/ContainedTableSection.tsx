@@ -15,6 +15,7 @@ import {
   TableFooterSlotProvider,
   TableToolbarSlotProvider,
 } from '@/components/table/TableToolbarSlot'
+import { ADD_BUTTON } from '@/features/pricing/lines/editorStyles'
 
 /**
  * A table in a bordered box on a detail page: the table's hairlines (0.5px at white 10.2%, drawn
@@ -42,7 +43,7 @@ export const compactTable =
 export const containedFramedTable = cn(
   containedTable,
   compactTable,
-  '[&_thead]:!border-t-0 [&_thead]:!bg-transparent [&_div.rounded-lg]:bg-card [&_td]:!align-middle'
+  '[&_thead]:!border-t-0 [&_thead]:!bg-transparent [&_div.rounded-lg]:bg-contained [&_td]:!align-middle'
 )
 
 /** A section's "New …" action: a quiet outlined icon button, named by its tooltip. */
@@ -75,11 +76,12 @@ export const SectionAddButton = ({ label, onClick }: { label: string; onClick: (
 export const FRAME_RULE = 'border-foreground/12'
 
 export const framedTable = cn(
-  'overflow-hidden rounded-lg border bg-card',
+  'overflow-hidden rounded-lg border-[0.5px] bg-contained',
   FRAME_RULE,
   containedTable,
   // As specific as containedTable's own rules (thead th, tbody td), so the translucent colour wins.
-  '[&_thead_th]:!border-b [&_thead_th]:!border-foreground/12 [&_tbody_td]:!border-foreground/12',
+  // Hairlines, as the frame: 0.5px.
+  '[&_thead_th]:!border-b-[0.5px] [&_tbody_tr:not(:last-child)>td]:!border-b-[0.5px] [&_thead_th]:!border-foreground/12 [&_tbody_td]:!border-foreground/12',
   '[&_table]:border-separate [&_table]:border-spacing-0 [&_tr]:!border-b-0',
   '[&_thead]:!border-t-0 [&_thead]:!bg-transparent',
   '[&_tbody_tr]:h-[52px] [&_tbody_tr:hover]:bg-foreground/[0.04]',
@@ -94,7 +96,7 @@ export const framedTable = cn(
  * the rule under them, so a `FrameFooter` at the end drops its own.
  */
 export const framedList = cn(
-  'divide-y divide-foreground/12 overflow-hidden rounded-lg border border-foreground/12 bg-card',
+  'divide-y divide-foreground/12 overflow-hidden rounded-lg border border-foreground/12 bg-contained',
   '[&>[data-frame-footer]]:border-t-0'
 )
 
@@ -117,7 +119,7 @@ export const FrameFooter = ({
   <div
     data-frame-footer
     className={cn(
-      'flex flex-wrap items-center gap-2 border-t border-foreground/12 px-4 py-3',
+      'flex flex-wrap items-center gap-2 border-t-[0.5px] border-foreground/12 px-4 py-3',
       className
     )}
   >
@@ -137,6 +139,7 @@ export const AddMenuButton = ({
   title,
   align = 'start',
   contentClassName,
+  className,
   children,
 }: {
   label: string
@@ -147,11 +150,21 @@ export const AddMenuButton = ({
   title?: string
   align?: 'start' | 'end'
   contentClassName?: string
+  /** The trigger's own look, e.g. the hairline frame of the pricing's timeline. */
+  className?: string
   children: ReactNode
 }) => (
   <Popover open={open} onOpenChange={onOpenChange}>
     <PopoverTrigger asChild>
-      <Button type="button" variant="secondary" size="sm" hasIcon disabled={disabled} title={title}>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        hasIcon
+        disabled={disabled}
+        title={title}
+        className={cn(ADD_BUTTON, className)}
+      >
         <Plus size={14} />
         {label}
       </Button>
@@ -199,7 +212,10 @@ export const ContainedTableSection = ({
         </div>
       </div>
       <div
-        className={cn('overflow-hidden rounded-lg border border-border bg-card', containedTable)}
+        className={cn(
+          'overflow-hidden rounded-lg border border-border bg-contained',
+          containedTable
+        )}
       >
         <TableToolbarSlotProvider value={toolbarSlot}>
           <TableFooterSlotProvider value={pagingSlot}>{children}</TableFooterSlotProvider>

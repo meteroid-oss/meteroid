@@ -134,6 +134,11 @@ function Tree({
     }
   }, [state])
 
+  // Arriving on one of its pages from elsewhere (a link, the `~` shortcut) unfolds the section.
+  useEffect(() => {
+    if (isSubActive && state !== 'collapsed') setIsOpen(true)
+  }, [isSubActive, state])
+
   // Collapsed: only the icon; its sub-items open beside it on hover (or focus), like a menu.
   if (item.items && item.items.length > 0 && state === 'collapsed' && !isMobile) {
     const active = isActive || !!isSubActive
@@ -207,25 +212,33 @@ function Tree({
           }}
           aria-expanded={isOpen}
           aria-controls={panelId}
-          isActive={(isActive || isSubActive) && state === 'collapsed'}
-          className="group/nav cursor-pointer pr-1.5"
+          // The section holding the current page takes the fill; its sub-item is marked on the guide.
+          isActive={isActive || isSubActive}
+          className="group/nav cursor-pointer"
         >
-          <Flex align="center" justify="between" className="w-full min-w-0">
-            <Flex align="center" className="gap-1.5 min-w-0">
-              <NavItemIcon
-                icon={item.icon}
-                active={(isActive || !!isSubActive) && state === 'collapsed'}
-                filled={isActive || !!isSubActive}
-              />
-              <span className="truncate">{item.title}</span>
-              {item.new && <NewBadge />}
-              {!isOpen && item.items.some(i => (i.count ?? 0) > 0) && (
-                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-foreground/70" />
-              )}
-            </Flex>
-            <span className="mt-nav-chevron group-data-[collapsible=icon]:hidden">
-              <ChevronDownIcon className="text-faint-foreground" />
+          <Flex align="center" className="w-full min-w-0 gap-1.5">
+            {/* The icon's slot: on hover (or keyboard focus) the chevron takes the icon's place,
+                pointing right while folded and down while open. */}
+            <span className="relative flex size-5 shrink-0 items-center justify-center">
+              <span className="flex transition-opacity duration-150 group-hover/nav:opacity-0 group-focus-visible/nav:opacity-0">
+                <NavItemIcon
+                  icon={item.icon}
+                  active={isActive || !!isSubActive}
+                  filled={isActive || !!isSubActive}
+                />
+              </span>
+              <span
+                aria-hidden
+                className="mt-nav-lead-chevron opacity-0 group-hover/nav:opacity-100 group-focus-visible/nav:opacity-100"
+              >
+                <ChevronDownIcon className="text-sidebar-accent-foreground" />
+              </span>
             </span>
+            <span className="truncate">{item.title}</span>
+            {item.new && <NewBadge />}
+            {!isOpen && item.items.some(i => (i.count ?? 0) > 0) && (
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-foreground/70" />
+            )}
           </Flex>
         </SidebarMenuButton>
         <div id={panelId} className="mt-nav-group-panel">
@@ -242,7 +255,13 @@ function Tree({
                   )}
                 >
                   <NavLink to={subItem.url}>
-                    <SidebarMenuButton key={index} isActive={isSubActive} className="pl-[32px]">
+                    <SidebarMenuButton
+                      key={index}
+                      isActive={isSubActive}
+                      // The current sub-item is marked on the guide, not by a fill; hover still
+                      // shows one.
+                      className="mt-nav-sub pl-[32px] data-[active=true]:before:!bg-transparent data-[active=true]:hover:before:!bg-sidebar-accent"
+                    >
                       <Flex align="center" className="w-full gap-2">
                         <span>{subItem.title}</span>
                         {subItem.beta && <BetaBadge />}
@@ -319,8 +338,10 @@ export function NavMain({
   return (
     <SidebarGroup>
       <SidebarMenu>
-        {items.map((item, index) => (
-          <Tree key={index} item={item} best={best} />
+        {/* Keyed by title: a section that appears once permissions or modules load must not
+            hand its open state to the entry that shifts into its place. */}
+        {items.map(item => (
+          <Tree key={item.title} item={item} best={best} />
         ))}
       </SidebarMenu>
     </SidebarGroup>

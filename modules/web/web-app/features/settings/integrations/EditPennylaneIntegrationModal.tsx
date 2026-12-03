@@ -3,15 +3,18 @@ import {
   Alert,
   Badge,
   Button,
+  Dialog,
+  DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
   Form,
-  Modal,
   SelectFormField,
   SelectItem,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ExternalLinkIcon, RefreshCwIcon, Settings2Icon } from 'lucide-react'
+import { ExternalLinkIcon, RefreshCwIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -59,7 +62,8 @@ export const EditPennylaneIntegrationModal = () => {
   )
 
   const connection = connectorsQuery.data?.connectors.find(conn => conn.id === connectionId)
-  const pennylane = connection?.data?.data?.case === 'pennylane' ? connection.data.data.value : undefined
+  const pennylane =
+    connection?.data?.data?.case === 'pennylane' ? connection.data.data.value : undefined
 
   const methods = useZodForm({
     mode: 'onChange',
@@ -69,11 +73,13 @@ export const EditPennylaneIntegrationModal = () => {
 
   const loaded = !!pennylane
   const scope = pennylane?.invoicingEntityId
+  // `reset` is stable, where `methods` changes with the form state (the Save button reads it).
+  const { reset } = methods
   useEffect(() => {
     if (loaded) {
-      methods.reset({ invoicingEntityId: scope ?? ALL_INVOICING_ENTITIES })
+      reset({ invoicingEntityId: scope ?? ALL_INVOICING_ENTITIES })
     }
-  }, [loaded, scope, methods])
+  }, [loaded, scope, reset])
 
   const updateMutation = useMutation(updatePennylaneConnector, {
     onSuccess: () => {
@@ -115,68 +121,72 @@ export const EditPennylaneIntegrationModal = () => {
   const issues = issuesQuery.data?.issues ?? []
 
   return (
-    <Modal
-      header={
-        <>
-          <DialogTitle className="flex items-center gap-2 text-md">
-            <Settings2Icon className="w-6 h-6 text-blue" />
-            <span>Pennylane</span>
-          </DialogTitle>
-          <DialogDescription>
-            Customers, invoices and credit notes are imported into{' '}
-            <a
-              className="inline-flex items-center gap-1 underline"
-              href={`https://app.pennylane.com/companies/${pennylane.externalCompanyId}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              your Pennylane company <ExternalLinkIcon className="h-3 w-3" />
-            </a>{' '}
-            as they are issued, and invoices are reconciled as they are paid.
-          </DialogDescription>
-        </>
-      }
-      visible={true}
-      hideFooter={false}
-      onCancel={() => closeModal()}
-      onConfirm={methods.handleSubmit(onSubmit)}
-    >
-      <Modal.Content>
-        <div className="space-y-6">
-          {connection.credentialsError && (
-            <Alert variant="destructive">{connection.credentialsError.message}</Alert>
-          )}
-
-          {entities.length > 1 && (
-            <Form {...methods}>
-              <form autoComplete="off">
-                <SelectFormField
-                  name="invoicingEntityId"
-                  control={methods.control}
-                  label="Invoicing entity"
-                  labelTooltip="A Pennylane company keeps the books of one legal entity: only the documents of this entity are synced."
+    <Dialog open onOpenChange={open => !open && closeModal()}>
+      <DialogContent size="md">
+        <Form {...methods}>
+          <form autoComplete="off" className="grid gap-4" onSubmit={methods.handleSubmit(onSubmit)}>
+            <DialogHeader>
+              <DialogTitle>Pennylane</DialogTitle>
+              <DialogDescription>
+                Customers, invoices and credit notes are imported into{' '}
+                <a
+                  className="inline-flex items-center gap-1 underline"
+                  href={`https://app.pennylane.com/companies/${pennylane.externalCompanyId}`}
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  <SelectItem value={ALL_INVOICING_ENTITIES}>All entities</SelectItem>
-                  {entities.map(entity => (
-                    <SelectItem key={entity.id} value={entity.id}>
-                      {entity.legalName}
-                    </SelectItem>
-                  ))}
-                </SelectFormField>
-              </form>
-            </Form>
-          )}
+                  your Pennylane company <ExternalLinkIcon className="h-3 w-3" />
+                </a>{' '}
+                as they are issued, and invoices are reconciled as they are paid.
+              </DialogDescription>
+            </DialogHeader>
 
-          <SyncIssues
-            issues={issues}
-            loading={issuesQuery.isLoading}
-            failed={issuesQuery.isError}
-            retrying={retryMutation.isPending}
-            onRetry={() => retryMutation.mutate({ id: connectionId })}
-          />
-        </div>
-      </Modal.Content>
-    </Modal>
+            {connection.credentialsError && (
+              <Alert variant="destructive">{connection.credentialsError.message}</Alert>
+            )}
+
+            {entities.length > 1 && (
+              <SelectFormField
+                name="invoicingEntityId"
+                control={methods.control}
+                label="Invoicing entity"
+                labelTooltip="A Pennylane company keeps the books of one legal entity: only the documents of this entity are synced."
+              >
+                <SelectItem value={ALL_INVOICING_ENTITIES}>All entities</SelectItem>
+                {entities.map(entity => (
+                  <SelectItem key={entity.id} value={entity.id}>
+                    {entity.legalName}
+                  </SelectItem>
+                ))}
+              </SelectFormField>
+            )}
+
+            <SyncIssues
+              issues={issues}
+              loading={issuesQuery.isLoading}
+              failed={issuesQuery.isError}
+              retrying={retryMutation.isPending}
+              onRetry={() => retryMutation.mutate({ id: connectionId })}
+            />
+
+            <DialogFooter>
+              {/* With a single entity there is nothing to save: the dialog only reports. */}
+              <Button type="button" variant="outline" onClick={() => closeModal()}>
+                {entities.length > 1 ? 'Cancel' : 'Close'}
+              </Button>
+              {entities.length > 1 && (
+                <Button
+                  type="submit"
+                  disabled={!methods.formState.isDirty || updateMutation.isPending}
+                >
+                  Save changes
+                </Button>
+              )}
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -210,7 +220,7 @@ const SyncIssues = ({ issues, loading, failed, retrying, onRetry }: SyncIssuesPr
           </div>
         </div>
         {issues.length > 0 && (
-          <Button size="sm" variant="outline" disabled={retrying} onClick={onRetry}>
+          <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={onRetry}>
             <RefreshCwIcon className="mr-2 h-3 w-3" />
             Retry all
           </Button>

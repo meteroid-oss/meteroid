@@ -24,16 +24,23 @@ const DialogOverlay = React.forwardRef<
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
+/** Dialog widths: `sm` 420 (a question, a field or two), `md` 520 (up to three fields), `lg` 640.
+ * Longer forms belong in a side panel (`SidePanel`). Unset keeps the default (max-w-lg). */
+const DIALOG_WIDTH = { sm: 'max-w-[420px]', md: 'max-w-[520px]', lg: 'max-w-[640px]' } as const
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    size?: keyof typeof DIALOG_WIDTH
+  }
+>(({ className, children, size, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
         'mt-modal mt-modal-surface fixed left-[50%] top-[50%] z-50 grid grid-cols-1 w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 p-4',
+        size && DIALOG_WIDTH[size],
         className
       )}
       {...props}

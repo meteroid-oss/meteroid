@@ -1,6 +1,6 @@
 import { Code } from '@connectrpc/connect'
 import { useMutation } from '@connectrpc/connect-query'
-import { Button, cn, Skeleton } from '@md/ui'
+import { Button, cn, Skeleton, Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { keepPreviousData } from '@tanstack/react-query'
 import { AlertTriangle, Paperclip, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { EmailHtmlFrame } from '@/components/EmailHtmlFrame'
 import { Gate } from '@/components/Gate'
 import { INVOICE_LANGUAGE_OPTIONS } from '@/components/InvoiceLanguageSelect'
+import { fieldTabsFor } from '@/features/pricing/lines/editorStyles'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import {
@@ -103,7 +104,9 @@ export const EmailPreviewPanel = ({
     onSuccess: res =>
       res.delivered
         ? toast.success(`Test email sent to ${res.to}`)
-        : toast.warning(`Email delivery is disabled on this server — nothing was sent to ${res.to}`),
+        : toast.warning(
+            `Email delivery is disabled on this server — nothing was sent to ${res.to}`
+          ),
     onError: err => toast.error(err.rawMessage || 'Could not send the test email'),
   })
 
@@ -113,26 +116,24 @@ export const EmailPreviewPanel = ({
   }
 
   return (
-    <div className={cn('flex flex-col gap-3 rounded-lg border border-border bg-card p-4', className)}>
+    <div
+      className={cn('flex flex-col gap-3 rounded-lg border border-border bg-card p-4', className)}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {locales.length > 0 ? (
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
-            {locales.map(value => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => pickLocale(value)}
-                className={cn(
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                  value === shownLocale
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {localeLabel(value)}
-              </button>
-            ))}
-          </div>
+          <Tabs value={shownLocale ?? ''} onValueChange={pickLocale}>
+            <TabsList
+              variant="field"
+              aria-label="Preview language"
+              className={fieldTabsFor(locales.length)}
+            >
+              {locales.map(value => (
+                <TabsTrigger key={value} value={value}>
+                  {localeLabel(value)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         ) : (
           <span />
         )}

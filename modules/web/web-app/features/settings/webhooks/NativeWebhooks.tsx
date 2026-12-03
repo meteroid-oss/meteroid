@@ -5,7 +5,8 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { ListPageHeader, ListPageLayout } from '@/components/layouts'
-import { DEVELOPERS_CRUMB, DeveloperTabs } from '@/features/developers/DeveloperTabs'
+import { DetailPageSurface } from '@/components/layouts/DetailLayout'
+import { DEVELOPERS_CRUMB } from '@/features/developers/DeveloperTabs'
 import { EndpointDialog } from '@/features/settings/webhooks/EndpointDialog'
 import { EndpointPage, type EndpointTab } from '@/features/settings/webhooks/EndpointPage'
 import { EndpointsList } from '@/features/settings/webhooks/EndpointsList'
@@ -155,7 +156,6 @@ export const NativeWebhooks = () => {
       <ListPageLayout
         title="Webhooks"
         breadcrumbs={[DEVELOPERS_CRUMB]}
-        tabs={<DeveloperTabs />}
         actions={
           <>
             <Button variant="secondary" size="sm" asChild>
@@ -223,10 +223,12 @@ export const NativeWebhooks = () => {
             DEVELOPERS_CRUMB,
             { label: 'Webhooks', to: `${basePath}/developers/webhooks` },
           ]}
-          tabs={<DeveloperTabs />}
           actions={view.kind === 'catalog' ? addButton : undefined}
         />
-        <div className="w-full px-4 pb-6 pt-3">{content}</div>
+        {/* On the page surface, as the other Developers pages. */}
+        <DetailPageSurface>
+          <div className="mx-auto w-full max-w-[1170px] px-6 pb-8 pt-8">{content}</div>
+        </DetailPageSurface>
       </div>
     )
   }

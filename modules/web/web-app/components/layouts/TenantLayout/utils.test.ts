@@ -56,23 +56,39 @@ describe('getFilteredSidebarItems', () => {
     ])
   })
 
-  it('opens Developers on the first tab the caller sees and keeps it selected on the others', () => {
+  it('folds the Developers sections the caller sees out under Developers, in order', () => {
     const { mainNav } = getFilteredSidebarItems(
       false,
       () => true,
       [],
       [],
-      ['developers/webhooks', 'developers/api-keys', 'developers/workflows']
+      [
+        { title: 'Webhooks', url: 'developers/webhooks' },
+        { title: 'API keys', url: 'developers/api-keys' },
+        { title: 'Workflows', url: 'developers/workflows' },
+      ]
     )
 
-    expect(mainNav.at(-1)).toMatchObject({
-      title: 'Developers',
-      url: 'developers/webhooks',
-      also: ['developers/api-keys', 'developers/workflows', 'developers'],
-    })
+    const developers = mainNav.at(-1)
+    expect(developers).toMatchObject({ title: 'Developers', also: ['developers'] })
+    expect(developers && 'url' in developers ? developers.url : undefined).toBeUndefined()
+    const items = developers && 'items' in developers ? (developers.items ?? []) : []
+    expect(items.map(item => [item.title, item.url])).toEqual([
+      ['Webhooks', 'developers/webhooks'],
+      ['API keys', 'developers/api-keys'],
+      ['Workflows', 'developers/workflows'],
+    ])
   })
 
-  it('leaves Developers out when the caller sees none of its tabs', () => {
+  it('lists Events, Webhooks and API keys under Developers by default', () => {
+    const { mainNav } = getFilteredSidebarItems(false)
+
+    const developers = mainNav.find(item => item.title === 'Developers')
+    const items = developers && 'items' in developers ? (developers.items ?? []) : []
+    expect(titles(items)).toEqual(['Events', 'Webhooks', 'API keys'])
+  })
+
+  it('leaves Developers out when the caller sees none of its sections', () => {
     const { mainNav } = getFilteredSidebarItems(false, () => true, [], [], [])
 
     expect(titles(mainNav)).not.toContain('Developers')

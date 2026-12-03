@@ -1,19 +1,17 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createQueryOptions, useTransport } from '@connectrpc/connect-query'
-import {
-  Badge,
-  Button,
-  Card,
-  Skeleton,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-} from '@md/ui'
+import { Badge, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from '@md/ui'
 import { useQueries } from '@tanstack/react-query'
+import { ArrowUpRight } from 'lucide-react'
 
-import { GroupHeader } from '@/components/table/GroupHeaderRow'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
+import {
+  FrameGroup,
+  QuietButton,
+  TabFrame,
+  TabSection,
+  UsageMeter,
+} from '@/features/customers/cards/TabSection'
 import { LimitTermsBadges, termsOfValue } from '@/features/entitlements/LimitTermsBadges'
 import {
   creditExhaustedRule,
@@ -25,7 +23,7 @@ import {
   sourcesSummary,
   usageOfCredit,
 } from '@/features/entitlements/customer/creditPaidFeaturesModel'
-import { productSections } from '@/features/entitlements/productGroups'
+import { productGroups } from '@/features/entitlements/productGroups'
 import { effectiveValueLabel, isLimitReached } from '@/features/entitlements/utils'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { useQuery } from '@/lib/connectrpc'
@@ -53,23 +51,28 @@ export const CreditPaidFeatures = ({ customerId, entitlements, paid, onViewCredi
   const sorted = rows.sort((a, b) =>
     (a.entitlement.feature?.name ?? '').localeCompare(b.entitlement.feature?.name ?? '')
   )
-  const sections = productSections(sorted, r => r.entitlement.feature?.product)
+  const groups = productGroups(sorted, r => r.entitlement.feature?.product)
   const row = ({ feature, entitlement }: (typeof rows)[number]) => (
-    <div key={feature.featureId} className="flex flex-col gap-2 px-5 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-sm font-medium">{entitlement.feature?.name}</span>
-            <span className="truncate font-mono text-xs text-muted-foreground">
+    <div
+      key={feature.featureId}
+      className="flex flex-col gap-2.5 border-t-[0.5px] border-foreground/[0.08] py-3 pl-3.5 pr-3.5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-[13px] font-medium">{entitlement.feature?.name}</span>
+            <span className="truncate font-mono text-[11px] text-faint-foreground">
               {entitlement.feature?.code}
             </span>
           </div>
-          <LimitTermsBadges terms={termsOfValue(entitlement.value)} />
-          {isLimitReached(entitlement.value) && (
-            <Badge size="sm" variant="destructive">
-              Limit reached
-            </Badge>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <LimitTermsBadges terms={termsOfValue(entitlement.value)} />
+            {isLimitReached(entitlement.value) && (
+              <Badge size="sm" variant="destructive">
+                Limit reached
+              </Badge>
+            )}
+          </div>
         </div>
         {termsOfValue(entitlement.value)?.limit && (
           <span className="text-[13px] font-medium tabular-nums">
@@ -97,24 +100,29 @@ export const CreditPaidFeatures = ({ customerId, entitlements, paid, onViewCredi
     </div>
   )
   return (
-    <Card className="overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-5 py-4">
-        <h3 className="text-sm font-semibold">Paid with credit</h3>
-        <Button variant="link" size="sm" className="mt-0 h-auto p-0 text-[13px]" onClick={onViewCredit}>
+    <TabSection
+      title="Paid with credit"
+      actions={
+        <QuietButton
+          icon={<ArrowUpRight size={14} />}
+          className="flex-row-reverse"
+          onClick={onViewCredit}
+        >
           View credit
-        </Button>
-      </div>
-      <div className="divide-y divide-border border-t border-border">
-        {sections
-          ? sections.flatMap(section => [
-              <GroupHeader key={`group-${section.key}`} className="px-5">
-                {section.label}
-              </GroupHeader>,
-              ...section.items.map(row),
-            ])
-          : sorted.map(row)}
-      </div>
-    </Card>
+        </QuietButton>
+      }
+    >
+      <TabFrame>
+        {groups.map(group => (
+          <FrameGroup
+            key={group.key}
+            label={groups.length > 1 || group.product ? group.name : undefined}
+          >
+            {group.items.map(row)}
+          </FrameGroup>
+        ))}
+      </TabFrame>
+    </TabSection>
   )
 }
 
@@ -193,22 +201,7 @@ const WalletStanding = ({
         <Skeleton height={20} />
       ) : (
         <>
-          <div
-            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label="Usage against credit this period"
-            aria-valuenow={Math.round(pct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className={cn(
-                'h-full rounded-full',
-                pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-success'
-              )}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          <UsageMeter pct={pct} label="Usage against credit this period" />
           <div className="flex flex-wrap justify-between gap-2">
             <span className="tabular-nums">{usageOfCredit(used, credit, wallet)}</span>
             {refreshes && (

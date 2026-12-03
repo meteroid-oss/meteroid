@@ -16,10 +16,10 @@ export const invoiceLineSchema = z.object({
 )
 
 export const createInvoiceSchema = z.object({
-  customerId: z.string(),
-  invoiceDate: z.date(),
+  customerId: z.string({ error: "Choose the customer" }),
+  invoiceDate: z.date({ error: "Choose the invoice date" }),
   dueDate: z.date().optional(),
-  currency: z.string(),
+  currency: z.string({ error: "Choose the currency" }),
   purchaseOrder: z.string().optional(),
   memo: z.string().optional(),
   reference: z.string().optional(),

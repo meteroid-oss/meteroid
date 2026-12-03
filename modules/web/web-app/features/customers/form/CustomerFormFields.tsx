@@ -9,6 +9,7 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
+  SidePanelSection,
 } from '@md/ui'
 import { Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
@@ -41,9 +42,8 @@ export const CustomerFormFields = <T extends CustomerFormSchema>({
 
   return (
     <>
-      {/* Customer Details Section */}
-      <div className="space-y-4">
-        <h3 className="text-base leading-5 font-medium">Customer details</h3>
+      {/* Sections of the side panel: hairlines between them, 13px headings. */}
+      <SidePanelSection title="Customer details">
         <FormField
           control={control}
           name="customerType"
@@ -140,11 +140,9 @@ export const CustomerFormFields = <T extends CustomerFormSchema>({
           label="Preferred language"
           layout="horizontal"
         />
-      </div>
+      </SidePanelSection>
 
-      {/* Billing Address Section */}
-      <div className="space-y-4">
-        <h3 className="text-base leading-5 font-medium">Billing address</h3>
+      <SidePanelSection title="Billing address">
         <InputFormField
           control={control}
           label="Address line 1"
@@ -183,35 +181,33 @@ export const CustomerFormFields = <T extends CustomerFormSchema>({
           className="col-span-8 bg-input text-muted-foreground"
           layout="horizontal"
         />
-      </div>
+      </SidePanelSection>
 
-      <section className="space-y-4">
-        {!isIndividual && <h3 className="text-base leading-5 font-medium">Tax information</h3>}
+      <SidePanelSection title={isIndividual ? undefined : 'Tax information'}>
         <CustomerTaxFields key={customerType} control={control} />
-      </section>
+      </SidePanelSection>
 
-      {/* Shipping Address Section */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base leading-5 font-medium">Shipping address</h3>
-          {!showShippingAddress && (
+      <SidePanelSection
+        title="Shipping address"
+        actions={
+          !showShippingAddress && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
+              hasIcon
               onClick={() => setShowShippingAddress(true)}
               className="text-muted-foreground"
             >
-              <Plus size={16} className="mr-1" />
-              Add shipping address
+              <Plus size={14} /> Add shipping address
             </Button>
-          )}
-        </div>
-
+          )
+        }
+      >
         {showShippingAddress && (
           <ShippingAddressFields control={control} onRemove={() => setShowShippingAddress(false)} />
         )}
-      </div>
+      </SidePanelSection>
 
       <CustomPropertiesFields
         control={control}

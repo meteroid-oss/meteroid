@@ -9,10 +9,24 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Skeleton,
   cn,
 } from '@md/ui'
-import { Pencil, Pin, PinOff, PlusIcon, Power, PowerOff, Trash2 } from 'lucide-react'
+import {
+  Check,
+  MoreVertical,
+  Pencil,
+  Pin,
+  PinOff,
+  PlusIcon,
+  Power,
+  PowerOff,
+  Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
@@ -29,7 +43,7 @@ import {
   type GrantsTableRow,
 } from '@/features/entitlements/rows/GrantsTable'
 import { type DraftScope, RowSheet } from '@/features/entitlements/rows/RowSheet'
-import { GrantValue, GrantWhen } from '@/features/entitlements/rows/grantDisplay'
+import { GrantValue, GrantWhen, grantValueText } from '@/features/entitlements/rows/grantDisplay'
 import {
   type GrantDraft,
   draftEffect,
@@ -42,6 +56,8 @@ import {
 } from '@/features/entitlements/rows/grantDraft'
 import { useFeatures } from '@/features/entitlements/rows/useFeatures'
 import { originLabel } from '@/features/entitlements/utils'
+import { Island, IslandFoot, IslandRow } from '@/features/pricing/lines/Island'
+import { ADD_BUTTON, QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { EntitlementSchema } from '@/rpc/api/entitlements/v1/models_pb'
 
 import type { Feature, ProductRef, ResolvedEntitlement } from '@/rpc/api/entitlements/v1/models_pb'
@@ -60,6 +76,11 @@ type Props = DraftScope & {
   emptyText?: string
   /** Where Pin all and Add go instead of a row of their own, e.g. beside a section's title. */
   actionsTarget?: HTMLElement | null
+  /**
+   * As a phase's island instead (a deal being edited): only the features granted, each a row, and
+   * "Features" to add one put here while there is none.
+   */
+  islandAddTarget?: HTMLElement | null
 }
 
 type Row = {
@@ -85,6 +106,7 @@ const DraftGrantsEditor = ({
   title = '',
   emptyText = 'No entitlements',
   actionsTarget,
+  islandAddTarget,
   ...scope
 }: Props) => {
   const [editing, setEditing] = useState<Editing>()
@@ -225,6 +247,83 @@ const DraftGrantsEditor = ({
       ),
       actions: actionsOf(row),
     }
+  }
+
+  const sheet = editing && (
+    <RowSheet
+      {...scope}
+      {...editing}
+      excludeFeatureIds={new Set(drafts.map(keyOf))}
+      onDraft={upsert}
+      onClose={() => setEditing(undefined)}
+    />
+  )
+
+  if (islandAddTarget !== undefined) {
+    const add = (label: string, quiet: boolean) => (
+      <Button
+        type="button"
+        variant={quiet ? 'ghost' : 'secondary'}
+        size="sm"
+        hasIcon
+        className={quiet ? QUIET_BUTTON : cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+        onClick={() => setEditing({})}
+      >
+        <PlusIcon size={14} />
+        {label}
+      </Button>
+    )
+    return (
+      <>
+        {drafts.length > 0 && (
+          <Island>
+            {drafts.map(draft => (
+              <IslandRow
+                key={keyOf(draft)}
+                icon={<Check />}
+                title={draft.feature.name}
+                meta={`Granted on top of the plan · ${grantValueText(draft.spec, draft.feature, scope.source)}`}
+              >
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Options for ${draft.feature.name}`}
+                      className={ROW_MENU}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        setEditing({
+                          feature: features.get(keyOf(draft)) ?? draft.feature,
+                          existing: draft,
+                        })
+                      }
+                    >
+                      Edit…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => remove(keyOf(draft))}
+                    >
+                      Remove
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </IslandRow>
+            ))}
+            <IslandFoot>{add('Add feature', false)}</IslandFoot>
+          </Island>
+        )}
+        {drafts.length === 0 &&
+          islandAddTarget &&
+          createPortal(add('Features', true), islandAddTarget)}
+        {sheet}
+      </>
+    )
   }
 
   const canAdd = pending

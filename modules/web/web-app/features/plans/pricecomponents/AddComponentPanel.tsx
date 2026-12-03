@@ -4,16 +4,15 @@ import {
   Form,
   Input,
   Label,
-  ScrollArea,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftIcon, PackageIcon, PlusIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { PackageIcon } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -53,39 +52,34 @@ import type { ProductWithPrice } from '@/rpc/api/products/v1/models_pb'
 
 type PickedProduct = { kind: 'new'; name: string } | { kind: 'existing'; item: ProductWithPrice }
 
+/**
+ * Add a charge (route `add-component`): a large panel in two steps, the product, then the charge,
+ * with Back between them. Each step brings its own body and pinned footer.
+ */
 export const AddComponentPanel = () => {
   const navigate = useNavigate()
   // The server takes new charges in the version currency; variants price the others.
   const currency = useCurrency()
   const [picked, setPicked] = useState<PickedProduct | null>(null)
+  const [dirty, setDirty] = useState(false)
 
   return (
-    <Sheet open={true} onOpenChange={() => navigate('..')}>
-      <SheetContent size="large">
-        <SheetHeader className="border-b border-border pb-3 mb-3">
-          <SheetTitle>Add a charge</SheetTitle>
-          <SheetDescription>
-            {picked
-              ? 'How many, how much and when: pick a preset or answer the three questions.'
-              : 'Choose the product this charge sells, or create one.'}
-          </SheetDescription>
-        </SheetHeader>
-        <ScrollArea className="h-[calc(100%-80px)]">
-          <div className="pr-3 pb-6">
-            {picked ? (
-              <ChargeStep
-                key={picked.kind === 'new' ? `new:${picked.name}` : picked.item.product?.id}
-                picked={picked}
-                currency={currency}
-                onBack={() => setPicked(null)}
-              />
-            ) : (
-              <ProductStep currency={currency} onPick={setPicked} />
-            )}
-          </div>
-        </ScrollArea>
-      </SheetContent>
-    </Sheet>
+    <SidePanel open onOpenChange={open => !open && navigate('..')} size="lg" dirty={dirty}>
+      {picked ? (
+        <ChargeStep
+          key={picked.kind === 'new' ? `new:${picked.name}` : picked.item.product?.id}
+          picked={picked}
+          currency={currency}
+          onBack={() => {
+            setPicked(null)
+            setDirty(false)
+          }}
+          onDirtyChange={setDirty}
+        />
+      ) : (
+        <ProductStep currency={currency} onPick={setPicked} onDirtyChange={setDirty} />
+      )}
+    </SidePanel>
   )
 }
 
@@ -94,38 +88,60 @@ export const AddComponentPanel = () => {
 const ProductStep = ({
   currency,
   onPick,
+  onDirtyChange,
 }: {
   currency: string
   onPick: (picked: PickedProduct) => void
+  onDirtyChange: (dirty: boolean) => void
 }) => {
   const [name, setName] = useState('')
   const createNew = () => name.trim() && onPick({ kind: 'new', name: name.trim() })
+  const typed = !!name.trim()
+  useEffect(() => {
+    onDirtyChange(typed)
+  }, [typed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <Label htmlFor="new-product-name">New product</Label>
-        <div className="flex gap-2">
-          <Input
-            id="new-product-name"
-            placeholder="e.g. Platform, Seats, API calls"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && createNew()}
-          />
-          <Button type="button" variant="brand" hasIcon disabled={!name.trim()} onClick={createNew}>
-            <PlusIcon size={14} /> Create
-          </Button>
+    <>
+      <SidePanelHeader
+        title="Add a charge"
+        description="Choose the product this charge sells, or create one."
+      />
+      <SidePanelBody className="pt-5">
+        <div className="space-y-6">
+          <div className="space-y-2">
+            <Label htmlFor="new-product-name">New product</Label>
+            <Input
+              id="new-product-name"
+              placeholder="e.g. Platform, Seats, API calls"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && createNew()}
+            />
+          </div>
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-muted-foreground">Or reuse a product</span>
+            <ProductBrowser
+              currency={currency}
+              onSelect={item => onPick({ kind: 'existing', item })}
+            />
+          </div>
         </div>
-      </div>
-      <div className="space-y-2">
-        <span className="text-xs font-medium text-muted-foreground">Or reuse a product</span>
-        <ProductBrowser
-          currency={currency}
-          onSelect={item => onPick({ kind: 'existing', item })}
-        />
-      </div>
-    </div>
+      </SidePanelBody>
+      <SidePanelFooter>
+        <SidePanelCancel />
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          data-panel-primary
+          disabled={!typed}
+          onClick={createNew}
+        >
+          Continue
+        </Button>
+      </SidePanelFooter>
+    </>
   )
 }
 
@@ -137,10 +153,12 @@ const ChargeStep = ({
   picked,
   currency,
   onBack,
+  onDirtyChange,
 }: {
   picked: PickedProduct
   currency: string
   onBack: () => void
+  onDirtyChange: (dirty: boolean) => void
 }) => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -156,7 +174,8 @@ const ChargeStep = ({
     }
     const feeType = protoFeeTypeToComponentFeeType(product.feeType)
     const structural = extractStructuralInfo(feeType, product.feeStructure)
-    const latestPrice = picked.kind === 'existing' ? (picked.item.latestPrice ?? undefined) : undefined
+    const latestPrice =
+      picked.kind === 'existing' ? (picked.item.latestPrice ?? undefined) : undefined
     const formData = buildDefaults(feeType, latestPrice, false, structural.usageModel)
     const initial = decompileCharge(feeType, {
       ...formData,
@@ -178,6 +197,11 @@ const ChargeStep = ({
     currency,
     newProduct: true,
   })
+  // Something set: a value, another shape, or the product included without a price.
+  const dirty = methods.formState.isDirty || shape !== initial.shape || include
+  useEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const createComponent = useMutation(createPriceComponent, {
     onSuccess: () => {
@@ -219,44 +243,49 @@ const ChargeStep = ({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2">
-        <PackageIcon size={16} className="text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{productName}</div>
-          <div className="text-xs text-muted-foreground">
-            {product ? 'Existing product' : 'New product'}
+    <>
+      <SidePanelHeader
+        title="Add a charge"
+        description="How many, how much and when: pick a preset or answer the three questions."
+        onBack={onBack}
+      />
+      <SidePanelBody className="pt-5">
+        <div className="space-y-5">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2">
+            <PackageIcon size={16} className="text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{productName}</div>
+              <div className="text-xs text-muted-foreground">
+                {product ? 'Existing product' : 'New product'}
+              </div>
+            </div>
           </div>
+
+          <Form {...methods}>
+            <ChargeComposer
+              shape={shape}
+              onShapeChange={setShape}
+              methods={methods}
+              currency={currency}
+              include={include}
+              onIncludeChange={product ? setInclude : undefined}
+            />
+          </Form>
         </div>
-        <Button type="button" variant="ghost" size="sm" hasIcon onClick={onBack}>
-          <ArrowLeftIcon size={14} /> Change
-        </Button>
-      </div>
-
-      <Form {...methods}>
-        <ChargeComposer
-          shape={shape}
-          onShapeChange={setShape}
-          methods={methods}
-          currency={currency}
-          include={include}
-          onIncludeChange={product ? setInclude : undefined}
-        />
-      </Form>
-
-      <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="secondary" onClick={() => navigate('..')}>
-          Cancel
-        </Button>
+      </SidePanelBody>
+      <SidePanelFooter>
+        <SidePanelCancel />
         <Button
           type="button"
           variant="primary"
+          size="sm"
+          data-panel-primary
           disabled={createComponent.isPending}
           onClick={include ? addIncluded : submit}
         >
           {include ? 'Add without price' : 'Add charge'}
         </Button>
-      </div>
-    </div>
+      </SidePanelFooter>
+    </>
   )
 }

@@ -702,7 +702,7 @@ export const Subscription = () => {
                       disabled={checkoutTokenMutation.isPending}
                     >
                       <ExternalLink size="16" className="mr-2" />
-                      Open Checkout
+                      Open checkout
                     </DropdownMenuItem>
                   )}
                   <Tooltip>
@@ -712,7 +712,7 @@ export const Subscription = () => {
                           disabled={!isHubspotConnected}
                           onClick={() => setShowSyncHubspotModal(true)}
                         >
-                          Sync To Hubspot
+                          Sync to Hubspot
                         </DropdownMenuItem>
                       </span>
                     </TooltipTrigger>
@@ -722,7 +722,7 @@ export const Subscription = () => {
                   </Tooltip>
                   <DropdownMenuItem onClick={() => setShowEditModal(true)}>
                     <Pencil size="16" className="mr-2" />
-                    Edit Billing Settings
+                    Edit billing settings
                   </DropdownMenuItem>
                   {moduleActions.map(action => (
                     <DropdownMenuItem
@@ -736,7 +736,7 @@ export const Subscription = () => {
                   {live && (
                     <DropdownMenuItem onClick={() => navigate('change-plan')}>
                       <ArrowLeftRight size="16" className="mr-2" />
-                      Change Plan
+                      Change plan
                     </DropdownMenuItem>
                   )}
                   {live && (
@@ -753,7 +753,7 @@ export const Subscription = () => {
                           onClick={() => setShowCancelModal(true)}
                           className="text-destructive focus:text-destructive"
                         >
-                          Cancel Subscription
+                          Cancel subscription
                         </DropdownMenuItem>
                       </span>
                     </TooltipTrigger>

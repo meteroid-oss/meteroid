@@ -1,8 +1,4 @@
-import {
-  createQueryOptions,
-  skipToken,
-  useTransport,
-} from '@connectrpc/connect-query'
+import { createQueryOptions, skipToken, useTransport } from '@connectrpc/connect-query'
 import {
   Badge,
   Button,
@@ -19,11 +15,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
+  SidePanel,
+  SidePanelBody,
+  SidePanelCancel,
+  SidePanelFooter,
+  SidePanelHeader,
   Spinner,
   Table,
   TableBody,
@@ -152,7 +148,9 @@ export const RateCardSheet = ({
 
   const rows = useMemo(
     () =>
-      card ? buildRows(card, cardQuery.data?.rates ?? [], cardQuery.data?.entries ?? [], today) : [],
+      card
+        ? buildRows(card, cardQuery.data?.rates ?? [], cardQuery.data?.entries ?? [], today)
+        : [],
     [card, cardQuery.data, today]
   )
   const shown = draftRows(rows, draft)
@@ -216,11 +214,6 @@ export const RateCardSheet = ({
     },
     onError: error => toast.error(rpcErrorMessage(error, 'The rates could not be saved')),
   })
-
-  const close = () => {
-    if (staged && !window.confirm('Discard the rates not saved?')) return
-    onClose()
-  }
 
   const edit = (rowId: string, column: string, text: string) => {
     const accepted = acceptRateInput(text)
@@ -452,169 +445,166 @@ export const RateCardSheet = ({
   }
 
   return (
-    <Sheet open onOpenChange={open => !open && close()}>
-      <SheetContent size="large" className="flex flex-col gap-0 p-0">
-        <SheetHeader className="space-y-1 border-b border-border px-6 py-4 pr-12">
-          <div className="flex items-center justify-between gap-4">
-            <SheetTitle>{card?.name ?? 'Rate card'}</SheetTitle>
-            {card && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More">
-                    <MoreHorizontalIcon className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {canEdit && (
-                    <DropdownMenuItem onClick={() => setImporting(true)}>
-                      Import CSV…
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem onClick={exportCsv}>Export CSV</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+    // Unsaved rates: every close path asks once before discarding them.
+    <SidePanel open onOpenChange={open => !open && onClose()} size="lg" dirty={staged}>
+      <SidePanelHeader
+        title={card?.name ?? 'Rate card'}
+        description={card && <span className="font-mono">{card.code}</span>}
+        actions={
+          card && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More">
+                  <MoreHorizontalIcon className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canEdit && (
+                  <DropdownMenuItem onClick={() => setImporting(true)}>
+                    Import CSV…
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={exportCsv}>Export CSV</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        }
+      />
+
+      <SidePanelBody className="pt-4">
+        {cardQuery.isLoading || !card ? (
+          <div className="p-4 text-center">
+            <Spinner />
           </div>
-          {card && (
-            <SheetDescription>
-              <span className="font-mono">{card.code}</span>
-            </SheetDescription>
-          )}
-        </SheetHeader>
-
-        <div className="flex-1 overflow-auto px-6 py-4">
-          {cardQuery.isLoading || !card ? (
-            <div className="p-4 text-center">
-              <Spinner />
-            </div>
-          ) : (
-            <Tabs
-              value={view}
-              onValueChange={value => {
-                setView(value as 'rates' | 'history')
-                setHistoryOf(undefined)
-              }}
-            >
-              <TabsList variant="ghost" className="mb-3">
-                <TabsTrigger value="rates">Rates</TabsTrigger>
-                <TabsTrigger value="history">History</TabsTrigger>
-              </TabsList>
-              <TabsContent value="rates" className="mt-0">
-                {card.dimensions.map(dimension => (
-                  <datalist key={dimension} id={`rate-card-values-${dimension}`}>
-                    {seen[dimension]?.map(value => <option key={value} value={value} />)}
-                  </datalist>
-                ))}
-                <Slot name="rateCardSheet.sections" card={card} onRatesChanged={onRatesChanged} />
-                <p className="mb-3 text-sm">
-                  {rateCardHeading(card, metric?.unitLabel, creditName)}
-                </p>
-                {!empty && (keyed > 12 || narrowed) && (
-                  <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <ListToolbarSearch
-                      value={query.search}
-                      onChange={search => setQuery(q => ({ ...q, search }))}
-                      placeholder="Search rows"
-                    />
-                    {localFilters.length > 0 && <FilterBar local={localFilters} />}
-                    {narrowed && (
-                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                        {matched} of {keyed}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {empty ? (
-                  <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
-                    <p className="text-sm text-muted-foreground">{emptyText()}</p>
-                    {canEdit && (
-                      <Button variant="outline" size="sm" hasIcon className="mt-3" onClick={addRow}>
-                        <PlusIcon className="h-4 w-4" />
-                        Add a row
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <Table containerClassName="rounded-md border border-border">
-                      <TableHeader>
-                        <TableRow>
-                          {card.dimensions.map(dimension => (
-                            <TableHead key={dimension}>{dimensionName(dimension)}</TableHead>
-                          ))}
-                          {columns.map(column => (
-                            <TableHead key={column} className="h-auto w-36 py-2 text-right">
-                              <div>{columnLabel(column)}</div>
-                              <div className="text-[11px] font-normal">{per}</div>
-                            </TableHead>
-                          ))}
-                          <TableHead className="w-10" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {groups.map((group, index) => (
-                          <Fragment key={group.label ?? `rows-${index}`}>
-                            {group.label && (
-                              <TableRow className="hover:bg-transparent">
-                                <TableCell
-                                  colSpan={width}
-                                  className="bg-muted/40 py-1.5 text-xs font-medium text-muted-foreground"
-                                >
-                                  {group.label}
-                                  <span className="ml-1.5 font-normal tabular-nums">
-                                    {group.rows.length}
-                                  </span>
-                                </TableCell>
-                              </TableRow>
-                            )}
-                            {group.rows.map(renderRow)}
-                          </Fragment>
+        ) : (
+          <Tabs
+            value={view}
+            onValueChange={value => {
+              setView(value as 'rates' | 'history')
+              setHistoryOf(undefined)
+            }}
+          >
+            <TabsList variant="underline" className="mb-4 w-full">
+              <TabsTrigger value="rates">Rates</TabsTrigger>
+              <TabsTrigger value="history">History</TabsTrigger>
+            </TabsList>
+            <TabsContent value="rates" className="mt-0">
+              {card.dimensions.map(dimension => (
+                <datalist key={dimension} id={`rate-card-values-${dimension}`}>
+                  {seen[dimension]?.map(value => (
+                    <option key={value} value={value} />
+                  ))}
+                </datalist>
+              ))}
+              <Slot name="rateCardSheet.sections" card={card} onRatesChanged={onRatesChanged} />
+              <p className="mb-3 text-sm">{rateCardHeading(card, metric?.unitLabel, creditName)}</p>
+              {!empty && (keyed > 12 || narrowed) && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <ListToolbarSearch
+                    value={query.search}
+                    onChange={search => setQuery(q => ({ ...q, search }))}
+                    placeholder="Search rows"
+                  />
+                  {localFilters.length > 0 && <FilterBar local={localFilters} />}
+                  {narrowed && (
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                      {matched} of {keyed}
+                    </span>
+                  )}
+                </div>
+              )}
+              {empty ? (
+                <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
+                  <p className="text-sm text-muted-foreground">{emptyText()}</p>
+                  {canEdit && (
+                    <Button variant="outline" size="sm" hasIcon className="mt-3" onClick={addRow}>
+                      <PlusIcon className="h-4 w-4" />
+                      Add a row
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <Table containerClassName="rounded-md border border-border">
+                    <TableHeader>
+                      <TableRow>
+                        {card.dimensions.map(dimension => (
+                          <TableHead key={dimension}>{dimensionName(dimension)}</TableHead>
                         ))}
-                        {narrowed && matched === 0 && (
-                          <TableRow className="hover:bg-transparent">
-                            <TableCell
-                              colSpan={width}
-                              className="py-6 text-center text-sm text-muted-foreground"
-                            >
-                              No rows match
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                    {canEdit && (
-                      <Button variant="ghost" size="sm" hasIcon className="mt-2" onClick={addRow}>
-                        <PlusIcon className="h-4 w-4" />
-                        Add a row
-                      </Button>
-                    )}
-                    <p className="mt-4 text-xs text-muted-foreground">
-                      A cell left empty matches any value; a value ending in * matches every value
-                      it starts with. When rows overlap, the most specific one applies.
-                    </p>
-                  </>
-                )}
-              </TabsContent>
-              <TabsContent value="history" className="mt-0">
-                <RateCardHistory
-                  key={historyOf?.join('\u0001') ?? ''}
-                  cardId={card.id}
-                  service={service}
-                  entries={cardQuery.data?.entries ?? []}
-                  today={today}
-                  amount={amount}
-                  focus={historyOf}
-                />
-              </TabsContent>
-            </Tabs>
-          )}
-        </div>
+                        {columns.map(column => (
+                          <TableHead key={column} className="h-auto w-36 py-2 text-right">
+                            <div>{columnLabel(column)}</div>
+                            <div className="text-[11px] font-normal">{per}</div>
+                          </TableHead>
+                        ))}
+                        <TableHead className="w-10" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {groups.map((group, index) => (
+                        <Fragment key={group.label ?? `rows-${index}`}>
+                          {group.label && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell
+                                colSpan={width}
+                                className="bg-muted/40 py-1.5 text-xs font-medium text-muted-foreground"
+                              >
+                                {group.label}
+                                <span className="ml-1.5 font-normal tabular-nums">
+                                  {group.rows.length}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {group.rows.map(renderRow)}
+                        </Fragment>
+                      ))}
+                      {narrowed && matched === 0 && (
+                        <TableRow className="hover:bg-transparent">
+                          <TableCell
+                            colSpan={width}
+                            className="py-6 text-center text-sm text-muted-foreground"
+                          >
+                            No rows match
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                  {canEdit && (
+                    <Button variant="ghost" size="sm" hasIcon className="mt-2" onClick={addRow}>
+                      <PlusIcon className="h-4 w-4" />
+                      Add a row
+                    </Button>
+                  )}
+                  <p className="mt-4 text-xs text-muted-foreground">
+                    A cell left empty matches any value; a value ending in * matches every value it
+                    starts with. When rows overlap, the most specific one applies.
+                  </p>
+                </>
+              )}
+            </TabsContent>
+            <TabsContent value="history" className="mt-0">
+              <RateCardHistory
+                key={historyOf?.join('\u0001') ?? ''}
+                cardId={card.id}
+                service={service}
+                entries={cardQuery.data?.entries ?? []}
+                today={today}
+                amount={amount}
+                focus={historyOf}
+              />
+            </TabsContent>
+          </Tabs>
+        )}
+      </SidePanelBody>
 
-        {canEdit && card && (view === 'rates' || staged) && (
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-6 py-3">
-            {staged ? (
+      <SidePanelFooter
+        status={
+          canEdit && card && (view === 'rates' || staged) ? (
+            staged ? (
               <>
-                <span className="text-sm">
+                <span className="whitespace-nowrap text-[13px] text-foreground">
                   {count
                     ? `${count} ${count === 1 ? 'change applies' : 'changes apply'}`
                     : 'Changes apply'}{' '}
@@ -633,60 +623,68 @@ export const RateCardSheet = ({
                     A change to an existing rate starts today or later.
                   </span>
                 )}
-                <div className="ml-auto flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setDraft(emptyDraft)
-                      setFrom(undefined)
-                      setRefused(undefined)
-                    }}
-                  >
-                    Discard
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={
-                      !count || invalid || (backdated && !change.firstRatesOnly) || save.isPending
-                    }
-                    onClick={() =>
-                      save.mutate({
-                        rateCardId: card.id,
-                        effectiveFrom: from ? isoDay(from) : undefined,
-                        rates: change.rates,
-                        remove: change.remove,
-                      })
-                    }
-                  >
-                    Save
-                  </Button>
-                </div>
               </>
             ) : (
-              <span className="text-xs text-muted-foreground">
-                Type a rate to set it, clear it to remove it. Nothing changes until you save.
-              </span>
-            )}
-          </div>
+              'Type a rate to set it, clear it to remove it. Nothing changes until you save.'
+            )
+          ) : undefined
+        }
+      >
+        {canEdit && card && staged ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => {
+                setDraft(emptyDraft)
+                setFrom(undefined)
+                setRefused(undefined)
+              }}
+            >
+              Discard
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              data-panel-primary
+              disabled={
+                !count || invalid || (backdated && !change.firstRatesOnly) || save.isPending
+              }
+              onClick={() =>
+                save.mutate({
+                  rateCardId: card.id,
+                  effectiveFrom: from ? isoDay(from) : undefined,
+                  rates: change.rates,
+                  remove: change.remove,
+                })
+              }
+            >
+              Save rates
+            </Button>
+          </>
+        ) : (
+          <SidePanelCancel>Close</SidePanelCancel>
         )}
+      </SidePanelFooter>
 
-        {notes.dialogs.map((dialog, index) => (
-          <Fragment key={index}>{dialog}</Fragment>
-        ))}
-        {importing && card && (
-          <ImportDialog
-            card={card}
-            onClose={() => setImporting(false)}
-            onImport={lines => {
-              setDraft(d => importLines(rows, d, lines))
-              setImporting(false)
-              toast.success(`${lines.length} rates staged: save to apply them`)
-            }}
-          />
-        )}
-      </SheetContent>
-    </Sheet>
+      {notes.dialogs.map((dialog, index) => (
+        <Fragment key={index}>{dialog}</Fragment>
+      ))}
+      {importing && card && (
+        <ImportDialog
+          card={card}
+          onClose={() => setImporting(false)}
+          onImport={lines => {
+            setDraft(d => importLines(rows, d, lines))
+            setImporting(false)
+            toast.success(`${lines.length} rates staged: save to apply them`)
+          }}
+        />
+      )}
+    </SidePanel>
   )
 }
 
@@ -711,7 +709,7 @@ const ImportDialog = ({
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[560px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Import rates</DialogTitle>
           <DialogDescription>

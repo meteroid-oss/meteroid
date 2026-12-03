@@ -78,7 +78,7 @@ export const CreditUnitPriceDialog = ({
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
             {initialPrice ? 'Change value per credit' : 'Add value per credit'}
@@ -126,7 +126,7 @@ export const CreditUnitPriceDialog = ({
                 Cancel
               </Button>
               <Button type="submit" disabled={setPrice.isPending}>
-                {setPrice.isPending ? 'Saving...' : 'Save price'}
+                {setPrice.isPending ? 'Saving…' : 'Save price'}
               </Button>
             </DialogFooter>
           </form>

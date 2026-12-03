@@ -54,7 +54,7 @@ import {
 import { PlanMinimumCommitmentDisplay } from '@/features/plans/minimum/PlanMinimumCommitment'
 import { PriceComponentSection } from '@/features/plans/pricecomponents/PriceComponentSection'
 import { editedComponentsAtom, priceCellRequestAtom } from '@/features/plans/pricecomponents/utils'
-import { PlanPricingPageForm } from '@/features/plans/pricingpage/PlanPricingPageForm'
+import { PlanPricingPageSheet } from '@/features/plans/pricingpage/PlanPricingPageSheet'
 import { PlanStartOffer } from '@/features/plans/trial/PlanTrial'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { toTrialForm, trialChips } from '@/features/plans/trial/trialTerms'
@@ -568,6 +568,12 @@ const usePlanExtras = (): PlanExtra[] => {
       content: close => (
         <PlanStartOffer
           key={startOffer?.offer?.id ?? 'none'}
+          title="Start offer"
+          description={
+            free
+              ? 'A reverse trial and grants every new subscription gets. Live on every version.'
+              : 'A trial and grants every new subscription gets. Live on every version.'
+          }
           trial={trial}
           startOffer={startOffer}
           currentPlanId={plan.id}
@@ -637,25 +643,24 @@ const usePlanExtras = (): PlanExtra[] => {
       pitch: 'Its card on the public pricing page',
       opens: 'sheet',
       readOnly: isExpress || !canManage,
+      // The same panel as from the pricing page preview.
       content: close => (
-        <>
-          {plan.selfServiceRank === undefined && (
-            <p className="mb-4 flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              <InfoLineIcon size={13} className="shrink-0" />
-              Shown once the plan is on the pricing page: add it from the plans list.
-            </p>
-          )}
-          <PlanPricingPageForm
-            key={plan.id}
-            planId={plan.id}
-            planVersionId={plan.activeVersionId ?? version.id}
-            readOnly={isExpress || !canManage}
-            onCancel={close}
-            onSaved={close}
-            className="flex-1"
-            actionsClassName="sticky bottom-0 -mx-6 mt-auto border-t border-border bg-background px-6 py-4 dark:bg-[#171717]"
-          />
-        </>
+        <PlanPricingPageSheet
+          key={plan.id}
+          planId={plan.id}
+          planName={plan.name}
+          planVersionId={plan.activeVersionId ?? version.id}
+          readOnly={isExpress || !canManage}
+          notice={
+            plan.selfServiceRank === undefined && (
+              <p className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                <InfoLineIcon size={13} className="shrink-0" />
+                Shown once the plan is on the pricing page: add it from the plans list.
+              </p>
+            )
+          }
+          onClose={close}
+        />
       ),
     },
   ]

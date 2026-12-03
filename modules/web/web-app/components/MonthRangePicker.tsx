@@ -63,9 +63,12 @@ export const MonthRangePicker = ({
           variant="outline"
           disabled={disabled}
           aria-label={`${label}: ${text}`}
-          className={cn('h-8 justify-start gap-2 rounded-md font-normal', className)}
+          className={cn(
+            'h-8 justify-start gap-2 rounded-md text-[13px] font-normal tabular-nums',
+            className
+          )}
         >
-          <CalendarIcon className="h-4 w-4" />
+          <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
           {text}
         </Button>
       </PopoverTrigger>
@@ -87,7 +90,7 @@ export const MonthRangePicker = ({
                     disabled={!range}
                     aria-pressed={active}
                     className={cn(
-                      'h-8 justify-start px-2 font-normal',
+                      'h-8 justify-start px-2 text-[13px] font-normal',
                       active && 'bg-accent text-accent-foreground'
                     )}
                     onClick={() => range && choose(range)}
@@ -207,7 +210,7 @@ const MonthGrid = ({
                     aria-label={monthFullLabel(month)}
                     aria-current={month === current ? 'date' : undefined}
                     className={cn(
-                      'h-8 w-14 rounded-md font-normal text-menu-foreground hover:bg-menu-accent hover:text-menu-foreground disabled:opacity-30',
+                      'h-8 w-14 rounded-md text-[13px] font-normal text-menu-foreground hover:bg-menu-accent hover:text-menu-foreground disabled:opacity-30',
                       month === current &&
                         'font-semibold shadow-[inset_0_0_0_1px_hsl(var(--menu-foreground)/0.35)]',
                       selected && 'bg-menu-accent/70',

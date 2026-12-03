@@ -195,7 +195,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={handleCancel}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Refund payment</DialogTitle>
           <DialogDescription>
@@ -275,9 +275,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
                       {cn.creditNoteNumber} — {formatCurrency(cn.refundableCents, currency)}
                     </SelectItem>
                   ))}
-                  <SelectItem value={NO_CREDIT_NOTE}>
-                    No credit note — overpayment only
-                  </SelectItem>
+                  <SelectItem value={NO_CREDIT_NOTE}>No credit note — overpayment only</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
@@ -303,7 +301,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="refund-reference">Reference / Note</Label>
+                <Label htmlFor="refund-reference">Reference / note</Label>
                 <Input
                   id="refund-reference"
                   type="text"

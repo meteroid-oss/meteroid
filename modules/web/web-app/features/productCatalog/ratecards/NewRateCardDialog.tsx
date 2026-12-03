@@ -193,7 +193,7 @@ export const NewRateCardDialog = ({
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
             {from ? 'Save as a rate card' : `New ${(title ?? 'Rate card').toLowerCase()}`}
@@ -302,7 +302,7 @@ export const NewRateCardDialog = ({
                 Cancel
               </Button>
               <Button type="submit" disabled={create.isPending || setRates.isPending}>
-                Create
+                Create rate card
               </Button>
             </DialogFooter>
           </form>

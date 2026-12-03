@@ -1,4 +1,12 @@
-import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@md/ui'
+import {
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@md/ui'
 import { PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -35,25 +43,14 @@ export const CurrencyBar = ({
   onCurrency: (currency: string) => void
 }) => (
   <div className="flex items-center gap-1.5">
-    <div
-      role="tablist"
-      aria-label="Currency"
-      className="inline-flex h-8 items-center rounded-md border border-border p-0.5"
-    >
-      {tabs.map(tab => {
-        const selected = tab === currency
-        return (
-          <button
+    <Tabs value={currency} onValueChange={onCurrency}>
+      <TabsList variant="field" aria-label="Currency">
+        {tabs.map(tab => (
+          <TabsTrigger
             key={tab}
-            type="button"
-            role="tab"
-            aria-selected={selected}
+            value={tab}
             title={tab === defaultCurrency ? `${tab}, the plan's currency` : undefined}
-            onClick={() => !selected && onCurrency(tab)}
-            className={cn(
-              'inline-flex h-full items-center gap-1.5 rounded px-2.5 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-              selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'
-            )}
+            className="font-mono text-xs"
           >
             {tab}
             {tabWarns(components, options, tab) && (
@@ -63,15 +60,21 @@ export const CurrencyBar = ({
                 className="size-1.5 rounded-full bg-warning"
               />
             )}
-          </button>
-        )
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
     {readOnly ? null : isDraft ? (
       <AddCurrency tabs={tabs} onCurrency={onCurrency} />
     ) : (
       <EditedInDraft>
-        <Button variant="outline" size="icon" className={addButton} disabled aria-label="Price in another currency">
+        <Button
+          variant="outline"
+          size="icon"
+          className={addButton}
+          disabled
+          aria-label="Price in another currency"
+        >
           <PlusIcon size={14} />
         </Button>
       </EditedInDraft>
@@ -99,7 +102,12 @@ const AddCurrency = ({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className={addButton} aria-label="Price in another currency">
+        <Button
+          variant="outline"
+          size="icon"
+          className={addButton}
+          aria-label="Price in another currency"
+        >
           <PlusIcon size={14} />
         </Button>
       </PopoverTrigger>

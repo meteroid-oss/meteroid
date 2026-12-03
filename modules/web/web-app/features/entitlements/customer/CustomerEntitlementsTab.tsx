@@ -7,7 +7,7 @@ import {
   listCreditPaidFeatures,
 } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 
-// Two columns only at 2xl: the tab sits in the customer page's 2/3 column, too narrow below that.
+// One column: what the customer has, the overrides that change it, and what credit pays for.
 export const CustomerEntitlementsTab = ({
   customerId,
   customerName,
@@ -22,23 +22,21 @@ export const CustomerEntitlementsTab = ({
   const creditPaid = new Set(paid.map(p => p.featureId))
 
   return (
-    <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="flex min-w-0 flex-col gap-6">
-        <EffectiveEntitlementsCard
-          customerId={customerId}
-          customerName={customerName}
-          creditPaid={creditPaid}
-        />
-        {onViewCredit && paid.length > 0 && (
-          <CreditPaidFeatures
-            customerId={customerId}
-            entitlements={entitlements}
-            paid={paid}
-            onViewCredit={onViewCredit}
-          />
-        )}
-      </div>
+    <div className="flex flex-col gap-10">
+      <EffectiveEntitlementsCard
+        customerId={customerId}
+        customerName={customerName}
+        creditPaid={creditPaid}
+      />
       <OverridesCard customerId={customerId} />
+      {onViewCredit && paid.length > 0 && (
+        <CreditPaidFeatures
+          customerId={customerId}
+          entitlements={entitlements}
+          paid={paid}
+          onViewCredit={onViewCredit}
+        />
+      )}
     </div>
   )
 }

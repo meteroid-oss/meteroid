@@ -1,17 +1,25 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Form,
+  Hint,
   InputFormField,
-  Modal,
+  Spinner,
+  cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, formatDistanceToNow } from 'date-fns'
-import { KeyRoundIcon, MoreHorizontalIcon } from 'lucide-react'
+import { KeyRoundIcon, MoreVerticalIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -23,6 +31,7 @@ import {
   passkeyErrorMessage,
   passkeysSupported,
 } from '@/features/auth/passkey'
+import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import {
   SettingsRow,
   SettingsRowGroup,
@@ -148,11 +157,20 @@ export const PasskeySettings = () => {
 
   return (
     <SettingsSection
-      title="Passkeys"
+      title={
+        <span className="flex items-center gap-1.5">
+          Passkeys
+          {!ssoRequired && (
+            <Hint>
+              Sign in with your fingerprint, face or device PIN instead of a password. Passkeys
+              can&apos;t be phished, and stand in for two-factor authentication.
+            </Hint>
+          )}
+        </span>
+      }
       description={
-        ssoRequired
-          ? "Your organization signs you in through SSO, so passkeys can't sign you in or be added. Existing ones still verify you after SSO; you can remove them."
-          : "Sign in with your fingerprint, face or device PIN instead of a password. Passkeys can't be phished, and stand in for two-factor authentication."
+        ssoRequired &&
+        "Your organization signs you in through SSO, so passkeys can't sign you in or be added. Existing ones still verify you after SSO; you can remove them."
       }
       className="max-w-3xl"
       action={
@@ -193,9 +211,13 @@ export const PasskeySettings = () => {
             >
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" aria-label={`Actions for ${passkey.name}`}>
-                    <MoreHorizontalIcon size={16} />
-                  </Button>
+                  <button
+                    type="button"
+                    className={ROW_MENU}
+                    aria-label={`Actions for ${passkey.name}`}
+                  >
+                    <MoreVerticalIcon size={14} />
+                  </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem
@@ -219,95 +241,141 @@ export const PasskeySettings = () => {
         </SettingsRowGroup>
       )}
 
-      <Modal
-        visible={action?.kind === 'add'}
-        size="small"
-        header="Add a passkey"
-        confirmText="Continue"
-        loading={adding}
-        onCancel={closeModal}
-        onConfirm={() => void submitAdd()}
-      >
-        <Form {...addMethods}>
-          <form className="space-y-3 px-5 py-4" onSubmit={submitAdd}>
-            <p className="text-sm text-muted-foreground">
-              Confirm your password, then follow your browser&apos;s prompt to create the passkey.
-            </p>
-            <InputFormField
-              name="name"
-              label="Name"
-              control={addMethods.control}
-              placeholder="Work laptop"
-            />
-            <InputFormField
-              name="password"
-              label="Password"
-              control={addMethods.control}
-              type="password"
-              autoComplete="current-password"
-              placeholder="••••••••"
-            />
-          </form>
-        </Form>
-      </Modal>
+      <Dialog open={action?.kind === 'add'} onOpenChange={open => !open && closeModal()}>
+        <DialogContent size="md">
+          <Form {...addMethods}>
+            <form className="grid gap-4" onSubmit={submitAdd}>
+              <DialogHeader>
+                <DialogTitle>Add a passkey</DialogTitle>
+                <DialogDescription>
+                  Confirm your password, then follow your browser&apos;s prompt.
+                </DialogDescription>
+              </DialogHeader>
+              <InputFormField
+                name="name"
+                label="Name"
+                control={addMethods.control}
+                placeholder="Work laptop"
+              />
+              <InputFormField
+                name="password"
+                label="Password"
+                control={addMethods.control}
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+              />
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={closeModal} disabled={adding}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={adding} hasIcon={adding}>
+                  {adding && <Spinner />}
+                  Continue
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
-        visible={action?.kind === 'rename'}
-        size="small"
-        header="Rename passkey"
-        confirmText="Save"
-        loading={renameMut.isPending}
-        onCancel={closeModal}
-        onConfirm={() => void submitRename()}
-      >
-        <Form {...renameMethods}>
-          <form className="space-y-3 px-5 py-4" onSubmit={submitRename}>
-            <InputFormField name="name" label="Name" control={renameMethods.control} />
-          </form>
-        </Form>
-      </Modal>
+      <Dialog open={action?.kind === 'rename'} onOpenChange={open => !open && closeModal()}>
+        <DialogContent size="sm">
+          <Form {...renameMethods}>
+            <form className="grid gap-4" onSubmit={submitRename}>
+              <DialogHeader>
+                <DialogTitle>Rename passkey</DialogTitle>
+                <DialogDescription className="sr-only">The passkey&apos;s name.</DialogDescription>
+              </DialogHeader>
+              <InputFormField name="name" label="Name" control={renameMethods.control} />
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeModal}
+                  disabled={renameMut.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={renameMut.isPending}
+                  hasIcon={renameMut.isPending}
+                >
+                  {renameMut.isPending && <Spinner />}
+                  Rename passkey
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
-        visible={action?.kind === 'remove'}
-        size="small"
-        header="Remove passkey"
-        confirmText="Remove"
-        loading={deleteMut.isPending}
-        onCancel={closeModal}
-        onConfirm={() => {
-          if (action?.kind !== 'remove') return
-          deleteMut
-            .mutateAsync({ id: action.passkey.id })
-            .catch(err => toast.error(err?.rawMessage ?? 'Could not remove the passkey.'))
-        }}
-      >
-        <p className="px-5 py-4 text-sm text-muted-foreground">
-          {action?.kind === 'remove' && (
-            <>
-              <span className="font-medium text-foreground">{action.passkey.name}</span> will no
-              longer sign you in. Also delete it from your device or password manager.
-            </>
-          )}
-        </p>
-      </Modal>
-      <Modal
-        visible={recoveryCodes.length > 0}
-        size="small"
-        header="Save your recovery codes"
-        confirmText="I've saved them"
-        onCancel={closeRecoveryCodes}
-        onConfirm={closeRecoveryCodes}
-      >
-        <div className="space-y-3 px-5 py-4">
-          <p className="text-sm text-muted-foreground">
-            Your passkey is now your second factor. Each code signs you in once if you lose your
-            passkeys. Store them somewhere safe: we can&apos;t show them again.
-          </p>
-          <pre className="rounded-lg border border-border bg-muted px-4 py-3 font-mono text-sm leading-7">
+      <Dialog open={action?.kind === 'remove'} onOpenChange={open => !open && closeModal()}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Remove passkey</DialogTitle>
+            <DialogDescription>
+              {action?.kind === 'remove' && (
+                <>
+                  <span className="font-medium text-foreground">{action.passkey.name}</span> will
+                  no longer sign you in. Also delete it from your device or password manager.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeModal}
+              disabled={deleteMut.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMut.isPending}
+              hasIcon={deleteMut.isPending}
+              onClick={() => {
+                if (action?.kind !== 'remove') return
+                deleteMut
+                  .mutateAsync({ id: action.passkey.id })
+                  .catch(err => toast.error(err?.rawMessage ?? 'Could not remove the passkey.'))
+              }}
+            >
+              {deleteMut.isPending && <Spinner />}
+              Remove passkey
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={recoveryCodes.length > 0} onOpenChange={open => !open && closeRecoveryCodes()}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Save your recovery codes</DialogTitle>
+            <DialogDescription>
+              Each code signs you in once if you lose your passkeys. Store them somewhere safe: we
+              can&apos;t show them again.
+            </DialogDescription>
+          </DialogHeader>
+          <pre
+            className={cn(
+              'rounded-lg border-[0.5px] border-foreground/13 bg-inset px-4 py-3',
+              'font-mono text-[13px] leading-7'
+            )}
+          >
             {recoveryCodes.join('\n')}
           </pre>
-        </div>
-      </Modal>
+          <DialogFooter>
+            <Button type="button" onClick={closeRecoveryCodes}>
+              I&apos;ve saved them
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsSection>
   )
 }

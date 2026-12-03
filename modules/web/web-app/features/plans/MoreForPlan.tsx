@@ -1,15 +1,4 @@
-import {
-  Button,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  cn,
-} from '@md/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@md/ui'
 import { XIcon } from 'lucide-react'
 import { forwardRef, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
@@ -28,11 +17,12 @@ export interface PlanExtra {
   summary?: string
   /** What adding it does, read on a dashed card. */
   pitch: string
-  /** A small form opens in a popover, a list in a panel under the cards, a long form in a sheet. */
+  /**
+   * A small form opens in a popover, a list in a panel under the cards, a long form in a side
+   * panel: the content is that `SidePanel` (header and pinned footer included), given `close`.
+   */
   opens: 'popover' | 'panel' | 'sheet'
-  /** The sheet's width; a grid needs `xlarge`. Default `medium`. */
-  sheetSize?: 'medium' | 'large' | 'xlarge'
-  /** Not set up yet: the card opens this creation form (with its own sheet) instead. */
+  /** Not set up yet: the card opens this creation form (its own side panel) instead. */
   create?: (close: () => void) => ReactNode
   /** Shown, not edited here (a published version's): the card reads "View". */
   readOnly?: boolean
@@ -64,7 +54,8 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
   const close = () => setOpenId(undefined)
 
   useEffect(() => {
-    if (open?.opens === 'panel') panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (open?.opens === 'panel')
+      panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [open?.id])
 
   if (extras.length === 0) return null
@@ -130,19 +121,7 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
         </div>
       )}
 
-      <Sheet open={open?.opens === 'sheet'} onOpenChange={next => !next && close()}>
-        <SheetContent size={open?.sheetSize ?? 'medium'} className="flex flex-col gap-0 p-0">
-          {open?.opens === 'sheet' && (
-            <>
-              <SheetHeader className="border-b border-border px-6 py-4 pr-12">
-                <SheetTitle className="text-base">{open.title}</SheetTitle>
-                <SheetDescription className="text-xs">{open.subtitle}</SheetDescription>
-              </SheetHeader>
-              <div className="flex min-h-0 flex-1 flex-col px-6 pt-4">{body(open)}</div>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+      {open?.opens === 'sheet' && body(open)}
 
       {creating?.create?.(() => setCreatingId(undefined))}
     </section>
