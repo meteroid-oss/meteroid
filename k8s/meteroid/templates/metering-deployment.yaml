@@ -141,6 +141,36 @@ spec:
             {{- end }}
             - name: KAFKA_INTERNAL_ADDR
               value: {{ include "meteroid.kafka.internalUrl" . }}
+            {{- with .Values.metering.eventsArchive }}
+            {{- if .url }}
+            - name: EVENTS_ARCHIVE_URL
+              value: {{ .url | quote }}
+            - name: EVENTS_ARCHIVE_FLUSH_SECONDS
+              value: {{ .flushSeconds | default 60 | quote }}
+            {{- with .s3.endpoint }}
+            - name: EVENTS_ARCHIVE_S3_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .s3.region }}
+            - name: EVENTS_ARCHIVE_S3_REGION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .s3.existingSecret }}
+            - name: EVENTS_ARCHIVE_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: ACCESS_KEY_ID
+                  optional: true
+            - name: EVENTS_ARCHIVE_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: ACCESS_SECRET_KEY
+                  optional: true
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if eq .Values.global.kafka.securityProtocol "SASL_SSL" }}
             - name: KAFKA_SSL_CA_LOCATION
               value: /etc/kafka/certs/ca.crt

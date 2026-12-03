@@ -32,6 +32,7 @@ mod test_entitlements_v2_owner_writes;
 mod test_entitlements_v2_readouts;
 mod test_entitlements_v2_resolution;
 mod test_event_insights;
+mod test_events_archive;
 mod test_files;
 mod test_idempotency;
 mod test_idempotency_cache;

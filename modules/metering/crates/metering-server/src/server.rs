@@ -6,6 +6,7 @@ use std::sync::Arc;
 use common_grpc::middleware::client::{LayeredClientService, build_layered_client_service};
 use common_grpc::middleware::common::filters::Filter;
 use common_grpc::middleware::server as common_middleware;
+use metering::archive::{Archive, writer};
 use metering::auth::ExternalApiAuthLayer;
 use metering::config::Config;
 use metering::connectors::clickhouse::ClickhouseConnector;
@@ -128,6 +129,11 @@ async fn serve(
                 ingest::consumer::run(&kafka_cfg, &ch_cfg, &consumer_cfg, &rejections).await;
             }
         });
+        if let Some(archive) = Archive::open(&config.archive)? {
+            let kafka_cfg = config.kafka.clone();
+            let archive_cfg = config.archive.clone();
+            tokio::spawn(async move { writer::run(&kafka_cfg, &archive_cfg, archive).await });
+        }
     }
 
     start_api_server(

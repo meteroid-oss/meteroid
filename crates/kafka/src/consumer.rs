@@ -1,5 +1,32 @@
 use crate::config::KafkaConnectionConfig;
-use rdkafka::consumer::{Consumer, ConsumerContext, DefaultConsumerContext, StreamConsumer};
+use rdkafka::ClientContext;
+use rdkafka::consumer::{
+    BaseConsumer, Consumer, ConsumerContext, DefaultConsumerContext, Rebalance, StreamConsumer,
+};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Raised on every rebalance, so a batching loop drops its batch. Under eager assignment
+/// (librdkafka's default) every partition restarts from its committed offset, so the dropped
+/// messages come back to whichever consumer now owns them.
+#[derive(Default)]
+pub struct RebalanceFlag(Arc<AtomicBool>);
+
+impl RebalanceFlag {
+    pub fn raised(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+}
+
+impl ClientContext for RebalanceFlag {}
+
+impl ConsumerContext for RebalanceFlag {
+    fn post_rebalance(&self, _: &BaseConsumer<Self>, rebalance: &Rebalance<'_>) {
+        if let Rebalance::Assign(_) | Rebalance::Revoke(_) = rebalance {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 pub fn create_kafka_consumer(
     conn_config: &KafkaConnectionConfig,

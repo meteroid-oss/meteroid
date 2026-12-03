@@ -24,6 +24,7 @@ log.workspace = true
 metering-grpc = { workspace = true }
 meteroid-grpc = { workspace = true, features = ["client"] }
 common-grpc = { workspace = true, features = ["server", "client"] }
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -39,6 +40,10 @@ quick_cache.workspace = true
 # kafka ingest deps
 kafka = { workspace = true, optional = true }
 rdkafka = { workspace = true, features = ["ssl"], optional = true }
+object_store = { workspace = true, features = ["aws", "fs"], optional = true }
+flate2 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 
 # clickhosue connector deps
 clickhouse = { workspace = true, features = ["chrono", "inserter", "uuid"], optional = true }
@@ -57,7 +62,7 @@ meteroid-grpc = { workspace = true, features = ["client", "server"] }
 
 [features]
 default = ["clickhouse", "kafka"]
-kafka = ["dep:kafka", "dep:rdkafka"]
+kafka = ["dep:kafka", "dep:rdkafka", "dep:object_store", "dep:flate2", "dep:bytes", "dep:url"]
 clickhouse = ["dep:clickhouse", "dep:refinery", "dep:time"]
 
 [package.metadata.cargo-machete]

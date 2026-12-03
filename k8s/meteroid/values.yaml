@@ -226,6 +226,19 @@ metering:
     ports:
       http: 8081
       grpc: 50062
+  # Copies the raw events topic to object storage, the log Kafka and ClickHouse are rebuilt
+  # from after a disaster (ADR-0027). Empty url: off.
+  eventsArchive:
+    # s3://<bucket>/<prefix>
+    url: ""
+    # The recovery point: records reach the bucket at most this late.
+    flushSeconds: 60
+    s3:
+      endpoint: ""
+      region: ""
+      # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY. Until it exists the archive retries and
+      # logs, and ingestion is unaffected.
+      existingSecret: ""
 
 # Worker Configuration (scheduled jobs and queue consumers). The former `scheduler` key is
 # still read, over this one, until 2.1.

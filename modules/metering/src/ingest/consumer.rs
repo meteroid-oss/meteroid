@@ -7,15 +7,14 @@ use chrono::{TimeZone, Utc};
 use clickhouse::sql::Identifier;
 use clickhouse::{Client, Row};
 use common_domain::ids::TenantId;
-use kafka::consumer::create_kafka_consumer_with_context;
-use rdkafka::consumer::{BaseConsumer, CommitMode, Consumer, ConsumerContext, Rebalance};
+use kafka::consumer::{RebalanceFlag, create_kafka_consumer_with_context};
+use rdkafka::consumer::{CommitMode, Consumer};
 use rdkafka::message::Message;
-use rdkafka::{ClientContext, Offset, TopicPartitionList};
+use rdkafka::{Offset, TopicPartitionList};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::time::{self, Instant};
 use uuid::Uuid;
@@ -74,21 +73,6 @@ fn check_timing(config: &ConsumerConfig) -> Result<(), ConsumerError> {
         )));
     }
     Ok(())
-}
-
-/// Raised on every rebalance, so the loop drops its batch. Under eager assignment (librdkafka's
-/// default) every partition restarts from its committed offset, so the dropped events come back to
-/// whichever consumer now owns them.
-struct RebalanceFlag(Arc<AtomicBool>);
-
-impl ClientContext for RebalanceFlag {}
-
-impl ConsumerContext for RebalanceFlag {
-    fn post_rebalance(&self, _: &BaseConsumer<Self>, rebalance: &Rebalance<'_>) {
-        if let Rebalance::Assign(_) | Rebalance::Revoke(_) = rebalance {
-            self.0.store(true, Ordering::SeqCst);
-        }
-    }
 }
 
 #[derive(Debug, Deserialize, Row)]
@@ -159,12 +143,13 @@ async fn run_inner(
     rejections: &RejectionCounter,
 ) -> Result<(), ConsumerError> {
     check_timing(consumer_config)?;
-    let rebalanced = Arc::new(AtomicBool::new(false));
+    let flag = RebalanceFlag::default();
+    let rebalanced = flag.raised();
     let consumer = create_kafka_consumer_with_context(
         &kafka_config.kafka_connection,
         &[&kafka_config.kafka_raw_topic],
         &kafka_config.kafka_consumer_group,
-        RebalanceFlag(rebalanced.clone()),
+        flag,
     );
 
     let client = Client::default()

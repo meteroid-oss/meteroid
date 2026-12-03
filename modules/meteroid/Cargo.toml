@@ -89,6 +89,8 @@ metering = { workspace = true, features = ["clickhouse", "kafka"] }
 clickhouse = { workspace = true, features = ["uuid"] }
 serde = { workspace = true }
 metering-server = { workspace = true }
+kafka = { workspace = true }
+rdkafka = { workspace = true }
 backon = { workspace = true }
 diesel-models.workspace = true
 meteroid-mailer = { workspace = true }

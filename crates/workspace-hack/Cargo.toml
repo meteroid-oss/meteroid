@@ -31,6 +31,7 @@ bytes = { version = "1", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde", "unstable-locales"] }
 cipher = { version = "0.5", default-features = false, features = ["alloc", "block-padding", "stream-wrapper"] }
 const-oid = { version = "0.10", default-features = false, features = ["db"] }
+crc32fast = { version = "1" }
 crossbeam-epoch = { version = "0.9" }
 crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
@@ -80,6 +81,7 @@ num-bigint = { version = "0.4" }
 num-integer = { version = "0.1", features = ["i128"] }
 num-rational = { version = "0.4", features = ["num-bigint-std"] }
 num-traits = { version = "0.2", features = ["i128", "libm"] }
+object_store = { version = "0.13", default-features = false, features = ["aws", "azure", "fs", "gcp", "http"] }
 once_cell = { version = "1", features = ["critical-section"] }
 opentelemetry = { version = "0.33", features = ["testing"] }
 opentelemetry-semantic-conventions = { version = "0.33", features = ["semconv_experimental"] }
@@ -117,6 +119,7 @@ serde_spanned = { version = "1", default-features = false, features = ["serde", 
 serde_with = { version = "3", features = ["base64"] }
 sha2 = { version = "0.11", features = ["zeroize"] }
 signature = { version = "3", default-features = false, features = ["alloc", "digest", "rand_core"] }
+simd-adler32 = { version = "0.3" }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "union", "write"] }
 socket2 = { version = "0.6", default-features = false, features = ["all"] }
@@ -175,6 +178,7 @@ bytes = { version = "1", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde", "unstable-locales"] }
 cipher = { version = "0.5", default-features = false, features = ["alloc", "block-padding", "stream-wrapper"] }
 const-oid = { version = "0.10", default-features = false, features = ["db"] }
+crc32fast = { version = "1" }
 crossbeam-epoch = { version = "0.9" }
 crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
@@ -227,6 +231,7 @@ num-bigint = { version = "0.4" }
 num-integer = { version = "0.1", features = ["i128"] }
 num-rational = { version = "0.4", features = ["num-bigint-std"] }
 num-traits = { version = "0.2", features = ["i128", "libm"] }
+object_store = { version = "0.13", default-features = false, features = ["aws", "azure", "fs", "gcp", "http"] }
 once_cell = { version = "1", features = ["critical-section"] }
 opentelemetry = { version = "0.33", features = ["testing"] }
 opentelemetry-semantic-conventions = { version = "0.33", features = ["semconv_experimental"] }
@@ -265,6 +270,7 @@ serde_spanned = { version = "1", default-features = false, features = ["serde", 
 serde_with = { version = "3", features = ["base64"] }
 sha2 = { version = "0.11", features = ["zeroize"] }
 signature = { version = "3", default-features = false, features = ["alloc", "digest", "rand_core"] }
+simd-adler32 = { version = "0.3" }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "union", "write"] }
 socket2 = { version = "0.6", default-features = false, features = ["all"] }

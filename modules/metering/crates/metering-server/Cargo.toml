@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 metering = { workspace = true }
 metric-core = { workspace = true }
+chrono = { workspace = true, features = ["clock"] }
+rdkafka = { workspace = true }
 metering-grpc = { workspace = true }
 meteroid-grpc = { workspace = true, features = ["client"] }
 common-grpc = { workspace = true, features = ["server", "client"] }

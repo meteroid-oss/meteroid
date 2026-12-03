@@ -1,6 +1,7 @@
 use common_config::auth::InternalAuthConfig;
 use common_config::common::CommonConfig;
 use envconfig::Envconfig;
+use secrecy::SecretString;
 use std::net::SocketAddr;
 
 pub use metric_core::config::ClickhouseConfig;
@@ -29,6 +30,10 @@ pub struct Config {
     #[cfg(feature = "clickhouse")]
     #[envconfig(nested)]
     pub consumer: ConsumerConfig,
+
+    #[cfg(feature = "kafka")]
+    #[envconfig(nested)]
+    pub archive: ArchiveConfig,
 
     #[envconfig(nested)]
     pub common: CommonConfig,
@@ -115,6 +120,49 @@ pub struct KafkaConfig {
 
     #[envconfig(from = "KAFKA_COMPRESSION_CODEC", default = "none")]
     pub kafka_compression_codec: String, // none, gzip, snappy, lz4, zstd
+}
+
+/// Copies the raw topic to object storage, for disaster recovery (ADR-0027).
+#[cfg(feature = "kafka")]
+#[derive(Envconfig, Clone, Debug)]
+pub struct ArchiveConfig {
+    /// `s3://bucket/prefix` or `file:///path`; unset, nothing is archived.
+    #[envconfig(from = "EVENTS_ARCHIVE_URL")]
+    pub url: Option<String>,
+
+    #[envconfig(from = "EVENTS_ARCHIVE_S3_ENDPOINT")]
+    pub s3_endpoint: Option<String>,
+
+    #[envconfig(from = "EVENTS_ARCHIVE_S3_REGION")]
+    pub s3_region: Option<String>,
+
+    #[envconfig(from = "EVENTS_ARCHIVE_S3_ACCESS_KEY_ID")]
+    pub s3_access_key_id: Option<String>,
+
+    #[envconfig(from = "EVENTS_ARCHIVE_S3_SECRET_ACCESS_KEY")]
+    pub s3_secret_access_key: Option<SecretString>,
+
+    /// The archive's recovery point: events reach the bucket at most this late.
+    #[envconfig(from = "EVENTS_ARCHIVE_FLUSH_SECONDS", default = "60")]
+    pub flush_seconds: u64,
+
+    #[envconfig(from = "EVENTS_ARCHIVE_MAX_BATCH_MIB", default = "16")]
+    pub max_batch_mib: usize,
+}
+
+#[cfg(feature = "kafka")]
+impl ArchiveConfig {
+    pub fn disabled() -> Self {
+        ArchiveConfig {
+            url: None,
+            s3_endpoint: None,
+            s3_region: None,
+            s3_access_key_id: None,
+            s3_secret_access_key: None,
+            flush_seconds: 60,
+            max_batch_mib: 16,
+        }
+    }
 }
 
 #[cfg(feature = "kafka")]

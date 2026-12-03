@@ -5,7 +5,9 @@ use common_config::auth::InternalAuthConfig;
 use common_config::common::CommonConfig;
 use common_config::telemetry::TelemetryConfig;
 use kafka::config::KafkaConnectionConfig;
-use metering::config::{ClickhouseConfig, Config, ConsumerConfig, EventTablesConfig, KafkaConfig};
+use metering::config::{
+    ArchiveConfig, ClickhouseConfig, Config, ConsumerConfig, EventTablesConfig, KafkaConfig,
+};
 
 /// A metering server on its own Kafka and ClickHouse containers.
 pub fn mocked_config(
@@ -72,6 +74,7 @@ pub(super) fn config(meteroid_port: u16, metering_port: u16, infra: Infra) -> Co
                 event_ids_local_table: "event_ids_local".to_string(),
             },
         },
+        archive: ArchiveConfig::disabled(),
         listen_addr: format!("127.0.0.1:{}", metering_port).parse().unwrap(),
         meteroid_endpoint: format!("http://127.0.0.1:{}", meteroid_port),
         common: CommonConfig {
