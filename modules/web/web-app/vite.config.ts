@@ -21,6 +21,9 @@ const editionEntry = process.env.WEB_EDITION
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const localSsl = mode === 'dev-ssl'
+  const rootEnv = loadEnv(mode, path.resolve(import.meta.dirname, '../../..'), '')
+  // WEB_PORT is set per worktree by `just env`, and METEROID_PUBLIC_URL points at it.
+  const webPort = Number(rootEnv.WEB_PORT) || 5173
 
   // Vite's default 'modules' target includes safari14, whose destructuring bug
   // esbuild >=0.28 refuses to lower. safari15 is the first version without it.
@@ -33,7 +36,8 @@ export default defineConfig(({ mode }) => {
     server: {
       fs: editionRoot ? { allow: [searchForWorkspaceRoot(process.cwd()), editionRoot] } : undefined,
       host: '0.0.0.0',
-      port: 5173,
+      port: webPort,
+      strictPort: Boolean(rootEnv.WEB_PORT),
       proxy: {
         '/api': {
           target: 'http://localhost:8080',
@@ -61,9 +65,7 @@ export default defineConfig(({ mode }) => {
     ],
   }
   // `dev-ssl` serves a local certificate, for the hostname DEV_SSL_HOST (root .env) when set.
-  const sslHost = localSsl
-    ? loadEnv(mode, path.resolve(import.meta.dirname, '../../..'), '').DEV_SSL_HOST
-    : undefined
+  const sslHost = localSsl ? rootEnv.DEV_SSL_HOST : undefined
   return localSsl
     ? {
         ...standard,

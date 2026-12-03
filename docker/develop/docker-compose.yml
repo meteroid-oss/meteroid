@@ -1,9 +1,9 @@
-x-default-logging: &logging
-  driver: "json-file"
-  options:
-    max-size: "5m"
-    max-file: "2"
-    tag: "{{.Name}}"
+# Dependencies of a local Meteroid, driven by the root justfile (`just up [profile...]`).
+# Host ports and the project name come from the generated .env, so several worktrees run side by side.
+# No profile starts Postgres only; profiles: storage, metering, redis, full (all three), pgbouncer,
+# pghero, api-image (the published API image and a mail catcher, to work on the web app without Rust).
+
+name: meteroid
 
 volumes:
   pg_data:
@@ -15,27 +15,24 @@ volumes:
 networks:
   meteroid_net:
 
-name: meteroid-ent
-
 services:
 
-  ### Meteroid Dependencies
   meteroid-db:
     image: ghcr.io/meteroid-oss/meteroid-postgres:18.3-standard
     ports:
-      - '5432:5432'
+      - '${POSTGRES_PORT:-5432}:5432'
     user: postgres
     environment:
       - POSTGRES_USER=${DATABASE_USER:-meteroid}
-      - POSTGRES_PASSWORD=${DATABASE_PASSWORD}
+      - POSTGRES_PASSWORD=${DATABASE_PASSWORD:-secret}
       - POSTGRES_DB=${DATABASE_NAME:-meteroid}
     volumes:
       - pg_data:/var/lib/postgresql
     healthcheck:
       test: [ 'CMD-SHELL', 'pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}' ]
-      interval: 10s
+      interval: 2s
       timeout: 5s
-      retries: 5
+      retries: 30
     command:
       - "postgres"
       - "-c"
@@ -54,24 +51,25 @@ services:
       retries: 3
     environment:
       DB_HOST: "meteroid-db"
-      DB_USER: "meteroid"
-      DB_PASSWORD: ${DATABASE_PASSWORD}
+      DB_USER: ${DATABASE_USER:-meteroid}
+      DB_PASSWORD: ${DATABASE_PASSWORD:-secret}
       MAX_CLIENT_CONN: 200
       AUTH_TYPE: "scram-sha-256"
     depends_on:
       - meteroid-db
     networks:
       - meteroid_net
+    profiles: [ pgbouncer ]
 
   minio:
     image: minio/minio:latest
     environment:
       - MINIO_ROOT_USER=${S3_USER:-meteroid}
-      - MINIO_ROOT_PASSWORD=${S3_password:-meteroid}
+      - MINIO_ROOT_PASSWORD=${S3_PASSWORD:-meteroid}
     command: server /data --console-address ":9001"
     ports:
-      - 9002:9000
-      - 9001:9001
+      - '${MINIO_PORT:-9002}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
     volumes:
       - minio_data:/data
     networks:
@@ -81,6 +79,7 @@ services:
       interval: 3s
       timeout: 5s
       retries: 5
+    profiles: [ storage, full ]
 
   createbuckets:
     image: minio/mc
@@ -90,36 +89,34 @@ services:
     entrypoint: >
       /bin/sh -c "
       /usr/bin/mc alias set myminio http://minio:9000 ${S3_USER:-meteroid} ${S3_PASSWORD:-meteroid};
-      /usr/bin/mc mb myminio/meteroid;
+      /usr/bin/mc mb --ignore-existing myminio/meteroid;
       exit 0;
       "
     networks:
       - meteroid_net
+    profiles: [ storage, full ]
 
   redis:
     image: redis:8-alpine
     ports:
-      - '6379:6379'
+      - '${REDIS_PORT:-6379}:6379'
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 5
     networks:
       - meteroid_net
-    profiles:
-      - redis
+    profiles: [ redis, full ]
 
-  ### Metering Dependencies
   clickhouse:
     image: clickhouse/clickhouse-server:25.6.2-alpine
     ports:
-      - 8123:8123
-      - 9000:9000
-      - 9009:9009
+      - '${CLICKHOUSE_HTTP_PORT:-8123}:8123'
+      - '${CLICKHOUSE_TCP_PORT:-9000}:9000'
     environment:
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: default
@@ -140,8 +137,7 @@ services:
       - ./volume/clickhouse/users.xml:/etc/clickhouse-server/users.d/named-collections.xml:z
     networks:
       - meteroid_net
-    profiles:
-      - metering
+    profiles: [ metering, full ]
 
   redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v23.3.1
@@ -153,24 +149,21 @@ services:
       - --overprovisioned
       - --node-id 0
       - --kafka-addr INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
-      - --advertise-kafka-addr INTERNAL://redpanda:29092,EXTERNAL://localhost:9092
+      - --advertise-kafka-addr INTERNAL://redpanda:29092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
     volumes:
       - redpanda_data:/var/lib/redpanda/data
     networks:
       - meteroid_net
     ports:
-      - 9092:9092
-    profiles:
-      - metering
+      - '${KAFKA_PORT:-9092}:9092'
+    profiles: [ metering, full ]
 
   redpanda-console:
-    hostname: redpanda-console
     image: docker.redpanda.com/redpandadata/console:v2.3.1
     entrypoint: /bin/sh
     command: -c "echo \"$$CONSOLE_CONFIG_FILE\" > /tmp/config.yml; /app/console"
     ports:
-      - 8085:8080
-      - 9644:9644
+      - '${REDPANDA_CONSOLE_PORT:-8085}:8080'
     networks:
       - meteroid_net
     environment:
@@ -184,11 +177,9 @@ services:
             urls: ["http://redpanda:9644"]
     depends_on:
       - redpanda
-    profiles:
-      - metering
+    profiles: [ metering, full ]
 
   redpanda-topic-create:
-    hostname: redpanda-topic-create
     image: docker.redpanda.com/redpandadata/redpanda:v23.3.1
     depends_on:
       - redpanda
@@ -203,20 +194,57 @@ services:
         done
     networks:
       - meteroid_net
-    profiles:
-      - metering
+    profiles: [ metering, full ]
 
   pghero:
     image: ankane/pghero:latest
     ports:
-      - "8080:8080"
+      - '${PGHERO_PORT:-8080}:8080'
     environment:
-      DATABASE_URL: postgresql://${DATABASE_USER:-meteroid}:${DATABASE_PASSWORD:-meteroid}@meteroid-db/${DATABASE_NAME:-meteroid}
+      DATABASE_URL: postgresql://${DATABASE_USER:-meteroid}:${DATABASE_PASSWORD:-secret}@meteroid-db/${DATABASE_NAME:-meteroid}
     depends_on:
       meteroid-db:
         condition: service_healthy
     networks:
       - meteroid_net
-    profiles:
-      - pghero
+    profiles: [ pghero ]
 
+  meteroid-api:
+    image: ghcr.io/meteroid-oss/meteroid-api:main
+    depends_on:
+      meteroid-db:
+        condition: service_healthy
+    ports:
+      - '${METEROID_REST_PORT:-8084}:8084'
+      - '${METEROID_API_PORT:-50061}:50061'
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+      - SECRETS_CRYPT_KEY=${SECRETS_CRYPT_KEY}
+      - DATABASE_URL=postgres://${DATABASE_USER:-meteroid}:${DATABASE_PASSWORD:-secret}@meteroid-db:5432/${DATABASE_NAME:-meteroid}?sslmode=disable
+      - METEROID_API_LISTEN_ADDRESS=0.0.0.0:50061
+      - METEROID_REST_API_LISTEN_ADDRESS=0.0.0.0:8084
+      - METERING_API_EXTERNAL_URL=${METERING_API_EXTERNAL_URL}
+      - OBJECT_STORE_URI=file:///tmp/meteroid/object-store
+      - OAUTH_GOOGLE_CLIENT_ID=${OAUTH_GOOGLE_CLIENT_ID}
+      - OAUTH_GOOGLE_CLIENT_SECRET=${OAUTH_GOOGLE_CLIENT_SECRET}
+      - ENABLE_MULTI_ORGANIZATION=${ENABLE_MULTI_ORGANIZATION:-false}
+      - METEROID_PUBLIC_URL=${METEROID_PUBLIC_URL}
+      - MAILER_SMTP_HOST=mailhog
+      - MAILER_SMTP_USERNAME=
+      - MAILER_SMTP_PASSWORD=
+      - MAILER_SMTP_TLS=false
+      - MAILER_FROM=${MAILER_FROM:-Meteroid <hey@example.com>}
+    networks:
+      - meteroid_net
+    profiles: [ api-image ]
+
+  mailhog:
+    image: mailhog/mailhog
+    environment:
+      - MH_SMTP_BIND_ADDR=0.0.0.0:25
+    ports:
+      - '${MAILHOG_PORT:-8025}:8025'
+    networks:
+      - meteroid_net
+    profiles: [ api-image ]

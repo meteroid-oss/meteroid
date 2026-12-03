@@ -11,8 +11,7 @@ Two flavours, pick one:
 | `docker-compose.yml`        | Postgres + backend + web                          | off      | smallest / fastest build |
 | `docker-compose-full.yml`   | + ClickHouse + Redpanda + Redis                   | on       | ~1.3–1.6 GB RAM |
 
-The **lean** file mirrors the local dev flow (`docker compose ... lite` +
-`cargo run -p meteroid-oss-standalone` + web): degraded mode, no metering.
+The **lean** file mirrors the local dev flow (`just dev`): degraded mode, no metering.
 Billing, customers, plans, invoicing all work; raw-usage ingestion does not.
 
 The **full** file adds the metering stack and builds the backend with the

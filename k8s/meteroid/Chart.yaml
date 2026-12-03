@@ -3,5 +3,5 @@ name: meteroid
 description: Helm chart for Meteroid
 # Set from the release tag when the chart is published
 version: 0.0.0
-appVersion: tip
+appVersion: latest
 type: application

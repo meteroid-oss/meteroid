@@ -146,4 +146,4 @@ organizations, set `global.adminOrganizationId` to the organization that manages
 helm lint --strict k8s/meteroid -f k8s/meteroid/ci/minimal-values.yaml
 ```
 
-The chart in the repository has version `0.0.0` and `appVersion: tip`; the release workflow sets both from the release tag.
+The chart in the repository has version `0.0.0` and `appVersion: latest`; the release workflow sets both from the release tag.
