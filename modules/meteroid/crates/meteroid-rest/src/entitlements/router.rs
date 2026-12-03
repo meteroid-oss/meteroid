@@ -4,7 +4,6 @@ use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, AliasOr, ApiTokenId, CustomerId, EntitlementEntityId, EntitlementId, FeatureId,
     PlanVersionId, ProductId, SubscriptionId, TenantId,
@@ -22,6 +21,7 @@ use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::resources::ResourceInput;
 use meteroid_domain::{FeatureListOrder, FeatureNew, FeatureUpdate};
+use meteroid_store::Store;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -31,16 +31,13 @@ use meteroid_store::repositories::plans::PlansInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::repositories::quotes::QuotesInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterface;
-use meteroid_store::services::entitlements::app_counts::{AppCountOp, AppCountWrite};
 
 use crate::entitlements::mapping;
 use crate::entitlements::model::{
-    CreateCustomerEntitlementsRequest, CreateEntitlementsRequest, CreateFeatureRequest,
-    CustomerFeaturePath, EffectiveEntitlementListResponse, Entitlement, EntitlementCheck,
-    EntitlementCheckQuery, EntitlementCheckRequest, EntitlementEffect, EntitlementHistoryResponse,
-    EntitlementListResponse, EntitlementSnapshot, EntitlementSpecRequest, EntitlementValue,
-    Feature, FeatureListRequest, FeatureListResponse, LimitCountedBy, ReportUsageRequest,
-    ReportUsageResponse, ResolvedEntitlementListResponse, UpdateEntitlementRequest,
+    CreateEntitlementsRequest, CreateFeatureRequest, EffectiveEntitlementListResponse, Entitlement,
+    EntitlementCheckQuery, EntitlementCheckRequest, EntitlementListResponse, EntitlementSnapshot,
+    EntitlementSpecRequest, EntitlementValue, Feature, FeatureListRequest, FeatureListResponse,
+    LimitCountedBy, ResolvedEntitlementListResponse, UpdateEntitlementRequest,
     UpdateFeatureRequest,
 };
 use crate::resources::error::ApiError;
@@ -822,15 +819,14 @@ fn etag_header(etag: &str) -> Result<HeaderValue, RestApiError> {
 
 /// The codes of the types among `levels`, read only when one is on a type.
 async fn type_codes(
-    app_state: &AppState,
+    store: &Store,
     tenant_id: TenantId,
     mut levels: impl Iterator<Item = EvalLevel>,
 ) -> Result<mapping::TypeCodes, RestApiError> {
     if !levels.any(|l| l.type_id().is_some()) {
         return Ok(Default::default());
     }
-    let types = app_state
-        .store
+    let types = store
         .list_resource_types(tenant_id, true)
         .await
         .map_err(RestApiError::from)?;
@@ -861,7 +857,7 @@ pub(crate) async fn snapshot_response(
             .into_response(),
         SnapshotRead::Modified(snapshot) => {
             let levels = snapshot.features.iter().flat_map(|f| &f.levels);
-            let codes = type_codes(app_state, tenant_id, levels.map(|l| l.level)).await?;
+            let codes = type_codes(&app_state.store, tenant_id, levels.map(|l| l.level)).await?;
             (
                 [(header::ETAG, etag_header(&snapshot.etag)?)],
                 Json(mapping::snapshot_to_rest(snapshot, &codes)),
@@ -871,78 +867,15 @@ pub(crate) async fn snapshot_response(
     })
 }
 
-/// Create customer overrides
-///
-/// Rows on the customer, or with `resource_id` on one of its stored resources. `effect` defaults
-/// to Set to, as v1 overrides replaced the value, so the deprecated limit terms are its policy
-/// override. All the rows are written, or none.
-#[utoipa::path(
-    post,
-    tags = ["Customers", "Entitlements"],
-    path = "/api/v1/customers/{id_or_alias}/entitlements",
-    params(("id_or_alias" = String, Path, description = "Customer ID or alias")),
-    request_body(content = CreateCustomerEntitlementsRequest, content_type = "application/json"),
-    responses(
-        (status = 201, description = "Entitlements created", body = EntitlementListResponse),
-        (status = 400, description = "Bad request", body = RestErrorResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Customer not found", body = RestErrorResponse),
-        (status = 409, description = "A row with the same feature, level, resource and condition exists", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn create_customer_entitlements(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiValid(ApiPath(id_or_alias)): ApiValid<ApiPath<AliasOr<CustomerId>>>,
-    ApiValid(ApiJson(payload)): ApiValid<ApiJson<CreateCustomerEntitlementsRequest>>,
-) -> Result<impl IntoResponse, ApiError> {
-    let tenant_id = authorized_state.tenant_id;
-    let actor = authorized_state.as_actor();
-    let customer = app_state
-        .store
-        .find_customer_by_id_or_alias(id_or_alias, tenant_id)
-        .await
-        .map_err(ApiError::from)?;
-    let entity = EntitlementEntityId::Customer(customer.id);
-    let mut entitlements = payload.entitlements;
-    for spec in &mut entitlements {
-        spec.effect.get_or_insert(EntitlementEffect::Set);
-    }
-    let specs = specs_to_domain(
-        &app_state,
-        tenant_id,
-        Tier::of(&entity, payload.resource_id.is_some()),
-        entitlements,
-    )
-    .await?;
-    let data = app_state
-        .store
-        .create_entitlements(&actor, tenant_id, entity, payload.resource_id, specs)
-        .await
-        .map_err(ApiError::from)?
-        .into_iter()
-        .map(mapping::entitlement_to_rest)
-        .collect();
-    Ok((StatusCode::CREATED, Json(EntitlementListResponse { data })))
-}
-
-// ── Check ──────────────────────────────────────────────────────
-
-/// The key a server call came with, for the asserted-attribute log line.
-fn api_key_of(auth: &AuthorizedAsTenant) -> Option<ApiTokenId> {
-    match auth.as_actor() {
-        Actor::ApiToken { id } => Some(id),
-        _ => None,
-    }
-}
+// ── Check, in v1's shape ───────────────────────────────────────
 
 const DEPRECATION: HeaderName = HeaderName::from_static("deprecation");
 
-/// Answers the check; a `subscription_id`, deprecated, adds a `Deprecation` header.
-pub(crate) async fn check_response(
-    app_state: &AppState,
+/// Answers the check in v1's shape: the client API's, and v1's `GET` check of the Enterprise
+/// edition, published by its usage controls since v2.3.3. A `subscription_id`, deprecated, adds a
+/// `Deprecation` header.
+pub async fn check_response(
+    store: &Store,
     tenant_id: TenantId,
     customer_id: CustomerId,
     request: EntitlementCheckRequest,
@@ -965,12 +898,11 @@ pub(crate) async fn check_response(
         subscription_id: request.subscription_id,
         api_key_id,
     };
-    let answer = app_state
-        .store
+    let answer = store
         .check_entitlement(tenant_id, customer_id, request.feature, check)
         .await
         .map_err(RestApiError::from)?;
-    let codes = type_codes(app_state, tenant_id, answer.levels.iter().map(|l| l.level)).await?;
+    let codes = type_codes(store, tenant_id, answer.levels.iter().map(|l| l.level)).await?;
     let body = Json(mapping::check_to_rest(answer, &codes));
     Ok(if deprecated {
         ([(DEPRECATION, HeaderValue::from_static("true"))], body).into_response()
@@ -980,7 +912,7 @@ pub(crate) async fn check_response(
 }
 
 /// The `GET` alias's inputs, as the `POST` body carries them.
-pub(crate) fn check_request_of(
+pub fn check_request_of(
     feature: AliasOr<FeatureId>,
     query: EntitlementCheckQuery,
     raw: Option<&str>,
@@ -1010,172 +942,6 @@ pub(crate) fn check_request_of(
         subscription_id: query.subscription_id,
         other,
     }
-}
-
-/// Check customer entitlement
-///
-/// Whether the customer may consume `requested` more of a feature right now, at every level of
-/// the path: the customer, and the resource named by `resources`. Each level answers from its
-/// own value and usage, and all must allow. A boolean answers from its state, a value feature
-/// returns its `value`, a limit counted by your app answers from its exact count, and a limit
-/// counted from events from its usage. A limit that allows overage never refuses: `in_overage`
-/// tells when the request goes beyond it. Usage that cannot be read refuses a limit that denies
-/// with `USAGE_UNAVAILABLE` (`reason_type: unavailable`), and warns `usage_unavailable`.
-/// `explain` and `current_count` take a server key.
-#[utoipa::path(
-    post,
-    tag = "Checks",
-    path = "/api/v1/customers/{id_or_alias}/entitlements/check",
-    params(("id_or_alias" = String, Path, description = "Customer ID or alias")),
-    request_body(content = EntitlementCheckRequest, content_type = "application/json"),
-    responses(
-        (status = 200, description = "Whether the customer may consume the requested units", body = EntitlementCheck),
-        (status = 400, description = "Invalid request, an unknown resource key or attribute, or more than one resource", body = RestErrorResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Customer or feature not found", body = RestErrorResponse),
-        (status = 500, description = "Internal error", body = RestErrorResponse),
-        (status = 503, description = "The check could not be answered in time; retry shortly. Usage metering cannot read is answered 200 `USAGE_UNAVAILABLE`", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn check_entitlement(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiValid(ApiPath(id_or_alias)): ApiValid<ApiPath<AliasOr<CustomerId>>>,
-    ApiValid(ApiJson(payload)): ApiValid<ApiJson<EntitlementCheckRequest>>,
-) -> Result<Response, RestApiError> {
-    let customer = app_state
-        .store
-        .find_customer_by_id_or_alias(id_or_alias, authorized_state.tenant_id)
-        .await
-        .map_err(RestApiError::from)?;
-    check_response(
-        &app_state,
-        authorized_state.tenant_id,
-        customer.id,
-        payload,
-        api_key_of(&authorized_state),
-    )
-    .await
-}
-
-/// Check customer entitlement (GET)
-///
-/// The `GET` form of `POST /api/v1/customers/{id_or_alias}/entitlements/check`, with the same
-/// inputs as query parameters: `resources[<key>]=<value>` and
-/// `attributes[<type>.<attribute>]=<value>`.
-#[utoipa::path(
-    get,
-    tag = "Checks",
-    path = "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check",
-    params(
-        ("id_or_alias" = String, Path, description = "Customer ID or alias"),
-        ("feature_id_or_code" = String, Path, description = "Feature ID or code"),
-        EntitlementCheckQuery,
-        ("resources" = Option<std::collections::HashMap<String, String>>, Query, style = DeepObject, explode, description = "At most one resource, as `resources[<key>]=<value>`"),
-        ("attributes" = Option<std::collections::HashMap<String, String>>, Query, style = DeepObject, explode, description = "Asserted attributes, as `attributes[<type>.<attribute>]=<value>`"),
-        ("group" = Option<std::collections::HashMap<String, String>>, Query, style = DeepObject, explode, deprecated, description = "No longer supported: limits are not grouped, and a check sending `group[<property>]` is refused with 400"),
-    ),
-    responses(
-        (status = 200, description = "Whether the customer may consume the requested units", body = EntitlementCheck),
-        (status = 400, description = "Invalid request, an unknown resource key or attribute, more than one resource, or a `group`", body = RestErrorResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Customer or feature not found", body = RestErrorResponse),
-        (status = 500, description = "Internal error", body = RestErrorResponse),
-        (status = 503, description = "The check could not be answered in time; retry shortly. Usage metering cannot read is answered 200 `USAGE_UNAVAILABLE`", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn check_entitlement_get(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiValid(ApiPath(path)): ApiValid<ApiPath<CustomerFeaturePath>>,
-    ApiValid(QueryParams(query)): ApiValid<QueryParams<EntitlementCheckQuery>>,
-    RawQuery(raw): RawQuery,
-) -> Result<Response, RestApiError> {
-    let customer = app_state
-        .store
-        .find_customer_by_id_or_alias(path.id_or_alias, authorized_state.tenant_id)
-        .await
-        .map_err(RestApiError::from)?;
-    check_response(
-        &app_state,
-        authorized_state.tenant_id,
-        customer.id,
-        check_request_of(path.feature_id_or_code, query, raw.as_deref()),
-        api_key_of(&authorized_state),
-    )
-    .await
-}
-
-/// Report usage counted by your app
-///
-/// For a limit counted by your app: `set` the count, or `add` to it (negative to remove), for the
-/// customer or one resource. A retried `idempotency_key` returns the stored count without applying
-/// anything; a change older than the last `set` is recorded and ignored.
-#[utoipa::path(
-    post,
-    tags = ["Customers", "Entitlements"],
-    path = "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/usage",
-    params(
-        ("id_or_alias" = String, Path, description = "Customer ID or alias"),
-        ("feature_id_or_code" = String, Path, description = "Feature ID or code"),
-    ),
-    request_body(content = ReportUsageRequest, content_type = "application/json"),
-    responses(
-        (status = 200, description = "The count after the report", body = ReportUsageResponse),
-        (status = 400, description = "Not a limit counted by your app, or an invalid resource", body = RestErrorResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Customer or feature not found", body = RestErrorResponse),
-        (status = 409, description = "`IDEMPOTENCY_KEY_REUSED` with another body, or `STALE_SET` older than the kept operations", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn report_usage(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiValid(ApiPath(path)): ApiValid<ApiPath<CustomerFeaturePath>>,
-    ApiValid(ApiJson(payload)): ApiValid<ApiJson<ReportUsageRequest>>,
-) -> Result<impl IntoResponse, RestApiError> {
-    let tenant_id = authorized_state.tenant_id;
-    let customer = app_state
-        .store
-        .find_customer_by_id_or_alias(path.id_or_alias, tenant_id)
-        .await
-        .map_err(RestApiError::from)?;
-    let feature = app_state
-        .store
-        .get_feature_by_id_or_code(path.feature_id_or_code, tenant_id)
-        .await
-        .map_err(RestApiError::from)?;
-    let op = match (payload.set, payload.add) {
-        (Some(n), None) => AppCountOp::Set(n),
-        (None, Some(n)) => AppCountOp::Add(n),
-        _ => {
-            return Err(RestApiError::InvalidInput(
-                "send exactly one of `set` or `add`".into(),
-            ));
-        }
-    };
-    let result = app_state
-        .store
-        .report_app_count(
-            tenant_id,
-            customer.id,
-            feature.id,
-            AppCountWrite {
-                resources: payload.resources,
-                op,
-                at: payload.at.map(Into::into),
-                idempotency_key: payload.idempotency_key,
-            },
-        )
-        .await
-        .map_err(RestApiError::from)?;
-    Ok(Json(ReportUsageResponse::from(result)))
 }
 
 // ── Product entitlements ───────────────────────────────────────
@@ -1473,39 +1239,4 @@ pub async fn delete_entitlement(
             meteroid_app::rest::writes::store_error(e)
         })
         .map(|_| StatusCode::NO_CONTENT)
-}
-
-/// List an entitlement's history
-///
-/// Every row of the entitlement, oldest first: those edits replaced, the revoked one of a deleted
-/// entitlement, and the open one, with `revoked_at` and `revoked_by`.
-#[utoipa::path(
-    get,
-    tag = "Entitlements",
-    path = "/api/v1/entitlements/{entitlement_id}/history",
-    params(("entitlement_id" = EntitlementId, Path, description = "Entitlement ID")),
-    responses(
-        (status = 200, description = "The entitlement's rows", body = EntitlementHistoryResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Entitlement not found", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn get_entitlement_history(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiPath(entitlement_id): ApiPath<EntitlementId>,
-) -> Result<impl IntoResponse, RestApiError> {
-    let rows = app_state
-        .store
-        .get_entitlement_history(entitlement_id, authorized_state.tenant_id)
-        .await
-        .map_err(RestApiError::from)?;
-    if rows.is_empty() {
-        return Err(RestApiError::NotFound);
-    }
-    Ok(Json(EntitlementHistoryResponse {
-        data: rows.into_iter().map(mapping::entitlement_to_rest).collect(),
-    }))
 }

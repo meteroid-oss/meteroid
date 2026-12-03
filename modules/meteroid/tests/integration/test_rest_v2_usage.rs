@@ -16,6 +16,7 @@ use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
     IngestEventsResult, MutableMockUsageClient, UsageClient, UsageData, WindowedUsageData,
 };
+use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_testkit::mailer::MockMailerService;
 use reqwest::StatusCode;
 use rust_decimal::Decimal;
@@ -154,13 +155,18 @@ fn hours_ago(hours: i64) -> NaiveDateTime {
 /// The v2 fixture over `metering`: 1234.5 of bandwidth in `eu` on any window, three events of
 /// Spotify's in the last hours.
 async fn usage_fixture() -> Fixture {
-    crate::helpers::init::logging();
     let usage = MutableMockUsageClient::new();
+    bandwidth(&usage, dec!(1234.5));
+    usage_fixture_over(usage).await
+}
+
+/// `value` of bandwidth in `eu` on any window.
+fn bandwidth(usage: &MutableMockUsageClient, value: Decimal) {
     usage.set_usage_for_any_nonempty_window(
         METRIC_BANDWIDTH,
         UsageData {
             data: vec![GroupedUsageData {
-                value: dec!(1234.5),
+                value,
                 dimensions: HashMap::from([("region".to_owned(), "eu".to_owned())]),
             }],
             period: UsagePeriod {
@@ -169,6 +175,10 @@ async fn usage_fixture() -> Fixture {
             },
         },
     );
+}
+
+async fn usage_fixture_over(usage: MutableMockUsageClient) -> Fixture {
+    crate::helpers::init::logging();
     let events = (1..=3)
         .map(|index| MetricEvent {
             id: format!("evt-{index}"),
@@ -471,4 +481,122 @@ async fn test_rest_v2_subscription_usage() {
     let missing = f.get("/api/v2/subscriptions/no-such-sub/usage").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND, "{:#}", missing.body);
     assert_eq!(missing.body["code"], "not_found");
+}
+
+/// Rules: ADR-0013 §14 (an upcoming invoice's credit in a credit unit names the unit, not a
+/// currency)
+#[tokio::test]
+async fn test_rest_v2_upcoming_invoice_names_the_credit_unit_it_draws() {
+    let f = usage_fixture().await;
+    let unit = f
+        .post(
+            "/api/v2/credit-units",
+            json!({"code": "LLM_CREDIT", "name": "Credit", "plural_name": "Credits",
+                   "precision": 0}),
+        )
+        .await;
+    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
+    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
+    f.setup
+        .store
+        .set_credit_unit_price(
+            crate::data::ids::TENANT_ID,
+            unit_id.parse().unwrap(),
+            "EUR",
+            dec!(0.01),
+        )
+        .await
+        .expect("the unit's value");
+    for code in ["included-credits", "calls"] {
+        let product = f
+            .post("/api/v2/products", json!({"code": code, "name": code}))
+            .await;
+        assert_eq!(product.status, StatusCode::CREATED, "{:#}", product.body);
+    }
+    let draft = json!({"charges": [
+        {"product": "included-credits", "preset": "credit_pack", "prices": [
+            {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "0"},
+             "grant": {"amount_decimal": "1000", "credit_unit": unit_id,
+                       "expires_after": {"unit": "billing_period"}}}]},
+        {"product": "calls", "quantity": {"type": "metered", "metric": "bandwidth"},
+         "prices": [{"currency": "EUR", "model": {"type": "per_unit", "unit_price": "1"},
+                     "credit_unit": {"unit": unit_id, "rate": "0.01"}}]}
+    ]});
+    let plan = f
+        .post(
+            "/api/v2/plans",
+            json!({"code": "llm", "name": "LLM", "draft": draft}),
+        )
+        .await;
+    assert_eq!(plan.status, StatusCode::CREATED, "{:#}", plan.body);
+    let published = f.post("/api/v2/plans/llm/draft/publish", json!({})).await;
+    assert!(published.status.is_success(), "{:#}", published.body);
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "llm-sub",
+            json!({"customer": "spotify", "plan": "llm", "external_id": "llm-sub",
+                   "invoicing": {"charge_automatically": false}}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+
+    let upcoming = f
+        .get("/api/v2/subscriptions/llm-sub/upcoming-invoice")
+        .await;
+    assert_eq!(upcoming.status, StatusCode::OK, "{:#}", upcoming.body);
+    let credits = upcoming.body["credits"].as_array().unwrap();
+    let in_unit = credits
+        .iter()
+        .find(|credit| credit.get("credit_unit").is_some())
+        .unwrap_or_else(|| panic!("no credit in the unit: {:#}", upcoming.body));
+    assert_eq!(in_unit["credit_unit"]["code"], "LLM_CREDIT");
+    assert_eq!(in_unit["credit_unit_precision"], 0);
+    assert!(in_unit.get("currency").is_none(), "{in_unit:#}");
+    assert_eq!(in_unit["amount"], 1000, "{in_unit:#}");
+    assert!(
+        credits
+            .iter()
+            .filter_map(|credit| credit["currency"].as_str())
+            .all(|currency| currency.len() == 3),
+        "{:#}",
+        upcoming.body
+    );
+}
+
+/// Rules: ADR-0013 §14 (a subscription's current reading is dropped when its tenant sends events)
+#[tokio::test]
+async fn test_rest_v2_sending_events_drops_the_shared_usage_reading() {
+    let usage = MutableMockUsageClient::new();
+    bandwidth(&usage, dec!(10));
+    let f = usage_fixture_over(usage.clone()).await;
+    crate::helpers::rest_v2::seed(&f).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "polled-sub",
+            json!({"customer": "spotify", "plan": "studio", "option": "monthly",
+                   "external_id": "polled-sub", "quantities": {"users": "3"},
+                   "invoicing": {"charge_automatically": false}}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let read = || async {
+        let answer = f.get("/api/v2/subscriptions/polled-sub/usage").await;
+        assert_eq!(answer.status, StatusCode::OK, "{:#}", answer.body);
+        metric(&answer.body, "bandwidth")["quantity"].clone()
+    };
+    assert_eq!(read().await, "10");
+
+    bandwidth(&usage, dec!(25));
+    assert_eq!(read().await, "10", "shared for its 30 seconds");
+    let sent = f
+        .post(
+            "/api/v2/events/ingest",
+            json!({"events": [{"event_id": "polled-1", "code": "bandwidth",
+                               "customer": "spotify", "properties": {"value": "15"}}]}),
+        )
+        .await;
+    assert!(sent.status.is_success(), "{:#}", sent.body);
+    assert_eq!(read().await, "25", "read afresh once events were sent");
 }

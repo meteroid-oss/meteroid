@@ -45,6 +45,8 @@ const VERIFIED_CODE_VALIDITY_MINUTES: i64 = 15;
 const VIEW_GAP_MINUTES: i64 = 30;
 const VIEW_SESSIONS_PER_PERSON: i64 = 50;
 pub const AUTOMATIC_COUNTERSIGNATURE: &str = "automatic_countersignature";
+/// The method of a signature given outside the portal and recorded by the seller.
+pub const RECORDED_ACCEPTANCE: &str = "recorded";
 
 #[derive(Debug, Clone)]
 pub struct SignQuoteInput {
@@ -71,6 +73,18 @@ pub struct SignQuoteOutcome {
     pub accepted: bool,
     /// The customer side is complete and countersigners still have to sign.
     pub awaiting_countersignature: bool,
+}
+
+/// Someone who accepted a pending quote for the customer outside the portal (on paper, in
+/// another signing tool), recorded by the seller (`actor`).
+#[derive(Debug, Clone)]
+pub struct QuoteAcceptanceNew {
+    pub quote_id: QuoteId,
+    pub name: String,
+    pub email: String,
+    pub title: Option<String>,
+    pub note: Option<String>,
+    pub actor: Actor,
 }
 
 #[async_trait::async_trait]
@@ -188,6 +202,14 @@ pub trait QuoteSigningInterface {
         tenant_id: TenantId,
         input: SignQuoteInput,
     ) -> StoreResult<SignQuoteOutcome>;
+
+    /// Accepts a pending quote in the name of `input.name`: their signature recorded, the
+    /// signatures still missing no longer awaited.
+    async fn record_quote_acceptance(
+        &self,
+        tenant_id: TenantId,
+        input: QuoteAcceptanceNew,
+    ) -> StoreResult<Quote>;
 
     /// Emails the countersigners who still have to sign their link.
     async fn notify_quote_countersigners(
@@ -1049,6 +1071,111 @@ impl QuoteSigningInterface for Store {
                     accepted,
                     awaiting_countersignature: customers_done && manual_countersigners_left,
                 })
+            }
+            .scope_boxed()
+        })
+        .await
+    }
+
+    async fn record_quote_acceptance(
+        &self,
+        tenant_id: TenantId,
+        input: QuoteAcceptanceNew,
+    ) -> StoreResult<Quote> {
+        self.transaction(|conn| {
+            async move {
+                let row = QuoteRow::find_by_id_for_update(conn, tenant_id, input.quote_id)
+                    .await
+                    .map_err(db_err)?;
+                if row.status != QuoteStatusEnum::Pending {
+                    return Err(StoreError::FailedPrecondition(
+                        "Only a pending quote can be accepted".to_string(),
+                    )
+                    .into());
+                }
+                if row
+                    .expires_at
+                    .is_some_and(|at| at < common_clock::now().naive_utc())
+                {
+                    return Err(StoreError::FailedPrecondition(
+                        "The quote has expired".to_string(),
+                    )
+                    .into());
+                }
+                refuse_unredeemable_coupons_tx(conn, tenant_id, input.quote_id).await?;
+                QuoteSignatureRowNew {
+                    id: common_domain::ids::QuoteSignatureId::new(),
+                    quote_id: input.quote_id,
+                    signed_by_name: input.name.clone(),
+                    signed_by_email: input.email.clone(),
+                    signed_by_title: input.title.clone(),
+                    signature_data: None,
+                    signature_method: RECORDED_ACCEPTANCE.to_string(),
+                    ip_address: None,
+                    user_agent: None,
+                    verification_token: None,
+                    signer_role: diesel_models::enums::QuoteSignerRoleEnum::Customer,
+                    revision: Some(row.revision),
+                    document_hash: row.document_hash.clone(),
+                    consent_text: input.note.clone(),
+                    otp_verified_at: None,
+                }
+                .insert(conn)
+                .await
+                .map_err(db_err)?;
+                self.internal
+                    .record_audit_tx(
+                        conn,
+                        tenant_id,
+                        &input.actor,
+                        AuditInput::Activity(
+                            Activity::new(
+                                ActivityType::QuoteSignatureAdded,
+                                EntityType::Quote,
+                                input.quote_id.as_uuid(),
+                            )
+                            .with_metadata(serde_json::json!({
+                                "signed_by_name": input.name,
+                                "signed_by_email": input.email,
+                                "method": RECORDED_ACCEPTANCE,
+                            })),
+                        ),
+                    )
+                    .await?;
+                Self::append_quote_evidence_tx(
+                    conn,
+                    tenant_id,
+                    &row,
+                    QuoteEvidenceNew {
+                        kind: QuoteEvidenceKind::Signed,
+                        actor_email: Some(input.email.clone()),
+                        origin: RequestOrigin::default(),
+                        details: serde_json::json!({
+                            "name": input.name,
+                            "title": input.title,
+                            "method": RECORDED_ACCEPTANCE,
+                            "note": input.note,
+                            "recorded_by": input.actor,
+                        }),
+                    },
+                )
+                .await?;
+                let quote = self
+                    .accept_quote_tx(conn, &input.actor, input.quote_id, tenant_id)
+                    .await?;
+                Self::append_quote_evidence_tx(
+                    conn,
+                    tenant_id,
+                    &row,
+                    QuoteEvidenceNew {
+                        kind: QuoteEvidenceKind::Accepted,
+                        actor_email: None,
+                        origin: RequestOrigin::default(),
+                        details: serde_json::json!({ "method": RECORDED_ACCEPTANCE }),
+                    },
+                )
+                .await?;
+                Ok(quote)
             }
             .scope_boxed()
         })

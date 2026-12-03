@@ -23,7 +23,6 @@ pub fn entitlement_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(router::get_entitlement))
         .routes(routes!(router::update_entitlement))
         .routes(routes!(router::delete_entitlement))
-        .routes(routes!(router::get_entitlement_history))
 }
 
 pub fn entity_entitlement_routes() -> OpenApiRouter<AppState> {
@@ -37,16 +36,8 @@ pub fn entity_entitlement_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(router::create_product_entitlements))
 }
 
+/// v1's customer read, as v2.3.3 published it. The check, the overrides, the usage report and
+/// the history are API v2's (`crate::v2::customers`, `crate::v2::entitlements`).
 pub fn effective_entitlement_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(router::get_entitlement_snapshot))
-        .routes(routes!(router::create_customer_entitlements))
-        .routes(routes!(router::report_usage))
-}
-
-/// The check, core since ADR 0011 §3.14: its usage is read, or the live engine's when a module adds it.
-pub fn check_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(router::check_entitlement))
-        .routes(routes!(router::check_entitlement_get))
+    OpenApiRouter::new().routes(routes!(router::get_entitlement_snapshot))
 }

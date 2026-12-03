@@ -23,7 +23,9 @@ pub enum CustomerType {
 pub struct CustomTaxRate {
     pub tax_code: String,
     pub name: String,
-    #[serde(with = "rust_decimal::serde::float")]
+    /// A decimal string; a JSON number is read too.
+    #[serde(serialize_with = "rust_decimal::serde::str::serialize")]
+    #[schema(value_type = String)]
     pub rate: rust_decimal::Decimal,
 }
 
@@ -31,6 +33,11 @@ pub struct CustomTaxRate {
 #[into_params(parameter_in = Query)]
 pub struct CustomerFilters {
     pub search: Option<String>,
+    /// Flattened into the list's query, a value reads as text: parsed from it.
+    #[serde(
+        default,
+        deserialize_with = "meteroid_rest_common::query::empty_string_as_none"
+    )]
     pub archived: Option<bool>,
 }
 
@@ -62,8 +69,9 @@ pub struct Customer {
     pub phone: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
-    /// Set by the customer's first subscription, invoice or wallet credit when not given.
-    pub currency: Option<Currency>,
+    /// The customer's currency; the tenant's reporting currency until its first subscription,
+    /// invoice or wallet credit sets one.
+    pub currency: Currency,
     #[serde(with = "string_serde")]
     pub invoicing_entity_id: InvoicingEntityId,
     pub vat_number: Option<String>,

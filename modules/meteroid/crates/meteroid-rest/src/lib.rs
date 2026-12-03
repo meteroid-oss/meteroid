@@ -8,8 +8,7 @@ use crate::credits::credit_routes;
 use crate::customers::customer_routes;
 use crate::customproperties::custom_property_routes;
 use crate::entitlements::{
-    check_routes, effective_entitlement_routes, entitlement_routes, entity_entitlement_routes,
-    feature_routes,
+    effective_entitlement_routes, entitlement_routes, entity_entitlement_routes, feature_routes,
 };
 use crate::events::event_routes;
 use crate::invoices::invoice_routes;
@@ -18,8 +17,6 @@ use crate::plans::plan_routes;
 use crate::productfamilies::product_family_routes;
 use crate::products::product_routes;
 use crate::rate_limit::RateLimiters;
-use crate::ratecards::rate_card_routes;
-use crate::resources::resource_routes;
 use crate::subscriptions::subscription_routes;
 use crate::usage::usage_routes;
 use crate::usage_costs::usage_cost_routes;
@@ -71,6 +68,8 @@ pub mod usage_costs;
 pub mod v2;
 pub mod webhooks;
 
+/// API v1's routes. v1 is frozen at v2.3.3 (`spec/api/v1/operations-2.3.3.txt`): a new operation
+/// goes in API v2 (`v2`), never here.
 pub fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(addon_routes())
@@ -91,13 +90,10 @@ pub fn api_routes() -> OpenApiRouter<AppState> {
         .merge(product_routes())
         .merge(coupon_routes())
         .merge(metric_routes())
-        .merge(rate_card_routes())
-        .merge(resource_routes())
         .merge(feature_routes())
         .merge(entitlement_routes())
         .merge(entity_entitlement_routes())
         .merge(effective_entitlement_routes())
-        .merge(check_routes())
         .merge(webhook_endpoint_routes())
 }
 

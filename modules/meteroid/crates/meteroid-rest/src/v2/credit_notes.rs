@@ -280,7 +280,9 @@ pub struct CreditedLine {
     /// The invoice line, by its `id` (`lines[].id` of the invoice).
     pub line: String,
     /// Units credited at the line's unit price; a line priced by tiers, a volume or a package
-    /// credits what its model priced less what it prices the units kept.
+    /// credits what its model priced less what it prices the units kept. The note's line keeps
+    /// the invoice line's `quantity` and reads the rate that amounts to: 2 of 3 units at 11.99
+    /// read `quantity` 3 at `unit_price` 7.99333…, 23.98 in all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal", example = "1")]
     pub quantity: Option<Decimal>,
@@ -474,7 +476,7 @@ fn summary(note: &DomainCreditNote, refs: &Refs) -> CreditNote {
         credited: note.credited_amount_cents,
         debt_cancelled: note.debt_cancelled_amount_cents,
         lines: None,
-        taxes: documents::taxes(&note.tax_breakdown),
+        taxes: documents::credit_note_taxes(&note.tax_breakdown),
         reason: note.reason.clone(),
         memo: note.memo.clone(),
         files: documents::files(note.pdf_document_id, note.xml_document_id),

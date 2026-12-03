@@ -1,3 +1,4 @@
+pub mod contract;
 pub mod credit;
 pub mod credit_plans;
 pub mod credit_recompute;

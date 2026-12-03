@@ -21,7 +21,7 @@ pub struct Delegated {
 }
 
 /// What delegated credentials may reach, as the module honouring them grants it; in the request
-/// extensions beside `DelegatedCredentials` (`GET /api/v2/me` reads it). The routes that charge,
+/// extensions beside `DelegatedCredentials`. They reach API v1 only. The routes that charge,
 /// credit or record money stay refused to them whatever it says.
 #[derive(Debug, Clone)]
 pub struct DelegatedReach {
@@ -33,8 +33,6 @@ pub struct DelegatedReach {
     pub connected_account_id: Option<ConnectedAccountId>,
     /// The scopes granted; none when they are not held to scopes (an express account).
     pub scopes: Option<Vec<String>>,
-    /// The path prefixes they may call; none when they are not held to paths.
-    pub paths: Option<Vec<&'static str>>,
     /// When an access token expires.
     pub expires_at: Option<chrono::NaiveDateTime>,
 }

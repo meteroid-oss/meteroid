@@ -14,7 +14,6 @@ use meteroid_domain::entitlement_policy::{
     FeaturePolicy as DomainPolicy, LegacyLimitTerms, Resets,
 };
 use meteroid_domain::entitlements::{self as domain};
-use meteroid_store::services::entitlements::app_counts::AppCountResult;
 use meteroid_store::services::entitlements::hard_limit_reached;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -779,17 +778,6 @@ pub fn snapshot_to_rest(s: Snapshot, codes: &TypeCodes) -> EntitlementSnapshot {
                     .collect(),
             })
             .collect(),
-    }
-}
-
-impl From<AppCountResult> for ReportUsageResponse {
-    fn from(r: AppCountResult) -> Self {
-        Self {
-            path: r.path,
-            count: r.count,
-            applied: r.applied,
-            replayed: r.replayed,
-        }
     }
 }
 

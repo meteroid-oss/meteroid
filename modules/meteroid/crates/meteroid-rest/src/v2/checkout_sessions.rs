@@ -3,8 +3,8 @@
 //! external id, seats, levels, charges, add-ons, its offer and trial, and coupons by id or
 //! code) and resolved by the same
 //! code (`subscriptions::create::resolve_purchase`), created, read, listed by keyset in SQL and
-//! cancelled on the store calls v1 uses. Completing it, on the hosted page, creates the
-//! subscription.
+//! cancelled on the store calls v1 uses. Completing it, on the hosted page (or on the test
+//! gateway, through the API), creates the subscription.
 use crate::AppState;
 use crate::checkoutsessions::router::{generate_checkout_url, validate_redirect_url};
 use crate::v2::Reader;
@@ -1010,11 +1010,46 @@ pub async fn cancel_checkout_session(
     Ok(committed_write(StatusCode::OK, read, || known))
 }
 
+/// Complete a checkout on the test gateway
+///
+/// Pays a checkout as its hosted page would, with a new test card that succeeds, for the amount
+/// the page shows: its subscription is created (`on_checkout`: activated) as the customer's
+/// payment creates it. For tests and server-side integrations on a test instance: only a
+/// checkout whose customer pays by card on the test gateway is completed this way.
+#[utoipa::path(
+    post,
+    tag = "Checkout sessions",
+    path = "/api/v2/checkout-sessions/{id}/complete",
+    params(("id" = String, Path, description = "Checkout session id")),
+    responses(
+        (status = 200, description = "Completed, its subscription named", body = CheckoutSession),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The checkout is not waiting for the customer, or its customer does not pay by card on the test gateway (`conflict`)", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn complete_checkout_session(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, Problem> {
+    let tenant_id = auth.tenant_id;
+    let session = find_session(&state, tenant_id, &id).await?;
+    state
+        .services
+        .complete_checkout_on_test_gateway(tenant_id, session.id)
+        .await?;
+    let known = serde_json::json!({"id": session.id.to_string()});
+    let read = session_without_page(&state, tenant_id, session.id).await;
+    Ok(committed_write(StatusCode::OK, read, || known))
+}
+
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_checkout_sessions, create_checkout_session))
         .routes(routes!(get_checkout_session))
         .routes(routes!(cancel_checkout_session))
+        .routes(routes!(complete_checkout_session))
 }
 
 #[cfg(test)]

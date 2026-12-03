@@ -227,10 +227,10 @@ pub async fn check_entitlement(
 
 /// Check an entitlement (GET)
 ///
-/// v2.3.3's check, kept: whether the customer may use `requested` more of a feature now, answered
-/// as the server API v1's `GET /api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check`
-/// answers it, with its `{code, message}` errors, `group[<property>]` refused as there: no limit
-/// is grouped since the upgrade. A resource the token claims is named as `resource` (an id) or
+/// v2.3.3's check, kept: whether the customer may use `requested` more of a feature now, in the
+/// v1 shape, with its `{code, message}` errors and `group[<property>]` refused: no limit is
+/// grouped since the upgrade. The server API's equivalent is API v2's
+/// `GET /api/v2/customers/{id_or_external_id}/entitlements/{feature}/check`. A resource the token claims is named as `resource` (an id) or
 /// `resource[type]` and `resource[key]`, with `attributes[<type>.<attribute>]=<value>`;
 /// `explain` and `current_count` are refused. API v2's answer is the `POST`'s.
 #[utoipa::path(
@@ -294,7 +294,13 @@ pub async fn check_entitlement_by_query(
         attributes,
         ..check_request_of(feature, query, raw.as_deref())
     };
-    check_response(&state, auth.tenant_id, auth.customer_id, request, None)
-        .await
-        .map_err(IntoResponse::into_response)
+    check_response(
+        &state.store,
+        auth.tenant_id,
+        auth.customer_id,
+        request,
+        None,
+    )
+    .await
+    .map_err(IntoResponse::into_response)
 }

@@ -817,7 +817,14 @@ impl Store {
         let components = self
             .list_price_components_with_conn(&mut conn, plan_version_id, tenant_id)
             .await?;
-        credit_unit_rules_tx(&mut conn, tenant_id, plan_version_id, &components).await
+        credit_unit_rules_tx(
+            &mut conn,
+            tenant_id,
+            plan_version_id,
+            &components,
+            self.hooks.credit.available(),
+        )
+        .await
     }
 
     /// `plan_version_credit_rules`, from the version's components already read.
@@ -834,7 +841,14 @@ impl Store {
             return Ok(Vec::new());
         }
         let mut conn = self.get_conn().await?;
-        credit_unit_rules_tx(&mut conn, tenant_id, plan_version_id, components).await
+        credit_unit_rules_tx(
+            &mut conn,
+            tenant_id,
+            plan_version_id,
+            components,
+            self.hooks.credit.available(),
+        )
+        .await
     }
 }
 
@@ -843,6 +857,7 @@ async fn credit_unit_rules_tx(
     tenant_id: TenantId,
     plan_version_id: PlanVersionId,
     components: &[PriceComponent],
+    unset_pauses: bool,
 ) -> StoreResult<Vec<CreditUnitRule>> {
     let mut unit_ids: Vec<CreditUnitId> = components
         .iter()
@@ -852,7 +867,14 @@ async fn credit_unit_rules_tx(
     unit_ids.dedup();
     let units = CreditUnitRow::list_by_ids(conn, tenant_id, &unit_ids).await?;
     let codes: Vec<String> = units.iter().map(|unit| unit.code.clone()).collect();
-    let rows = PlanVersionCreditRuleRow::list(conn, tenant_id, &[plan_version_id], &codes).await?;
+    let rows = PlanVersionCreditRuleRow::list_as_published(
+        conn,
+        tenant_id,
+        &[plan_version_id],
+        &codes,
+        unset_pauses,
+    )
+    .await?;
     let mut rules = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(unit) = units

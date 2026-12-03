@@ -538,7 +538,6 @@ async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
     for path in [
         "/api/v2/rate-cards/bandwidth-costs",
         "/api/v2/rate-cards/bandwidth-costs/changes",
-        "/api/v1/rate-cards/bandwidth-costs",
     ] {
         assert_eq!(get(path.into()).await.status(), 404, "{path}");
     }

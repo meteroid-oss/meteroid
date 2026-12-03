@@ -233,7 +233,8 @@ pub struct PhaseDiscountInput {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PhaseCreditInput {
-    /// Positive, in the major unit of `currency`.
+    /// Positive, in the major unit of `currency`, as a decimal string.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     /// ISO 4217.
@@ -291,6 +292,8 @@ pub struct PhaseDiscount {
 
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct PhaseCredit {
+    /// In the major unit of `currency`, as a decimal string.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     pub currency: String,

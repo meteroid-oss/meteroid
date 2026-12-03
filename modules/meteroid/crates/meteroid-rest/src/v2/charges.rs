@@ -140,7 +140,7 @@ pub enum Preset {
     /// Metered usage, billed in arrears.
     Usage,
     /// Usage sold in levels a buyer picks (each a fee including some usage, with an overage
-    /// rate), billed in advance.
+    /// rate), billed in advance. One free level reads back as `usage` with `included`.
     UsageLevels,
     /// A fee billed once.
     OneTime,

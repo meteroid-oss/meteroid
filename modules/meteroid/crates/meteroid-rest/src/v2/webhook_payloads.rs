@@ -2570,7 +2570,7 @@ mod tests {
             id,
             "invoice.paid",
             ApiDateTime::default(),
-            "2026-11-30",
+            "2026-12-04",
             &json!({"id": "inv_1"}),
         );
         assert_eq!(
@@ -2579,7 +2579,7 @@ mod tests {
                 "id": id.to_string(),
                 "type": "invoice.paid",
                 "created_at": "1970-01-01T00:00:00.000Z",
-                "api_version": "2026-11-30",
+                "api_version": "2026-12-04",
                 "data": {"id": "inv_1"},
             })
         );

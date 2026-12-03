@@ -92,9 +92,9 @@ pub struct CreditUnitPriceListResponse {
 #[derive(Debug, ToSchema, serde::Serialize, serde::Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreditUnitCreateRequest {
-    /// Immutable once created: 4 to 16 characters, A-Z/0-9/_, starting with a letter. Never an
+    /// Immutable once created: 4 to 64 characters, A-Z/0-9/_, starting with a letter. Never an
     /// ISO currency code (those are always 3 letters).
-    #[validate(length(min = 4, max = 16))]
+    #[validate(length(min = 4, max = 64))]
     pub code: String,
     /// Singular display name, 1 to 64 characters, e.g. "Credit".
     #[validate(length(min = 1, max = 64))]

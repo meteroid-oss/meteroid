@@ -14,7 +14,7 @@ use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit::ApiIdempotency;
 use meteroid_domain::entity_activity::Actor;
-use meteroid_domain::errors::StoreError;
+use meteroid_domain::errors::{StateRefusal, StoreError};
 use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
 use meteroid_domain::payment_transactions::PaymentTransaction;
 use rust_decimal::Decimal;
@@ -286,9 +286,11 @@ fn check_manual_payment_invoice(
         ),
     };
     if invoice.status != InvoiceStatusEnum::Finalized {
-        return Err(Report::new(StoreError::InvalidArgument(format!(
-            "Invoice must be in Finalized status to {action}"
-        ))));
+        return Err(
+            StateRefusal::InvoiceNotFinalized.report(StoreError::InvalidArgument(format!(
+                "Invoice must be in Finalized status to {action}"
+            ))),
+        );
     }
     // A consolidated child is billed via its parent; payments belong on the parent.
     if invoice.consolidated_into_invoice_id.is_some() {
@@ -371,9 +373,11 @@ impl Services {
                         .map_err(Into::<Report<StoreError>>::into)?
                         .invoice;
                     if invoice.status != InvoiceStatusEnum::Finalized {
-                        return Err(Report::new(StoreError::InvalidArgument(
-                            "Invoice must be in Finalized status to mark as paid".to_string(),
-                        )));
+                        return Err(StateRefusal::InvoiceNotFinalized.report(
+                            StoreError::InvalidArgument(
+                                "Invoice must be in Finalized status to mark as paid".to_string(),
+                            ),
+                        ));
                     }
                     if invoice.consolidated_into_invoice_id.is_some() {
                         return Err(Report::new(StoreError::InvalidArgument(

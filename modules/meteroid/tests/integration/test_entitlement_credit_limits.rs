@@ -1177,7 +1177,8 @@ async fn test_a_plan_version_names_the_feature_setting_its_credit_rule() {
         .unwrap();
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].unit_code, UNIT);
-    assert_eq!(rules[0].rule, CreditExhaustedRule::Invoice);
+    // Unset on the draft: read as its publish settles it for usage priced in a credit unit.
+    assert_eq!(rules[0].rule, CreditExhaustedRule::Pause);
     assert_eq!(rules[0].set_by, None);
 
     let emails = env
@@ -2546,4 +2547,56 @@ async fn test_a_disabled_credit_limit_keeps_its_say() {
         CreditExhaustedRule::Pause
     );
     assert_eq!(rules[0].set_by_feature_id, Some(emails.id));
+}
+
+/// Rules: ADR-0013 §5 (`credit_rules`: a draft reads the rule its publish will store)
+#[tokio::test]
+async fn test_rest_v2_a_draft_reads_the_credit_rule_it_publishes_with() {
+    let f = crate::helpers::rest_v2::credit_controls_fixture().await;
+    let unit = f
+        .post(
+            "/api/v2/credit-units",
+            json!({"code": "TOKENS", "name": "Token", "plural_name": "Tokens", "precision": 0}),
+        )
+        .await;
+    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
+    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
+    let product = f
+        .post(
+            "/api/v2/products",
+            json!({"code": "calls", "name": "Calls"}),
+        )
+        .await;
+    assert_eq!(product.status, StatusCode::CREATED, "{:#}", product.body);
+    let draft = json!({"charges": [
+        {"product": "calls", "quantity": {"type": "metered", "metric": "bandwidth"},
+         "prices": [{"currency": "EUR", "model": {"type": "per_unit", "unit_price": "1"},
+                     "credit_unit": {"unit": unit_id, "rate": "0.01"}}]}
+    ]});
+    let created = f
+        .post(
+            "/api/v2/plans",
+            json!({"code": "tokens", "name": "Tokens", "draft": draft}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let rule = |version: &serde_json::Value| {
+        version["credit_rules"]
+            .as_array()
+            .and_then(|rules| rules.iter().find(|rule| rule["credit_unit"] == "TOKENS"))
+            .map(|rule| rule["at_zero"].clone())
+            .unwrap_or_else(|| panic!("no rule for TOKENS: {version:#}"))
+    };
+    let as_draft = f.get("/api/v2/plans/tokens?version=draft").await;
+    assert_eq!(as_draft.status, StatusCode::OK, "{:#}", as_draft.body);
+    let published = f
+        .post("/api/v2/plans/tokens/draft/publish", json!({}))
+        .await;
+    assert!(published.status.is_success(), "{:#}", published.body);
+    assert_eq!(rule(&published.body["version"]), "deny_new");
+    assert_eq!(
+        rule(&as_draft.body["version"]),
+        rule(&published.body["version"]),
+        "the draft read as it publishes"
+    );
 }

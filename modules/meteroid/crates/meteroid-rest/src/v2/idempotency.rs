@@ -94,17 +94,6 @@ pub fn committed(mut response: Response) -> Response {
     response
 }
 
-/// What a write answers (`202`) when it was made but could not be read back: it is never made
-/// again on a retry; read the resource by `id`.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-pub struct WriteAccepted {
-    /// The resource the write created or changed, when the write named it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    /// What to do, for a person to read.
-    pub detail: String,
-}
-
 /// The `id` of what a write returned: its own, or that of the resource it names.
 fn written_id(known: &serde_json::Value) -> Option<String> {
     let id = |value: &serde_json::Value| value.get("id")?.as_str().map(str::to_owned);
@@ -112,8 +101,9 @@ fn written_id(known: &serde_json::Value) -> Option<String> {
 }
 
 /// The answer to a write the store committed (ADR-0013 §3: a committed write never answers an
-/// error for what it reads back): `read`, what was written as v2 reads it back, or when that read
-/// failed `202` [`WriteAccepted`] naming the id of `known()`, what the write itself returned.
+/// error it could fix by sending it again): `read`, what was written as v2 reads it back, or when
+/// that read failed `500 written_not_read_back` naming the id of `known()`, what the write itself
+/// returned (API v2 release review, D5: no `202` beside the resource for SDKs to type).
 /// Marked [`Committed`] either way: its key keeps it, a retry replays it and never writes again.
 /// A handler calls it once its last write returned; a refusal before that answers as an error and
 /// releases the key.
@@ -130,16 +120,7 @@ pub fn committed_write<T: Serialize, K: Serialize>(
                 .ok()
                 .as_ref()
                 .and_then(written_id);
-            (
-                StatusCode::ACCEPTED,
-                Json(WriteAccepted {
-                    id,
-                    detail: "The write was made but could not be read back: read the resource \
-                             for its result"
-                        .to_owned(),
-                }),
-            )
-                .into_response()
+            Problem::written_not_read_back(id).into_response()
         }
     };
     committed(response)
@@ -573,25 +554,30 @@ mod tests {
     }
 
     #[test]
-    fn a_write_not_read_back_is_accepted_and_its_retry_replays_it() {
+    fn a_write_not_read_back_names_what_was_written_and_its_retry_replays_it() {
         let answer = committed_write(
             StatusCode::CREATED,
             Err::<serde_json::Value, _>(Problem::internal()),
             || serde_json::json!({"id": "prod_1", "name": "Seats"}),
         );
-        assert_eq!(answer.status(), StatusCode::ACCEPTED, "never an error");
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            answer.extensions().get::<Committed>().is_some(),
+            "the key keeps it"
+        );
         let (parts, body) = kept(answer);
-        assert_eq!(content_type_of(&parts), Some("application/json"));
+        assert_eq!(content_type_of(&parts), Some("application/problem+json"));
 
         let replay = replayed(parts.status.as_u16(), content_type_of(&parts), body.clone());
-        assert_eq!(replay.status(), StatusCode::ACCEPTED);
+        assert_eq!(replay.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(replay.headers().get(REPLAYED_HEADER).unwrap(), "true");
         assert_eq!(
             replay.headers().get(http::header::CONTENT_TYPE).unwrap(),
-            "application/json"
+            "application/problem+json"
         );
-        let accepted: WriteAccepted = serde_json::from_value(body_of(replay)).unwrap();
-        assert_eq!(accepted.id.as_deref(), Some("prod_1"));
+        let problem: Problem = serde_json::from_value(body_of(replay)).unwrap();
+        assert_eq!(problem.code, ProblemCode::WrittenNotReadBack);
+        assert_eq!(problem.id.as_deref(), Some("prod_1"));
         let named = serde_json::json!({"inserted": 1, "rate_card": {"id": "rc_1"}});
         assert_eq!(written_id(&named).as_deref(), Some("rc_1"));
     }
@@ -691,7 +677,7 @@ mod tests {
         ));
         assert!(!reads_only("/api/v2/subscriptions/sub_1/cancel"));
         assert!(reads_only(
-            "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity_code}/preview"
+            "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity}/preview"
         ));
     }
 
@@ -701,8 +687,8 @@ mod tests {
         for path in [
             "/api/v2/subscriptions/sub_1/quantities/preview",
             "/api/v2/subscriptions/sub_1/levels/preview",
-            "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity_code}",
-            "/api/v2/subscriptions/{id_or_external_id}/levels/{product_code}",
+            "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity}",
+            "/api/v2/subscriptions/{id_or_external_id}/levels/{product}",
         ] {
             assert!(!reads_only(path), "{path}");
             assert!(!keyless_post(path), "{path}");

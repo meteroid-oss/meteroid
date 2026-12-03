@@ -40,8 +40,9 @@ pub enum LineKind {
     Credit,
 }
 
-/// How the charge a line bills recurs: `recurring`, a fee every period (a rate, seats);
-/// `usage`, what the period's usage billed; `one_time`, billed once.
+/// How the charge a line bills recurs: `recurring`, a fee every period (a rate, seats, a
+/// usage level's fee); `usage`, what the period's usage billed (a level's overage); `one_time`,
+/// billed once.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LineBilling {
@@ -301,6 +302,8 @@ pub fn line(line: &LineItem, products: &ProductCodes) -> DocumentLine {
         },
         billing: line.charge_type.map(|charge_type| match charge_type {
             ChargeType::Recurring => LineBilling::Recurring,
+            // A usage-levels charge's level fee, billed in advance, is the line without a metric.
+            ChargeType::Usage if line.metric_id.is_none() => LineBilling::Recurring,
             ChargeType::Usage => LineBilling::Usage,
             ChargeType::OneTime => LineBilling::OneTime,
         }),
@@ -369,10 +372,10 @@ pub struct DocumentTax {
     /// A percentage as a decimal string: `"20"` is 20%.
     #[schema(value_type = String, format = "decimal", example = "20")]
     pub rate: Decimal,
-    /// What the rate applies to, in minor units: negative where credit or proration lines net
-    /// below zero.
+    /// What the rate applies to, in minor units: negative on a credit note, and where credit or
+    /// proration lines net below zero.
     pub taxable_amount: i64,
-    /// The tax at this rate, in minor units.
+    /// The tax at this rate, in minor units: negative on a credit note.
     pub amount: i64,
     /// Why the rate is 0; absent on a tax applied.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -393,6 +396,18 @@ pub fn percent(fraction: Decimal) -> Decimal {
 /// A percentage as v2 writes it (`20`), as the store keeps it: `0.2`.
 pub fn fraction(percent: Decimal) -> Decimal {
     (percent / Decimal::ONE_HUNDRED).normalize()
+}
+
+/// A credit note's rates, signed as its amounts: the store keeps their magnitudes.
+pub fn credit_note_taxes(breakdown: &[TaxBreakdownItem]) -> Vec<DocumentTax> {
+    taxes(breakdown)
+        .into_iter()
+        .map(|tax| DocumentTax {
+            taxable_amount: -tax.taxable_amount.abs(),
+            amount: -tax.amount.abs(),
+            ..tax
+        })
+        .collect()
 }
 
 pub fn taxes(breakdown: &[TaxBreakdownItem]) -> Vec<DocumentTax> {

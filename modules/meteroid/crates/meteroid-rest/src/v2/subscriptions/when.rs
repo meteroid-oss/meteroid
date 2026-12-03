@@ -96,7 +96,7 @@ pub fn timing(when: Option<&When>, kind: ChangeKind, rules: Rules) -> Result<Tim
             format!(
                 "{} takes effect now or at the period's end, not on a date: one on a later \
                  renewal is a phase of the subscription's timeline \
-                 (POST /api/v2/subscriptions/{{id}}/timeline)",
+                 (POST /api/v2/subscriptions/{{id}}/phases)",
                 kind.name()
             ),
         ));

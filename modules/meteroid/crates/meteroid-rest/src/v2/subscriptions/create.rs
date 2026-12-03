@@ -156,7 +156,6 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created; with `activation: on_checkout`, its `checkout_session`", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 202, description = "Created, but not read back at once: read it by `id`", body = SubscriptionAccepted),
         (status = 403, description = "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
@@ -368,18 +367,7 @@ pub async fn create_subscription(
         }
         Err(problem) => {
             log::error!("Subscription {id} was created but is not read back: {problem:?}");
-            committed(
-                (
-                    StatusCode::ACCEPTED,
-                    axum::Json(SubscriptionAccepted {
-                        id,
-                        detail: "The subscription was created but could not be read back: \
-                                 read it with `GET /subscriptions/{id}`"
-                            .to_owned(),
-                    }),
-                )
-                    .into_response(),
-            )
+            committed(Problem::written_not_read_back(Some(id.to_string())).into_response())
         }
     })
 }
@@ -389,17 +377,6 @@ const READ_BACK_RETRIES: [std::time::Duration; 2] = [
     std::time::Duration::from_millis(100),
     std::time::Duration::from_millis(500),
 ];
-
-/// What `POST /subscriptions` answers (`202`) for a subscription it created but could not read
-/// back: never a second one on a retry; read it by `id`.
-#[derive(serde::Serialize, utoipa::ToSchema, Debug, Clone)]
-pub struct SubscriptionAccepted {
-    /// The subscription created.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub id: common_domain::ids::SubscriptionId,
-    /// What to do, for a person to read.
-    pub detail: String,
-}
 
 /// The trial asked at `pointer` for a subscription billed from `billing_start`, as the store
 /// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms. A switch

@@ -287,7 +287,7 @@ pub struct Invoice {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: InvoiceId,
     /// Its number as printed, from the invoicing entity's sequence when it is finalized; absent
-    /// until then.
+    /// until then, and on an invoice closed or voided without being finalized.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<String>,
     /// Where it is in its life.

@@ -88,9 +88,11 @@ pub struct CustomPropertyDefinitionCreateRequest {
 #[derive(ToSchema, serde::Serialize, serde::Deserialize, Validate, Default)]
 pub struct CustomPropertyDefinitionUpdateRequest {
     pub name: Option<String>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub description: Option<Option<String>>,
     pub config: Option<PropertyConfig>,
     pub required: Option<bool>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<Option<serde_json::Value>>)]
     pub default_value: Option<Option<serde_json::Value>>,
     pub display_order: Option<i32>,

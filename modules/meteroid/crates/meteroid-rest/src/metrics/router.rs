@@ -289,42 +289,6 @@ pub async fn update_metric(
     Ok(Json(mapping::metric_to_rest(metric)))
 }
 
-/// Preview a metric's attribution
-///
-/// Where the last 7 days of usage would go under `attributed_to`, sampled over 20 customers.
-#[utoipa::path(
-    post,
-    tag = "Metrics",
-    path = "/api/v1/metrics/{metric_id}/attribution-preview",
-    params(("metric_id" = BillableMetricId, Path, description = "Metric ID")),
-    request_body = AttributionPreviewRequest,
-    responses(
-        (status = 200, description = "Attribution coverage", body = AttributionPreview),
-        (status = 400, description = "Invalid attribution", body = RestErrorResponse),
-        (status = 401, description = "Unauthorized", body = RestErrorResponse),
-        (status = 404, description = "Metric not found", body = RestErrorResponse),
-    ),
-    security(("bearer_auth" = []))
-)]
-#[axum::debug_handler]
-pub async fn preview_metric_attribution(
-    Extension(authorized_state): Extension<AuthorizedAsTenant>,
-    State(app_state): State<AppState>,
-    ApiPath(metric_id): ApiPath<BillableMetricId>,
-    ApiJson(payload): ApiJson<AttributionPreviewRequest>,
-) -> Result<impl IntoResponse, RestApiError> {
-    let preview = app_state
-        .services
-        .preview_metric_attribution(
-            authorized_state.tenant_id,
-            metric_id,
-            payload.attributed_to.into(),
-        )
-        .await
-        .map_err(RestApiError::from)?;
-    Ok(Json(mapping::preview_to_rest(preview)))
-}
-
 // ── Archive / Unarchive ────────────────────────────────────────
 
 /// Archive a billable metric

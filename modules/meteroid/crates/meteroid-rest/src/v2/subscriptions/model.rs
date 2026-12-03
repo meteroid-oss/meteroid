@@ -416,7 +416,8 @@ pub struct Schedule {
     pub changes: Vec<ScheduledChange>,
 }
 
-/// A cancellation waiting for its date: revoke it with `POST …/cancel/revoke`.
+/// A cancellation waiting for its date: revoke it with `POST …/cancel/revoke` (or `DELETE
+/// …/schedule/{id}`, the same).
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct Cancellation {
     /// The day the subscription ends.
@@ -586,7 +587,8 @@ pub struct Subscription {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quantities: Option<BTreeMap<String, QuantityState>>,
     /// The level of each usage-levels charge, by product code, as the usage it includes:
-    /// `{"api": "10000"}`.
+    /// `{"api": "10000"}`. A charge of one free level is not listed: it reads as an allowance, a
+    /// `usage` charge with `included` and its overage price, billed in arrears.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub levels: Option<BTreeMap<String, String>>,
     /// The charges it bills: its plan's, its add-ons' and those added to it.

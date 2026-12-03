@@ -1,5 +1,5 @@
 //! REST v1 as integrations of 2.3 use it, on what the release converted: usage filters read and
-//! written through resources (a create refused while a metric it prices would go unbilled),
+//! written through resources (set up with API v2's resource routes: v1 is frozen at v2.3.3) (a create refused while a metric it prices would go unbilled),
 //! products keeping their fee structure, plans keeping a billed trial, the customer entitlement
 //! list leaving out what nothing grants now.
 
@@ -147,7 +147,7 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
     assert_eq!(subscriptions_of_uber().await, before);
 
     f.ok(
-        f.client.post(f.url("/api/v1/resource-types")).json(
+        f.client.post(f.url("/api/v2/resource-types")).json(
             &json!({ "code": "site", "name": "Site", "plural_name": "Sites", "keys": ["site_id"] }),
         ),
         StatusCode::CREATED,
@@ -170,7 +170,7 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
         format!("{today}T00:00:00.000Z")
     );
     let site = f
-        .get(&format!("/api/v1/customers/{uber}/resources/site/s-42"))
+        .get(&format!("/api/v2/customers/{uber}/resources/site/s-42"))
         .await;
     assert_eq!(site["id"], resource_id, "{site}");
     assert_ne!(created["status"], "PENDING_ACTIVATION", "{created}");
@@ -221,9 +221,9 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
     let other_site = f
         .ok(
             f.client
-                .put(f.url(&format!("/api/v1/customers/{uber}/resources/site/s-99")))
+                .put(f.url(&format!("/api/v2/customers/{uber}/resources/site/s-99")))
                 .json(&json!({})),
-            StatusCode::OK,
+            StatusCode::CREATED,
         )
         .await;
     let mut both = create_body(Some(filter("s-42")), "MANUAL");
@@ -255,7 +255,7 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
     assert_eq!(moved["subscription"]["usage_filter"], filter("s-44"));
     assert_eq!(
         moved["subscription"]["resource_id"],
-        f.get(&format!("/api/v1/customers/{uber}/resources/site/s-44"))
+        f.get(&format!("/api/v2/customers/{uber}/resources/site/s-44"))
             .await["id"]
     );
     let whole = f
@@ -277,7 +277,7 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
 
     // A type with several keys matches a value under any of them: no filter reads or writes it.
     f.ok(
-        f.client.post(f.url("/api/v1/resource-types")).json(&json!({
+        f.client.post(f.url("/api/v2/resource-types")).json(&json!({
             "code": "workspace", "name": "Workspace", "plural_name": "Workspaces",
             "keys": ["workspace_id", "ws"],
         })),
@@ -299,9 +299,9 @@ async fn v1_usage_filter_maps_to_the_customers_resource() {
     let workspace = f
         .ok(
             f.client
-                .put(f.url(&format!("/api/v1/customers/{uber}/resources/workspace/w1")))
+                .put(f.url(&format!("/api/v2/customers/{uber}/resources/workspace/w1")))
                 .json(&json!({})),
-            StatusCode::OK,
+            StatusCode::CREATED,
         )
         .await;
     let mut for_workspace = create_body(None, "MANUAL");
@@ -356,7 +356,7 @@ async fn v1_usage_filter_create_refuses_a_metric_its_resource_never_bills() {
             .unwrap()
     };
     f.ok(
-        f.client.post(f.url("/api/v1/resource-types")).json(
+        f.client.post(f.url("/api/v2/resource-types")).json(
             &json!({ "code": "site", "name": "Site", "plural_name": "Sites", "keys": ["site_id"] }),
         ),
         StatusCode::CREATED,
@@ -374,7 +374,7 @@ async fn v1_usage_filter_create_refuses_a_metric_its_resource_never_bills() {
     let (status, missing) = f
         .send(
             f.client
-                .get(f.url(&format!("/api/v1/customers/{uber}/resources/site/s-7"))),
+                .get(f.url(&format!("/api/v2/customers/{uber}/resources/site/s-7"))),
         )
         .await;
     assert_eq!(
@@ -652,23 +652,22 @@ async fn v1_customer_entitlements_leave_out_rows_out_of_their_window() {
                 StatusCode::CREATED,
             )
             .await;
-        let rows = f
+        let row = f
             .ok(
                 f.client
-                    .post(f.url(&format!("/api/v1/customers/{uber}/entitlements")))
-                    .json(&json!({ "entitlements": [{
-                        "feature_id": feature["id"],
-                        "value": { "type": "BOOLEAN", "enabled": true },
-                    }] })),
+                    .post(f.url(&format!("/api/v2/customers/{uber}/entitlement-overrides")))
+                    .json(&json!({
+                        "feature": feature["id"],
+                        "value": { "type": "on" },
+                        "effect": "set",
+                    })),
                 StatusCode::CREATED,
             )
             .await;
         row_ids.push(
-            common_domain::ids::EntitlementId::parse_base62(
-                rows["data"][0]["id"].as_str().unwrap(),
-            )
-            .unwrap()
-            .as_uuid(),
+            common_domain::ids::EntitlementId::parse_base62(row["id"].as_str().unwrap())
+                .unwrap()
+                .as_uuid(),
         );
     }
     f.sql(&format!(
@@ -695,4 +694,270 @@ async fn v1_customer_entitlements_leave_out_rows_out_of_their_window() {
     assert!(codes.contains(&"live-flag"), "{listed}");
     assert!(!codes.contains(&"expired-flag"), "{listed}");
     assert!(!codes.contains(&"upcoming-flag"), "{listed}");
+}
+
+async fn create_customer(f: &Fixture, name: &str, alias: &str, extra: Value) -> Value {
+    let mut body = json!({ "name": name, "alias": alias, "currency": "EUR" });
+    body.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().cloned().unwrap_or_default());
+    f.ok(
+        f.client.post(f.url("/api/v1/customers")).json(&body),
+        StatusCode::CREATED,
+    )
+    .await
+}
+
+/// A custom tax rate reads as the decimal string the spec declares, on the customer and on the
+/// list page a typed SDK decodes whole; a JSON number is still read.
+#[tokio::test]
+async fn v1_custom_tax_rate_is_a_decimal_string() {
+    let f = fixture("v1-tax-rate").await;
+    let created = create_customer(
+        &f,
+        "Taxed",
+        "taxed",
+        json!({ "custom_taxes": [
+            { "tax_code": "VAT_RED", "name": "Reduced", "rate": 0.055 },
+            { "tax_code": "VAT_STD", "name": "Standard", "rate": "0.2" },
+        ] }),
+    )
+    .await;
+    let rates = |customer: &Value| -> Vec<Value> {
+        customer["custom_taxes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tax| tax["rate"].clone())
+            .collect()
+    };
+    assert_eq!(rates(&created), [json!("0.055"), json!("0.2")], "{created}");
+    let listed = f.get("/api/v1/customers?search=Taxed").await;
+    assert_eq!(rates(&listed["data"][0]), [json!("0.055"), json!("0.2")]);
+}
+
+/// The customer list reads `archived`, and a comma inside a value is part of it: only a list
+/// parameter is split on commas. Without `per_page`, the page says the 25 it holds.
+#[tokio::test]
+async fn v1_customer_list_reads_archived_and_commas() {
+    let f = fixture("v1-customer-query").await;
+    let acme = create_customer(&f, "Acme, Inc", "acme-inc", json!({})).await;
+    let gone = create_customer(&f, "Gone Ltd", "gone-ltd", json!({})).await;
+    let gone_uuid = common_domain::ids::CustomerId::parse_base62(gone["id"].as_str().unwrap())
+        .unwrap()
+        .as_uuid();
+    f.sql(&format!(
+        "UPDATE customer SET archived_at = now() WHERE id = '{gone_uuid}'"
+    ))
+    .await;
+
+    let ids = |page: &Value| -> Vec<String> {
+        page["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let archived = f.get("/api/v1/customers?archived=true").await;
+    assert_eq!(ids(&archived), [gone["id"].as_str().unwrap()], "{archived}");
+    let live = f.get("/api/v1/customers?archived=false").await;
+    assert!(!ids(&live).contains(&gone["id"].as_str().unwrap().to_owned()));
+    assert_eq!(live["pagination_meta"]["per_page"], 25, "{live}");
+
+    for query in [
+        "search=Acme,%20Inc",
+        "search=Acme%2C%20Inc",
+        "search=Acme,%20Inc&archived=",
+    ] {
+        let found = f.get(&format!("/api/v1/customers?{query}")).await;
+        assert_eq!(
+            ids(&found),
+            [acme["id"].as_str().unwrap()],
+            "{query}: {found}"
+        );
+    }
+}
+
+/// A trial sent without `trialing_plan_id`, as the spec allows, is read as `null`.
+#[tokio::test]
+async fn v1_plan_trial_without_trialing_plan() {
+    let f = fixture("v1-trial-plan").await;
+    let created = f
+        .ok(
+            f.client.post(f.url("/api/v1/plans")).json(&json!({
+                "name": "Trial without plan",
+                "product_family_id": PRODUCT_FAMILY_ID.as_base62(),
+                "plan_type": "FREE",
+                "status": "ACTIVE",
+                "currency": "EUR",
+                "components": [],
+                "trial": { "duration_days": 7, "is_free": true },
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(created["trial"]["duration_days"], 7, "{created}");
+    assert!(created["trial"]["trialing_plan_id"].is_null(), "{created}");
+}
+
+/// On a PATCH, a field sent `null` is cleared; one left out is kept.
+#[tokio::test]
+async fn v1_patch_null_clears_a_field() {
+    let f = fixture("v1-patch-null").await;
+    let product = f
+        .ok(
+            f.client.post(f.url("/api/v1/products")).json(&json!({
+                "name": "Support",
+                "product_family_id": PRODUCT_FAMILY_ID.as_base62(),
+                "description": "Business hours",
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let path = format!("/api/v1/products/{}", product["id"].as_str().unwrap());
+    let renamed = f
+        .ok(
+            f.client
+                .patch(f.url(&path))
+                .json(&json!({ "name": "Support desk" })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(renamed["description"], "Business hours", "{renamed}");
+    f.ok(
+        f.client
+            .patch(f.url(&path))
+            .json(&json!({ "description": null })),
+        StatusCode::OK,
+    )
+    .await;
+    let read = f.get(&path).await;
+    assert!(read["description"].is_null(), "{read}");
+    assert_eq!(read["name"], "Support desk", "{read}");
+
+    let plan = f
+        .ok(
+            f.client.post(f.url("/api/v1/plans")).json(&json!({
+                "name": "Described",
+                "description": "To clear",
+                "product_family_id": PRODUCT_FAMILY_ID.as_base62(),
+                "plan_type": "FREE",
+                "status": "ACTIVE",
+                "currency": "EUR",
+                "components": [],
+                "self_service_rank": 3,
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let path = format!("/api/v1/plans/{}", plan["id"].as_str().unwrap());
+    f.ok(
+        f.client
+            .patch(f.url(&path))
+            .json(&json!({ "description": null, "self_service_rank": null })),
+        StatusCode::OK,
+    )
+    .await;
+    let read = f.get(&path).await;
+    assert!(read["description"].is_null(), "{read}");
+    assert!(read["self_service_rank"].is_null(), "{read}");
+}
+
+/// The custom property definitions list pages as every v1 list does.
+#[tokio::test]
+async fn v1_custom_property_definitions_page() {
+    let f = fixture("v1-property-pages").await;
+    for key in ["region", "segment", "tier"] {
+        f.sql(&format!(
+            "INSERT INTO custom_property_definition \
+             (id, tenant_id, entity_type, key, name, property_type) \
+             VALUES (gen_random_uuid(), '{}', 'CUSTOMER', '{key}', '{key}', 'TEXT')",
+            TENANT_ID.as_uuid()
+        ))
+        .await;
+    }
+    let path = "/api/v1/custom-property-definitions?entity_type=CUSTOMER&per_page=2";
+    let first = f.get(path).await;
+    assert_eq!(first["data"].as_array().unwrap().len(), 2, "{first}");
+    assert_eq!(first["pagination_meta"]["total_items"], 3, "{first}");
+    assert_eq!(first["pagination_meta"]["total_pages"], 2, "{first}");
+    let second = f.get(&format!("{path}&page=1")).await;
+    assert_eq!(second["data"].as_array().unwrap().len(), 1, "{second}");
+    let all = f
+        .get("/api/v1/custom-property-definitions?entity_type=CUSTOMER")
+        .await;
+    assert_eq!(all["data"].as_array().unwrap().len(), 3, "{all}");
+    assert_eq!(all["pagination_meta"]["per_page"], 25, "{all}");
+}
+
+/// What a typed SDK generated from the served v1 spec relies on: every error has a body, the
+/// statuses an operation doesn't list fall under `default`, each tagged variant is mapped, a line
+/// with sub-lines may leave its quantities out, and a cursor-paged list says how it pages.
+#[tokio::test]
+async fn v1_spec_declares_what_typed_sdks_read() {
+    let f = fixture("v1-spec").await;
+    let spec = f.get("/api-docs/openapi.json").await;
+    let schemas = &spec["components"]["schemas"];
+
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        if !path.starts_with("/api/v1/") {
+            continue;
+        }
+        for (method, operation) in item.as_object().unwrap() {
+            let responses = operation["responses"].as_object().unwrap();
+            assert_eq!(
+                responses["default"]["content"]["application/json"]["schema"]["$ref"],
+                "#/components/schemas/RestErrorResponse",
+                "{method} {path}"
+            );
+            for (status, response) in responses {
+                if status.starts_with('4') || status.starts_with('5') {
+                    assert!(
+                        response.get("content").is_some() || response.get("$ref").is_some(),
+                        "{method} {path} {status} has no body"
+                    );
+                }
+            }
+        }
+    }
+
+    let codes = schemas["ErrorCode"]["enum"].as_array().unwrap();
+    for code in [
+        "RESOURCE_REQUIRED",
+        "NOT_SUBSCRIBED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "STALE_SET",
+    ] {
+        assert!(codes.contains(&json!(code)), "{code}");
+    }
+
+    let mapping = schemas["CreditExhaustedRule"]["discriminator"]["mapping"]
+        .as_object()
+        .unwrap();
+    let mut tags: Vec<&str> = mapping.keys().map(String::as_str).collect();
+    tags.sort();
+    assert_eq!(tags, ["invoice", "invoice_up_to", "pause"]);
+    for reference in mapping.values() {
+        let name = reference.as_str().unwrap().rsplit('/').next().unwrap();
+        assert!(schemas.get(name).is_some(), "{reference}");
+    }
+
+    let line = &schemas["InvoiceLineItem"];
+    for field in ["quantity", "unit_price"] {
+        assert!(
+            !line["required"].as_array().unwrap().contains(&json!(field)),
+            "{field}"
+        );
+    }
+    assert_eq!(
+        schemas["CustomTaxRate"]["properties"]["rate"]["type"],
+        "string"
+    );
+
+    let events = &spec["paths"]["/api/v1/usage/customer/{customer_id}/events"]["get"];
+    assert_eq!(
+        events["x-pagination"]["next_cursor"], "next_cursor",
+        "{events}"
+    );
 }

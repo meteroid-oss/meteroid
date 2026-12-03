@@ -263,6 +263,7 @@ pub async fn ingest_segment_events(
     )
     .await
     .map_err(Problem::from)?;
+    crate::usage::model::forget_tenant_usage(&state.subscription_usage, auth.tenant_id);
     if let Some(stopped) = ingested.stopped {
         let Some((first_unsent, _)) = forwarded.get(stopped.sent).filter(|_| stopped.sent > 0)
         else {

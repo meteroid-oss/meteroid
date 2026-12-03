@@ -267,7 +267,7 @@ async fn test_rest_v2_conventions() {
     // echoed.
     let plain = f.get("/api/v2/products").await;
     assert_eq!(plain.status, StatusCode::OK);
-    assert_eq!(plain.header("Meteroid-Version"), Some("2026-11-30"));
+    assert_eq!(plain.header("Meteroid-Version"), Some("2026-12-04"));
     assert!(plain.header("Request-Id").is_some());
     let later = f
         .send(
@@ -279,7 +279,7 @@ async fn test_rest_v2_conventions() {
         .await;
     assert_eq!(later.status, StatusCode::BAD_REQUEST);
     assert_eq!(later.body["code"], "unsupported_version");
-    assert_eq!(later.header("Meteroid-Version"), Some("2026-11-30"));
+    assert_eq!(later.header("Meteroid-Version"), Some("2026-12-04"));
     let dev = f
         .send(
             f.client
@@ -289,13 +289,13 @@ async fn test_rest_v2_conventions() {
         )
         .await;
     assert_eq!(dev.status, StatusCode::BAD_REQUEST);
-    assert_eq!(dev.header("Meteroid-Version"), Some("2026-11-30"));
+    assert_eq!(dev.header("Meteroid-Version"), Some("2026-12-04"));
     let pinned = f
         .send(
             f.client
                 .get(f.url("/api/v2/products"))
                 .bearer_auth(&f.api_key)
-                .header("Meteroid-Version", "2026-11-30"),
+                .header("Meteroid-Version", "2026-12-04"),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::OK);
@@ -309,7 +309,7 @@ async fn test_rest_v2_conventions() {
         .await;
     assert_eq!(earlier.status, StatusCode::BAD_REQUEST);
     assert_eq!(earlier.body["code"], "unsupported_version");
-    assert_eq!(earlier.header("Meteroid-Version"), Some("2026-11-30"));
+    assert_eq!(earlier.header("Meteroid-Version"), Some("2026-12-04"));
 
     // Problems: specific codes, the request id in the body and the header.
     let missing = f
@@ -1578,6 +1578,62 @@ async fn test_rest_v2_coupons_and_credit_units() {
         .post("/api/v2/credit-units/TOKENS/unarchive", json!({}))
         .await;
     assert_eq!(restored.body["archived"], false);
+}
+
+/// A credit unit's code namespaced up to 64 characters; a unit sells once it has a product.
+#[tokio::test]
+async fn test_rest_v2_credit_unit_codes_and_sales() {
+    let f = fixture().await;
+    seed_catalog(&f).await;
+    let code = format!("ACME_STAGING_{}", "TOKENS_".repeat(7));
+    let unit = f
+        .post(
+            "/api/v2/credit-units",
+            json!({"code": code, "name": "Token", "plural_name": "Tokens", "precision": 0,
+                   "prices": {"EUR": "0.01"}}),
+        )
+        .await;
+    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
+    assert_eq!(unit.body["code"], code.as_str());
+    let overlong = f
+        .post(
+            "/api/v2/credit-units",
+            json!({"code": format!("{code}{}", "X".repeat(65 - code.len())), "name": "X",
+                   "plural_name": "Xs", "precision": 0}),
+        )
+        .await;
+    assert_eq!(overlong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(overlong.body["errors"][0]["path"], "/code");
+
+    let top_up = json!({"amount": 1_000, "credit_unit": code, "collection": "send_invoice"});
+    let unsold = f
+        .post_once(
+            "/api/v2/customers/spotify/top-ups",
+            "unit-1",
+            top_up.clone(),
+        )
+        .await;
+    assert_eq!(unsold.status, StatusCode::CONFLICT, "{:#}", unsold.body);
+    assert_eq!(unsold.body["errors"][0]["path"], "/credit_unit");
+    assert_eq!(
+        unsold.body["detail"],
+        format!(
+            "Tokens are not sold until the credit unit has a `product`: set it with PATCH \
+             /api/v2/credit-units/{code}"
+        )
+    );
+    let priced = f
+        .patch(
+            &format!("/api/v2/credit-units/{code}"),
+            json!({"product": "api"}),
+        )
+        .await;
+    assert_eq!(priced.status, StatusCode::OK, "{:#}", priced.body);
+    let sold = f
+        .post_once("/api/v2/customers/spotify/top-ups", "unit-2", top_up)
+        .await;
+    assert_eq!(sold.status, StatusCode::CREATED, "{:#}", sold.body);
+    assert_eq!(sold.body["credit_unit"]["code"], code.as_str());
 }
 
 /// Rules: ADR-0013 §3 (archive), §7 (product families, managed quantities, rate cards)

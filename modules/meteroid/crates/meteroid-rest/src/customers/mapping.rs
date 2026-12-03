@@ -36,7 +36,12 @@ fn customer_type_to_rest(t: DomainCustomerType) -> CustomerType {
     }
 }
 
-pub fn domain_to_rest(d: domain::Customer) -> Result<Customer, RestApiError> {
+/// v1's customer; one with no currency yet reads `tenant_currency` (the tenant's reporting
+/// currency), as every customer had one at 2.3.3.
+pub fn domain_to_rest(
+    d: domain::Customer,
+    tenant_currency: &str,
+) -> Result<Customer, RestApiError> {
     Ok(Customer {
         id: d.id,
         name: d.name,
@@ -53,11 +58,7 @@ pub fn domain_to_rest(d: domain::Customer) -> Result<Customer, RestApiError> {
         shipping_address: d
             .shipping_address
             .map(addresses::mapping::shipping_address::domain_to_rest),
-        currency: d
-            .currency
-            .as_deref()
-            .map(currencies::mapping::from_str)
-            .transpose()?,
+        currency: currencies::mapping::from_str(d.currency.as_deref().unwrap_or(tenant_currency))?,
         invoicing_entity_id: d.invoicing_entity_id,
         vat_number: d.vat_number,
         legal_number: d.legal_number,

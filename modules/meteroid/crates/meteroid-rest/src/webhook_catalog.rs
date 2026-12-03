@@ -603,12 +603,12 @@ mod tests {
                 "invoice.paid",
                 id,
                 meteroid_rest_common::datetime::ApiDateTime::default(),
-                "2026-11-30",
+                "2026-12-04",
             )
             .expect("known event type");
         assert_eq!(example["id"], id.to_string());
         assert_eq!(example["type"], "invoice.paid");
-        assert_eq!(example["api_version"], "2026-11-30");
+        assert_eq!(example["api_version"], "2026-12-04");
         assert_eq!(example["created_at"], "1970-01-01T00:00:00.000Z");
         assert!(example["data"]["id"].as_str().unwrap().starts_with("inv_"));
         assert!(
@@ -617,7 +617,7 @@ mod tests {
                     "entitlement.too_many_groups",
                     id,
                     meteroid_rest_common::datetime::ApiDateTime::default(),
-                    "2026-11-30"
+                    "2026-12-04"
                 )
                 .is_none()
         );

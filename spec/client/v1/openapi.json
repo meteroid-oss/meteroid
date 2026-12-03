@@ -321,7 +321,7 @@
           "Entitlements"
         ],
         "summary": "Check an entitlement (GET)",
-        "description": "v2.3.3's check, kept: whether the customer may use `requested` more of a feature now, answered\nas the server API v1's `GET /api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check`\nanswers it, with its `{code, message}` errors, `group[<property>]` refused as there: no limit\nis grouped since the upgrade. A resource the token claims is named as `resource` (an id) or\n`resource[type]` and `resource[key]`, with `attributes[<type>.<attribute>]=<value>`;\n`explain` and `current_count` are refused. API v2's answer is the `POST`'s.",
+        "description": "v2.3.3's check, kept: whether the customer may use `requested` more of a feature now, in the\nv1 shape, with its `{code, message}` errors and `group[<property>]` refused: no limit is\ngrouped since the upgrade. The server API's equivalent is API v2's\n`GET /api/v2/customers/{id_or_external_id}/entitlements/{feature}/check`. A resource the token claims is named as `resource` (an id) or\n`resource[type]` and `resource[key]`, with `attributes[<type>.<attribute>]=<value>`;\n`explain` and `current_count` are refused. API v2's answer is the `POST`'s.",
         "operationId": "check_entitlement_by_query",
         "parameters": [
           {
@@ -505,17 +505,17 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/client/v1/pricing-pages/{family_code}": {
+    "/api/client/v1/pricing-pages/{family}": {
       "get": {
         "tags": [
           "Pricing pages"
         ],
         "summary": "Get a pricing page",
-        "description": "A product family's pricing page, as API v2's `GET /api/v2/pricing-pages/{family_code}` reads\nit: its self-serve ladder priced in one currency and one option, card by card. Only what the\npublic page shows: a sales-led plan's hidden price is left out. Authenticated with a\npublishable key, from one of its allowed origins when it lists any.",
+        "description": "A product family's pricing page, as API v2's `GET /api/v2/pricing-pages/{family}` reads\nit: its self-serve ladder priced in one currency and one option, card by card. Only what the\npublic page shows: a sales-led plan's hidden price is left out. Authenticated with a\npublishable key, from one of its allowed origins when it lists any.",
         "operationId": "get_pricing_page",
         "parameters": [
           {
-            "name": "family_code",
+            "name": "family",
             "in": "path",
             "description": "Product family code (or id)",
             "required": true,
@@ -3982,6 +3982,13 @@
             },
             "description": "The fields refused, each at its path; absent when the problem is not a field's."
           },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `written_not_read_back`: the resource the write made or changed, when it named one."
+          },
           "request_id": {
             "type": [
               "string",
@@ -4047,7 +4054,8 @@
           "unsupported_media_type",
           "unavailable",
           "not_implemented",
-          "internal_error"
+          "internal_error",
+          "written_not_read_back"
         ]
       },
       "ProductFamilyId": {

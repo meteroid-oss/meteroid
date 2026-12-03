@@ -33,7 +33,7 @@ expression: "&get_by_alias"
     {
       "tax_code": "TAX001",
       "name": "Standard Tax",
-      "rate": 20.0
+      "rate": "20"
     }
   ],
   "connected_account_id": null,

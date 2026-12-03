@@ -652,6 +652,22 @@ pub struct SentQuote {
     pub signing_links: Vec<SigningLink>,
 }
 
+/// Who accepted the quote for the customer outside the portal (on paper, in another signing
+/// tool): their signature, recorded in their name.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptQuote {
+    /// 1 to 255 characters.
+    pub name: String,
+    pub email: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    /// How and where it was accepted (the signed document's reference), kept with the
+    /// signature; 4,096 characters at most.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CancelQuote {

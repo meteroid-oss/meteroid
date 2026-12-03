@@ -1,4 +1,6 @@
 //! REST and gRPC map from one store type per operation (ADR 0011 §5): their fields, pairwise.
+//! The REST side is v1's, frozen at v2.3.3: the check, the usage report, the history and the
+//! resources, API v2's only, have no v1 schema to pair.
 use crate::openapi::{EditionSpec, published_spec_root};
 use prost::Message;
 use prost_types::FileDescriptorSet;
@@ -22,21 +24,6 @@ fn same(fields: &'static [&'static str]) -> Fields {
 fn pairs() -> Vec<(&'static str, String, Fields)> {
     let renamed: &[Pair] = &[
         ("Feature", "Feature", &[("level", "level_resource_type_id")]),
-        (
-            "EntitlementHistoryResponse",
-            "ListEntitlementHistoryResponse",
-            &[("data", "entitlements")],
-        ),
-        (
-            "EntitlementCheck",
-            "CheckEntitlementResponse",
-            &[("retry_after_ms", "retry_after")],
-        ),
-        (
-            "EntitlementLevelState",
-            "EntitlementLevelState",
-            &[("level", "resource_type_id")],
-        ),
         (
             "SnapshotLevel",
             "SnapshotLevel",
@@ -119,58 +106,6 @@ fn pairs() -> Vec<(&'static str, String, Fields)> {
             &["resets", "period", "at_limit", "grace_pct", "thresholds"],
         ),
         (
-            "EntitlementCheckRequest",
-            E,
-            "CheckEntitlementRequest",
-            &[
-                "feature",
-                "resources",
-                "attributes",
-                "requested",
-                "current_count",
-                "explain",
-                "subscription_id",
-            ],
-        ),
-        (
-            "EntitlementCheck",
-            E,
-            "CheckEntitlementResponse",
-            &[
-                "feature",
-                "allowed",
-                "reason",
-                "reason_type",
-                "levels",
-                "hint",
-                "attributes_ignored",
-                "warnings",
-                "usage_source",
-                "near_limit",
-                "in_overage",
-                "value",
-            ],
-        ),
-        (
-            "EntitlementLevelState",
-            E,
-            "EntitlementLevelState",
-            &[
-                "path",
-                "value",
-                "used",
-                "limit",
-                "remaining",
-                "near_limit",
-                "in_overage",
-                "reset_at",
-                "deciding_subscription_id",
-                "allowed",
-                "reason",
-                "explain",
-            ],
-        ),
-        (
             "SnapshotLevel",
             E,
             "SnapshotLevel",
@@ -206,23 +141,6 @@ fn pairs() -> Vec<(&'static str, String, Fields)> {
             ],
         ),
         (
-            "LevelExplain",
-            E,
-            "LevelExplain",
-            &[
-                "contributions",
-                "candidates",
-                "app_counts",
-                "credit_balance",
-            ],
-        ),
-        (
-            "CreditBalanceExplain",
-            E,
-            "CreditBalanceExplain",
-            &["wallet_id", "balance", "as_of", "live"],
-        ),
-        (
             "FeatureLimitSpec",
             E,
             "FeatureLimitSpec",
@@ -241,18 +159,6 @@ fn pairs() -> Vec<(&'static str, String, Fields)> {
             &["etag", "attributes_ignored", "warnings"],
         ),
         (
-            "ReportUsageRequest",
-            E,
-            "ReportEntitlementUsageRequest",
-            &["set", "add", "resources", "at", "idempotency_key"],
-        ),
-        (
-            "ReportUsageResponse",
-            E,
-            "ReportEntitlementUsageResponse",
-            &["path", "count", "applied", "replayed"],
-        ),
-        (
             "EffectiveEntitlement",
             E,
             "EffectiveEntitlement",
@@ -269,8 +175,6 @@ fn pairs() -> Vec<(&'static str, String, Fields)> {
                 "deciding_resource_path",
             ],
         ),
-        ("ResourceType", R, "ResourceType", &["archived"]),
-        ("Resource", R, "Resource", &["name", "archived"]),
     ];
     shared
         .iter()
@@ -321,14 +225,15 @@ fn rest_and_grpc_carry_the_same_fields() {
     }
 }
 
-/// The resources list filters by type on both: `type` in the query, `resource_type` in gRPC.
+/// The resources list filters by type on both: `type` in API v2's query (v1 has no resources
+/// list: it is frozen at v2.3.3), `resource_type` in gRPC.
 #[test]
 fn the_resource_type_filter_is_on_both() {
     let set = FileDescriptorSet::decode(meteroid_grpc::_reflection::FILE_DESCRIPTOR_SET)
         .expect("decode descriptor set");
-    let root = published_spec_root(&EditionSpec::core());
+    let v2 = crate::v2::spec_json(&crate::v2::spec(&EditionSpec::core()));
     let parameters =
-        root["paths"]["/api/v1/customers/{id_or_alias}/resources"]["get"]["parameters"]
+        v2["paths"]["/api/v2/customers/{id_or_external_id}/resources"]["get"]["parameters"]
             .as_array()
             .expect("parameters");
     assert!(

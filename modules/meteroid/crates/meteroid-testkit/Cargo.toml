@@ -29,6 +29,7 @@ billing-core.workspace = true
 envconfig.workspace = true
 error-stack.workspace = true
 http = { workspace = true }
+lazy-regex = { workspace = true }
 kafka = { workspace = true }
 log.workspace = true
 mockall.workspace = true

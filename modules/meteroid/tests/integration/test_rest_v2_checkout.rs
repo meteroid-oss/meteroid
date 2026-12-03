@@ -445,3 +445,68 @@ async fn test_rest_v2_checkout_session_reads_back_its_trial() {
         }
     }
 }
+
+/// An `on_checkout` subscription completed without a browser: its checkout paid on the test
+/// gateway through the API, which starts it; a checkout is paid once.
+#[tokio::test]
+async fn test_rest_v2_checkout_completed_on_the_test_gateway() {
+    let f = fixture().await;
+    seed(&f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "create-on-checkout",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "quantities": {"users": "2"},
+                "activation": "on_checkout"
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(created.body["status"], "pending_activation");
+    let subscription = created.body["id"].as_str().unwrap().to_owned();
+    let session = created.body["checkout_session"]["id"]
+        .as_str()
+        .expect("its checkout")
+        .to_owned();
+    let activated = f
+        .post_once(
+            &format!("/api/v2/subscriptions/{subscription}/activate"),
+            "activate-on-checkout",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        activated.status,
+        StatusCode::CONFLICT,
+        "{:#}",
+        activated.body
+    );
+
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    assert_eq!(completed.body["status"], "completed");
+    assert_eq!(completed.body["subscription"]["id"], subscription.as_str());
+    assert!(completed.body["completed_at"].is_string());
+    let read = f
+        .get(&format!("/api/v2/subscriptions/{subscription}"))
+        .await;
+    assert_eq!(read.body["status"], "active", "{:#}", read.body);
+
+    let again = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
+}

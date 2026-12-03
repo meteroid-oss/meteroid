@@ -58,10 +58,12 @@ pub struct CreateAddOnRequest {
 pub struct UpdateAddOnRequest {
     #[validate(length(min = 1))]
     pub name: Option<String>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub description: Option<Option<String>>,
     #[serde(default, with = "string_serde_opt")]
     pub price_id: Option<PriceId>,
     pub self_serviceable: Option<bool>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub max_instances_per_subscription: Option<Option<i32>>,
 }
 

@@ -923,6 +923,16 @@ async fn test_rest_v2_credit_note_issued() {
         (-15_000, -3_000, -18_000)
     );
     assert_eq!(amount(&note["credited"]), 18_000);
+    let taxes = note["taxes"].as_array().unwrap();
+    assert_eq!(taxes.len(), 1, "{note:#}");
+    assert_eq!(
+        (
+            amount(&taxes[0]["taxable_amount"]),
+            amount(&taxes[0]["amount"])
+        ),
+        (-15_000, -3_000),
+        "signed as the note's amounts"
+    );
     let lines = note["lines"].as_array().unwrap();
     assert_eq!(lines.len(), 1, "{note:#}");
     assert_eq!(amount(&lines[0]["amount"]), -15_000);
@@ -1063,4 +1073,65 @@ async fn test_touch_triggers_bookkeeping_is_pinned() {
             );
         }
     }
+}
+
+/// Rules: ADR-0013 §3 (a payment on an invoice that is not issued is a state refusal), §11 (an
+/// invoice closed before it was finalized has no number)
+#[tokio::test]
+async fn test_rest_v2_a_void_or_closed_invoice_refuses_payments_and_has_no_number() {
+    let f = fixture().await;
+    seed(&f).await;
+    subscribe(&f, "spotify", "inv-void").await;
+    let invoice = issued_invoice(&f, "inv-void").await;
+    let id = invoice["id"].as_str().unwrap().to_owned();
+    let voided = f
+        .post(&format!("/api/v2/invoices/{id}/void"), json!({}))
+        .await;
+    assert_eq!(voided.status, StatusCode::OK, "{:#}", voided.body);
+    assert_eq!(voided.body["status"], "void");
+    assert!(voided.body["number"].is_string(), "{:#}", voided.body);
+
+    let mark_paid = f
+        .post(&format!("/api/v2/invoices/{id}/mark-paid"), json!({}))
+        .await;
+    assert_eq!(
+        mark_paid.status,
+        StatusCode::CONFLICT,
+        "{:#}",
+        mark_paid.body
+    );
+    assert_eq!(mark_paid.body["code"], "invoice_not_finalized");
+    let payment = f
+        .post_once(
+            &format!("/api/v2/invoices/{id}/payments"),
+            "pay-void",
+            json!({"amount": 100}),
+        )
+        .await;
+    assert_eq!(payment.status, StatusCode::CONFLICT, "{:#}", payment.body);
+    assert_eq!(payment.body["code"], "invoice_not_finalized");
+
+    subscribe(&f, "uber", "inv-closed").await;
+    let page = f.get("/api/v2/invoices?subscription=inv-closed").await;
+    let closed_id = InvoiceId::from_str(page.body["data"][0]["id"].as_str().unwrap()).unwrap();
+    {
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_models::enums::InvoiceStatusEnum;
+        use diesel_models::run::RunQueryDsl;
+        use diesel_models::schema::invoice::dsl as i;
+        let mut conn = f.setup.store.get_conn().await.unwrap();
+        diesel::update(i::invoice.filter(i::id.eq(closed_id)))
+            .set((
+                i::status.eq(InvoiceStatusEnum::Closed),
+                i::invoice_number.eq("draft"),
+                i::finalized_at.eq(None::<chrono::NaiveDateTime>),
+            ))
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+    let closed = f.get(&format!("/api/v2/invoices/{closed_id}")).await;
+    assert_eq!(closed.status, StatusCode::OK, "{:#}", closed.body);
+    assert_eq!(closed.body["status"], "closed");
+    assert!(closed.body.get("number").is_none(), "{:#}", closed.body);
 }

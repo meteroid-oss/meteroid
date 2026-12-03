@@ -46,7 +46,7 @@ fn validate_symbol(value: Option<&str>) -> StoreResult<Option<String>> {
     }
 }
 
-/// `^[A-Z][A-Z0-9_]{3,15}$`: four characters or more, so a unit code is never an ISO 4217 code
+/// `^[A-Z][A-Z0-9_]{3,63}$`: four characters or more, so a unit code is never an ISO 4217 code
 /// and one string column can key both money and unit wallets.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -54,7 +54,7 @@ pub struct CreditUnitCode(String);
 
 impl CreditUnitCode {
     pub const MIN_LEN: usize = 4;
-    pub const MAX_LEN: usize = 16;
+    pub const MAX_LEN: usize = 64;
 
     /// Trims and upper-cases before validating.
     pub fn new(value: impl AsRef<str>) -> StoreResult<Self> {
@@ -512,8 +512,12 @@ mod tests {
     #[test]
     fn a_new_unit_validates_code_name_and_precision() {
         assert!(CreditUnitNew::new(tenant(), "CREDITS", "Credit", "Credits", Some("C"), 2).is_ok());
-        // code too short (an ISO clash is structurally impossible: codes are 4-16 chars)
+        // code too short (an ISO clash is structurally impossible: codes are 4-64 chars)
         assert!(CreditUnitNew::new(tenant(), "USD", "Credit", "Credits", None, 2).is_err());
+        let namespaced = format!("ACME_{}", "X".repeat(59));
+        assert!(CreditUnitNew::new(tenant(), &namespaced, "Credit", "Credits", None, 2).is_ok());
+        let overlong = format!("{namespaced}Y");
+        assert!(CreditUnitNew::new(tenant(), &overlong, "Credit", "Credits", None, 2).is_err());
         // precision above the max
         assert!(CreditUnitNew::new(tenant(), "CREDITS", "Credit", "Credits", None, 7).is_err());
         // blank name
@@ -592,11 +596,11 @@ mod tests {
             "TOK-EN",
             "TOKÉN",
             "",
-            "ABCDEFGHIJKLMNOPQ",
+            &format!("T{}", "X".repeat(64)),
         ] {
             assert!(CreditUnitCode::new(refused).is_err(), "{refused}");
         }
-        assert!(CreditUnitCode::new("ABCDEFGHIJKLMNOP").is_ok());
+        assert!(CreditUnitCode::new(format!("T{}", "X".repeat(63))).is_ok());
     }
 
     #[test]

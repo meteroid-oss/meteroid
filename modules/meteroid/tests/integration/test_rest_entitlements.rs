@@ -2383,48 +2383,11 @@ async fn test_rest_plan_returns_matrix_shaped_rates_as_matrix() {
     assert_eq!(tokens["dimensions"], json!(["model", "token_type"]));
 }
 
-/// ADR 0011 §8: `as_of` and `group[...]` were dropped; the check refuses them rather than
-/// answering as if they were not there.
-#[tokio::test]
-async fn test_rest_check_refuses_dropped_inputs() {
-    use crate::data::ids::CUST_UBER_ID;
-    let f = start_rest_fixture("rest-check-dropped").await;
-    f.create_feature(json!({ "name": "Audit log", "code": "audit_log", "kind": "BOOLEAN" }))
-        .await;
-    let customer = CUST_UBER_ID.as_base62();
-    let post = format!("/api/v1/customers/{customer}/entitlements/check");
-    let get = format!("/api/v1/customers/{customer}/entitlements/audit_log/check");
-    assert_eq!(
-        status_of(f.post(&post).json(&json!({ "feature": "audit_log" }))).await,
-        reqwest::StatusCode::OK
-    );
-    for body in [
-        json!({ "feature": "audit_log", "as_of": "2026-01-01T00:00:00Z" }),
-        json!({ "feature": "audit_log", "group": { "region": "eu" } }),
-    ] {
-        assert_eq!(
-            status_of(f.post(&post).json(&body)).await,
-            reqwest::StatusCode::BAD_REQUEST,
-            "{body}"
-        );
-    }
-    for query in ["group[region]=eu", "as_of=2026-01-01T00:00:00Z"] {
-        assert_eq!(
-            status_of(f.get(&format!("{get}?{query}"))).await,
-            reqwest::StatusCode::BAD_REQUEST,
-            "{query}"
-        );
-    }
-    assert_eq!(status_of(f.get(&get)).await, reqwest::StatusCode::OK);
-}
-
 /// v1 published per-row limit terms until 2.3; they are the feature's policy now. A Set to row
 /// takes the terms differing from it as its override, as the entitlements_v2 migration converts
 /// rows. Any other row refuses them unless they match, and `group_by` is refused.
 #[tokio::test]
 async fn test_rest_v1_limit_terms_are_translated_or_refused() {
-    use crate::data::ids::CUST_UBER_ID;
-
     let f = start_rest_fixture("rest-v1-limit-terms").await;
     let platform = PRODUCT_PLATFORM_FEE_ID.as_base62();
     let metric = METRIC_BANDWIDTH.as_base62();
@@ -2608,81 +2571,6 @@ async fn test_rest_v1_limit_terms_are_translated_or_refused() {
     .await;
     assert_eq!(accepted["data"].as_array().unwrap().len(), 1);
     assert!(accepted["data"][0].get("policy_override").is_none());
-
-    // ── Customer overrides replace by default, as in v1 (R2-ENT): the terms are their override ──
-    let uber = CUST_UBER_ID.as_base62();
-    let customer_path = format!("/api/v1/customers/{uber}/entitlements");
-    let check = async || {
-        json_or_panic(
-            f.post(&format!("{customer_path}/check"))
-                .json(&json!({ "feature": "api-calls", "requested": "1000" }))
-                .send()
-                .await
-                .unwrap(),
-            reqwest::StatusCode::OK,
-        )
-        .await
-    };
-    assert_eq!(
-        status_of(f.post(&customer_path).json(&json!({ "entitlements": [{
-            "feature_id": api_calls_id,
-            "effect": "RAISE_TO",
-            "value": allow_monthly,
-        }] })))
-        .await,
-        reqwest::StatusCode::BAD_REQUEST,
-        "a Raise to row can't hold the terms"
-    );
-    let grouped = f
-        .post(&customer_path)
-        .json(&json!({ "entitlements": [{
-            "feature_id": api_calls_id,
-            "value": limit_with(json!({ "group_by": "user_id" })),
-        }] }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(grouped.status(), reqwest::StatusCode::BAD_REQUEST);
-    let error: Value = grouped.json().await.unwrap();
-    assert!(
-        error["message"].as_str().unwrap().contains("`group_by`"),
-        "{error}"
-    );
-    assert_eq!(check().await["allowed"], false, "nothing was written");
-    let set_row = json_or_panic(
-        f.post(&customer_path)
-            .json(&json!({ "entitlements": [{
-                "feature_id": api_calls_id,
-                "value": limit_with(json!({ "overage_behavior": "ALLOW", "group_by": null })),
-            }] }))
-            .send()
-            .await
-            .unwrap(),
-        reqwest::StatusCode::CREATED,
-    )
-    .await;
-    assert_eq!(set_row["data"][0]["effect"], "SET", "{set_row}");
-    assert_eq!(
-        set_row["data"][0]["policy_override"]["at_limit"], "ALLOW_AND_BILL",
-        "{set_row}"
-    );
-    let answer = check().await;
-    assert_eq!(answer["allowed"], true, "{answer}");
-    assert_eq!(answer["in_overage"], true, "{answer}");
-    let snapshot = json_or_panic(
-        f.get(&customer_path).send().await.unwrap(),
-        reqwest::StatusCode::OK,
-    )
-    .await;
-    let entry = resolved_by_code(&snapshot, "api-calls");
-    assert_eq!(
-        entry["levels"][0]["policy"]["at_limit"], "ALLOW_AND_BILL",
-        "{entry}"
-    );
-    assert_eq!(
-        entry["value"]["spec"]["overage_behavior"], "ALLOW",
-        "{entry}"
-    );
 }
 
 /// v1 created features with `feature_type` until 2.3: the shape is still accepted, mapped as the

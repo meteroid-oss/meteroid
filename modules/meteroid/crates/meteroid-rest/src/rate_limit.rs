@@ -300,7 +300,7 @@ mod tests {
         assert!(is_check("/api/v2/customers/acme/entitlements/sso/check"));
         assert!(is_check("/api/v2/customers/acme/wallets/check"));
         assert!(!is_check("/api/v2/customers/acme/entitlements"));
-        assert!(!is_check("/api/v1/customers/acme/entitlements/check"));
+        assert!(!is_check("/api/v1/customers/acme/wallets/check"));
         assert!(!is_check("/api/v2/coupons/SPRING/check"));
         assert!(!is_check(
             "/api/v2/customers/acme/entitlements/resources/site/check"

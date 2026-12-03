@@ -680,7 +680,7 @@ async fn level_products(
 }
 
 /// The level of each usage-levels charge among `sources` (those billing `level_products`), by
-/// the product code its charge reads.
+/// the product code its charge reads; one free level reads as an allowance, not a level.
 fn levels_of(
     sources: &[ChargeSource],
     charges: &[SubscriptionCharge],
@@ -689,8 +689,9 @@ fn levels_of(
     sources
         .iter()
         .zip(charges)
-        .filter(|(source, _)| {
+        .filter(|(source, charge)| {
             source.origin != ChargeOrigin::AddOn
+                && charge.charge.preset == Some(crate::v2::charges::Preset::UsageLevels)
                 && level_products.contains(&source.stored.product_id)
         })
         .filter_map(|(source, charge)| match source.stored.prices.first() {

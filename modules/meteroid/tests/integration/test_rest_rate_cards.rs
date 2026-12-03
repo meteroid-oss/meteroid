@@ -1,5 +1,6 @@
-//! The `/api/v1/rate-cards` REST surface: a money card per 1M tokens, its rates in two
+//! The `/api/v2/rate-cards` REST surface: a money card per 1M tokens, its rates in two
 //! currencies set in one dated batch, a key removed from a later day, read back by id or code.
+//! (API v1 is frozen at v2.3.3, which had no rate card route.)
 use crate::data::ids::METRIC_BANDWIDTH;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
@@ -73,8 +74,9 @@ async fn fixture() -> Fixture {
     }
 }
 
+/// The `(key, currency, rate)` of each rate, sorted: v2 does not promise an order.
 fn rates_of(card: &Value) -> Vec<(String, String, String)> {
-    card["rates"]
+    let mut rates: Vec<(String, String, String)> = card["rates"]
         .as_array()
         .unwrap()
         .iter()
@@ -91,7 +93,9 @@ fn rates_of(card: &Value) -> Vec<(String, String, String)> {
                 rate["rate"].as_str().unwrap().to_owned(),
             )
         })
-        .collect()
+        .collect();
+    rates.sort();
+    rates
 }
 
 /// Rules: R-131
@@ -101,52 +105,52 @@ async fn test_rest_rate_cards_create_set_rates_and_read_back() {
 
     let (status, card) = f
         .post(
-            "/api/v1/rate-cards",
+            "/api/v2/rate-cards",
             json!({
                 "code": "llm",
                 "name": "LLM tokens",
-                "metric_id": METRIC_BANDWIDTH.to_string(),
+                "metric": METRIC_BANDWIDTH.to_string(),
                 "dimensions": ["model", "token_type"],
-                "denomination": "MONEY",
+                "denomination": "money",
                 "unit_size": "1000000"
             }),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{card:?}");
     assert_eq!(card["unit_size"], "1000000");
-    assert_eq!(card["denomination"], "MONEY");
-    assert_eq!(card["on_unmatched"], "HOLD");
+    assert_eq!(card["denomination"], "money");
+    assert_eq!(card["on_unmatched"], "hold");
     let id = card["id"].as_str().unwrap().to_owned();
 
-    let (status, _) = f
+    let (status, body) = f
         .post(
-            "/api/v1/rate-cards",
+            "/api/v2/rate-cards",
             json!({
                 "code": "llm",
                 "name": "Again",
-                "metric_id": METRIC_BANDWIDTH.to_string(),
+                "metric": METRIC_BANDWIDTH.to_string(),
                 "dimensions": ["model"],
-                "denomination": "MONEY"
+                "denomination": "money"
             }),
         )
         .await;
-    assert_eq!(status, StatusCode::CONFLICT, "a code is unique");
-    let (status, _) = f
+    assert_eq!(status, StatusCode::CONFLICT, "a code is unique: {body:?}");
+    let (status, body) = f
         .post(
-            "/api/v1/rate-cards",
+            "/api/v2/rate-cards",
             json!({
                 "code": "credits",
                 "name": "Credits",
-                "metric_id": METRIC_BANDWIDTH.to_string(),
+                "metric": METRIC_BANDWIDTH.to_string(),
                 "dimensions": ["model"],
-                "denomination": "CREDIT_UNIT"
+                "denomination": "credit_unit"
             }),
         )
         .await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "a credit card names its unit"
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a credit card names its unit: {body:?}"
     );
 
     let batch = json!({
@@ -157,32 +161,32 @@ async fn test_rest_rate_cards_create_set_rates_and_read_back() {
             {"key": ["*", "*"], "currency": "EUR", "rate": "10"}
         ]
     });
-    let (status, body) = f.patch("/api/v1/rate-cards/llm/rates", batch.clone()).await;
+    let (status, body) = f.patch("/api/v2/rate-cards/llm/rates", batch.clone()).await;
     assert_eq!(status, StatusCode::OK, "{body:?}");
     assert_eq!(
         (body["inserted"].as_u64(), body["unchanged"].as_u64()),
         (Some(3), Some(0))
     );
     let (_, body) = f
-        .patch(&format!("/api/v1/rate-cards/{id}/rates"), batch)
+        .patch(&format!("/api/v2/rate-cards/{id}/rates"), batch)
         .await;
     assert_eq!(body["unchanged"], 3, "a repeated batch changes nothing");
 
-    let (status, _) = f
+    let (status, body) = f
         .patch(
-            "/api/v1/rate-cards/llm/rates",
+            "/api/v2/rate-cards/llm/rates",
             json!({"rates": [{"key": ["x", "input"], "rate": "1"}]}),
         )
         .await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "a money card's rate has a currency"
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a money card's rate has a currency: {body:?}"
     );
 
     let (status, body) = f
         .patch(
-            "/api/v1/rate-cards/llm/rates",
+            "/api/v2/rate-cards/llm/rates",
             json!({
                 "effective_from": "2099-01-01",
                 "remove": [{"key": ["*", "*"], "currency": "EUR"}]
@@ -192,9 +196,10 @@ async fn test_rest_rate_cards_create_set_rates_and_read_back() {
     assert_eq!(status, StatusCode::OK, "{body:?}");
     assert_eq!(body["removed"], 1);
 
-    let (status, card) = f.get("/api/v1/rate-cards/llm?at=2026-06-01").await;
+    let (status, card) = f.get("/api/v2/rate-cards/llm?at=2026-06-01").await;
     assert_eq!(status, StatusCode::OK, "{card:?}");
     assert_eq!(card["id"], id);
+    assert_eq!(card["at"], "2026-06-01");
     assert_eq!(
         rates_of(&card),
         vec![
@@ -211,17 +216,17 @@ async fn test_rest_rate_cards_create_set_rates_and_read_back() {
             ),
         ]
     );
-    assert_eq!(card["rates"][0]["any_other"], true);
     let scheduled = card["scheduled"].as_array().unwrap();
     assert_eq!(scheduled.len(), 1);
-    assert_eq!(scheduled[0]["rate"], Value::Null, "a removal");
+    assert!(scheduled[0].get("rate").is_none(), "a removal: {card:?}");
+    assert_eq!(scheduled[0]["effective_from"], "2099-01-01");
 
     let (_, card) = f
-        .get(&format!("/api/v1/rate-cards/{id}?at=2099-01-02"))
+        .get(&format!("/api/v2/rate-cards/{id}?at=2099-01-02"))
         .await;
     assert_eq!(rates_of(&card).len(), 2, "`*, *` removed in EUR from 2099");
 
-    let (status, list) = f.get("/api/v1/rate-cards").await;
+    let (status, list) = f.get("/api/v2/rate-cards").await;
     assert_eq!(status, StatusCode::OK, "{list:?}");
     assert!(
         list["data"]
@@ -230,6 +235,6 @@ async fn test_rest_rate_cards_create_set_rates_and_read_back() {
             .iter()
             .any(|c| c["id"] == id)
     );
-    let (status, _) = f.get("/api/v1/rate-cards/unknown").await;
+    let (status, _) = f.get("/api/v2/rate-cards/unknown").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

@@ -47,14 +47,23 @@ fn reference_ids<'a>(
     ids
 }
 
+/// Numbered from the entity's sequence once finalized: a draft, closed or voided before that,
+/// keeps its placeholder.
+fn issued(invoice: &DomainInvoice) -> bool {
+    match invoice.status {
+        InvoiceStatusEnum::Draft | InvoiceStatusEnum::Closed => false,
+        InvoiceStatusEnum::Void => invoice.finalized_at.is_some(),
+        InvoiceStatusEnum::Finalized | InvoiceStatusEnum::Uncollectible => true,
+    }
+}
+
 /// What the invoice's own row reads as, what it names read in `refs`.
 pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &Refs) -> Invoice {
     let details = &invoice.customer_details;
     let billed = meteroid_domain::invoice_lines::billed_period(&invoice.line_items);
     Invoice {
         id: invoice.id,
-        number: (invoice.status != InvoiceStatusEnum::Draft)
-            .then(|| invoice.invoice_number.clone()),
+        number: issued(invoice).then(|| invoice.invoice_number.clone()),
         status: invoice.status.into(),
         kind: invoice.invoice_type.clone().into(),
         customer: refs.customer_or(invoice.customer_id, details.alias.as_deref(), &details.name),

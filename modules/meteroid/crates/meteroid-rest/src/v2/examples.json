@@ -1934,50 +1934,6 @@
       "has_more": false
     }
   },
-  "get_subscription_summary": {
-    "response": {
-      "id": "sub_5Y3HnuVi4qvGkPtqLHS0qi",
-      "external_id": "northwind-growth",
-      "customer": {
-        "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "external_id": "northwind",
-        "name": "Northwind Labs GmbH"
-      },
-      "plan": {
-        "id": "plan_712rjYySSV0DRvyVf6ZS04",
-        "code": "growth",
-        "version": 1,
-        "option": "monthly"
-      },
-      "status": "active",
-      "currency": "EUR",
-      "cadence": "monthly",
-      "activation": "on_start",
-      "billing_day_anchor": 25,
-      "dates": {
-        "start_date": "2026-11-25",
-        "billing_start_date": "2026-11-25",
-        "activated_at": "2026-11-25T00:00:00.000Z"
-      },
-      "current_period": {
-        "start": "2026-11-25",
-        "end": "2026-12-25"
-      },
-      "mrr": {
-        "amount": 22300,
-        "currency": "EUR"
-      },
-      "tax_inclusive": false,
-      "invoicing": {
-        "net_terms": 14,
-        "auto_finalize": true,
-        "charge_automatically": false
-      },
-      "custom_properties": {},
-      "created_at": "2026-11-25T23:51:25.750Z",
-      "updated_at": "2026-11-25T23:51:25.822Z"
-    }
-  },
   "update_subscription": {
     "request": {
       "invoicing": {
@@ -6252,7 +6208,7 @@
       ],
       "needs_setup": false,
       "rate_limit_per_sec": 20,
-      "api_version": "2026-11-30",
+      "api_version": "2026-12-04",
       "created_at": "2026-11-25T23:51:27.404Z",
       "secret": "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "archived": false
@@ -6282,7 +6238,7 @@
           ],
           "needs_setup": false,
           "rate_limit_per_sec": 20,
-          "api_version": "2026-11-30",
+          "api_version": "2026-12-04",
           "created_at": "2026-11-25T23:51:27.404Z",
           "archived": false
         }
@@ -6313,7 +6269,7 @@
       ],
       "needs_setup": false,
       "rate_limit_per_sec": 20,
-      "api_version": "2026-11-30",
+      "api_version": "2026-12-04",
       "created_at": "2026-11-25T23:51:27.404Z",
       "archived": false
     }
@@ -6349,7 +6305,7 @@
       ],
       "needs_setup": false,
       "rate_limit_per_sec": 20,
-      "api_version": "2026-11-30",
+      "api_version": "2026-12-04",
       "created_at": "2026-11-25T23:51:27.404Z",
       "updated_at": "2026-11-25T23:51:27.429Z",
       "archived": false
@@ -6408,7 +6364,7 @@
       ],
       "needs_setup": false,
       "rate_limit_per_sec": 20,
-      "api_version": "2026-11-30",
+      "api_version": "2026-12-04",
       "created_at": "2026-11-25T23:51:27.404Z",
       "updated_at": "2026-11-25T23:51:27.489Z",
       "archived": true,
@@ -8134,6 +8090,14 @@
   "send_quote": {
     "request": {
       "message": "Here is the quote we discussed: sign it before December 15."
+    }
+  },
+  "accept_quote": {
+    "request": {
+      "name": "Dana Whitfield",
+      "email": "dana@northwind.example",
+      "title": "VP Engineering",
+      "note": "Signed order form, reference SO-2041"
     }
   },
   "cancel_quote": {

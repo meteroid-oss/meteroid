@@ -79,13 +79,12 @@ fn is_read_only_post(segments: &[&str]) -> bool {
         [
             "subscriptions",
             _,
-            "plan-change" | "amendments" | "cancel" | "timeline",
+            "plan-change" | "amendments" | "cancel" | "phases",
             "preview"
         ] | ["subscriptions", _, "levels" | "quantities", _, "preview"]
             | ["subscriptions", _, "trial", "end", "preview"]
             | ["subscriptions", _, "usage", "estimate"]
             | ["metrics", _, "attribution", "preview"]
-            | ["metrics", _, "attribution-preview"]
             | ["customers", _, "entitlements", "check"]
             | ["coupons", _, "check"]
     )
@@ -152,8 +151,8 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             _ => resource(ApiResource::Invoices),
         },
         "invoicing-entities" => resource(ApiResource::Invoices),
-        // The activation chase list reads customers, like a customer's own activation.
-        "activation" => resource(ApiResource::Customers),
+        // The adoption chase list reads customers, like a customer's own adoption.
+        "adoption" => resource(ApiResource::Customers),
         t if CATALOG.contains(&t) => resource(ApiResource::Catalog),
         "usage" | "events" => resource(ApiResource::Usage),
         "entitlements" | "licenses" | "licensing" => resource(ApiResource::Entitlements),
@@ -193,9 +192,9 @@ mod tests {
     }
 
     #[test]
-    fn the_activation_chase_list_reads_customers() {
+    fn the_adoption_chase_list_reads_customers() {
         assert_eq!(
-            needs(Method::GET, "/api/v2/activation/accounts"),
+            needs(Method::GET, "/api/v2/adoption/accounts"),
             (Customers, false)
         );
     }
@@ -223,7 +222,7 @@ mod tests {
             (Entitlements, false)
         );
         assert_eq!(
-            needs(Method::POST, "/api/v1/metrics/m_1/attribution-preview"),
+            needs(Method::POST, "/api/v2/metrics/m_1/attribution/preview"),
             (Catalog, false)
         );
         assert_eq!(
@@ -242,7 +241,7 @@ mod tests {
             (Entitlements, true)
         );
         assert_eq!(
-            needs(Method::POST, "/api/v2/subscriptions/sub_1/timeline/preview"),
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/phases/preview"),
             (Subscriptions, false)
         );
         assert_eq!(

@@ -401,3 +401,85 @@ async fn test_rest_v2_quote_cancelled_duplicated_and_its_event() {
     );
     assert_eq!(payload["totals"]["contract"]["total"], 105_600);
 }
+
+/// A quote signed outside the portal: recorded as accepted in its signer's name, then converted.
+#[tokio::test]
+async fn test_rest_v2_quote_accepted_for_the_customer_then_converted() {
+    let f = fixture().await;
+    seed(&f).await;
+    let created = f.post("/api/v2/quotes", plain()).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let acceptance = json!({
+        "name": "Ada Lovelace",
+        "email": "ada@spotify.com",
+        "title": "CTO",
+        "note": "Signed order form, reference SO-2041"
+    });
+
+    // A draft is sent first.
+    let draft = f
+        .post(&format!("/api/v2/quotes/{id}/accept"), acceptance.clone())
+        .await;
+    assert_eq!(draft.status, StatusCode::CONFLICT, "{:#}", draft.body);
+    assert_eq!(
+        draft.body["detail"],
+        "Only a pending quote is accepted: this one is draft"
+    );
+    let unconverted = f
+        .post(&format!("/api/v2/quotes/{id}/convert"), json!({}))
+        .await;
+    assert_eq!(unconverted.status, StatusCode::CONFLICT);
+
+    let sent = f
+        .post(&format!("/api/v2/quotes/{id}/send"), json!({}))
+        .await;
+    assert_eq!(sent.status, StatusCode::OK, "{:#}", sent.body);
+    let refused = f
+        .post(
+            &format!("/api/v2/quotes/{id}/accept"),
+            json!({"name": "Ada Lovelace", "email": "not an email"}),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.body["errors"][0]["path"], "/email");
+
+    let accepted = f
+        .post(&format!("/api/v2/quotes/{id}/accept"), acceptance.clone())
+        .await;
+    assert_eq!(accepted.status, StatusCode::OK, "{:#}", accepted.body);
+    assert_eq!(accepted.body["status"], "accepted");
+    assert!(accepted.body["accepted_at"].is_string());
+    let signature = &accepted.body["signatures"][0];
+    assert_eq!(
+        (&signature["name"], &signature["email"], &signature["title"]),
+        (
+            &json!("Ada Lovelace"),
+            &json!("ada@spotify.com"),
+            &json!("CTO")
+        )
+    );
+    assert!(accepted.body.get("subscription").is_none());
+    let again = f
+        .post(&format!("/api/v2/quotes/{id}/accept"), acceptance)
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
+
+    let converted = f
+        .post(&format!("/api/v2/quotes/{id}/convert"), json!({}))
+        .await;
+    assert_eq!(converted.status, StatusCode::OK, "{:#}", converted.body);
+    let subscription = converted.body["subscription"]["id"]
+        .as_str()
+        .expect("the quote names its subscription");
+    let read = f
+        .get(&format!("/api/v2/subscriptions/{subscription}"))
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    assert_eq!(read.body["customer"]["external_id"], "spotify");
+    assert_eq!(read.body["plan"]["code"], "studio");
+    let twice = f
+        .post(&format!("/api/v2/quotes/{id}/convert"), json!({}))
+        .await;
+    assert_eq!(twice.status, StatusCode::CONFLICT, "{:#}", twice.body);
+}

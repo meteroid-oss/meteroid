@@ -139,7 +139,16 @@ pub fn new_subscription_usage_cache() -> SubscriptionUsageCache {
         })
         .max_capacity(1_000_000)
         .time_to_live(std::time::Duration::from_secs(SUBSCRIPTION_USAGE_TTL_SECS))
+        .support_invalidation_closures()
         .build()
+}
+
+/// Drops the tenant's readings once it sent events through this process: the next read asks
+/// metering again. Another replica's readings still expire with their TTL.
+pub fn forget_tenant_usage(cache: &SubscriptionUsageCache, tenant_id: TenantId) {
+    if let Err(error) = cache.invalidate_entries_if(move |(tenant, _), _| *tenant == tenant_id) {
+        log::warn!("subscription usage readings not dropped: {error}");
+    }
 }
 
 #[derive(Clone, ToSchema, Serialize, Deserialize)]

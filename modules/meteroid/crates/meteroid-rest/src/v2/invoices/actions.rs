@@ -199,8 +199,8 @@ pub async fn mark_invoice_uncollectible(
     responses(
         (status = 200, description = "Paid", body = Invoice, example = json!(crate::v2::examples::response("mark_invoice_paid"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The key was used for another payment", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Not an issued invoice with an amount due, or a date more than a day ahead", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "No amount due, or a date more than a day ahead", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -252,8 +252,8 @@ pub async fn mark_invoice_paid(
     responses(
         (status = 200, description = "Recorded: the invoice with its payments", body = Invoice, example = json!(crate::v2::examples::response("record_invoice_payment"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The key was used for another payment", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "An amount or a date refused, an invoice not issued", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "An amount or a date refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]

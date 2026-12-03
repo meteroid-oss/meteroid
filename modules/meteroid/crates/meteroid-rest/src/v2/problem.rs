@@ -61,11 +61,12 @@ pub enum ProblemCode {
     Unavailable,
     NotImplemented,
     InternalError,
+    WrittenNotReadBack,
 }
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 39] = [
+    pub const ALL: [ProblemCode; 40] = [
         ProblemCode::InvalidRequest,
         ProblemCode::ValidationFailed,
         ProblemCode::NotExpressible,
@@ -105,6 +106,7 @@ impl ProblemCode {
         ProblemCode::Unavailable,
         ProblemCode::NotImplemented,
         ProblemCode::InternalError,
+        ProblemCode::WrittenNotReadBack,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -148,6 +150,7 @@ impl ProblemCode {
             ProblemCode::Unavailable => "unavailable",
             ProblemCode::NotImplemented => "not_implemented",
             ProblemCode::InternalError => "internal_error",
+            ProblemCode::WrittenNotReadBack => "written_not_read_back",
         }
     }
 
@@ -202,6 +205,7 @@ impl ProblemCode {
             ProblemCode::Unavailable => "Unavailable, retry later",
             ProblemCode::NotImplemented => "Not implemented",
             ProblemCode::InternalError => "Internal error",
+            ProblemCode::WrittenNotReadBack => "Written, but not read back",
         }
     }
 
@@ -320,6 +324,11 @@ impl ProblemCode {
             ProblemCode::NotImplemented => "501. Not implemented in this deployment.",
             ProblemCode::InternalError => {
                 "500. Something failed on Meteroid's side: quote the `request_id` to support."
+            }
+            ProblemCode::WrittenNotReadBack => {
+                "500. The write was made, but reading its result back failed: read the resource \
+                 by the problem's `id` (when the write named one); a retry with the same \
+                 `Idempotency-Key` answers this again and never writes twice."
             }
         }
     }
@@ -478,6 +487,9 @@ pub struct Problem {
     /// The id of the request, as in the `Request-Id` header: quote it to support.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// With `written_not_read_back`: the resource the write made or changed, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// Sent as the `Retry-After` header, not in the body.
     #[serde(skip)]
     pub retry_after: Option<u64>,
@@ -494,6 +506,7 @@ impl Problem {
             detail: (!detail.is_empty()).then_some(detail),
             errors: Vec::new(),
             request_id: None,
+            id: None,
             retry_after: None,
         }
     }
@@ -549,6 +562,19 @@ impl Problem {
         } else {
             Self::from(RestApiError::from(status))
         }
+    }
+
+    /// A write the store committed whose result could not be read back: `500
+    /// written_not_read_back`, naming what was written.
+    pub fn written_not_read_back(id: Option<String>) -> Self {
+        let mut problem = Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ProblemCode::WrittenNotReadBack,
+            "The write was made but could not be read back: read the resource for its result; \
+             never send the write again without its Idempotency-Key.",
+        );
+        problem.id = id;
+        problem
     }
 
     pub fn internal() -> Self {

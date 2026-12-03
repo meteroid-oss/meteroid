@@ -5,7 +5,7 @@
 //!
 //! An endpoint created here records the request's `Meteroid-Version` as its `api_version` (the
 //! latest version when the request names none, as a new integration wants), which pins its
-//! payloads' shape: from `2026-11-30` (`V2_WEBHOOK_PAYLOADS`) v2's envelopes
+//! payloads' shape: from `2026-12-04` (`V2_WEBHOOK_PAYLOADS`) v2's envelopes
 //! (`webhook_payloads`); an endpoint created through v1 holds none and keeps v1's payloads. Their `type` is the event type it subscribes to
 //! (`invoice.paid`) in either shape.
 use crate::AppState;
@@ -197,7 +197,7 @@ pub struct WebhookEndpoint {
     /// Absent on an endpoint created through v1 (or the dashboard before it pinned versions),
     /// which keeps v1's payloads. A pinned endpoint never changes shape: only a patch moves it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "2026-11-30")]
+    #[schema(example = "2026-12-04")]
     pub api_version: Option<String>,
     /// When it was created.
     pub created_at: ApiDateTime,
@@ -338,7 +338,7 @@ pub struct UpdateWebhookEndpoint {
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<i32>)]
     pub rate_limit_per_sec: Option<Option<i32>>,
-    /// Pins its payloads to a published version (`2026-11-30`), from its next event on; it
+    /// Pins its payloads to a published version (`2026-12-04`), from its next event on; it
     /// cannot be removed.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
@@ -1229,8 +1229,8 @@ mod tests {
     #[test]
     fn an_endpoint_is_pinned_to_a_published_version() {
         assert_eq!(
-            api_version(Some(" 2026-11-30 ".to_owned())).unwrap(),
-            "2026-11-30"
+            api_version(Some(" 2026-12-04 ".to_owned())).unwrap(),
+            "2026-12-04"
         );
         for refused in [Some("2027-01-01".to_owned()), Some("v1".to_owned()), None] {
             let problem = api_version(refused).unwrap_err();

@@ -50,12 +50,24 @@ pub async fn list_definitions(
             RestApiError::from(e)
         })?;
 
-    let data: Vec<CustomPropertyDefinition> = defs.into_iter().filter_map(domain_to_rest).collect();
-    let total = data.len() as u64;
+    let all: Vec<CustomPropertyDefinition> = defs.into_iter().filter_map(domain_to_rest).collect();
+    let total = all.len() as u64;
+    let page = request.pagination.page.unwrap_or(0) as usize;
+    let per_page = request
+        .pagination
+        .per_page
+        .unwrap_or(meteroid_rest_common::model::DEFAULT_PER_PAGE) as usize;
+    let data = all
+        .into_iter()
+        .skip(page * per_page)
+        .take(per_page)
+        .collect();
 
     Ok(Json(CustomPropertyDefinitionListResponse {
         data,
-        pagination_meta: request.pagination.into_response(1, total),
+        pagination_meta: request
+            .pagination
+            .into_response(total.div_ceil(per_page as u64) as u32, total),
     }))
 }
 

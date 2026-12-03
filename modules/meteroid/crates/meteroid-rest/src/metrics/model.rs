@@ -223,34 +223,6 @@ pub enum AttributedTo {
     },
 }
 
-#[derive(Clone, Debug, Deserialize, ToSchema)]
-pub struct AttributionPreviewRequest {
-    pub attributed_to: AttributedTo,
-}
-
-/// Where the last 7 days of the metric's usage would go, summed over up to 20 customers with
-/// subscriptions for a resource (`sampled` when there are more): what each side's subscriptions
-/// bill, each reading the metric's aggregation over its own events.
-#[derive(Clone, Debug, Serialize, ToSchema)]
-pub struct AttributionPreview {
-    pub from: ApiDateTime,
-    pub until: ApiDateTime,
-    pub sampled_customers: u32,
-    pub sampled: bool,
-    /// The three quantities add up to the usage (a `SUM` or `COUNT` metric) and split it in
-    /// shares. False for `LATEST`, `MAX`, `MIN`, `MEAN` and `COUNT_DISTINCT`: each is what its
-    /// subscriptions bill, and they don't add up to the usage.
-    pub additive: bool,
-    #[schema(value_type = String, format = "decimal")]
-    pub resource_subscriptions: rust_decimal::Decimal,
-    #[schema(value_type = String, format = "decimal")]
-    pub customer_subscriptions: rust_decimal::Decimal,
-    #[schema(value_type = String, format = "decimal")]
-    pub not_billed: rust_decimal::Decimal,
-    /// Unfinalized drafts the change recomputes.
-    pub draft_invoices: u32,
-}
-
 /// Converts the aggregated usage into the unit prices are set in, e.g. tokens priced per 1M.
 /// The usage is divided by `factor`, then rounded. Rounding applies to each priced group's
 /// total for the billing period: each group of a segmented or grouped metric, and each matrix
@@ -330,8 +302,11 @@ pub struct CreateMetricRequest {
 pub struct UpdateMetricRequest {
     #[validate(length(min = 1))]
     pub name: Option<String>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub description: Option<Option<String>>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub unit_conversion: Option<Option<UnitConversion>>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub segmentation_matrix: Option<Option<MetricSegmentationMatrix>>,
     /// Absent = leave filters untouched; present (even empty) = replace them.
     #[serde(default)]

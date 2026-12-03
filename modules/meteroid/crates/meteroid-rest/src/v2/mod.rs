@@ -19,6 +19,7 @@ pub mod add_ons;
 pub mod bounds;
 pub mod charges;
 pub mod checkout_sessions;
+pub mod concepts;
 pub mod coupons;
 pub mod credit_notes;
 pub mod credit_units;
@@ -123,10 +124,10 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
 #[openapi(
     info(
         title = "Meteroid API v2",
-        version = "2026-11-30",
+        version = "2026-12-04",
         description = "Meteroid's public REST API.\n\n\
             **Versions.** Send `Meteroid-Version: YYYY-MM-DD` to pin a version; without it, \
-            the latest (2026-11-30) answers. Responses carry the version and a `Request-Id`.\n\n\
+            the latest (2026-12-04) answers. Responses carry the version and a `Request-Id`.\n\n\
             **Idempotency.** POSTs (and a few PATCHes) take an `Idempotency-Key`: a retry with \
             the same key replays the first response (`Idempotent-Replayed: true`). It is \
             required on writes that move money (`x-idempotency: required`).\n\n\
@@ -155,7 +156,6 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         problem::ProblemCode,
         idempotency::IdempotentReplayMarker,
         idempotency::IdempotentReplay,
-        idempotency::WriteAccepted,
         coupons::CouponStatus,
         checkout_sessions::CheckoutStatus,
         subscriptions::model::TrialListParam,
@@ -173,22 +173,22 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Rate cards", description = "Dated rates of a metric's usage by its dimensions, and their history."),
         (name = "Add-ons", description = "A charge sold beside a plan."),
         (name = "Features", description = "What a customer may use (a flag, a limit, a value), its policy and the level it applies per, granted by its defaults, plan versions, add-ons, products, subscriptions and customer overrides."),
-        (name = "Entitlements", description = "Any row giving a feature a value, whoever it belongs to, and its history: an edit keeps the row's id and adds a version."),
-        (name = "Resources", description = "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_external_id}/resources`."),
+        (name = "Entitlements", description = "What a customer may use: its snapshot, the check (the call to make before serving a feature), usage counted by your app, a customer's overrides and a subscription's entitlements; and any row giving a feature a value, whoever it belongs to, with its history (an edit keeps the row's id and adds a version)."),
+        (name = "Resources", description = "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_external_id}/resources`, tagged here too."),
         (name = "Coupons", description = "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer (Enterprise): for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."),
         (name = "Credit units", description = "Denominations usage is priced and credit granted in instead of money, each with its selling price per currency."),
         (name = "Pricing pages", description = "A product family's pricing page, priced in one currency and option."),
-        (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first; its entitlements and usage."),
+        (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first.\n\n**Which endpoint changes what**\n\n| To change | Call |\n|---|---|\n| Its own fields | `PATCH /subscriptions/{id}` |\n| The plan, option or version, now or at the period's end | `POST …/plan-change` |\n| A managed quantity (seats) | `POST …/quantities/{quantity}` |\n| A usage level | `POST …/levels/{product}` |\n| Its charges and add-ons | `POST …/amendments` |\n| Anything from a given date, several changes at once (Enterprise) | `POST …/phases` |\n| An offer or a coupon (Enterprise) | `POST …/offers`, `POST …/coupons` |\n| End a grant or a coupon early | `POST …/grants/{id}/end`, `POST …/coupons/{coupon}/end` |\n| Its trial | `POST …/trial/extend`, `…/trial/end` |\n| Start one created `activation: manual` | `POST …/activate` |\n| End it | `POST …/cancel`; to ask why and offer to stay first (Enterprise), `POST …/cancellation-flow` |\n| Withdraw a change waiting for its date | `DELETE …/schedule/{id}` (a cancellation: `POST …/cancel/revoke`, the same) |\n\nA change with a `…/preview` twin can be priced there first, nothing written."),
         (name = "Quotes", description = "A proposal a customer signs: a plan with its prices, add-ons, coupons, price schedule and contract term, sent to its signers and converted into the subscription it describes once accepted."),
-        (name = "Customers", description = "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and spend limits (a plan feature)."),
+        (name = "Customers", description = "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and their payment methods. What else is under a customer's path is tagged by what it is: `Entitlements`, `Credits`, `Usage`, `Resources`, `Spend limits`."),
         (name = "Custom properties", description = "The properties a tenant defines on its customers, subscriptions, invoices, credit notes and quotes, which their `custom_properties` are checked against."),
         (name = "Invoices", description = "What a customer is billed: drafts priced as usage comes in, then issued, paid, voided or written off."),
         (name = "Credit notes", description = "What an invoice gives back: to the customer's balance, in money, or as debt cancelled."),
         (name = "Invoicing entities", description = "The legal entities a tenant invoices from, each with its numbering, currency of account and payment providers; a customer's `invoicing.entity` names one. Read only."),
         (name = "Events", description = "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or external id, its properties strings, numbers or booleans."),
-        (name = "Usage", description = "The tenant's usage by metric. A customer's and a subscription's are under their own paths."),
+        (name = "Usage", description = "Usage by metric: the tenant's, a customer's (with its costs, events and what no subscription priced) and a subscription's (with its estimate)."),
         (name = "Checkout sessions", description = "A hosted checkout of a plan: the customer pays on its page, which creates the subscription."),
-        (name = "Credentials", description = "The calling credentials: their tenant and organization, the key, and what delegated credentials may reach."),
+        (name = "Credentials", description = "The calling credentials: their tenant and organization, and the key."),
         (name = "Webhooks", description = "Endpoints receiving signed event payloads, their secrets and deliveries.")
     )
 )]
@@ -300,7 +300,9 @@ pub fn spec_json(openapi: &utoipa::openapi::OpenApi) -> serde_json::Value {
 
 /// The v2 document of an edition as published and served: [`spec_json`], with the edition's
 /// webhooks in v2's payloads (`document::attach_webhooks`), the entitlement alerts v1 keeps beta
-/// included.
+/// included, the routes not released left out (`meteroid_rest_common::unreleased`), the operations
+/// not for SDKs or not documented marked (`meteroid_rest_common::visibility`), tagged by concept and
+/// the tags grouped (`concepts`).
 pub fn published_spec_json(
     openapi: &utoipa::openapi::OpenApi,
     edition: &EditionSpec,
@@ -308,6 +310,9 @@ pub fn published_spec_json(
     let mut value = spec_json(openapi);
     if let Some(root) = value.as_object_mut() {
         document::attach_webhooks(root, &crate::openapi::v2_webhooks_root(edition));
+        meteroid_rest_common::unreleased::strip_unreleased(root);
+        meteroid_rest_common::visibility::mark_visibility(root);
+        concepts::tag_by_concept(root);
     }
     value
 }

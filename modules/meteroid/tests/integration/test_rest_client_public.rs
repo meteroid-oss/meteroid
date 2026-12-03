@@ -1,4 +1,4 @@
-//! The client API's public routes (`/api/client/v1/pricing-pages/{family_code}`): publishable
+//! The client API's public routes (`/api/client/v1/pricing-pages/{family}`): publishable
 //! keys created, listed and revoked from the dashboard, the page read with one as API v2 reads it,
 //! its allowed origins, and the key refused everywhere else.
 

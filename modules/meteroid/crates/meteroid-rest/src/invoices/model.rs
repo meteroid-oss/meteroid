@@ -103,11 +103,15 @@ pub struct InvoiceCustomPropertiesRequest {
 pub struct InvoiceLineItem {
     pub name: String,
     pub description: Option<String>,
+    /// Absent on a line whose sub-lines carry its quantities.
     #[schema(value_type = Option<String>, format = "decimal")]
     #[schema(nullable = false)]
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub quantity: Option<rust_decimal::Decimal>,
+    /// Absent on a line whose sub-lines carry its prices.
     #[schema(value_type = Option<String>, format = "decimal")]
     #[schema(nullable = false)]
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub unit_price: Option<rust_decimal::Decimal>,
     /// The tax-included unit price the customer was quoted, on a line billed from
     /// tax-inclusive prices. `unit_price` is its net counterpart.

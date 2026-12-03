@@ -1,4 +1,4 @@
-//! `GET /api/v2/pricing-pages/{family_code}`: a product family's pricing page as the embeddable page
+//! `GET /api/v2/pricing-pages/{family}`: a product family's pricing page as the embeddable page
 //! renders it — its self-serve ladder priced in one currency and one option. Read-only; a site's
 //! backend reads it with its API key and caches it. A browser reads the same page with a
 //! publishable key on the client API (`client::public`), rendered here.
@@ -387,12 +387,15 @@ fn card(
 /// Get a pricing page
 ///
 /// The product family's self-serve ladder priced in one currency and one option, card by card.
+/// A plan is on it once it has a `listing.self_serve_rank` (`PATCH /api/v2/plans/{id}`), a
+/// published version and is not archived; one with no price in the page's currency is left out,
+/// unless sales-led. With no plan ranked, `cards` is empty.
 #[utoipa::path(
     get,
     tag = "Pricing pages",
-    path = "/api/v2/pricing-pages/{family_code}",
+    path = "/api/v2/pricing-pages/{family}",
     params(
-        ("family_code" = String, Path, description = "Product family code (or id)"),
+        ("family" = String, Path, description = "Product family code (or id)"),
         PricingPageQuery,
     ),
     responses(

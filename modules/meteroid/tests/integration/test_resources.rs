@@ -820,15 +820,36 @@ struct Rest {
 }
 
 impl Rest {
+    /// A request to API v1, `path` under `/api/v1`.
     async fn send(
         &self,
         method: reqwest::Method,
         path: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        self.send_to("/api/v1", method, path, body).await
+    }
+
+    /// A request to API v2, `path` under `/api/v2`: resources are v2's (v1 is frozen at v2.3.3).
+    async fn send_v2(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.send_to("/api/v2", method, path, body).await
+    }
+
+    async fn send_to(
+        &self,
+        prefix: &str,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let request = self
             .http
-            .request(method, format!("{}/api/v1{path}", self.base))
+            .request(method, format!("{}{prefix}{path}", self.base))
             .bearer_auth(&self.api_key);
         let request = match body {
             Some(body) => request.json(&body),
@@ -890,51 +911,34 @@ async fn test_rest_resources_and_client_claims() {
         "keys": ["site_id", "website_id"],
         "attributes": { "environment": ["production", "staging"] },
     });
-    let (status, created) = rest.send(Method::POST, "/resource-types", Some(site)).await;
+    let (status, created) = rest
+        .send_v2(Method::POST, "/resource-types", Some(site))
+        .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    assert_eq!(created["parent_type_id"], Value::Null);
     assert_eq!(created["archived"], false);
 
     let (status, body) = rest
-        .send(Method::POST, "/resource-types", Some(json!({
+        .send_v2(Method::POST, "/resource-types", Some(json!({
             "code": "workspace", "name": "Workspace", "plural_name": "Workspaces", "keys": ["site_id"],
         })))
         .await;
     assert_eq!(
         (status, body["code"].as_str()),
-        (StatusCode::CONFLICT, Some("RESOURCE_KEY_CLASH")),
-        "{body}"
-    );
-    let (status, body) = rest
-        .send(
-            Method::POST,
-            "/resource-types",
-            Some(json!({
-                "code": "page", "name": "Page", "plural_name": "Pages", "keys": ["page_id"],
-                "parent_type_id": created["id"],
-            })),
-        )
-        .await;
-    assert_eq!(
-        (status, body["code"].as_str()),
-        (
-            StatusCode::BAD_REQUEST,
-            Some("RESOURCE_HIERARCHY_UNSUPPORTED")
-        ),
-        "{body}"
+        (StatusCode::CONFLICT, Some("code_taken")),
+        "a key another type holds: {body}"
     );
 
     let (status, s1) = rest
-        .send(
+        .send_v2(
             Method::PUT,
             &format!("/customers/{uber}/resources/site/s1"),
             Some(json!({ "name": "Main", "attributes": { "environment": "staging" } })),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{s1}");
-    assert_eq!(s1["key_value"], "s1");
+    assert_eq!(status, StatusCode::CREATED, "{s1}");
+    assert_eq!(s1["key"], "s1");
     let (status, listed) = rest
-        .send(
+        .send_v2(
             Method::GET,
             &format!("/customers/{uber}/resources?type=site"),
             None,
@@ -943,14 +947,14 @@ async fn test_rest_resources_and_client_claims() {
     assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(listed["data"].as_array().unwrap().len(), 1);
     let (status, body) = rest
-        .send(
+        .send_v2(
             Method::PATCH,
             "/resource-types/site",
             Some(json!({ "attributes": { "environment": ["production"] } })),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(body["message"].as_str().unwrap().contains("s1"), "{body}");
+    assert!(body["detail"].as_str().unwrap().contains("s1"), "{body}");
 
     // Client tokens carry the claims, validated against the tenant's types when minted.
     let mint = |body: Value| rest.mint(CUST_UBER_ID, body);
@@ -1081,7 +1085,7 @@ async fn test_rest_resources_and_client_claims() {
     assert!(!unclaimed.allows(&input(&[("site_id", "s9")], &[]), &[]));
 
     let (status, archived) = rest
-        .send(
+        .send_v2(
             Method::POST,
             &format!("/customers/{uber}/resources/site/s1/archive"),
             None,
@@ -1093,7 +1097,7 @@ async fn test_rest_resources_and_client_claims() {
         "{archived}"
     );
     let (status, _) = rest
-        .send(
+        .send_v2(
             Method::DELETE,
             &format!("/customers/{uber}/resources/site/s1"),
             None,
@@ -1101,7 +1105,7 @@ async fn test_rest_resources_and_client_claims() {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = rest
-        .send(
+        .send_v2(
             Method::GET,
             &format!("/customers/{uber}/resources/site/s1"),
             None,

@@ -13,6 +13,8 @@ pub mod extract;
 pub mod model;
 pub mod query;
 pub mod spec;
+pub mod unreleased;
+pub mod visibility;
 pub mod webhook_catalog;
 
 pub use query::{QueryParams, empty_string_as_none};

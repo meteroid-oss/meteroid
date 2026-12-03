@@ -114,8 +114,8 @@ pub struct Usage {
     pub to: ApiDateTime,
     /// The usage of each metric.
     pub metrics: Vec<MetricUsage>,
-    /// Beta, on a subscription's current period only: when `costs` and `totals` were computed;
-    /// the reading is shared for up to 30 seconds.
+    /// On a subscription's current period only: when the reading, quantities included, was
+    /// computed; it is shared for up to 30 seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computed_at: Option<ApiDateTime>,
     /// Beta: the metrics' costs added up, per currency or credit unit.
@@ -995,8 +995,10 @@ pub async fn get_unattributed_usage(
 ///
 /// Usage of each metric it bills over `[from, to)`, the current period by default. For the
 /// current period it also carries, in beta, the costs so far and where the period is heading
-/// (`projected_quantity`, `projected_costs`, `projected_totals`), up to 30 seconds old
-/// (`computed_at`). Counts towards the usage reads' rate limit.
+/// (`projected_quantity`, `projected_costs`, `projected_totals`). That reading, quantities
+/// included, is shared for up to 30 seconds (`computed_at`); sending events drops it, but
+/// metering takes a few seconds to count them. To poll for events just sent, pass `from` and
+/// `to`: a range is read afresh each time. Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Subscriptions",

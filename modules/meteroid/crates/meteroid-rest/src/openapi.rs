@@ -164,18 +164,61 @@ fn promote_webhooks_to_top_level(
 }
 
 /// A served v1 document as JSON, as it is published: webhooks at the top level, beta operations
-/// marked.
+/// marked, the routes not released left out (`meteroid_rest_common::unreleased`).
 pub fn served_spec_json(open_api: &utoipa::openapi::OpenApi) -> serde_json::Value {
     let mut root = promote_webhooks_to_top_level(open_api);
     mark_beta_operations(&mut root);
+    meteroid_rest_common::unreleased::strip_unreleased(&mut root);
     serde_json::Value::Object(root)
 }
 
-/// The published spec as a JSON object: webhooks at the top level, beta operations marked.
+/// The published spec as a JSON object: webhooks at the top level, beta operations marked, the
+/// routes not released left out (`meteroid_rest_common::unreleased`).
 pub fn published_spec_root(edition: &EditionSpec) -> serde_json::Map<String, serde_json::Value> {
     let mut root = promote_webhooks_to_top_level(&build_spec(edition));
     mark_beta_operations(&mut root);
+    meteroid_rest_common::unreleased::strip_unreleased(&mut root);
     root
+}
+
+/// The operations of a document, as `METHOD path`, sorted.
+pub fn operations(
+    root: &serde_json::Map<String, serde_json::Value>,
+) -> std::collections::BTreeSet<String> {
+    const METHODS: &[&str] = &[
+        "get", "put", "post", "delete", "options", "head", "patch", "trace",
+    ];
+    root.get("paths")
+        .and_then(serde_json::Value::as_object)
+        .into_iter()
+        .flatten()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(method, _)| METHODS.contains(&method.as_str()))
+                .map(move |(method, _)| format!("{} {path}", method.to_ascii_uppercase()))
+        })
+        .collect()
+}
+
+/// Panics unless the published v1 document of `edition` holds exactly the operations of
+/// `frozen`, one `METHOD path` per line: API v1 is frozen at v2.3.3, a new operation goes in v2.
+pub fn assert_v1_frozen(edition: &EditionSpec, frozen: &str) {
+    let published = operations(&published_spec_root(edition));
+    let frozen: std::collections::BTreeSet<String> = frozen
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let added: Vec<&String> = published.difference(&frozen).collect();
+    let removed: Vec<&String> = frozen.difference(&published).collect();
+    assert!(
+        added.is_empty() && removed.is_empty(),
+        "API v1 is frozen at v2.3.3: add new operations to API v2 only.\n\
+         Published but not in v2.3.3: {added:#?}\nIn v2.3.3 but not published: {removed:#?}"
+    );
 }
 
 /// The v1 document whose webhook payloads the v2 document carries (`v2::published_spec_json`).
@@ -697,6 +740,62 @@ fn standalone_schemas(spec: &serde_json::Value) -> std::collections::BTreeSet<St
     out
 }
 
+/// Moves each inline variant of a discriminated union to its own schema, `{Union}{Tag}`, mapped
+/// by its tag: a generator reads a payload by the mapping, which names schemas only.
+fn name_inline_variants(openapi: &mut utoipa::openapi::OpenApi) {
+    use utoipa::openapi::schema::Schema;
+    use utoipa::openapi::{Ref, RefOr};
+
+    let Some(components) = openapi.components.as_mut() else {
+        return;
+    };
+    let mut named = Vec::new();
+    for (union, schema) in components.schemas.iter_mut() {
+        let RefOr::T(Schema::OneOf(one_of)) = schema else {
+            continue;
+        };
+        let Some(discriminator) = one_of.discriminator.as_mut() else {
+            continue;
+        };
+        for item in one_of.items.iter_mut() {
+            let RefOr::T(Schema::Object(object)) = item else {
+                continue;
+            };
+            let tag = match object.properties.get(&discriminator.property_name) {
+                Some(RefOr::T(Schema::Object(property))) => match property.enum_values.as_deref() {
+                    Some([serde_json::Value::String(tag)]) => tag.clone(),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            if discriminator.mapping.contains_key(&tag) {
+                continue;
+            }
+            let name = format!("{union}{}", pascal(&tag));
+            discriminator
+                .mapping
+                .insert(tag, format!("#/components/schemas/{name}"));
+            let variant = std::mem::replace(item, RefOr::Ref(Ref::from_schema_name(&name)));
+            named.push((name, variant));
+        }
+    }
+    components.schemas.extend(named);
+}
+
+fn pascal(tag: &str) -> String {
+    tag.split(['_', '-'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let lower = word.to_ascii_lowercase();
+            let mut chars = lower.chars();
+            chars
+                .next()
+                .map(|first| first.to_ascii_uppercase().to_string() + chars.as_str())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
 /// Declares the tag of every mapped discriminated union on each variant as a required
 /// single-value enum, so a payload matches one variant only, as JSON Schema `oneOf` requires.
 /// A variant also used outside its union is serialized there without the tag, so it gets none.
@@ -704,6 +803,7 @@ pub fn discriminate_tagged_variants(openapi: &mut utoipa::openapi::OpenApi) {
     use utoipa::openapi::RefOr;
     use utoipa::openapi::schema::{ObjectBuilder, Schema, Type};
 
+    name_inline_variants(openapi);
     let standalone =
         standalone_schemas(&serde_json::to_value(&*openapi).expect("the spec serializes"));
     let Some(components) = openapi.components.as_mut() else {
@@ -749,6 +849,76 @@ pub fn discriminate_tagged_variants(openapi: &mut utoipa::openapi::OpenApi) {
 /// routes are incorporated and would see an empty path list.
 pub fn add_rate_limit_responses(openapi: &mut utoipa::openapi::OpenApi) {
     add_rate_limit_responses_as(openapi, "application/json", "RestErrorResponse");
+    declare_error_bodies(openapi);
+}
+
+/// Every v1 error answers a `RestErrorResponse`: a body-less error response is given it, and
+/// each operation a `default` one, for the statuses it does not list (`422`, `413`, `502`…). A
+/// list paged by cursor says so (`x-pagination`), so an SDK pages it whole.
+fn declare_error_bodies(openapi: &mut utoipa::openapi::OpenApi) {
+    use utoipa::openapi::content::ContentBuilder;
+    use utoipa::openapi::response::ResponseBuilder;
+    use utoipa::openapi::{Ref, RefOr};
+
+    let content = || {
+        ContentBuilder::new()
+            .schema(Some(RefOr::Ref(Ref::from_schema_name("RestErrorResponse"))))
+            .build()
+    };
+    let other_error = RefOr::T(
+        ResponseBuilder::new()
+            .description("Any other error")
+            .content("application/json", content())
+            .build(),
+    );
+    for (path, item) in openapi.paths.paths.iter_mut() {
+        if !path.starts_with("/api/v1/") {
+            continue;
+        }
+        for operation in [
+            item.get.as_mut(),
+            item.put.as_mut(),
+            item.post.as_mut(),
+            item.delete.as_mut(),
+            item.patch.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let responses = &mut operation.responses.responses;
+            for (status, response) in responses.iter_mut() {
+                let error = status.starts_with('4') || status.starts_with('5');
+                if let RefOr::T(response) = response
+                    && error
+                    && response.content.is_empty()
+                {
+                    response
+                        .content
+                        .insert("application/json".to_owned(), RefOr::T(content()));
+                }
+            }
+            responses
+                .entry("default".to_owned())
+                .or_insert_with(|| other_error.clone());
+            let by_cursor = operation.parameters.iter().flatten().any(
+                |parameter| matches!(parameter, RefOr::T(parameter) if parameter.name == "cursor"),
+            );
+            if by_cursor {
+                operation
+                    .extensions
+                    .get_or_insert_with(Default::default)
+                    .insert(
+                        "x-pagination".to_owned(),
+                        serde_json::json!({
+                            "cursor": "cursor",
+                            "next_cursor": "next_cursor",
+                            "items": "data",
+                            "limit": "limit"
+                        }),
+                    );
+            }
+        }
+    }
 }
 
 /// As [`add_rate_limit_responses`], the `429` a problem: the client API's.
@@ -2115,49 +2285,13 @@ mod tests {
         }
     }
 
-    /// v1's check keeps what 2.3 published: every reason, `period`, `limits` and the `group`
-    /// parameter (deprecated, refused).
+    /// API v1 is frozen at v2.3.3: the published document holds that tag's operations, no other.
     #[test]
-    fn the_v1_check_keeps_its_released_shape() {
-        let root = published_spec_root(&EditionSpec::core());
-        let schemas = &root["components"]["schemas"];
-        let reasons = schemas["EntitlementCheckReason"]["enum"]
-            .as_array()
-            .expect("reasons");
-        for released in [
-            "WITHIN_LIMIT",
-            "LIMIT_REACHED",
-            "NO_ENTITLEMENT",
-            "DISABLED",
-            "BUDGET_EXCEEDED",
-            "INSUFFICIENT_BALANCE",
-            "TOO_MANY_GROUPS",
-        ] {
-            assert!(reasons.iter().any(|r| r == released), "{released}");
-        }
-        let check = &schemas["EntitlementCheck"]["properties"];
-        assert!(check.get("period").is_some(), "period");
-        assert_eq!(
-            check["limits"]["items"]["$ref"],
-            "#/components/schemas/EntitlementCheckLimit"
+    fn v1_is_frozen_at_2_3_3() {
+        assert_v1_frozen(
+            &EditionSpec::core(),
+            include_str!("../../../../../spec/api/v1/operations-2.3.3.txt"),
         );
-        for name in [
-            "EntitlementCheckPeriod",
-            "EntitlementCheckLimit",
-            "EntitlementCheckLimitBehavior",
-        ] {
-            assert!(schemas.get(name).is_some(), "{name}");
-        }
-        let path = "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check";
-        let parameters = root["paths"][path]["get"]["parameters"]
-            .as_array()
-            .expect("parameters");
-        for name in ["requested", "subscription_id", "group"] {
-            assert!(
-                parameters.iter().any(|p| p["name"] == name),
-                "GET check takes {name}"
-            );
-        }
     }
 
     /// The credit routes and their webhooks are published (GA) under their final names; the
@@ -2209,23 +2343,15 @@ mod tests {
         );
         let path = "/api/v1/customers/{id_or_alias}/wallets/check";
         assert!(paths.get(path).is_none(), "{path} is a module's");
-        // The check is core (ADR 0011 §3.14): the module only changes where its usage comes from.
-        for (path, method) in [
-            ("/api/v1/customers/{id_or_alias}/entitlements/check", "post"),
-            (
-                "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check",
-                "get",
-            ),
-            (
-                "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/usage",
-                "post",
-            ),
-            ("/api/v1/entitlements/{entitlement_id}/history", "get"),
+        // The check is core (ADR 0011 §3.14), in API v2 and the client API only: v1 is frozen at
+        // v2.3.3, which had none.
+        for path in [
+            "/api/v1/customers/{id_or_alias}/entitlements/check",
+            "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check",
+            "/api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/usage",
+            "/api/v1/entitlements/{entitlement_id}/history",
         ] {
-            assert!(
-                paths.get(path).and_then(|item| item.get(method)).is_some(),
-                "{method} {path} is core's"
-            );
+            assert!(paths.get(path).is_none(), "{path} is API v2's");
         }
         for (path, method) in [
             ("/api/v1/usage/customer/{customer_id}/costs", "get"),

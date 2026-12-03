@@ -7,6 +7,12 @@ on:
       - ".github/workflows/rest-api-compat.yaml"
       - "spec/api/**"
       - "ee/spec/api/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/rest-api-compat.yaml"
+      - "spec/api/**"
+      - "ee/spec/api/**"
 
 jobs:
   breaking-changes:
@@ -36,4 +42,23 @@ jobs:
             echo "### $spec" >> "$GITHUB_STEP_SUMMARY"
             oasdiff breaking /specs/base.json /specs/pr.json --format markdown >> "$GITHUB_STEP_SUMMARY"
             oasdiff breaking /specs/base.json /specs/pr.json $FAIL_ON
+          done
+      # The v1 SDKs users run are built from v2.3.3: a break against it fails them, whatever a
+      # PR's label says. An accepted one is listed in `breaks-since-2.3.3.txt` next to the spec.
+      - name: Compare REST v1 with v2.3.3, which the v1 SDKs are built from
+        run: |
+          git fetch --depth=1 origin tag v2.3.3
+          oasdiff() { docker run --rm -v "$RUNNER_TEMP/specs:/specs:ro" tufin/oasdiff:v1.33.0 "$@"; }
+          for spec in spec/api/v1/openapi.json ee/spec/api/v1/openapi.json; do
+            [ -f "$spec" ] || continue
+            dir=$(dirname "$spec")
+            rm -rf "$RUNNER_TEMP/specs" && mkdir -p "$RUNNER_TEMP/specs"
+            git show "v2.3.3:$spec" > "$RUNNER_TEMP/specs/base.json"
+            cp "$spec" "$RUNNER_TEMP/specs/pr.json"
+            cp "$dir/breaks-since-2.3.3.txt" "$RUNNER_TEMP/specs/accepted.txt"
+            cp spec/api/v1/severity-levels.txt "$RUNNER_TEMP/specs/levels.txt"
+            args="--severity-levels /specs/levels.txt --err-ignore /specs/accepted.txt"
+            echo "### $spec against v2.3.3" >> "$GITHUB_STEP_SUMMARY"
+            oasdiff breaking /specs/base.json /specs/pr.json $args --format markdown >> "$GITHUB_STEP_SUMMARY"
+            oasdiff breaking /specs/base.json /specs/pr.json $args --fail-on ERR
           done

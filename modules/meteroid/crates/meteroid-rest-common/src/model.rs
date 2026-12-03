@@ -39,6 +39,9 @@ pub struct PaginationResponse {
     pub total_pages: u32,
 }
 
+/// The page size of a list asked without `per_page`, as the store reads it.
+pub const DEFAULT_PER_PAGE: u32 = 25;
+
 pub trait PaginationExt {
     #[allow(clippy::wrong_self_convention)]
     fn into_response(&self, total_pages: u32, total_items: u64) -> PaginationResponse;
@@ -48,7 +51,7 @@ impl PaginationExt for PaginatedRequest {
     fn into_response(&self, total_pages: u32, total_items: u64) -> PaginationResponse {
         PaginationResponse {
             page: self.page.unwrap_or(0),
-            per_page: self.per_page.unwrap_or(10),
+            per_page: self.per_page.unwrap_or(DEFAULT_PER_PAGE),
             total_items,
             total_pages,
         }

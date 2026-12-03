@@ -74,10 +74,11 @@ pub async fn list_customers(
             RestApiError::from(e)
         })?;
 
+    let tenant_currency = tenant_currency(&app_state, authorized_state.tenant_id).await?;
     let items = res
         .items
         .into_iter()
-        .map(domain_to_rest)
+        .map(|customer| domain_to_rest(customer, &tenant_currency))
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Json(CustomerListResponse {
@@ -115,6 +116,7 @@ pub async fn get_customer(
     State(app_state): State<AppState>,
     ApiValid(ApiPath(id_or_alias)): ApiValid<ApiPath<AliasOr<CustomerId>>>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    let tenant_currency = tenant_currency(&app_state, authorized_state.tenant_id).await?;
     app_state
         .store
         .find_customer_by_id_or_alias(id_or_alias.clone(), authorized_state.tenant_id)
@@ -126,7 +128,7 @@ pub async fn get_customer(
             );
             RestApiError::from(e)
         })
-        .and_then(domain_to_rest)
+        .and_then(|customer| domain_to_rest(customer, &tenant_currency))
         .map(Json)
 }
 
@@ -224,6 +226,7 @@ pub async fn create_customer(
         RestApiError::from(e)
     })?;
 
+    let tenant_currency = tenant_currency(&app_state, authorized_state.tenant_id).await?;
     app_state
         .store
         .find_customer_by_id_or_alias(AliasOr::Id(created.id), authorized_state.tenant_id)
@@ -235,7 +238,7 @@ pub async fn create_customer(
             );
             RestApiError::from(e)
         })
-        .and_then(domain_to_rest)
+        .and_then(|customer| domain_to_rest(customer, &tenant_currency))
         .map(|x| (StatusCode::CREATED, Json(x)))
 }
 
@@ -277,6 +280,7 @@ pub async fn update_customer(
             RestApiError::from(e)
         })?;
 
+    let tenant_currency = tenant_currency(&app_state, authorized_state.tenant_id).await?;
     app_state
         .store
         .update_customer(
@@ -289,7 +293,7 @@ pub async fn update_customer(
             log::error!("update_customer: failed to update customer '{id_or_alias}': {e}");
             RestApiError::from(e)
         })
-        .and_then(domain_to_rest)
+        .and_then(|customer| domain_to_rest(customer, &tenant_currency))
         .map(Json)
 }
 
@@ -350,7 +354,10 @@ pub async fn patch_customer(
         })?;
 
     match updated {
-        Some(customer) => domain_to_rest(customer).map(Json),
+        Some(customer) => {
+            let tenant_currency = tenant_currency(&app_state, authorized_state.tenant_id).await?;
+            domain_to_rest(customer, &tenant_currency).map(Json)
+        }
         None => Err(RestApiError::NotFound),
     }
 }
@@ -545,4 +552,23 @@ pub async fn create_portal_token(
         portal_link,
         api_url: app_state.api_url.clone(),
     }))
+}
+
+/// The currency v1 reads for a customer that has none yet: the tenant's reporting currency. At
+/// 2.3.3 every customer had one, and v1's `Customer.currency` is kept always set (API v2 release
+/// review, D4). The tenant is read from the store's cache.
+async fn tenant_currency(
+    app_state: &AppState,
+    tenant_id: common_domain::ids::TenantId,
+) -> Result<String, RestApiError> {
+    use meteroid_store::repositories::TenantInterface;
+    app_state
+        .store
+        .find_tenant_by_id(tenant_id)
+        .await
+        .map(|found| found.tenant.reporting_currency)
+        .map_err(|e| {
+            log::error!("customers: failed to read tenant {tenant_id}: {e}");
+            RestApiError::from(e)
+        })
 }

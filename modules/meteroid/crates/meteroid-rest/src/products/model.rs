@@ -354,6 +354,7 @@ fn default_true() -> bool {
 pub struct UpdateProductRequest {
     #[validate(length(min = 1))]
     pub name: Option<String>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub description: Option<Option<String>>,
     /// Ignored: the charges using the product own how it is billed.
     pub fee_structure: Option<ProductFeeStructure>,

@@ -51,6 +51,6 @@ modules/meteroid/crates/meteroid-store/src/services/orchestration/payment_transa
 # an insert starting at once issues it), as the controller would at its first step.
 modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::complete_subscription_checkout_charging_tx | writer | the opening invoice a checkout charges
 modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::complete_checkout_self_serve_tx | writer | the opening invoice of a self-serve checkout
-modules/meteroid/crates/meteroid-store/src/services/subscriptions/activate.rs::Services::activate_subscription_manual | writer | the opening invoice of a manual activation
+modules/meteroid/crates/meteroid-store/src/services/subscriptions/activate.rs::Services::activate_subscription_manual_billed | writer | the opening invoice of a manual activation
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/insert/process.rs::Services::persist_subscriptions_internal | writer | the opening invoice of a subscription starting on insert
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/plan_change.rs::Services::apply_plan_change_requested | writer | a plan change ending a free trial issues the new plan's first invoice

@@ -14,7 +14,9 @@
 # - a currency is `^[A-Z]{3}$`, a day of the month starts at 1, a map of quantities, levels or
 #   prices holds decimals;
 # - no description names the code (`*.rs`, a Rust `None`, a placeholder's doc comment);
-# - every JSON request body has an example (the core document; the Enterprise one's are listed).
+# - every JSON request body has an example (the core document; the Enterprise one's are listed);
+# - `x-perseid-ignore` / `x-internal` are `true` on operations only, never both, and the protocol
+#   endpoints (OAuth 2.0, Segment) are never SDK methods.
 #
 # With no argument, checks the committed v2 documents, the Enterprise one when ee/ is there.
 # Regenerate them with 'cargo run -p meteroid-oss-openapi' (and 'cargo run -p
@@ -221,7 +223,9 @@ def check(spec, doc):
         enums(schemas[name], f"#/components/schemas/{name}", found)
         for at, schema in found:
             values = [v for v in (schema.get("enum") or []) if v is not None]
-            if len(values) > 1 and schema.get("x-extensible-enum") != schema.get("enum"):
+            # A named enum schema is open whatever its size; a property's single value is a tag.
+            named = at == f"#/components/schemas/{name}"
+            if (len(values) > 1 or named) and schema.get("x-extensible-enum") != schema.get("enum"):
                 problems.append(f"{at}: a response's enum, not also `x-extensible-enum`")
         if name in patched:
             continue
@@ -245,6 +249,24 @@ def check(spec, doc):
     defined = {t.get("name") for t in doc.get("tags", [])}
     for tag in sorted((operation_tags | webhook_tags) - defined):
         problems.append(f"tag `{tag}` is used but not defined")
+
+    # Visibility (`meteroid-rest-common/src/visibility.rs`): `x-perseid-ignore` (documented, no
+    # SDK method) and `x-internal` (neither) are `true` or absent, one at most, on operations only;
+    # the protocol endpoints another tool calls are never SDK methods.
+    for path, method, op in operations(doc):
+        where = f"{method.upper()} {path}"
+        marks = [key for key in ("x-perseid-ignore", "x-internal") if key in op]
+        for key in marks:
+            if op[key] is not True:
+                problems.append(f"{where}: `{key}` is `true` or absent")
+        if len(marks) > 1:
+            problems.append(f"{where}: both `x-perseid-ignore` and `x-internal`")
+        if (path.startswith("/api/v2/oauth/") or path == "/api/v2/events/segment") and "x-perseid-ignore" not in op:
+            problems.append(f"{where}: a protocol endpoint without `x-perseid-ignore`")
+    for tag in doc.get("tags", []):
+        for key in ("x-perseid-ignore", "x-internal"):
+            if key in tag:
+                problems.append(f"tag `{tag.get('name')}`: `{key}` belongs on operations")
 
     for name, schema in schemas.items():
         inline = []

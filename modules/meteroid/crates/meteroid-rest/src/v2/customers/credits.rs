@@ -37,12 +37,12 @@ use meteroid_domain::credit::{
 use meteroid_domain::{Customer, PaymentStatusEnum};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::hooks::USAGE_CONTROLS_UNAVAILABLE;
-use meteroid_store::repositories::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::{
     FundCustomerCreditWallet, GrantPosition, LedgerPosition,
 };
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
+use meteroid_store::repositories::{CreditUnitsInterface, CustomerCreditWalletsInterface};
 use meteroid_store::services::{SellCustomerCredit, TopUpWalletReceipt};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -444,8 +444,10 @@ async fn wallets(
 
 /// List a customer's wallets
 ///
-/// The customer's credit per currency and credit unit: on account, upcoming, its balance after
-/// the usage not invoiced yet, with each wallet's alerts and automatic top-up.
+/// The customer's credit per currency and credit unit: on account, upcoming, its balance after the
+/// usage not invoiced yet, with each wallet's alerts and automatic top-up. Credit pays usage from
+/// when it takes effect: usage of a period that ended before it, back-billed later, stays due
+/// (back-billed fixed fees are paid).
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -1371,7 +1373,9 @@ fn required_key(headers: &HeaderMap, what: &str) -> Result<String, Problem> {
 /// Grant credit
 ///
 /// Credit given (`promotional`), or paid for outside of Meteroid (`paid`), without charging or
-/// invoicing. An `Idempotency-Key` is required.
+/// invoicing. Credit pays usage from when it takes effect: usage of a period that ended before it,
+/// back-billed later, stays due (back-billed fixed fees are paid). An `Idempotency-Key` is
+/// required.
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -1923,6 +1927,26 @@ async fn top_up_refs(
     Refs::load(&state.store, tenant_id, &ids).await
 }
 
+/// A unit is sold under its product: refused before anything is written while it has none.
+async fn unit_on_sale(state: &AppState, tenant_id: TenantId, code: &str) -> Result<(), Problem> {
+    let unit = state
+        .store
+        .find_credit_unit_by_code(tenant_id, code)
+        .await?;
+    if unit.product_id.is_some() {
+        return Ok(());
+    }
+    Err(Problem::state_at(
+        ProblemCode::Conflict,
+        "/credit_unit",
+        format!(
+            "{} are not sold until the credit unit has a `product`: set it with \
+             PATCH /api/v2/credit-units/{}",
+            unit.plural_name, unit.code
+        ),
+    ))
+}
+
 async fn charged(
     state: &AppState,
     receipt: &TopUpWalletReceipt,
@@ -1954,7 +1978,10 @@ async fn charged(
 /// Top up a wallet
 ///
 /// Sells credit: `charge` bills a saved payment method now (or answers a `checkout_url` without
-/// one), `send_invoice` grants it once the invoice is paid. An `Idempotency-Key` is required.
+/// one), `send_invoice` grants it once the invoice is paid. Credit pays usage from when it takes
+/// effect: usage of a period that ended before it, back-billed later, stays due (back-billed fixed
+/// fees are paid). An `Idempotency-Key` is required. A credit unit is sold once it has a `product`
+/// (`PATCH /api/v2/credit-units/{id_or_code}`).
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -1965,7 +1992,7 @@ async fn charged(
         (status = 201, description = "Paid, settling, or waiting for the customer", body = TopUp),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 402, description = "The charge was declined (`payment_declined`), its reason in `detail` fit to show the customer", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The same top-up is being retried concurrently (`conflict`): retry", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The same top-up is being retried concurrently (`conflict`): retry. Or the credit unit cannot be sold yet (`conflict` at `/credit_unit`): it has no `product`, or it is archived", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many top-ups for this customer in a rolling day", body = Problem, content_type = "application/problem+json"),
     ),
@@ -2056,6 +2083,9 @@ pub async fn create_top_up(
         .await?
         .credit_unit_coded(&code)
         .filter(|_| credit_unit.is_some());
+    if let Some(code) = credit_unit.as_deref() {
+        unit_on_sale(&state, tenant_id, code).await?;
+    }
     let wallet = state
         .store
         .create_customer_credit_wallet(tenant_id, customer.id, &code)

@@ -130,28 +130,6 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert!(by_id.body.get("warnings").is_none(), "{:#}", by_id.body);
     assert_eq!(by_id.body["entitlement_overrides"], json!([]));
 
-    // Its summary reads as a list item: its own fields, nothing read beside.
-    let summary = f.get("/api/v2/subscriptions/crm-spotify-1/summary").await;
-    assert_eq!(summary.status, StatusCode::OK, "{:#}", summary.body);
-    assert_eq!(summary.body["id"], id.as_str());
-    assert_eq!(summary.body["status"], by_id.body["status"]);
-    assert_eq!(summary.body["current_period"], by_id.body["current_period"]);
-    assert_eq!(summary.body["mrr"], by_id.body["mrr"]);
-    assert_eq!(summary.body["tax_inclusive"], false);
-    for detail in ["charges", "quantities", "add_ons", "coupons", "schedule"] {
-        assert!(
-            summary.body.get(detail).is_none(),
-            "{detail}: {:#}",
-            summary.body
-        );
-    }
-    assert_eq!(
-        f.get("/api/v2/subscriptions/no-such-subscription/summary")
-            .await
-            .status,
-        StatusCode::NOT_FOUND
-    );
-
     // What it grants, not paged: the add-on's row, at the customer level.
     let entitlements = f
         .get("/api/v2/subscriptions/crm-spotify-1/entitlements")
@@ -2074,10 +2052,6 @@ async fn test_rest_v2_subscription_for_a_resource() {
         read.body["metrics_not_attributed"],
         by_id.body["metrics_not_attributed"]
     );
-    let summary = f
-        .get(&format!("/api/v2/subscriptions/{on_s1}/summary"))
-        .await;
-    assert_eq!(summary.body["resource"], by_id.body["resource"]);
 
     let by_key = f
         .post_once(

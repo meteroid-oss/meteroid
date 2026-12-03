@@ -143,6 +143,12 @@ pub struct ApiConfig {
 
     #[envconfig(nested)]
     pub rate_limit: RateLimitConfig,
+
+    // Serves the REST routes not released yet (`meteroid_rest_common::unreleased`), for tests and
+    // dogfooding only. Off (the default), they answer as unknown routes; the published and served
+    // documents leave them out either way.
+    #[envconfig(from = "API_SERVE_UNRELEASED_ROUTES", default = "false")]
+    pub serve_unreleased_routes: bool,
 }
 
 #[derive(Envconfig, Debug, Clone)]

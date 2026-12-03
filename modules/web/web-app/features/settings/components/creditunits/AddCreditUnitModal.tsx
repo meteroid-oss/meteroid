@@ -28,15 +28,15 @@ import {
 import { CREDIT_VALUE_HELP } from './creditValue'
 import { invalidateCreditUnits } from './queries'
 
-// Mirrors the store's `CreditUnitCode` rule and the DB CHECK: 4-16 chars, A-Z/0-9/_, starting
+// Mirrors the store's `CreditUnitCode` rule and the DB CHECK: 4-64 chars, A-Z/0-9/_, starting
 // with a letter. A 3-letter code is refused server-side too (it would clash with an ISO code).
 const codeSchema = z
   .string()
   .trim()
   .toUpperCase()
   .regex(
-    /^[A-Z][A-Z0-9_]{3,15}$/,
-    'Code must be 4-16 characters: letters, digits or _, starting with a letter'
+    /^[A-Z][A-Z0-9_]{3,63}$/,
+    'Code must be 4-64 characters: letters, digits or _, starting with a letter'
   )
 
 const creditUnitSchema = z
@@ -152,7 +152,7 @@ export const AddCreditUnitModal = ({ open, onClose, onSetValue }: AddCreditUnitM
               name="code"
               label="Code"
               placeholder="CREDITS"
-              description="Immutable. 4-16 characters: letters, digits or underscore."
+              description="Immutable. 4-64 characters: letters, digits or underscore."
               control={methods.control}
               className="uppercase"
             />

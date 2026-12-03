@@ -72,12 +72,12 @@ async fn test_rest_v2_webhook_endpoints() {
                 .post(f.url("/api/v2/webhooks/endpoints"))
                 .bearer_auth(&f.api_key)
                 .header("Idempotency-Key", "create-pinned-hook")
-                .header("Meteroid-Version", "2026-11-30")
+                .header("Meteroid-Version", "2026-12-04")
                 .json(&json!({"url": "https://hooks.example/pinned"})),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::CREATED, "{:#}", pinned.body);
-    assert_eq!(pinned.body["api_version"], "2026-11-30");
+    assert_eq!(pinned.body["api_version"], "2026-12-04");
     let archived = f
         .post(
             &format!(
@@ -195,11 +195,11 @@ async fn test_rest_v2_webhook_endpoints() {
     let pinned = f
         .patch(
             &format!("/api/v2/webhooks/endpoints/{id}"),
-            json!({"api_version": "2026-11-30"}),
+            json!({"api_version": "2026-12-04"}),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::OK, "{:#}", pinned.body);
-    assert_eq!(pinned.body["api_version"], "2026-11-30");
+    assert_eq!(pinned.body["api_version"], "2026-12-04");
     for asked in [
         json!("2025-01-01"),
         json!("2026-12-15"),
@@ -573,18 +573,20 @@ async fn test_rest_v2_webhook_events_and_test_event() {
     assert_eq!(test.body["endpoint"], id.as_str());
 
     // Every event sent in v2's payloads, newest first, each as its endpoints received it.
-    let first = f.get("/api/v2/webhooks/events?limit=2").await;
+    let first = f.get_unchecked("/api/v2/webhooks/events?limit=2").await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(first.body["data"], json!([sent[2], sent[1]]));
     assert_eq!(first.body["has_more"], true);
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let rest = f
-        .get(&format!("/api/v2/webhooks/events?limit=2&after={cursor}"))
+        .get_unchecked(&format!("/api/v2/webhooks/events?limit=2&after={cursor}"))
         .await;
     assert_eq!(rest.status, StatusCode::OK, "{:#}", rest.body);
     assert_eq!(rest.body["data"], json!([sent[0]]));
     assert_eq!(rest.body["has_more"], false);
-    let paid = f.get("/api/v2/webhooks/events?type=invoice.paid").await;
+    let paid = f
+        .get_unchecked("/api/v2/webhooks/events?type=invoice.paid")
+        .await;
     assert_eq!(paid.body["data"], json!([sent[1]]));
     let unknown = f.get("/api/v2/webhooks/events?type=invoice.lost").await;
     assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -598,7 +600,7 @@ async fn test_rest_v2_webhook_events_and_test_event() {
     assert_eq!(foreign.body["errors"][0]["path"], "after");
 
     let one = f
-        .get(&format!(
+        .get_unchecked(&format!(
             "/api/v2/webhooks/events/{}",
             sent[1]["id"].as_str().unwrap()
         ))

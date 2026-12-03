@@ -374,10 +374,10 @@ async fn test_rest_client_api() {
         .await;
     assert_eq!(status, StatusCode::NOT_MODIFIED, "{unchanged}");
 
-    // The `GET` check is v2.3.3's: the token's customer, answered as the server API v1 answers
-    // it, with its `{code, message}` errors.
-    let server_v1_check = fx
-        .server_get(&format!("/api/v1/customers/{uber}/entitlements/sso/check"))
+    // The `GET` check is v2.3.3's: the token's customer, in v1's shape, with its `{code, message}`
+    // errors. The server API's check is v2's (v1 is frozen at v2.3.3): it decides the same.
+    let server_check = fx
+        .server_get(&format!("/api/v2/customers/{uber}/entitlements/sso/check"))
         .await;
     let (status, headers, by_query) = fx
         .send(fx.client(Method::GET, "/entitlements/sso/check", &uber_token))
@@ -392,12 +392,14 @@ async fn test_rest_client_api() {
     assert!(by_query["lag_ms"].is_i64(), "{by_query}");
     assert!(by_query["exact"].is_boolean(), "{by_query}");
     assert_eq!(by_query["feature"]["code"], "sso");
-    let mut answered = by_query.clone();
-    let mut expected = server_v1_check.clone();
-    for answer in [&mut answered, &mut expected] {
-        answer.as_object_mut().unwrap().remove("as_of");
-    }
-    assert_eq!(answered, expected);
+    assert_eq!(
+        by_query["allowed"], server_check["allowed"],
+        "{server_check}"
+    );
+    assert_eq!(
+        by_query["feature"]["code"], server_check["feature"]["code"],
+        "{server_check}"
+    );
     let (status, headers, scoped) = fx
         .send(fx.client(
             Method::GET,
@@ -408,18 +410,11 @@ async fn test_rest_client_api() {
     assert_eq!(status, StatusCode::OK, "{scoped}");
     assert_eq!(scoped["has_access"], true, "{scoped}");
     assert!(headers.get("deprecation").is_some());
-    // `group` is refused, as the server API v1 refuses it: no limit is grouped since the upgrade.
-    for path in [
-        format!("/api/v1/customers/{uber}/entitlements/sso/check?group[site]=x"),
-        "/api/client/v1/entitlements/sso/check?group[site]=x".to_owned(),
-    ] {
+    // `group` is refused, as v1's check refused it: no limit is grouped since the upgrade.
+    {
+        let path = "/api/client/v1/entitlements/sso/check?group[site]=x";
         let request = fx.http.get(format!("{}{path}", fx.base));
-        let token = if path.starts_with("/api/client/") {
-            &uber_token
-        } else {
-            &fx.api_key
-        };
-        let (status, _, grouped) = fx.send(request.bearer_auth(token)).await;
+        let (status, _, grouped) = fx.send(request.bearer_auth(&uber_token)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {grouped}");
         assert_eq!(grouped["code"], "BAD_REQUEST", "{path}: {grouped}");
         assert!(
@@ -678,8 +673,9 @@ async fn test_rest_client_api() {
             "status",
         ]
     );
+    // v1's list item matches v2's read of the same subscription, field by field.
     let summary = fx
-        .server_get(&format!("/api/v2/subscriptions/{subscription_id}/summary"))
+        .server_get(&format!("/api/v2/subscriptions/{subscription_id}"))
         .await;
     for field in keys(listed) {
         if ["plan", "status"].contains(&field) || V2_3_3_FIELDS.contains(&field) {
@@ -949,7 +945,7 @@ async fn test_rest_client_api() {
             "/api/client/v1/entitlements",
             "/api/client/v1/entitlements/check",
             "/api/client/v1/entitlements/{feature}/check",
-            "/api/client/v1/pricing-pages/{family_code}",
+            "/api/client/v1/pricing-pages/{family}",
             "/api/client/v1/subscriptions",
         ]
     );

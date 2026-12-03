@@ -31,16 +31,44 @@ impl Fixture {
         format!("{}{path}", self.setup.config.rest_api_external_url)
     }
 
+    /// Sends `request`, its answer checked against the v2 spec (`contract`).
     pub async fn send(&self, request: reqwest::RequestBuilder) -> Answer {
-        let response = request.send().await.unwrap();
+        let (method, url, answer) = self.read(request).await;
+        let content_type = answer
+            .headers
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok());
+        crate::helpers::contract::check(
+            &method,
+            &url,
+            answer.status.as_u16(),
+            content_type,
+            &answer.body,
+        );
+        answer
+    }
+
+    /// A read of what a test stored as a stand-in, not as the API writes it: not checked
+    /// against the spec.
+    pub async fn get_unchecked(&self, path: &str) -> Answer {
+        let request = self.client.get(self.url(path)).bearer_auth(&self.api_key);
+        self.read(request).await.2
+    }
+
+    async fn read(&self, request: reqwest::RequestBuilder) -> (String, String, Answer) {
+        let request = request.build().unwrap();
+        let (method, url) = (request.method().to_string(), request.url().to_string());
+        let response = self.client.execute(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
         let text = response.text().await.unwrap();
-        Answer {
+        let body = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        let answer = Answer {
             status,
             headers,
-            body: serde_json::from_str(&text).unwrap_or(Value::String(text)),
-        }
+            body,
+        };
+        (method, url, answer)
     }
 
     pub async fn get(&self, path: &str) -> Answer {

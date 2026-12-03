@@ -73,7 +73,7 @@ pub(crate) async fn ingest(
     allow_backfilling: bool,
     fail_on_error: bool,
 ) -> Result<usage::IngestEventsResult, RestApiError> {
-    ingest_checked(
+    let ingested = ingest_checked(
         &app_state.store,
         &app_state.services,
         &app_state.rest_rate_limiters,
@@ -83,7 +83,12 @@ pub(crate) async fn ingest(
         allow_backfilling,
         fail_on_error,
     )
-    .await
+    .await?;
+    crate::usage::model::forget_tenant_usage(
+        &app_state.subscription_usage,
+        authorized_state.tenant_id,
+    );
+    Ok(ingested)
 }
 
 /// [`ingest`] for a module's endpoint, with its own limiters: built over the same backend and

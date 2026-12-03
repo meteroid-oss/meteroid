@@ -89,9 +89,6 @@ pub const RENAMED_SCHEMAS: &[(&str, &str)] = &[("EventChangeResponse", "EventCha
 
 /// The schema a retry's replay reads as when the first response was not kept.
 const REPLAY_MARKER: &str = "IdempotentReplayMarker";
-/// What a write made but not read back answers (`idempotency::committed_write`).
-const WRITE_ACCEPTED: &str = "WriteAccepted";
-
 /// The `components.parameters` entry an operation whose `x-idempotency` is `required` declares:
 /// `Idempotency-Key`, required. An `optional` one declares [`IDEMPOTENCY_KEY_HEADER`]'s.
 const REQUIRED_KEY_PARAMETER: &str = "Idempotency-Key-Required";
@@ -125,6 +122,13 @@ const COMMON_PROBLEMS: &[(&str, &str, &str)] = &[
         "401",
         "Unauthorized",
         "The API key is missing, unknown or revoked.",
+    ),
+    (
+        "403",
+        "Forbidden",
+        "The API key may not do this: its permissions or a delegated access (`forbidden`). Or the \
+         organization's plan or edition does not include what was asked, or it is turned off \
+         (`feature_not_available`): an operation's own `403` says what it gates.",
     ),
     (
         "429",
@@ -169,6 +173,15 @@ const KEYED_PROBLEMS: &[(&str, &str, &[&str], &str)] = &[
          new request takes a new key.",
     ),
 ];
+
+/// The problem response an operation taking query parameters documents when it has no `422` of
+/// its own: a parameter it refuses.
+const QUERY_PROBLEM: (&str, &str, &str) = (
+    "422",
+    "InvalidParameter",
+    "A query parameter is refused (`validation_failed`): out of its bounds, not one of its \
+     values, or sent with another it excludes, named in `errors`.",
+);
 
 /// What a list's `after` says, on every list paged by cursor: what a list's own text adds follows
 /// it.
@@ -760,9 +773,20 @@ fn open_enums(root: &mut Map<String, Value>) {
     if let Some(schemas) = components.get_mut("schemas").and_then(Value::as_object_mut) {
         for (name, schema) in schemas.iter_mut() {
             if held.contains(name) {
+                open_named_enum(schema);
                 open_enum(schema);
             }
         }
+    }
+}
+
+/// A named enum schema is open even with one value (`CheckHint`): only a property's single value,
+/// a discriminator's tag, stays closed.
+fn open_named_enum(schema: &mut Value) {
+    if let Some(object) = schema.as_object_mut()
+        && let Some(values) = object.get("enum").and_then(Value::as_array).cloned()
+    {
+        object.insert(EXTENSIBLE_ENUM.to_owned(), Value::Array(values));
     }
 }
 
@@ -1449,6 +1473,10 @@ fn finish_operation(
         }
     });
     let pages = method == "get" && page_parameters(operation) && answers_a_page(operation, paged);
+    let queried = operation
+        .get("parameters")
+        .and_then(Value::as_array)
+        .is_some_and(|parameters| parameters.iter().any(|p| p["in"] == "query"));
     // Its retry with the same key always replays an `IdempotentReplayMarker`: the response holds
     // a secret never kept (`idempotency::holds_secret`), so its success is either.
     let replayed_as_marker = operation
@@ -1473,15 +1501,14 @@ fn finish_operation(
                 keyed_problem(responses, status, name, codes, note);
             }
         }
+        if queried {
+            let (status, name, _) = QUERY_PROBLEM;
+            responses
+                .entry(status)
+                .or_insert_with(|| json!({"$ref": format!("#/components/responses/{name}")}));
+        }
         if replayed_as_marker {
             answer_or_marker(responses);
-        }
-        let writes = method != "get"
-            && !path.ends_with("/preview")
-            && !keyless_post(path)
-            && !path.starts_with(crate::v2::OAUTH_PREFIX);
-        if writes && !replayed_as_marker {
-            accepted_when_not_read_back(responses);
         }
         let conditional = responses.contains_key("304");
         for (status, response) in responses.iter_mut() {
@@ -1643,26 +1670,6 @@ fn keyed_problem(
     own.insert("description".to_owned(), Value::String(described));
 }
 
-/// Declares a write's `202 WriteAccepted` beside its JSON success, unless it declares a `202` of
-/// its own.
-fn accepted_when_not_read_back(responses: &mut Map<String, Value>) {
-    let answers_json = ["200", "201"].iter().any(|status| {
-        responses
-            .get(*status)
-            .and_then(|response| response.pointer("/content/application~1json"))
-            .is_some()
-    });
-    if answers_json && !responses.contains_key("202") {
-        responses.insert(
-            "202".to_owned(),
-            json!({
-                "description": "Made, but not read back at once: read the resource by `id`",
-                "content": {"application/json": {"schema": {"$ref": schema_ref(WRITE_ACCEPTED)}}}
-            }),
-        );
-    }
-}
-
 /// Gives each JSON success the replay marker as the other answer it may be.
 fn answer_or_marker(responses: &mut Map<String, Value>) {
     for (status, response) in responses.iter_mut() {
@@ -1693,10 +1700,12 @@ fn problem_responses() -> Value {
     let keyed = KEYED_PROBLEMS
         .iter()
         .map(|(status, name, _, description)| (status, name, description));
+    let (query_status, query_name, query_description) = &QUERY_PROBLEM;
     for (status, name, description) in COMMON_PROBLEMS
         .iter()
         .map(|(status, name, description)| (status, name, description))
         .chain(keyed)
+        .chain([(query_status, query_name, query_description)])
     {
         let mut content = Map::new();
         content.insert(
@@ -1932,6 +1941,20 @@ fn problem_examples(response: &str) -> Value {
             "An unknown API key",
             Problem::new(StatusCode::UNAUTHORIZED, ProblemCode::Unauthorized, ""),
         )),
+        "Forbidden" => {
+            shown.push((
+                "An API key without the permission",
+                Problem::new(
+                    StatusCode::FORBIDDEN,
+                    ProblemCode::Forbidden,
+                    "The API key may not write invoices",
+                ),
+            ));
+            shown.push((
+                "A feature not in the plan",
+                Problem::feature_not_available("Minimum commitments are not included in your plan"),
+            ));
+        }
         "TooManyRequests" => shown.push((
             "The request rate refused the request",
             Problem::new(
@@ -1972,6 +1995,10 @@ fn problem_examples(response: &str) -> Value {
                 ProblemCode::IdempotencyKeyReused,
                 crate::v2::idempotency::KEY_REUSED_DETAIL,
             ),
+        )),
+        "InvalidParameter" => shown.push((
+            "A page size out of its bounds",
+            Problem::field("limit", "invalid", "limit is 1 to 100"),
         )),
         _ => {}
     }

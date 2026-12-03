@@ -43,6 +43,7 @@ pub(crate) mod offers;
 pub(crate) mod orchestration;
 pub mod override_notices;
 mod payment;
+mod test_gateway_checkout;
 pub use payment::reconcile::SettlementFee;
 pub(crate) mod phase_offers;
 pub(crate) mod plan_phases;
@@ -366,6 +367,17 @@ impl ServicesEdge {
     ) -> StoreResult<Subscription> {
         self.services
             .activate_subscription_manual(tenant_id, subscription_id)
+            .await
+    }
+
+    /// The subscription activated, with the invoice its first period issued.
+    pub async fn activate_subscription_manual_billed(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<(Subscription, Option<common_domain::ids::InvoiceId>)> {
+        self.services
+            .activate_subscription_manual_billed(tenant_id, subscription_id)
             .await
     }
 

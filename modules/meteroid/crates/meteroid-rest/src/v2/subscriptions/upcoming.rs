@@ -7,13 +7,14 @@ use crate::v2::documents::{self, DocumentCoupon, DocumentLine, DocumentTax, Prod
 use crate::v2::extract::Path;
 use crate::v2::ids;
 use crate::v2::problem::{Problem, ProblemCode};
-use crate::v2::refs::{InvoiceRef, PlanRef, Refs, SubscriptionRef};
+use crate::v2::refs::{CreditUnitRef, InvoiceRef, PlanRef, Refs, SubscriptionRef};
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use chrono::NaiveDate;
 use common_domain::ids::BaseId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use meteroid_app::rest::denomination::Denominations;
 use meteroid_domain::SubscriptionDetails;
 use meteroid_domain::credit_outlook::{
     CreditDeduction, CreditGroupKind, UpcomingChange, UpcomingInvoiceForecast,
@@ -46,10 +47,17 @@ pub struct UpcomingCredit {
     /// The subscription the credit belongs to; absent when it pays any of the customer's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subscription: Option<SubscriptionRef>,
-    /// In minor units of `currency`.
+    /// In minor units of `currency`, or of `credit_unit`.
     pub amount: i64,
-    /// ISO 4217.
-    pub currency: String,
+    /// The currency of `amount` (ISO 4217); absent for credit in a credit unit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// The credit unit `amount` is in; absent for a currency.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_unit: Option<CreditUnitRef>,
+    /// Decimal places of `credit_unit`: amounts are integers of 10^-precision credit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_unit_precision: Option<u8>,
     /// Taken off the charges before tax (promotional credit); otherwise paid on the taxed total.
     pub before_tax: bool,
 }
@@ -182,8 +190,19 @@ pub async fn get_upcoming_invoice(
     };
     let products = ProductCodes::load(&state, tenant_id, &forecast.content.invoice_lines).await?;
     let refs = Refs::load(&state.store, tenant_id, &reference_ids(&details, &forecast)).await?;
+    let denominations = Denominations::load(
+        &state.store,
+        tenant_id,
+        forecast.credit.iter().map(|c| c.denomination.as_str()),
+    )
+    .await?;
     Ok(Json(upcoming_invoice(
-        &details, forecast, new_plan, &products, &refs,
+        &details,
+        forecast,
+        new_plan,
+        &products,
+        &refs,
+        &denominations,
     )?))
 }
 
@@ -209,6 +228,11 @@ fn reference_ids(
     ReferenceIds {
         subscriptions,
         plans: vec![details.subscription.plan_id],
+        credit_unit_codes: forecast
+            .credit
+            .iter()
+            .map(|c| c.denomination.clone())
+            .collect(),
         invoices: forecast
             .billed_first
             .iter()
@@ -224,6 +248,7 @@ fn upcoming_invoice(
     new_plan: Option<PlanRef>,
     products: &ProductCodes,
     refs: &Refs,
+    denominations: &Denominations,
 ) -> Result<UpcomingInvoice, Problem> {
     let subscription = &details.subscription;
     let entity = &details.invoicing_entity;
@@ -241,7 +266,7 @@ fn upcoming_invoice(
                 .current_period_end
                 .unwrap_or(forecast.invoice_date),
         ));
-    let credits = credits(&forecast.credit, refs)?;
+    let credits = credits(&forecast.credit, refs, denominations)?;
     Ok(UpcomingInvoice {
         subscription: refs.subscription(subscription.id),
         plan: refs.plan(
@@ -300,7 +325,11 @@ fn grant_kind(kind: CreditGroupKind) -> GrantKind {
 }
 
 /// One row per kind of credit and phase (before or after tax), in draw order.
-fn credits(deductions: &[CreditDeduction], refs: &Refs) -> Result<Vec<UpcomingCredit>, Problem> {
+fn credits(
+    deductions: &[CreditDeduction],
+    refs: &Refs,
+    denominations: &Denominations,
+) -> Result<Vec<UpcomingCredit>, Problem> {
     let mut rows: Vec<(CreditDeduction, i64)> = Vec::new();
     for deduction in deductions {
         match rows.iter_mut().find(|(row, _)| {
@@ -318,15 +347,22 @@ fn credits(deductions: &[CreditDeduction], refs: &Refs) -> Result<Vec<UpcomingCr
             None => rows.push((deduction.clone(), deduction.amount_minor)),
         }
     }
-    Ok(rows
-        .into_iter()
-        .map(|(row, amount)| UpcomingCredit {
-            kind: grant_kind(row.group.kind),
-            label: row.group.label,
-            subscription: row.group.subscription_id.map(|id| refs.subscription(id)),
-            amount,
-            currency: row.denomination,
-            before_tax: row.before_tax,
+    rows.into_iter()
+        .map(|(row, amount)| {
+            let denomination = denominations.of(&row.denomination)?;
+            Ok(UpcomingCredit {
+                kind: grant_kind(row.group.kind),
+                label: row.group.label,
+                subscription: row.group.subscription_id.map(|id| refs.subscription(id)),
+                amount,
+                currency: denomination.currency.map(|currency| currency.to_string()),
+                credit_unit: denomination
+                    .credit_unit
+                    .as_deref()
+                    .and_then(|code| refs.credit_unit_coded(code)),
+                credit_unit_precision: denomination.credit_unit_precision,
+                before_tax: row.before_tax,
+            })
         })
-        .collect())
+        .collect()
 }

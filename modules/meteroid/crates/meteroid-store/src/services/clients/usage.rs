@@ -998,13 +998,12 @@ impl UsageClient for MutableMockUsageClient {
         ));
     }
 
+    /// Takes every event: what usage reads is set on the mock, not derived from them.
     async fn ingest_events(
         &self,
         _tenant_id: &TenantId,
         _request: IngestEventsRequest,
     ) -> StoreResult<IngestEventsResult> {
-        bail!(StoreError::InvalidArgument(
-            "Mock client does not support event ingestion".to_string()
-        ));
+        Ok(IngestEventsResult { failures: vec![] })
     }
 }

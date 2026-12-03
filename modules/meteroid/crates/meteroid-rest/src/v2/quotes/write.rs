@@ -2,7 +2,8 @@
 //! creation resolves it, its lines priced by the store as the dashboard's are; sent, cancelled
 //! and duplicated on the store calls the dashboard's API makes.
 use super::model::{
-    CancelQuote, CreateQuote, DuplicateQuote, Quote, SendQuote, SentQuote, SigningLink, SigningRole,
+    AcceptQuote, CancelQuote, CreateQuote, DuplicateQuote, Quote, QuoteStatus, SendQuote,
+    SentQuote, SigningLink, SigningRole,
 };
 use super::render;
 use crate::AppState;
@@ -36,7 +37,7 @@ use meteroid_domain::subscription_phases::QuoteTerm;
 use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
-use meteroid_store::repositories::quote_signing::QuoteSigningInterface;
+use meteroid_store::repositories::quote_signing::{QuoteAcceptanceNew, QuoteSigningInterface};
 use meteroid_store::services::quote_lines::{QuoteLines, QuoteLinesAsked, changes_quotes_full};
 
 const PHASES_NOT_IN_PLAN: &str = "Quote phases are not available for your plan";
@@ -515,13 +516,17 @@ fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
             ProblemCode::Conflict,
             format!(
                 "Only a draft or a pending quote is {what}: this one is {}",
-                serde_json::to_value(super::model::QuoteStatus::from(other))
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_default()
+                status_name(other)
             ),
         )),
     }
+}
+
+fn status_name(status: QuoteStatusEnum) -> String {
+    serde_json::to_value(QuoteStatus::from(status))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// An optional JSON body: blank reads as `T::default()`.
@@ -795,6 +800,142 @@ pub async fn send_quote(
             quote,
             signing_links,
         });
+    Ok(committed_write(
+        StatusCode::OK,
+        read,
+        || serde_json::json!({"id": quote_id.to_string()}),
+    ))
+}
+
+/// Accept a quote
+///
+/// Records that a pending quote was accepted for the customer outside the portal (signed on
+/// paper, in another signing tool): a signature in the name of `name`, the signatures still
+/// missing (other recipients, countersigners) no longer awaited. Who recorded it is kept with the
+/// quote's evidence. A quote created with `create_subscription_on_acceptance` then converts on
+/// its own; another converts with `POST /api/v2/quotes/{id}/convert`.
+#[utoipa::path(
+    post,
+    tag = "Quotes",
+    path = "/api/v2/quotes/{id}/accept",
+    params(("id" = String, Path, description = "Quote id")),
+    request_body(content = AcceptQuote, content_type = "application/json", example = json!(crate::v2::examples::request("accept_quote"))),
+    responses(
+        (status = 200, description = "Accepted", body = Quote),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The quote is not pending (a draft is sent first) or it has expired (`conflict`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, or a coupon it gives can no longer be redeemed", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn accept_quote(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Body(input): Body<AcceptQuote>,
+) -> Result<Response, Problem> {
+    let tenant_id = auth.tenant_id;
+    let quote_id: QuoteId = ids::plain_id(&id, "quote")?;
+    signer(&input.name, &input.email, "")?;
+    let note = text(&input.note);
+    if note
+        .as_ref()
+        .is_some_and(|note| note.chars().count() > 4096)
+    {
+        return Err(Problem::field(
+            "/note",
+            "invalid",
+            "4,096 characters at most",
+        ));
+    }
+    let quote = state.store.get_quote_by_id(tenant_id, quote_id).await?;
+    if quote.status != QuoteStatusEnum::Pending {
+        return Err(Problem::conflict(
+            ProblemCode::Conflict,
+            format!(
+                "Only a pending quote is accepted: this one is {}",
+                status_name(quote.status)
+            ),
+        ));
+    }
+    state
+        .store
+        .record_quote_acceptance(
+            tenant_id,
+            QuoteAcceptanceNew {
+                quote_id,
+                name: input.name.trim().to_owned(),
+                email: input.email.trim().to_owned(),
+                title: text(&input.title),
+                note,
+                actor: auth.as_actor(),
+            },
+        )
+        .await?;
+    if let Err(error) = state
+        .services
+        .refresh_quote_contract_value(tenant_id, quote_id)
+        .await
+    {
+        log::warn!("quote {quote_id} accepted, not revalued: {error:?}");
+    }
+    if let Err(error) = state.store.sync_quote_to_hubspot(tenant_id, quote_id).await {
+        log::warn!("quote {quote_id} accepted, its deal not synced: {error:?}");
+    }
+    let read = read_back(&state, tenant_id, quote_id).await;
+    Ok(committed_write(
+        StatusCode::OK,
+        read,
+        || serde_json::json!({"id": quote_id.to_string()}),
+    ))
+}
+
+/// Convert a quote
+///
+/// Creates the subscription an accepted quote sells, as it was accepted; the quote then names it
+/// in `subscription`. A quote converts once: one created with `create_subscription_on_acceptance`
+/// converts on its own on acceptance.
+#[utoipa::path(
+    post,
+    tag = "Quotes",
+    path = "/api/v2/quotes/{id}/convert",
+    params(("id" = String, Path, description = "Quote id")),
+    responses(
+        (status = 200, description = "Converted: the quote, naming its subscription", body = Quote),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The quote is not accepted, or it has converted already (`conflict`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The subscription cannot be created as the quote sells it: `detail` says why, kept on the quote as its `conversion_error`", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn convert_quote(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, Problem> {
+    let tenant_id = auth.tenant_id;
+    let quote_id: QuoteId = ids::plain_id(&id, "quote")?;
+    let quote = state.store.get_quote_by_id(tenant_id, quote_id).await?;
+    if quote.status != QuoteStatusEnum::Accepted {
+        return Err(Problem::conflict(
+            ProblemCode::Conflict,
+            format!(
+                "Only an accepted quote converts: this one is {}",
+                status_name(quote.status)
+            ),
+        ));
+    }
+    if quote.converted_to_subscription_id.is_some() {
+        return Err(Problem::conflict(
+            ProblemCode::Conflict,
+            "The quote has converted already: its subscription is on it",
+        ));
+    }
+    state
+        .services
+        .convert_quote_to_subscription(auth.as_actor(), tenant_id, quote_id)
+        .await?;
+    let read = read_back(&state, tenant_id, quote_id).await;
     Ok(committed_write(
         StatusCode::OK,
         read,

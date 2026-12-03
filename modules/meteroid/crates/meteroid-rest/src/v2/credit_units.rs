@@ -35,7 +35,7 @@ use utoipa_axum::routes;
 pub struct CreditUnit {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: CreditUnitId,
-    /// 4 to 16 characters A-Z, 0-9 or `_`, starting with a letter; immutable.
+    /// 4 to 64 characters A-Z, 0-9 or `_`, starting with a letter; immutable.
     pub code: String,
     /// "Credit".
     pub name: String,
@@ -77,7 +77,7 @@ pub struct CreditUnitListQuery {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateCreditUnit {
-    /// 4 to 16 characters A-Z, 0-9 or `_`, starting with a letter (upper-cased); immutable.
+    /// 4 to 64 characters A-Z, 0-9 or `_`, starting with a letter (upper-cased); immutable.
     pub code: String,
     /// What one unit is called ("Credit"), at most 64 characters.
     pub name: String,
@@ -88,7 +88,8 @@ pub struct CreateCreditUnit {
     pub symbol: Option<String>,
     /// Decimal places of an amount in the unit, 0 to 6; immutable.
     pub precision: u8,
-    /// The product its sales are booked under, by code or id.
+    /// The product its sales are booked under, by code or id; without one, top-ups of the unit
+    /// are refused until it is set.
     #[serde(default)]
     pub product: Option<String>,
     /// The price of one unit per currency (`{"EUR": "0.01"}`).

@@ -407,7 +407,8 @@ pub struct VersionInput {
 /// versioned.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct Listing {
-    /// Its rung on the self-serve ladder (1 first); none: not offered self-serve.
+    /// Its rung on the self-serve ladder (1 first), the family's pricing page; none: not offered
+    /// self-serve, nor on the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_serve_rank: Option<i32>,
     /// A line under the plan's name on the pricing page.
@@ -1770,6 +1771,7 @@ pub async fn get_plan(
     request_body(content = CreatePlan, example = json!(crate::v2::examples::request("create_plan"))),
     responses(
         (status = 201, description = "Created, with its draft", body = Plan, example = json!(crate::v2::examples::response("create_plan"))),
+        (status = 403, description = "A draft with what your plan does not include: minimum commitments, catalog offers, add-on grants (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused, or the model cannot express a charge", body = Problem, content_type = "application/problem+json"),
     ),

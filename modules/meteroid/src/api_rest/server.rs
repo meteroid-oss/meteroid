@@ -253,6 +253,13 @@ where
         .merge(module_other);
 
     let app = app
+        // The routes not released answer as unknown ones (`meteroid_rest_common::unreleased`),
+        // unless the deployment serves them (tests): inside the auth layer, so an authenticated
+        // call reads them as any unknown path.
+        .layer(axum::middleware::from_fn_with_state(
+            ServeUnreleased(config.api.serve_unreleased_routes),
+            refuse_unreleased,
+        ))
         .layer(axum::middleware::from_fn(request_context))
         .layer(rate_limit_layer)
         .layer(client_rate_limit_layer)
@@ -320,6 +327,22 @@ async fn health_check(
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "NOT_READY")
     }
+}
+
+/// Whether the deployment serves the routes not released yet (`API_SERVE_UNRELEASED_ROUTES`).
+#[derive(Clone, Copy)]
+struct ServeUnreleased(bool);
+
+/// A route not released yet answers as the fallback does: `404`, a problem under `/api/v2/`.
+async fn refuse_unreleased(
+    axum::extract::State(ServeUnreleased(serve)): axum::extract::State<ServeUnreleased>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !serve && meteroid_rest_common::unreleased::is_unreleased(req.uri().path()) {
+        return handler_404(req.uri().clone()).await.into_response();
+    }
+    next.run(req).await
 }
 
 async fn handler_404(uri: Uri) -> impl IntoResponse {
@@ -509,5 +532,44 @@ async fn log_error_responses(req: http::Request<Body>, next: axum::middleware::N
             // hanging the client.
             Response::from_parts(parts, Body::empty())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    fn app(serve: bool) -> Router {
+        Router::new()
+            .route("/api/v2/workflows", get(|| async { "served" }))
+            .route("/api/v2/plans", get(|| async { "served" }))
+            .fallback(handler_404)
+            .layer(axum::middleware::from_fn_with_state(
+                ServeUnreleased(serve),
+                refuse_unreleased,
+            ))
+    }
+
+    async fn status(serve: bool, path: &str) -> StatusCode {
+        app(serve)
+            .oneshot(
+                http::Request::get(path)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response")
+            .status()
+    }
+
+    #[tokio::test]
+    async fn a_deployment_refuses_the_routes_not_released() {
+        assert_eq!(
+            status(false, "/api/v2/workflows").await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(status(false, "/api/v2/plans").await, StatusCode::OK);
+        assert_eq!(status(true, "/api/v2/workflows").await, StatusCode::OK);
     }
 }

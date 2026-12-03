@@ -73,7 +73,9 @@ pub struct ProductListQuery {
     pub order: Option<Order>,
 }
 
-/// A product to create; it grants nothing until its features are made (`POST /features`).
+/// A product to create; it grants nothing until its features are made (`POST /features`). It
+/// takes no `entitlements`: they name its features, so they are set once those exist, with
+/// `PATCH /products/{id_or_code}`.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateProduct {
@@ -257,7 +259,8 @@ pub async fn get_product(
 /// Create a product
 ///
 /// In the family named (live), else the tenant's default family. It grants nothing yet: its
-/// features are made with `POST /features`.
+/// features are made with `POST /features`, then its entitlements set with
+/// `PATCH /products/{id_or_code}`.
 #[utoipa::path(
     post,
     tag = "Products",

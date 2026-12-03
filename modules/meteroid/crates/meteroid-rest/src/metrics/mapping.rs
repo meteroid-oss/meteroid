@@ -87,17 +87,3 @@ impl From<AttributedTo> for Option<domain::MetricAttribution> {
         }
     }
 }
-
-pub fn preview_to_rest(preview: domain::AttributionPreview) -> AttributionPreview {
-    AttributionPreview {
-        from: preview.from.into(),
-        until: preview.until.into(),
-        sampled_customers: preview.sampled_customers,
-        sampled: preview.sampled,
-        additive: preview.additive,
-        resource_subscriptions: preview.resource_subscriptions,
-        customer_subscriptions: preview.customer_subscriptions,
-        not_billed: preview.not_billed,
-        draft_invoices: preview.draft_invoices,
-    }
-}

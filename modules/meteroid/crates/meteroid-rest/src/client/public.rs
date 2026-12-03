@@ -21,16 +21,16 @@ const VARY: &str = "authorization, origin";
 
 /// Get a pricing page
 ///
-/// A product family's pricing page, as API v2's `GET /api/v2/pricing-pages/{family_code}` reads
+/// A product family's pricing page, as API v2's `GET /api/v2/pricing-pages/{family}` reads
 /// it: its self-serve ladder priced in one currency and one option, card by card. Only what the
 /// public page shows: a sales-led plan's hidden price is left out. Authenticated with a
 /// publishable key, from one of its allowed origins when it lists any.
 #[utoipa::path(
     get,
     tag = "Pricing pages",
-    path = "/api/client/v1/pricing-pages/{family_code}",
+    path = "/api/client/v1/pricing-pages/{family}",
     params(
-        ("family_code" = String, Path, description = "Product family code (or id)"),
+        ("family" = String, Path, description = "Product family code (or id)"),
         PricingPageQuery,
     ),
     responses(

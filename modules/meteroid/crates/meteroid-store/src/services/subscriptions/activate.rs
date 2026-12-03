@@ -3,7 +3,7 @@ use crate::services::Services;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_tx};
 use crate::store::PgConn;
 use chrono::{Days, Duration, NaiveDate};
-use common_domain::ids::{SubscriptionId, TenantId};
+use common_domain::ids::{InvoiceId, SubscriptionId, TenantId};
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::query::credit_inputs;
 use diesel_models::subscriptions::SubscriptionRow;
@@ -34,8 +34,20 @@ impl Services {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
     ) -> StoreResult<Subscription> {
+        self.activate_subscription_manual_billed(tenant_id, subscription_id)
+            .await
+            .map(|(subscription, _)| subscription)
+    }
+
+    /// [`Self::activate_subscription_manual`], with the invoice its first period issued (none for
+    /// a free trial, or a period billing nothing).
+    pub async fn activate_subscription_manual_billed(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<(Subscription, Option<InvoiceId>)> {
         let mut conn = self.store.get_conn().await?;
-        let db_subscription = self
+        let (db_subscription, invoice_id) = self
             .transaction_reading_usage_first(&mut conn, |services, conn| {
                 async move {
                     let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
@@ -130,8 +142,9 @@ impl Services {
                     )
                     .await?;
 
+                    let mut invoice_id = None;
                     if should_bill {
-                        services
+                        invoice_id = services
                             .bill_subscription_tx(
                                 conn,
                                 &meteroid_domain::entity_activity::Actor::System,
@@ -139,7 +152,8 @@ impl Services {
                                 subscription_id,
                                 crate::services::InvoiceBillingMode::Immediate,
                             )
-                            .await?;
+                            .await?
+                            .map(|invoice| invoice.invoice.id);
                         services
                             .book_created_mrr_tx(conn, tenant_id, subscription_id)
                             .await?;
@@ -159,7 +173,7 @@ impl Services {
                         )
                         .await?;
 
-                    Ok(updated)
+                    Ok((updated, invoice_id))
                 }
                 .scope_boxed()
             })
@@ -167,7 +181,7 @@ impl Services {
 
         let subscription: Subscription = db_subscription.try_into()?;
 
-        Ok(subscription)
+        Ok((subscription, invoice_id))
     }
 
     /// Activates a subscription after payment has been confirmed.

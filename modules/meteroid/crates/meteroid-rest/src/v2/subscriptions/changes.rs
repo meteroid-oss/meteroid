@@ -475,7 +475,7 @@ async fn charges_after(
 /// Preview a plan change
 ///
 /// What moving to another plan (or option, or version) would bill and leave, nothing written.
-/// A downgrade takes effect at the period's end; a minimum commitment holds any change to it.
+/// `direction` and `when` read as on `change_plan`: a downgrade is `period_end` only.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -562,9 +562,16 @@ pub async fn preview_plan_change(
 
 /// Change the plan
 ///
-/// Moves the subscription to another plan, option or version: `immediate` (prorated, an upgrade
-/// or a lateral move) or at `period_end`. Seat counts and levels on the new plan default to those
-/// held. An `Idempotency-Key` is required.
+/// Moves the subscription to another plan, option or version. Seat counts and levels on the new
+/// plan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:
+///
+/// - `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.
+/// - `downgrade` (any fixed fee, credit pack or billing period lower or dropped): `period_end`
+///   only; `immediate` answers 422 `when_refused`.
+/// - Under a minimum commitment, any direction: `period_end` only.
+/// - On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.
+///
+/// The preview answers the `direction` before the change is sent.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -720,10 +727,10 @@ async fn seat_ask(
 #[utoipa::path(
     post,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity_code}/preview",
+    path = "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity}/preview",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("quantity_code" = String, Path, description = "Managed quantity code or id"),
+        ("quantity" = String, Path, description = "Managed quantity code or id"),
     ),
     request_body(content = QuantityChangeInput, example = json!(crate::v2::examples::request("preview_quantity_change"))),
     responses(
@@ -808,10 +815,10 @@ pub async fn preview_quantity_change(
 #[utoipa::path(
     post,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity_code}",
+    path = "/api/v2/subscriptions/{id_or_external_id}/quantities/{quantity}",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("quantity_code" = String, Path, description = "Managed quantity code or id"),
+        ("quantity" = String, Path, description = "Managed quantity code or id"),
     ),
     request_body(content = QuantityChangeInput, example = json!(crate::v2::examples::request("change_quantity"))),
     responses(
@@ -996,10 +1003,10 @@ async fn level_ask(
 #[utoipa::path(
     post,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/levels/{product_code}/preview",
+    path = "/api/v2/subscriptions/{id_or_external_id}/levels/{product}/preview",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("product_code" = String, Path, description = "The product of the usage-levels charge, by code or id"),
+        ("product" = String, Path, description = "The product of the usage-levels charge, by code or id"),
     ),
     request_body(content = LevelChangeInput, example = json!(crate::v2::examples::request("preview_level_change"))),
     responses(
@@ -1073,10 +1080,10 @@ pub async fn preview_level_change(
 #[utoipa::path(
     post,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/levels/{product_code}",
+    path = "/api/v2/subscriptions/{id_or_external_id}/levels/{product}",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("product_code" = String, Path, description = "The product of the usage-levels charge, by code or id"),
+        ("product" = String, Path, description = "The product of the usage-levels charge, by code or id"),
     ),
     request_body(content = LevelChangeInput, example = json!(crate::v2::examples::request("change_level"))),
     responses(
@@ -1681,7 +1688,8 @@ pub async fn cancel(
 
 /// Revoke a cancellation
 ///
-/// Withdraws the cancellation waiting for its date: the subscription renews again.
+/// Withdraws the cancellation waiting for its date: the subscription renews again. The same as
+/// `DELETE …/schedule/{id}` with the cancellation's id, without reading the schedule first.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -1690,7 +1698,6 @@ pub async fn cancel(
     params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
     responses(
         (status = 200, description = "Revoked", body = Subscription, example = json!(crate::v2::examples::response("revoke_cancellation"))),
-        (status = 202, description = "Revoked, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "No cancellation is scheduled", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1719,7 +1726,7 @@ pub async fn revoke_cancel(
 ///
 /// Starts a subscription created with `activation: manual`, as its start date would have: it
 /// opens its first period and bills it, unless a free trial defers billing to the trial's end.
-/// An `Idempotency-Key` is required.
+/// The change result names the invoice issued, if any. An `Idempotency-Key` is required.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -1727,10 +1734,9 @@ pub async fn revoke_cancel(
     operation_id = "activate_subscription",
     params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
     responses(
-        (status = 200, description = "Activated", body = Subscription),
-        (status = 202, description = "Activated, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
+        (status = 200, description = "Activated: `applied`, the first period's invoice in `invoices`", body = ChangeResult),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription is not activated manually, or is already active", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription is not activated manually (one activated `on_checkout` starts once its checkout is paid; on the test gateway, `POST /api/v2/checkout-sessions/{id}/complete` pays it), or is already active", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1754,15 +1760,25 @@ pub async fn activate_subscription(
     if subscription.activated_at.is_some() {
         return Err(conflict("The subscription is already activated"));
     }
-    state
+    let (_, invoice) = state
         .services
-        .activate_subscription_manual(tenant_id, id)
+        .activate_subscription_manual_billed(tenant_id, id)
         .await?;
-    Ok(written_subscription(&state, tenant_id, id).await)
+    Ok(result(
+        &state,
+        tenant_id,
+        id,
+        ChangeStatus::Applied,
+        today(),
+        None,
+        invoice.into_iter().collect(),
+        vec![],
+    )
+    .await)
 }
 
-/// A subscription a write changed: read back whole, else as lists read it, else `202
-/// SubscriptionAccepted` naming it.
+/// A subscription a write changed: read back whole, else as lists read it, else `500
+/// written_not_read_back` naming it.
 async fn written_subscription(
     state: &AppState,
     tenant_id: TenantId,
@@ -1776,16 +1792,7 @@ async fn written_subscription(
         Ok(subscription) => Json(subscription).into_response(),
         Err(problem) => {
             log::warn!("Subscription {id} is not read back in v2: {problem:?}");
-            (
-                http::StatusCode::ACCEPTED,
-                Json(super::create::SubscriptionAccepted {
-                    id,
-                    detail: "The change was made but the subscription could not be read back: \
-                             read it with `GET /subscriptions/{id}`"
-                        .to_owned(),
-                }),
-            )
-                .into_response()
+            Problem::written_not_read_back(Some(id.to_string())).into_response()
         }
     })
 }
@@ -1793,8 +1800,8 @@ async fn written_subscription(
 /// Revoke a scheduled change
 ///
 /// Withdraws a change waiting for its date, by its id in `GET …/schedule` (or the
-/// `scheduled_change` its change answered): a plan change, an amendment or a cancellation. The
-/// subscription stays as it is.
+/// `scheduled_change` its change answered): a plan change, an amendment or a cancellation (for a
+/// cancellation, the same as `POST …/cancel/revoke`). The subscription stays as it is.
 #[utoipa::path(
     delete,
     tag = "Subscriptions",
@@ -1806,7 +1813,6 @@ async fn written_subscription(
     ),
     responses(
         (status = 200, description = "Revoked: the subscription as it stands", body = Subscription),
-        (status = 202, description = "Revoked, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
         (status = 404, description = "Not found, or no such change is waiting", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

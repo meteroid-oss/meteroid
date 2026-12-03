@@ -956,32 +956,12 @@ pub struct CreateEntitlementsRequest {
     pub entitlements: Vec<EntitlementSpecRequest>,
 }
 
-/// Customer overrides. With `resource_id`, every row overrides that stored resource of the
-/// customer. Unlike the other owners, a row clashing with an open one is a 409.
-#[derive(Clone, Debug, Deserialize, Validate, ToSchema)]
-pub struct CreateCustomerEntitlementsRequest {
-    #[serde(default, with = "string_serde_opt")]
-    #[schema(value_type = Option<String>)]
-    pub resource_id: Option<ResourceId>,
-    #[validate(
-        length(min = 1),
-        nested,
-        custom(function = "validate_unique_feature_ids")
-    )]
-    pub entitlements: Vec<EntitlementSpecRequest>,
-}
-
 #[derive(Serialize, Debug, Clone, ToSchema)]
 pub struct EntitlementListResponse {
     pub data: Vec<Entitlement>,
 }
 
-/// Every row of the entitlement, oldest first.
-#[derive(Serialize, Debug, Clone, ToSchema)]
-pub struct EntitlementHistoryResponse {
-    pub data: Vec<Entitlement>,
-}
-
+/// The path of v1's `GET` check: the customer and the feature.
 #[derive(Debug, Clone, Deserialize, Validate)]
 pub struct CustomerFeaturePath {
     #[validate(nested)]
@@ -1472,32 +1452,4 @@ pub struct EntitlementSnapshot {
     pub attributes_ignored: Vec<String>,
     /// `usage_unavailable`: a level's usage could not be read, its `used` is absent.
     pub warnings: Vec<String>,
-}
-
-/// Reports a limit counted by your app: `set` the count, or `add` to it (negative to remove).
-#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
-pub struct ReportUsageRequest {
-    #[schema(value_type = Option<String>, format = "decimal")]
-    pub set: Option<Decimal>,
-    #[schema(value_type = Option<String>, format = "decimal")]
-    pub add: Option<Decimal>,
-    /// The resource counted, by any of its type's keys. Omit for the customer.
-    #[serde(default)]
-    pub resources: BTreeMap<String, String>,
-    /// When the change happened. Defaults to the time received.
-    pub at: Option<ApiDateTime>,
-    /// A retry with the same key returns the stored count; another body with it is a 409.
-    #[validate(length(min = 1, max = 255))]
-    pub idempotency_key: String,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct ReportUsageResponse {
-    /// `""` for the customer, else `<type code>=<key value>`.
-    pub path: String,
-    #[schema(value_type = String, format = "decimal")]
-    pub count: Decimal,
-    /// False when older than the last set, or a retry.
-    pub applied: bool,
-    pub replayed: bool,
 }

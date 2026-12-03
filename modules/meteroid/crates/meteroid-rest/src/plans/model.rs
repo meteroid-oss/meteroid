@@ -754,7 +754,9 @@ pub struct ComponentsScope {
 pub struct PatchPlanRequest {
     #[validate(length(min = 1, max = 255))]
     pub name: Option<String>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub description: Option<Option<String>>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
     pub self_service_rank: Option<Option<i32>>,
     /// "Sold for": the resource type its subscriptions are for, `null` for the customer.
     #[serde(default, with = "::serde_with::rust::double_option")]

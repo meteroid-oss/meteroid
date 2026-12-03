@@ -147,29 +147,3 @@ pub async fn get_subscription(
         render::subscription(&state, auth.tenant_id, id).await?,
     ))
 }
-
-/// Get a subscription's summary
-///
-/// The subscription as lists read it: its own fields (status, dates, period, MRR, invoicing),
-/// without what is read beside on a single one (charges, quantities, levels, add-ons, coupons,
-/// schedule, minimum). Cheaper than the whole read; like it, never refused for a charge v2
-/// cannot express (the full read prices such a charge with a `legacy` model).
-#[utoipa::path(
-    get,
-    tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/summary",
-    params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
-    responses(
-        (status = 200, description = "The subscription, as lists read it", body = Subscription, example = json!(crate::v2::examples::response("get_subscription_summary"))),
-        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn get_subscription_summary(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-) -> Result<Json<Subscription>, Problem> {
-    let id = ids::subscription_id(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(render::summary(&state, auth.tenant_id, id).await?))
-}

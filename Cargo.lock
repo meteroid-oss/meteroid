@@ -6070,6 +6070,7 @@ dependencies = [
  "http",
  "http-client-tracing",
  "kafka",
+ "lazy-regex",
  "log",
  "metering",
  "metering-grpc",

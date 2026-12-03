@@ -71,6 +71,18 @@ impl PlanVersionCreditRuleRow {
         version_ids: &[PlanVersionId],
         denominations: &[String],
     ) -> DbResult<Vec<Self>> {
+        Self::list_as_published(conn, tenant_id, version_ids, denominations, false).await
+    }
+
+    /// `list`, a draft's unset rule read as publishing settles it for usage priced in a credit
+    /// unit: `PAUSE` when `unset_pauses` (`settle_credit_exhausted_rule`'s `pause_by_default`).
+    pub async fn list_as_published(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        version_ids: &[PlanVersionId],
+        denominations: &[String],
+        unset_pauses: bool,
+    ) -> DbResult<Vec<Self>> {
         if version_ids.is_empty() || denominations.is_empty() {
             return Ok(Vec::new());
         }
@@ -79,7 +91,8 @@ impl PlanVersionCreditRuleRow {
             .map(|code| code.trim().to_uppercase())
             .collect();
         let rule = effective_rule(
-            "pv.credit_exhausted_rule",
+            "COALESCE(pv.credit_exhausted_rule, CASE WHEN $4 AND cu.id IS NOT NULL
+                 THEN 'PAUSE'::\"CreditExhaustedRuleEnum\" END)",
             "pv.credit_exhausted_caps",
             "d.code",
             "cf.allows",
@@ -104,6 +117,7 @@ impl PlanVersionCreditRuleRow {
                 .collect::<Vec<_>>(),
         )
         .bind::<sql_types::Array<sql_types::Text>, _>(denominations)
+        .bind::<sql_types::Bool, _>(unset_pauses)
         .load(conn)
         .await
         .attach("Error while listing the credit rules of plan versions")
