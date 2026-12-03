@@ -82,11 +82,20 @@ fn runner(target: Target) -> refinery::Runner {
 }
 
 async fn apply(clickhouse_config: &ClickhouseConfig) -> Result<(), Report<MigrationsError>> {
-    let client = Client::default()
+    let server = Client::default()
         .with_url(&clickhouse_config.http_address)
         .with_user(&clickhouse_config.username)
-        .with_password(&clickhouse_config.password)
-        .with_database(&clickhouse_config.database);
+        .with_password(&clickhouse_config.password);
+    // The image creates it only on a first start with an empty volume.
+    server
+        .query(&format!(
+            "CREATE DATABASE IF NOT EXISTS `{}` ON CLUSTER '{}'",
+            clickhouse_config.database, clickhouse_config.cluster_name
+        ))
+        .execute()
+        .await
+        .change_context(MigrationsError::Execution)?;
+    let client = server.with_database(&clickhouse_config.database);
 
     struct MeteroidCluster;
     impl ClusterName for MeteroidCluster {

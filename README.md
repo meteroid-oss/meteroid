@@ -120,7 +120,8 @@ Behind a private or air-gapped registry, set `METEROID_REGISTRY` (default `ghcr.
 (default `docker.io`) and `REDPANDA_REGISTRY` (default `docker.redpanda.com`) in `.env`, e.g.
 `METEROID_REGISTRY=registry.example.com/meteroid-oss`: it includes the `meteroid-oss` namespace, no trailing slash. `docker compose config --images` lists the images to copy there
 (`skopeo copy --all` keeps every architecture). The Docker daemon's `registry-mirrors` setting only applies to Docker
-Hub, hence the variables. See [`.env.example`](docker/deploy/.env.example) for the offline settings.
+Hub, hence the variables. See [`.env.example`](docker/deploy/.env.example) for the offline settings. Hitting Docker Hub's
+pull rate limit (e.g. in CI)? `DOCKERHUB_REGISTRY=mirror.gcr.io` pulls the same images from Google's mirror.
 
 Upgrading from 0.19 or a 1.0.0 release candidate? Follow
 [Upgrading to 2.0](https://docs.meteroid.com/self-hosting/upgrading-to-2-0). Upgrading from 2.3.x? Follow

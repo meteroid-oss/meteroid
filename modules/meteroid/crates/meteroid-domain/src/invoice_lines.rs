@@ -51,6 +51,15 @@ pub enum ChargeType {
     OneTime,
 }
 
+/// The days `lines` bill, `[start, end)`: the earliest line's start to the latest line's end, so a
+/// renewal billing a fee in advance and usage in arrears spans both periods. None when they bill
+/// no days.
+pub fn billed_period(lines: &[LineItem]) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    let start = lines.iter().map(|line| line.start_date).min()?;
+    let end = lines.iter().map(|line| line.end_date).max()?;
+    (start < end).then_some((start, end))
+}
+
 #[derive(PartialEq, Debug, Deserialize, Serialize, Eq, Clone)]
 pub struct LineItem {
     // TODO id: LocalItemId & serde(alias = "local_id")

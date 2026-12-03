@@ -63,6 +63,16 @@ impl SubscriptionComponent {
     pub fn lineage(&self) -> SubscriptionPriceComponentId {
         self.lineage_id.unwrap_or(self.id)
     }
+
+    /// Where the charge reads among the subscription's: at its plan charge's place (plan charge
+    /// ids are UUIDv7, so in the order the plan lists them), else at its lineage's creation.
+    pub fn order_key(&self) -> (uuid::Uuid, uuid::Uuid) {
+        let place = self
+            .price_component_id
+            .map(|id| id.as_uuid())
+            .unwrap_or_else(|| self.lineage().as_uuid());
+        (place, self.id.as_uuid())
+    }
 }
 
 impl SubscriptionFeeInterface for SubscriptionComponent {

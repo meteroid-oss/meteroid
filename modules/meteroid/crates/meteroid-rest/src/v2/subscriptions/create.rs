@@ -10,7 +10,7 @@ use super::model::{
 use super::render;
 use super::resolve::{
     cells, count, counts, not_found_at, option_named, override_price, own_charge, plan_charge,
-    plan_stored, published_version, sale, seats,
+    plan_stored, published_version, sale, seats, within_seat_bounds,
 };
 use crate::AppState;
 use crate::v2::bounds;
@@ -706,6 +706,7 @@ pub(crate) async fn resolve_purchase(
                 format!("No seat charge of the plan or of its add-ons counts {code}"),
             ));
         }
+        within_seat_bounds(plan_seats.iter().copied(), count, &path)?;
         for component in plan_seats {
             components
                 .parameterized_components

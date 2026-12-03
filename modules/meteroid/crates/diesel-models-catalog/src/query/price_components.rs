@@ -364,6 +364,7 @@ impl PriceComponentRow {
             .inner_join(plan_version_dsl::plan_version)
             .filter(plan_version_id.eq(plan_version_id_param))
             .filter(plan_version_dsl::tenant_id.eq(tenant_id_param))
+            .order(crate::schema::price_component::id.asc())
             .select(PriceComponentRow::as_select());
 
         let query = crate::debug_sql(query);
@@ -389,6 +390,7 @@ impl PriceComponentRow {
             .inner_join(pv_dsl::plan_version)
             .filter(plan_version_id.eq_any(plan_version_ids))
             .filter(pv_dsl::tenant_id.eq(param_tenant_id))
+            .order(crate::schema::price_component::id.asc())
             .select(PriceComponentRow::as_select());
 
         let query = crate::debug_sql(query);

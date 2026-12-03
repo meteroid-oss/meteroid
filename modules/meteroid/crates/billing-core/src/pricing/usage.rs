@@ -96,7 +96,8 @@ fn rated_lines(
         return Err(PricingError::InvalidPrice);
     }
     let on = card.on;
-    let mut groups: BTreeMap<BTreeMap<String, String>, Vec<(SubLine, Decimal)>> = BTreeMap::new();
+    type Ranked = Vec<(usize, SubLine, Decimal)>;
+    let mut groups: BTreeMap<BTreeMap<String, String>, Ranked> = BTreeMap::new();
     for row in usage {
         let dimensions: BTreeMap<String, String> = row
             .dimensions
@@ -116,6 +117,16 @@ fn rated_lines(
             }
             return Err(PricingError::Unrated);
         };
+        let position = card
+            .entries
+            .iter()
+            .position(|entry| {
+                entry
+                    .rate
+                    .as_ref()
+                    .is_some_and(|r| std::ptr::eq(r, card_rate))
+            })
+            .unwrap_or(usize::MAX);
         let scaled = card_rate
             .checked_mul(card.multiplier)
             .ok_or(PricingError::OutOfRange)?;
@@ -148,10 +159,19 @@ fn rated_lines(
             unit_price: rate,
             attributes: keyed_values(&card.dimensions, &dimensions),
         };
-        groups.entry(group).or_default().push((subline, exact));
+        groups
+            .entry(group)
+            .or_default()
+            .push((position, subline, exact));
     }
     let mut lines = Vec::new();
-    for (group, sublines) in groups {
+    for (group, mut sublines) in groups {
+        // In the order the rates are listed, whatever order the usage came in.
+        sublines.sort_by_key(|(position, ..)| *position);
+        let sublines = sublines
+            .into_iter()
+            .map(|(_, subline, exact)| (subline, exact))
+            .collect();
         let mut line = PricedLine::from_exact_sublines(sublines, precision)?;
         if line.total > 0 {
             line.dimensions = (!group.is_empty()).then(|| group.into_iter().collect());
@@ -535,6 +555,17 @@ mod tests {
                 dimension2_value: Some("input".to_string()),
             })
         );
+    }
+
+    #[test]
+    fn sublines_follow_the_rates_order_not_the_usages() {
+        let usage = [
+            row("b", "p1", dec!(1000000)),
+            row("a/x", "p1", dec!(1000000)),
+        ];
+        let lines = usage_lines(&UsageModel::RateCard(card(false)), &usage, 2, |_| None).unwrap();
+        let names: Vec<&str> = lines[0].sublines.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a/x,input", "b,input"]);
     }
 
     fn card(ignore_unrated: bool) -> super::super::CardRates {

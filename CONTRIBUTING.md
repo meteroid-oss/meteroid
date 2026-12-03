@@ -15,6 +15,7 @@ This project uses
 - [Cargo](https://doc.rust-lang.org/cargo/getting-started/installation.html)
 - [pnpm](https://pnpm.io/installation)
 - [protoc](https://grpc.io/docs/protoc-installation/)
+- libpq (`libpq-dev` on Debian/Ubuntu, `libpq` on Homebrew), which Diesel links against
 - [docker-compose](https://docs.docker.com/compose/install/)
 
 Make sure to install them before proceeding and that **your docker daemon is running**.

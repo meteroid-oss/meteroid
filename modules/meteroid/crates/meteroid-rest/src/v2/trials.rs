@@ -754,11 +754,9 @@ pub async fn opening_invoice(
     details: &SubscriptionDetails,
     on: NaiveDate,
 ) -> Result<meteroid_domain::invoice_lines::ComputedInvoiceContent, Problem> {
-    let mut from = details.clone();
-    from.subscription.billing_start_date = Some(on);
     Ok(reader
         .services()
-        .compute_new_subscription_invoice(&from)
+        .compute_opening_invoice(details, on)
         .await?)
 }
 

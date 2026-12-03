@@ -18330,7 +18330,7 @@
           "Subscriptions"
         ],
         "summary": "Amend a subscription",
-        "description": "Changes its charges and add-ons without changing its plan: charges added (each with one price\nin the subscription's currency), repriced (`edit`) or removed by product code; add-ons added,\nheld at another quantity or removed by code. `immediate` (prorated) or at `period_end`. An\n`Idempotency-Key` is required.",
+        "description": "Changes its charges and add-ons without changing its plan: charges added (each with one price\nin the subscription's currency), repriced (`edit`) or removed by product code; add-ons added,\nheld at another quantity or removed by code. `immediate` (prorated) or at `period_end`. An\nimmediate change's adjustment invoice carries no coupon: coupons discount period invoices only.\nAn `Idempotency-Key` is required.",
         "operationId": "amend_subscription",
         "parameters": [
           {
@@ -28297,7 +28297,7 @@
             "$ref": "#/components/schemas/CreditDiscount"
           }
         ],
-        "description": "What a coupon takes off: a `percentage` or a `fixed` amount off each invoice it discounts, or\npromotional `credit` added to the customer's balance.",
+        "description": "What a coupon takes off: a `percentage` or a `fixed` amount off each invoice it discounts (the\nsubscription's period invoices, never a change's adjustment invoice: an add-on, seats or a\nplan change bought mid-period), or promotional `credit` added to the customer's balance.",
         "discriminator": {
           "propertyName": "type",
           "mapping": {
@@ -35323,12 +35323,12 @@
           "period_end": {
             "type": "string",
             "format": "date",
-            "description": "The end of the period it bills, exclusive (`[period_start, period_end)`): where its lines\nstarting on `period_start` end; absent on an invoice of no period. Dates are UTC days."
+            "description": "The day after the last its lines bill, exclusive (`[period_start, period_end)`); absent on\nan invoice of no period. Dates are UTC days."
           },
           "period_start": {
             "type": "string",
             "format": "date",
-            "description": "The start of the period it bills, or its own date for an invoice of no period."
+            "description": "The first day its lines bill (a renewal billing usage in arrears starts on the period it\ncloses), or its own date for an invoice of no period."
           },
           "promotional_credits": {
             "type": "integer",
@@ -46078,12 +46078,12 @@
           "finalized_on": {
             "type": "string",
             "format": "date",
-            "description": "When it is finalized (and charged, when charged automatically): after the grace period."
+            "description": "When it is finalized, issued and dated (and charged, when charged automatically):\n`invoice_date` plus the invoicing entity's grace period (24 hours unless set otherwise),\nwhich leaves time for late usage events."
           },
           "invoice_date": {
             "type": "string",
             "format": "date",
-            "description": "The date it is issued for: the period's end, or the end date of a final invoice\n(`change: ends`), which can fall before `period_end`."
+            "description": "The boundary it bills at: the current period's end, or the end date of a final invoice\n(`change: ends`). The invoice is issued, and dated, on `finalized_on`."
           },
           "invoiced": {
             "type": "boolean",
@@ -46105,11 +46105,13 @@
           },
           "period_end": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The day after the last its lines bill, exclusive."
           },
           "period_start": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The first day its lines bill, as on the invoice it becomes: a fee billed in advance bills\nthe next period, usage the current one. The current period's start when it bills no days."
           },
           "plan": {
             "$ref": "#/components/schemas/PlanRef",

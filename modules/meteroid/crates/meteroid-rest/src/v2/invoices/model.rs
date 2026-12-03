@@ -306,10 +306,11 @@ pub struct Invoice {
     pub currency: String,
     /// When it is issued; a draft's, the date finalizing it today would stamp.
     pub invoice_date: NaiveDate,
-    /// The start of the period it bills, or its own date for an invoice of no period.
+    /// The first day its lines bill (a renewal billing usage in arrears starts on the period it
+    /// closes), or its own date for an invoice of no period.
     pub period_start: NaiveDate,
-    /// The end of the period it bills, exclusive (`[period_start, period_end)`): where its lines
-    /// starting on `period_start` end; absent on an invoice of no period. Dates are UTC days.
+    /// The day after the last its lines bill, exclusive (`[period_start, period_end)`); absent on
+    /// an invoice of no period. Dates are UTC days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub period_end: Option<NaiveDate>,
     /// When it is due: `invoice_date` plus `net_terms`, unless set by hand; absent on a draft

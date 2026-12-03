@@ -1987,6 +1987,7 @@ impl Services {
 
         // A target seat fee counting a quantity the subscription holds carries its seats.
         let held = held_seat_quantities(&prepared.subscription_details);
+        let written_at = common_clock::now().naive_utc();
         let seeds: Vec<_> = component_mappings
             .iter()
             .filter_map(|mapping| match mapping {
@@ -1999,7 +2000,12 @@ impl Services {
                 }
                 ComponentMapping::Removed { .. } => None,
             })
-            .map(|tx| (subscription_id, tx))
+            // Over a seed of the same instant (the subscription's own, on a change the day it
+            // starts) it is the latest, for the held count as for billing.
+            .map(|mut tx| {
+                tx.transaction_at = written_at.max(tx.effective_at);
+                (subscription_id, tx)
+            })
             .collect();
         let rows =
             crate::repositories::subscriptions::slots::ledger_rows(conn, tenant_id, &seeds).await?;

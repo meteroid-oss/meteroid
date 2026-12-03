@@ -2325,13 +2325,13 @@ async fn an_amendment_at_the_period_end_to_a_month_bills_it_and_gives_the_year_b
             "Adjustment 2025-01-21: Platform Fee (prorated) 2025-01-21..2025-02-13 2152",
             "note on Adjustment 2025-01-21: Platform Fee (prorated) 2025-01-21..2025-02-13 -1871",
             "Adjustment 2025-01-24: Platform Fee (adjustment) 2025-01-24..2025-02-13 2732",
-            "Recurring 2025-02-13: Support 2025-01-21..2025-02-13 1855",
             "Recurring 2025-02-13: Platform Fee 2025-02-13..2026-02-13 50000",
+            "Recurring 2025-02-13: Support 2025-01-21..2025-02-13 1855",
             "note on Recurring 2025-02-13: Platform Fee 2025-02-13..2026-02-13 -46164",
-            "Recurring 2025-03-13: Support 2025-02-13..2025-03-13 2500",
             "Recurring 2025-03-13: Platform Fee 2025-03-13..2025-04-13 4999",
-            "Recurring 2025-04-13: Support 2025-03-13..2025-04-13 2500",
+            "Recurring 2025-03-13: Support 2025-02-13..2025-03-13 2500",
             "Recurring 2025-04-13: Platform Fee 2025-04-13..2025-05-13 4999",
+            "Recurring 2025-04-13: Support 2025-03-13..2025-04-13 2500",
         ]
     );
 }

@@ -944,8 +944,17 @@ fn as_change_line(
                 format!("{} (prorated)", fee.name)
             };
             line.is_prorated = !whole;
-            let quantity = match fee.sub_add_on_id {
-                Some(_) if fee.instances > Decimal::ONE && !repriced => fee.instances,
+            // Seats and fixed quantities keep the count their charge priced (10 × 96, not 1 × 960);
+            // a repriced line bills a difference of prices, so 1.
+            let counted = matches!(
+                fee.fee,
+                meteroid_domain::SubscriptionFee::Slot { .. }
+                    | meteroid_domain::SubscriptionFee::Recurring { .. }
+            );
+            let quantity = match (fee.sub_add_on_id, line.quantity) {
+                _ if repriced => Decimal::ONE,
+                (Some(_), _) if fee.instances > Decimal::ONE => fee.instances,
+                (_, Some(priced)) if counted && priced > Decimal::ZERO => priced,
                 _ => Decimal::ONE,
             };
             line.quantity = Some(quantity);

@@ -2464,6 +2464,64 @@ impl ServicesEdge {
             .await
     }
 
+    /// The opening invoice of the stored subscription `details` billed from `on` (a trial's end):
+    /// its seat fees at the counts its ledger holds, not at their price's minimum.
+    pub async fn compute_opening_invoice(
+        &self,
+        details: &SubscriptionDetails,
+        on: chrono::NaiveDate,
+    ) -> StoreResult<ComputedInvoiceContent> {
+        use crate::services::subscriptions::plan_change::{
+            at_live_count, held_seat_quantities, live_seat_counts,
+        };
+        let mut conn = self.get_conn().await?;
+        let sub = &details.subscription;
+        let quantities = held_seat_quantities(details).into_iter().collect();
+        let counts = live_seat_counts(&mut conn, sub.tenant_id, sub.id, quantities).await?;
+        let mut from = details.clone();
+        from.subscription.billing_start_date = Some(on);
+        for fee in from
+            .price_components
+            .iter_mut()
+            .map(|c| &mut c.fee)
+            .chain(from.add_ons.iter_mut().map(|a| &mut a.fee))
+        {
+            at_live_count(fee, &counts);
+        }
+        self.services
+            .preview_new_subscription_invoice(&mut conn, &from)
+            .await
+    }
+
+    /// The MRR of the stored subscription `details` once billed (a trial's end): its fees at the
+    /// seats its ledger holds. Writes nothing.
+    pub async fn billed_mrr(&self, details: &SubscriptionDetails) -> StoreResult<i64> {
+        use crate::services::subscriptions::plan_change::{
+            add_ons_at_live_seats, calculate_components_mrr_with_slots,
+        };
+        let mut conn = self.get_conn().await?;
+        let sub = &details.subscription;
+        let precision =
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&sub.currency)
+                .unwrap_or(2);
+        let lines = calculate_components_mrr_with_slots(
+            &mut conn,
+            sub.tenant_id,
+            sub.id,
+            &details.price_components,
+            precision,
+        )
+        .await?;
+        let mut at_live = details.clone();
+        at_live.add_ons =
+            add_ons_at_live_seats(&mut conn, sub.tenant_id, sub.id, &details.add_ons).await?;
+        Ok(
+            crate::services::subscriptions::utils::floor_subscription_mrr(
+                &at_live, lines, precision,
+            ),
+        )
+    }
+
     pub async fn apply_plan_change_immediate(
         &self,
         typed_actor: Actor,

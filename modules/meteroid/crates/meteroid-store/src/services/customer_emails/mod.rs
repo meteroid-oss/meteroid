@@ -369,9 +369,7 @@ fn invoice_summary(invoice: &Invoice, amount_minor: i64, label: Option<String>) 
 
 /// Earliest line start to latest line end, as the invoice PDF shows them.
 fn service_period(invoice: &Invoice) -> Option<(NaiveDate, NaiveDate)> {
-    let start = invoice.line_items.iter().map(|l| l.start_date).min()?;
-    let end = invoice.line_items.iter().map(|l| l.end_date).max()?;
-    (start < end).then_some((start, end))
+    meteroid_domain::invoice_lines::billed_period(&invoice.line_items)
 }
 
 /// Context line under the heading; none for an invoice without a plan.

@@ -10,7 +10,7 @@ use super::model::{
 use super::render::{self, AfterChange, ChargeSource};
 use super::resolve::{
     cells, conflict, count, counts, not_found_at, option_named, override_price, own_charge,
-    plan_charge, published_version, seat_delta, seats,
+    plan_charge, published_version, seat_delta, seats, within_seat_bounds,
 };
 use super::when::{self, ChangeKind, Rules, Timing};
 use crate::AppState;
@@ -330,6 +330,7 @@ async fn plan_change_ask(
                 format!("No seat charge of the plan counts {code}"),
             ));
         }
+        within_seat_bounds(seat_charges.iter().copied(), count, &path)?;
         for component in seat_charges {
             params.push(ComponentParameterization {
                 component_id: component.id,
@@ -1434,7 +1435,8 @@ pub async fn preview_amendment(
 /// Changes its charges and add-ons without changing its plan: charges added (each with one price
 /// in the subscription's currency), repriced (`edit`) or removed by product code; add-ons added,
 /// held at another quantity or removed by code. `immediate` (prorated) or at `period_end`. An
-/// `Idempotency-Key` is required.
+/// immediate change's adjustment invoice carries no coupon: coupons discount period invoices only.
+/// An `Idempotency-Key` is required.
 #[utoipa::path(
     post,
     tag = "Subscriptions",

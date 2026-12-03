@@ -16,7 +16,7 @@ use meteroid_domain::managed_quantities::ManagedQuantity;
 use meteroid_domain::plan_options::PlanOption;
 use meteroid_domain::price_cells::{OptionPricing, currencies, sold_options};
 use meteroid_domain::price_components::PriceInput;
-use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_domain::{FullPlan, PlanVersionFilter, PriceComponent};
 use meteroid_store::repositories::PlansInterface;
 use rust_decimal::Decimal;
@@ -220,6 +220,45 @@ pub fn counts(structure: Option<&FeeStructure>, quantity: &ManagedQuantity) -> b
         }) => *unit_name == quantity.code,
         _ => false,
     }
+}
+
+/// Refuses at `path` a seat count outside what the prices of `charges` allow: the highest of their
+/// minimums, the lowest of their maximums.
+pub fn within_seat_bounds<'a>(
+    charges: impl IntoIterator<Item = &'a PriceComponent>,
+    count: u32,
+    path: &str,
+) -> Result<(), Problem> {
+    let (mut min, mut max) = (None::<u32>, None::<u32>);
+    for price in charges.into_iter().flat_map(|charge| &charge.prices) {
+        if let Pricing::Slot {
+            min_slots,
+            max_slots,
+            ..
+        } = &price.pricing
+        {
+            min = min.max(*min_slots);
+            max = match (max, max_slots) {
+                (Some(a), Some(b)) => Some(a.min(*b)),
+                (a, b) => a.or(*b),
+            };
+        }
+    }
+    if let Some(min) = min.filter(|min| count < *min) {
+        return Err(Problem::field(
+            path,
+            "invalid",
+            format!("{count} is below the charge's minimum of {min} seats"),
+        ));
+    }
+    if let Some(max) = max.filter(|max| count > *max) {
+        return Err(Problem::field(
+            path,
+            "invalid",
+            format!("{count} is above the charge's maximum of {max} seats"),
+        ));
+    }
+    Ok(())
 }
 
 fn decimal(raw: &str, path: &str) -> Result<Decimal, Problem> {

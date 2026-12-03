@@ -69,8 +69,9 @@ pub struct CreditDiscount {
     pub scope: CreditScope,
 }
 
-/// What a coupon takes off: a `percentage` or a `fixed` amount off each invoice it discounts, or
-/// promotional `credit` added to the customer's balance.
+/// What a coupon takes off: a `percentage` or a `fixed` amount off each invoice it discounts (the
+/// subscription's period invoices, never a change's adjustment invoice: an add-on, seats or a
+/// plan change bought mid-period), or promotional `credit` added to the customer's balance.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[schema(as = CouponDiscount)]

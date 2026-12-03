@@ -76,12 +76,17 @@ pub struct UpcomingInvoice {
     pub plan: PlanRef,
     /// ISO 4217.
     pub currency: String,
-    /// The date it is issued for: the period's end, or the end date of a final invoice
-    /// (`change: ends`), which can fall before `period_end`.
+    /// The boundary it bills at: the current period's end, or the end date of a final invoice
+    /// (`change: ends`). The invoice is issued, and dated, on `finalized_on`.
     pub invoice_date: NaiveDate,
+    /// The first day its lines bill, as on the invoice it becomes: a fee billed in advance bills
+    /// the next period, usage the current one. The current period's start when it bills no days.
     pub period_start: NaiveDate,
+    /// The day after the last its lines bill, exclusive.
     pub period_end: NaiveDate,
-    /// When it is finalized (and charged, when charged automatically): after the grace period.
+    /// When it is finalized, issued and dated (and charged, when charged automatically):
+    /// `invoice_date` plus the invoicing entity's grace period (24 hours unless set otherwise),
+    /// which leaves time for late usage events.
     pub finalized_on: NaiveDate,
     /// `finalized_on` plus `net_terms`.
     pub due_date: NaiveDate,
@@ -229,6 +234,13 @@ fn upcoming_invoice(
         entity.consolidate_recurring_invoices,
     );
     let content = &forecast.content;
+    let (period_start, period_end) =
+        meteroid_domain::invoice_lines::billed_period(&content.invoice_lines).unwrap_or((
+            subscription.current_period_start,
+            subscription
+                .current_period_end
+                .unwrap_or(forecast.invoice_date),
+        ));
     let credits = credits(&forecast.credit, refs)?;
     Ok(UpcomingInvoice {
         subscription: refs.subscription(subscription.id),
@@ -239,10 +251,8 @@ fn upcoming_invoice(
         ),
         currency: subscription.currency.clone(),
         invoice_date: forecast.invoice_date,
-        period_start: subscription.current_period_start,
-        period_end: subscription
-            .current_period_end
-            .unwrap_or_else(|| common_clock::now().date_naive()),
+        period_start,
+        period_end,
         finalized_on,
         due_date,
         net_terms: subscription.net_terms as i32,

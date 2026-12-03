@@ -12,6 +12,7 @@ use crate::v2::trials::{self, TrialStatus};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
+use chrono::Datelike;
 use common_domain::ids::{SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
@@ -150,7 +151,16 @@ async fn preview(
     let awaits_payment = preview.outcome == TrialOutcome::AwaitingPayment;
     let (status, documents, missing, subscription_after) = match action {
         TrialEndAction::Convert | TrialEndAction::Manual => {
-            let invoice = trials::opening_invoice(state, &details, effective_date).await?;
+            // Ended today, a free trial's periods restart today, as ending it moves the anchor.
+            let mut converted = details.clone();
+            if recorded.trial.free
+                && u32::from(converted.subscription.billing_day_anchor)
+                    == recorded.trial.until.day()
+            {
+                converted.subscription.billing_day_anchor = u16::try_from(effective_date.day())
+                    .unwrap_or(converted.subscription.billing_day_anchor);
+            }
+            let invoice = trials::opening_invoice(state, &converted, effective_date).await?;
             let documents = render::change_documents(
                 state,
                 tenant_id,
@@ -163,21 +173,28 @@ async fn preview(
             } else {
                 TrialStatus::Converted
             };
-            let after = render::after_change(
+            let mut after = render::after_change(
                 state,
                 tenant_id,
                 &details,
-                &details,
+                &converted,
                 AfterChange {
                     status: Some(if awaits_payment {
                         SubscriptionStatus::TrialExpired
                     } else {
                         SubscriptionStatus::Active
                     }),
+                    mrr: Some(state.services.billed_mrr(&details).await?),
                     ..AfterChange::default()
                 },
             )
             .await?;
+            if let Some(trial) = after.trial.as_mut() {
+                trial.status = status;
+                trial.end_date = effective_date;
+                trial.billing_start_date = effective_date;
+                trial.first_charge_estimate = None;
+            }
             (status, documents, Vec::new(), after)
         }
         TrialEndAction::Cancel => {

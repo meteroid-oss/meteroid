@@ -210,12 +210,12 @@ pub struct ChargeSource {
 
 const WITHOUT_PRODUCT: &str = "a charge without a product";
 
-/// The subscription's charges, plan and amendment charges first (in the order they were added),
-/// then its add-ons'.
+/// The subscription's charges, plan charges in the plan's order and amendment charges in the order
+/// they were added, then its add-ons'.
 pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>, Problem> {
     let sub = &details.subscription;
     let mut components: Vec<_> = details.price_components.iter().collect();
-    components.sort_by_key(|component| component.id.as_uuid());
+    components.sort_by_key(|component| component.order_key());
     let mut add_ons: Vec<_> = details.add_ons.iter().collect();
     add_ons.sort_by_key(|add_on| add_on.id.as_uuid());
     let mut sources = Vec::with_capacity(components.len() + add_ons.len());

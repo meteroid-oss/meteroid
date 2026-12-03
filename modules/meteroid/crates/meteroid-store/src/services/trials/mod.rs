@@ -199,9 +199,7 @@ impl ServicesEdge {
                 .checked_add_days(chrono::Days::new(u64::from(trial.duration_days)))
                 .ok_or_else(|| invalid("the trial ends out of range"))?,
         };
-        let mut from = details.clone();
-        from.subscription.billing_start_date = Some(starts_on);
-        let content = self.compute_new_subscription_invoice(&from).await?;
+        let content = self.compute_opening_invoice(details, starts_on).await?;
         let lines = content
             .invoice_lines
             .iter()

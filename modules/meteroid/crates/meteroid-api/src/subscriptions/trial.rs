@@ -84,10 +84,8 @@ async fn opening_total(
     details: &SubscriptionDetails,
     on: NaiveDate,
 ) -> Result<i64, Status> {
-    let mut from = details.clone();
-    from.subscription.billing_start_date = Some(on);
     Ok(services
-        .compute_new_subscription_invoice(&from)
+        .compute_opening_invoice(details, on)
         .await
         .map_err(store_status)?
         .total)

@@ -973,6 +973,8 @@ impl Store {
         let (mut subscription_components, mut subscription_add_ons, unpriced_rows) =
             resolve_rows_readable_on(conn, tenant_id, component_rows, add_on_rows, prices_on)
                 .await?;
+        subscription_components.sort_by_key(SubscriptionComponent::order_key);
+        subscription_add_ons.sort_by_key(|add_on| add_on.id.as_uuid());
 
         // Seats are counted by quantity: a fee recorded before quantities were named gets its own.
         slots::name_seat_quantities(

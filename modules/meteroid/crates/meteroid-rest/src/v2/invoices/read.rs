@@ -50,6 +50,7 @@ fn reference_ids<'a>(
 /// What the invoice's own row reads as, what it names read in `refs`.
 pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &Refs) -> Invoice {
     let details = &invoice.customer_details;
+    let billed = meteroid_domain::invoice_lines::billed_period(&invoice.line_items);
     Invoice {
         id: invoice.id,
         number: (invoice.status != InvoiceStatusEnum::Draft)
@@ -61,13 +62,8 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         subscription: invoice.subscription_id.map(|id| refs.subscription(id)),
         currency: invoice.currency.clone(),
         invoice_date: invoice.invoice_date,
-        period_start: invoice.billing_period_start,
-        period_end: invoice
-            .line_items
-            .iter()
-            .filter(|line| line.start_date == invoice.billing_period_start)
-            .map(|line| line.end_date)
-            .max(),
+        period_start: billed.map_or(invoice.billing_period_start, |(start, _)| start),
+        period_end: billed.map(|(_, end)| end),
         due_date: invoice.due_at.map(|at| at.date()),
         net_terms: invoice.net_terms,
         tax_inclusive: invoice.tax_inclusive,
