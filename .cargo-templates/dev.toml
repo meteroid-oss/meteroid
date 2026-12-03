@@ -4,10 +4,10 @@
 # To enable
 # - install clang
 # - install mold https://github.com/rui314/mold into /usr/bin/mold
-# - add a symbolic link from .cargo -> .cargo-dev
-# via `mkdir -p .cargo && ln -s ../.cargo-templates/dev.toml $_/config.toml`.
+# - link it as .cargo/local.toml, which .cargo/config.toml includes:
+#   `ln -s ../.cargo-templates/dev.toml .cargo/local.toml`.
 #
-# If there is an issue, reverting is as simple as deleting .cargo.
+# If there is an issue, reverting is as simple as deleting .cargo/local.toml.
 
 [target.x86_64-unknown-linux-gnu]
 linker = "/usr/bin/clang"
@@ -30,9 +30,3 @@ debug = "line-tables-only"
 
 [profile.dev.build-override]
 opt-level = 3
-
-[env]
-# Test threads default to 2MB. Debug builds give every awaited future and every `?`
-# temporary its own stack slot, so the lifecycle → bill → finalize chain already spans
-# ~2MB in `test_lifecycle_billing`. Release frames are a fraction of that.
-RUST_MIN_STACK = "8388608"

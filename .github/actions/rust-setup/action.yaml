@@ -57,7 +57,7 @@ runs:
       if: inputs.mold == 'true'
       shell: bash
       run: |
-        mkdir -p .cargo && ln -s ../.cargo-templates/ci.toml $_/config.toml
+        mkdir -p .cargo && ln -s ../.cargo-templates/ci.toml .cargo/local.toml
 
     # The channel rust-toolchain.toml names, so the build does not switch to another toolchain.
     - name: Read the pinned toolchain

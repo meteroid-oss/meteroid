@@ -1,0 +1,7 @@
+# Machine-local settings (the mold linker of .cargo-templates/) go in .cargo/local.toml.
+include = [{ path = "local.toml", optional = true }]
+
+[env]
+# Debug builds overflow the 2 MiB default stack of test and tokio threads; an overflow aborts the
+# whole test process. Release frames are a fraction of that.
+RUST_MIN_STACK = { value = "8388608", force = false }
