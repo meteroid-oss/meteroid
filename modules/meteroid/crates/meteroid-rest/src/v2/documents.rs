@@ -153,10 +153,16 @@ pub struct DocumentLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub quantity: Option<Decimal>,
-    /// In the currency's major unit; absent as `quantity` is.
+    /// What each unit bills, in the currency's major unit: on a prorated line, `amount` over
+    /// `quantity`. Absent as `quantity` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub unit_price: Option<Decimal>,
+    /// What one unit costs for a whole period, in the currency's major unit: `unit_price` on a
+    /// line billed whole; absent on a prorated line whose units are not all priced alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub list_unit_price: Option<Decimal>,
     /// In minor units, before discounts and tax.
     pub amount: i64,
     /// What is taxed of `amount`, discounts and promotional credit taken off.
@@ -309,6 +315,10 @@ pub fn line(line: &LineItem, products: &ProductCodes) -> DocumentLine {
         }),
         quantity: line.quantity.map(|quantity| quantity.normalize()),
         unit_price: line.unit_price.map(|price| price.normalize()),
+        list_unit_price: line
+            .list_unit_price
+            .or(line.unit_price.filter(|_| !line.is_prorated))
+            .map(|price| price.normalize()),
         amount: line.amount_subtotal,
         taxable_amount: line.taxable_amount,
         tax_rate: percent(line.tax_rate),

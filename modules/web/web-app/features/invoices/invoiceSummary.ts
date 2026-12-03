@@ -36,8 +36,13 @@ type SummaryInvoice = Pick<
 export const lineShownSubtotal = (line: Pick<LineItem, 'subtotal' | 'taxInclusiveQuote'>) =>
   line.taxInclusiveQuote?.subtotal ?? line.subtotal
 
-export const lineShownUnitPrice = (line: Pick<LineItem, 'unitPrice' | 'taxInclusiveQuote'>) =>
-  line.taxInclusiveQuote ? line.taxInclusiveQuote.unitPrice : line.unitPrice
+/** A prorated line shows what a unit costs for a whole period, as the PDF does. */
+export const lineShownUnitPrice = (
+  line: Pick<LineItem, 'unitPrice' | 'listUnitPrice' | 'taxInclusiveQuote'>
+) =>
+  line.taxInclusiveQuote
+    ? (line.taxInclusiveQuote.listUnitPrice ?? line.taxInclusiveQuote.unitPrice)
+    : (line.listUnitPrice ?? line.unitPrice)
 
 export const lineShownSubLines = (line: Pick<LineItem, 'subLineItems' | 'taxInclusiveQuote'>) =>
   line.taxInclusiveQuote?.subLineItems.length

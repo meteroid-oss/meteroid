@@ -148,6 +148,7 @@ mod tests {
             tax_details: vec![],
             quantity: None,
             unit_price: None,
+            list_unit_price: None,
             start_date: day(1),
             end_date: day(31),
             sub_lines: vec![],

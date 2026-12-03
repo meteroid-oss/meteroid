@@ -29,6 +29,7 @@ mod tests {
             tax_details: Vec::new(),
             quantity: Some(Decimal::ONE),
             unit_price: Some(Decimal::new(50_00, 2)),
+            list_unit_price: None,
             start_date: day,
             end_date: day,
             sub_lines: Vec::new(),

@@ -234,6 +234,9 @@ export const InvoiceSummary = ({ invoicePaymentData }: InvoicePaymentData) => {
                   {lineShownUnitPrice(item)
                     ? formatCurrencyNoRounding(lineShownUnitPrice(item) ?? '', invoice.currency)
                     : ''}
+                  {lineShownUnitPrice(item) && item.isProrated && (
+                    <div className="text-xs italic text-gray-500">prorated</div>
+                  )}
                 </div>
                 <div className="col-span-1 text-right text-gray-900">
                   {item.taxRate ? `${rateToPercent(item.taxRate)}%` : ''}

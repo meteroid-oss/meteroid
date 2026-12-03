@@ -269,6 +269,9 @@ pub struct InvoiceLine {
     pub taxable_amount: Price,
     pub quantity: Option<Decimal>,
     pub unit_price: Option<Price>,
+    /// What one unit costs for a whole period, on a prorated line: printed in place of
+    /// `unit_price`, which the e-invoice keeps as the item net price.
+    pub list_unit_price: Option<Price>,
     pub tax_rate: Decimal,
     pub start_date: chrono::NaiveDate,
     pub end_date: chrono::NaiveDate,
@@ -347,6 +350,7 @@ impl LineCredit {
 pub struct QuotedLine {
     pub subtotal: Price,
     pub unit_price: Option<Price>,
+    pub list_unit_price: Option<Price>,
     pub sub_lines: Vec<InvoiceSubLine>,
 }
 

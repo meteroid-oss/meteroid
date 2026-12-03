@@ -235,6 +235,7 @@ pub struct BilledLine {
     pub tax_details: Vec<TaxDetail>,
     pub quantity: Option<Decimal>,
     pub unit_price: Option<Decimal>,
+    pub list_unit_price: Option<Decimal>,
     pub is_prorated: bool,
     pub credit_grant_amount: Option<i64>,
     pub promotional_credit: Option<i64>,
@@ -263,6 +264,8 @@ pub struct CreditedLine {
     pub tax_details: Vec<TaxDetail>,
     pub quantity: Option<Decimal>,
     pub unit_price: Option<Decimal>,
+    /// The line's whole-period price of a unit, kept only by a note crediting all of it.
+    pub list_unit_price: Option<Decimal>,
     pub is_prorated: bool,
     pub credit_grant_amount: Option<i64>,
     pub promotional_credit: Option<i64>,
@@ -307,6 +310,7 @@ pub fn negate_line(
                 .collect(),
             quantity,
             unit_price,
+            list_unit_price: item.list_unit_price,
             is_prorated: item.is_prorated,
             credit_grant_amount: item.credit_grant_amount.and_then(i64::checked_neg),
             promotional_credit: item.promotional_credit.and_then(i64::checked_neg),
@@ -326,6 +330,7 @@ pub fn negate_line(
             tax_details: item.tax_details.clone(),
             quantity: item.quantity,
             unit_price: Some(Decimal::ZERO),
+            list_unit_price: None,
             is_prorated: item.is_prorated,
             credit_grant_amount: None,
             promotional_credit: None,
@@ -403,6 +408,9 @@ pub fn negate_line(
     // but not a time-proration) from being mislabelled.
     let credited_is_prorated =
         item.is_prorated || (from_proration && credit_subtotal < item.amount_subtotal);
+    let whole_line = credit.already_credited == 0
+        && credit_subtotal == item.amount_subtotal
+        && credited_quantity == item.quantity;
 
     CreditedLine {
         amount_subtotal: -credit_subtotal,
@@ -412,6 +420,7 @@ pub fn negate_line(
         tax_details: prorated_tax_details,
         quantity: credited_quantity,
         unit_price: credited_unit_price,
+        list_unit_price: item.list_unit_price.filter(|_| whole_line),
         is_prorated: credited_is_prorated,
         credit_grant_amount: credited_grant_amount,
         promotional_credit: prorated_promotional,
@@ -487,6 +496,7 @@ mod tests {
             ],
             quantity: Some(Decimal::ONE),
             unit_price: Some(dec!(10)),
+            list_unit_price: None,
             is_prorated: false,
             credit_grant_amount: None,
             promotional_credit: None,
@@ -518,6 +528,34 @@ mod tests {
         assert_eq!(amounts, vec![-25, -8], "0.50 and 0.17 returned in all");
     }
 
+    /// 3 seats at 10.00 a period, billed 27.10 for part of it: a note crediting the whole line
+    /// keeps its 10.00; one crediting part of it states only what each seat gives back.
+    #[test]
+    fn only_a_note_crediting_a_whole_prorated_line_keeps_its_list_price() {
+        let line = BilledLine {
+            amount_subtotal: 2_710,
+            taxable_amount: 2_710,
+            tax_amount: 0,
+            tax_details: vec![],
+            quantity: Some(dec!(3)),
+            unit_price: Some(dec!(9.03333333)),
+            list_unit_price: Some(dec!(10)),
+            is_prorated: true,
+            credit_grant_amount: None,
+            promotional_credit: None,
+        };
+        let credit = |subtotal| Credit {
+            subtotal,
+            already_credited: 0,
+            returned: None,
+            sub_lines_overridden: false,
+        };
+        let list = |subtotal| negate_line(&line, credit(subtotal), 2, false).list_unit_price;
+        assert_eq!(list(None), Some(dec!(10)));
+        assert_eq!(list(Some(2_710)), Some(dec!(10)));
+        assert_eq!(list(Some(1_355)), None);
+    }
+
     #[test]
     fn a_line_billed_nothing_credits_nothing_and_no_grant() {
         let line = BilledLine {
@@ -527,6 +565,7 @@ mod tests {
             tax_details: vec![],
             quantity: Some(dec!(2)),
             unit_price: Some(Decimal::ZERO),
+            list_unit_price: None,
             is_prorated: false,
             credit_grant_amount: Some(100),
             promotional_credit: None,

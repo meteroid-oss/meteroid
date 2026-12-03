@@ -415,6 +415,7 @@ mod credit_unit_pin_tests {
             tax_details: Vec::new(),
             quantity: Some(dec!(10)),
             unit_price,
+            list_unit_price: None,
             start_date: day,
             end_date: day,
             sub_lines: Vec::new(),

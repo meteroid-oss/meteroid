@@ -349,6 +349,10 @@ impl Services {
                     amount_total: 0,
                     quantity,
                     unit_price,
+                    // A price the edit leaves as it was keeps the whole period's.
+                    list_unit_price: existing_line
+                        .filter(|l| l.quantity == quantity && l.unit_price == unit_price)
+                        .and_then(|l| l.list_unit_price),
                     start_date: line_params.start_date,
                     end_date: line_params.end_date,
                     sub_lines,

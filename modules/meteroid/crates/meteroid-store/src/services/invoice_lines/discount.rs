@@ -928,6 +928,7 @@ mod tests {
             tax_rate: Decimal::ZERO,
             quantity: None,
             unit_price: None,
+            list_unit_price: None,
             start_date: chrono::NaiveDate::MIN,
             end_date: chrono::NaiveDate::MIN,
             sub_lines: vec![],

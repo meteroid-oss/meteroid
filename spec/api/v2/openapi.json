@@ -33364,6 +33364,11 @@
             "$ref": "#/components/schemas/LineKind",
             "description": "What the line bills."
           },
+          "list_unit_price": {
+            "type": "string",
+            "format": "decimal",
+            "description": "What one unit costs for a whole period, in the currency's major unit: `unit_price` on a\nline billed whole; absent on a prorated line whose units are not all priced alike."
+          },
           "name": {
             "type": "string",
             "description": "As printed: the charge's name, or the name a line written by hand was given."
@@ -33417,7 +33422,7 @@
           "unit_price": {
             "type": "string",
             "format": "decimal",
-            "description": "In the currency's major unit; absent as `quantity` is."
+            "description": "What each unit bills, in the currency's major unit: on a prorated line, `amount` over\n`quantity`. Absent as `quantity` is."
           }
         }
       },

@@ -117,6 +117,7 @@ mod tests {
             figures: Figures {
                 subtotal: amount,
                 unit_price: None,
+                list_unit_price: None,
                 sub_lines: Vec::new(),
             },
             quote: None,

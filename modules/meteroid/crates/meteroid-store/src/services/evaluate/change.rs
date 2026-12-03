@@ -917,6 +917,7 @@ fn as_change_line(
         Billing::OneTime if !pack => {
             line.name = format!("{} (one-time)", fee.name);
             line.is_prorated = false;
+            line.list_unit_price = None;
         }
         _ if pack => {
             let prorated = charge.share.is_some();
@@ -926,6 +927,7 @@ fn as_change_line(
                 fee.name.clone()
             };
             line.is_prorated = prorated;
+            line.list_unit_price = line.list_unit_price.filter(|_| prorated);
             if let Some(quantity) = line.quantity.filter(|q| !q.is_zero()) {
                 line.unit_price = Some(per(amount.max(0), quantity));
             }
@@ -957,6 +959,8 @@ fn as_change_line(
                 (_, Some(priced)) if counted && priced > Decimal::ZERO => priced,
                 _ => Decimal::ONE,
             };
+            let same_units = line.quantity == Some(quantity);
+            line.list_unit_price = line.list_unit_price.filter(|_| same_units && !whole);
             line.quantity = Some(quantity);
             line.unit_price = Some(per(amount, quantity));
         }
@@ -985,6 +989,8 @@ fn as_seat_line(
         "Prorated charge for {} additional {unit}",
         bought.seats
     ));
+    line.list_unit_price =
+        super::bill::whole_period_unit_price(&fee.fee, fee.instances, line.quantity, fee.precision);
     line.quantity = Some(seats);
     line.unit_price = (!seats.is_zero()).then(|| {
         (Decimal::new(amount, u32::from(fee.precision)) / seats)

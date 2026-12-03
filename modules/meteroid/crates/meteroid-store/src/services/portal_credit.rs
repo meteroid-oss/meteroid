@@ -1540,6 +1540,7 @@ mod tests {
             }],
             quantity: None,
             unit_price: None,
+            list_unit_price: None,
             start_date: day,
             end_date: date(30),
             sub_lines: Vec::new(),

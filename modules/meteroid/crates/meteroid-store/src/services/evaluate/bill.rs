@@ -1310,7 +1310,7 @@ pub(super) fn render(
         ChargeKind::Usage { metric, .. } => Some(*metric),
         _ => None,
     };
-    let (quantity, unit_price, is_prorated, sub_lines) = match metric {
+    let (quantity, unit_price, list_unit_price, is_prorated, sub_lines) = match metric {
         Some(_) => {
             let sub_lines = if whole {
                 charge
@@ -1329,7 +1329,7 @@ pub(super) fn render(
             } else {
                 (None, None)
             };
-            (quantity, unit_price, false, sub_lines)
+            (quantity, unit_price, None, false, sub_lines)
         }
         None => {
             let shown = if whole {
@@ -1345,7 +1345,7 @@ pub(super) fn render(
                 None
             };
             // Tiers and packages billed for a whole period show what each priced.
-            match shown {
+            let (quantity, unit_price, is_prorated, sub_lines) = match shown {
                 Some(line) => (
                     line.quantity,
                     line.unit_price,
@@ -1357,7 +1357,17 @@ pub(super) fn render(
                     let unit_price = quantity.map(|q| unit_price_of(amount, precision, q));
                     (quantity, unit_price, true, Vec::new())
                 }
-            }
+            };
+            let list_unit_price = is_prorated
+                .then(|| whole_period_unit_price(&fee.fee, fee.instances, quantity, precision))
+                .flatten();
+            (
+                quantity,
+                unit_price,
+                list_unit_price,
+                is_prorated,
+                sub_lines,
+            )
         }
     };
 
@@ -1399,13 +1409,14 @@ pub(super) fn render(
         }),
         _ => None,
     };
-    let (money, unit_price, sub_lines) = match &credit_unit {
+    let (money, unit_price, list_unit_price, sub_lines) = match &credit_unit {
         Some(block) => (
             crate::services::invoice_lines::credit_units::overage_money(block, precision)?,
             None,
+            None,
             Vec::new(),
         ),
-        None => (amount, unit_price, sub_lines),
+        None => (amount, unit_price, list_unit_price, sub_lines),
     };
 
     let (kind, credit_grant_amount, credit_grant_expiry, credit_grant_included) = match &fee.fee {
@@ -1468,6 +1479,7 @@ pub(super) fn render(
         charge_type: Some(fee.fee.charge_type()),
         quantity,
         unit_price,
+        list_unit_price,
         start_date: window.0,
         end_date: window.1,
         sub_lines,
@@ -1520,6 +1532,18 @@ fn grant_share(granted: i64, billed: i64, owed: i64) -> i64 {
     } else {
         billing_core::scale(granted, billed.clamp(0, owed.max(0)), owed)
     }
+}
+
+/// What one unit of a fixed fee costs for a whole period, when every unit costs the same.
+pub(super) fn whole_period_unit_price(
+    fee: &SubscriptionFee,
+    instances: Decimal,
+    quantity: Option<Decimal>,
+    precision: u8,
+) -> Option<Decimal> {
+    fixed_shown(fee, instances, quantity, None, precision)?
+        .unit_price
+        .filter(|_| quantity.is_some_and(|q| !q.is_zero()))
 }
 
 /// A fixed fee's line as its price shows it over a window billing `share` of its period.

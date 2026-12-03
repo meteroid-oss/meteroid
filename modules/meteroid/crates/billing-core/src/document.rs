@@ -28,6 +28,8 @@ pub enum LineKind {
 pub struct Figures {
     pub subtotal: i64,
     pub unit_price: Option<Decimal>,
+    /// What one unit costs for a whole period, on a prorated line priced by the unit.
+    pub list_unit_price: Option<Decimal>,
     pub sub_lines: Vec<SubLinePrice>,
 }
 
@@ -122,6 +124,7 @@ impl Line {
             };
             self.figures.subtotal = gross_up(self.figures.subtotal);
             self.figures.unit_price = self.figures.unit_price.map(|price| price * factor);
+            self.figures.list_unit_price = self.figures.list_unit_price.map(|price| price * factor);
             for sub_line in &mut self.figures.sub_lines {
                 sub_line.total = gross_up(sub_line.total);
                 sub_line.unit_price *= factor;
@@ -142,6 +145,7 @@ impl Line {
             taxable_amount: self.taxable,
             tax_rate: self.tax_rate,
             unit_price: self.figures.unit_price,
+            list_unit_price: self.figures.list_unit_price,
             sub_lines: self.figures.sub_lines.clone(),
         };
         let net = net_line(&quoted, quoted_taxable)?;
@@ -149,6 +153,7 @@ impl Line {
         self.figures = Figures {
             subtotal: net.amount_subtotal,
             unit_price: net.unit_price,
+            list_unit_price: net.list_unit_price,
             sub_lines: net.sub_lines,
         };
         Some(net.discount_tax)
@@ -262,6 +267,7 @@ mod tests {
             figures: Figures {
                 subtotal: amount,
                 unit_price: None,
+                list_unit_price: None,
                 sub_lines: Vec::new(),
             },
             quote: None,
@@ -328,6 +334,7 @@ mod tests {
         taxed.quote = Some(Figures {
             subtotal: 12_000,
             unit_price: None,
+            list_unit_price: None,
             sub_lines: Vec::new(),
         });
         assert_eq!(taxed.net_promotional(), 4_167);

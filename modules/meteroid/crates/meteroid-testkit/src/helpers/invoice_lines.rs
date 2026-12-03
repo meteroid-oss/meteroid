@@ -18,6 +18,7 @@ pub fn line(name: &str, cents: i64, metric: bool) -> LineItem {
         tax_details: Vec::new(),
         quantity: None,
         unit_price: None,
+        list_unit_price: None,
         start_date: today,
         end_date: today.succ_opt().unwrap(),
         sub_lines: Vec::new(),

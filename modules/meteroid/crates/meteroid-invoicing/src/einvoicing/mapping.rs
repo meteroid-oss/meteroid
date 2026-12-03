@@ -188,6 +188,8 @@ struct LineView<'a> {
     taxable_amount: Money<'a, Currency>,
     quantity: Option<Decimal>,
     unit_price: Option<Money<'a, Currency>>,
+    /// The whole period's price of a prorated line's unit, positive.
+    list_unit_price: Option<Money<'a, Currency>>,
     tax_rate: Decimal,
     start_date: chrono::NaiveDate,
     end_date: chrono::NaiveDate,
@@ -221,6 +223,10 @@ impl<'a> From<&'a InvoiceLine> for LineView<'a> {
                     }
                 }),
             unit_price: line.unit_price.map(|price| price.abs()),
+            list_unit_price: line
+                .list_unit_price
+                .filter(|_| line.credit.is_none())
+                .map(|price| price.abs()),
             tax_rate: line.tax_rate,
             start_date: line.start_date,
             end_date: line.end_date,
@@ -255,6 +261,7 @@ impl<'a> From<&'a CreditNoteLine> for LineView<'a> {
             // Without a price the net price is the amount, so the line is one unit (R120).
             quantity: line.unit_price.and(line.quantity).map(|q| q.abs()),
             unit_price: line.unit_price.map(|p| p.abs()),
+            list_unit_price: line.list_unit_price.map(|p| p.abs()),
             tax_rate: line.tax_rate,
             start_date: line.start_date,
             end_date: line.end_date,
@@ -262,6 +269,28 @@ impl<'a> From<&'a CreditNoteLine> for LineView<'a> {
             promotional_credit: line.promotional_credit.map(|credit| credit.abs()),
             prepaid_credit: false,
         }
+    }
+}
+
+/// BT-146 is the price the line's amount works out to (R120); a prorated line states its whole
+/// period's price as the gross price (BT-148) and the proration as the price discount (BT-147),
+/// net = gross − discount exactly (PEPPOL-EN16931-R046).
+fn price_details(line: &LineView<'_>) -> PriceDetails {
+    let net = line
+        .unit_price
+        .as_ref()
+        .map_or(*line.subtotal.amount(), |price| *price.amount());
+    let gross = line
+        .list_unit_price
+        .as_ref()
+        .map(|price| *price.amount())
+        .filter(|gross| *gross > net);
+    PriceDetails {
+        net_price: UnitPriceAmount::new(net),
+        price_discount: gross.map(|gross| UnitPriceAmount::new(gross - net)),
+        gross_price: gross.map(UnitPriceAmount::new),
+        base_quantity: None,
+        base_quantity_code: None,
     }
 }
 
@@ -325,16 +354,7 @@ fn invoice_line(
         }),
         allowances,
         charges: Vec::new(),
-        price: PriceDetails {
-            net_price: line.unit_price.as_ref().map_or_else(
-                || UnitPriceAmount::new(*line.subtotal.amount()),
-                |p| UnitPriceAmount::new(*p.amount()),
-            ),
-            price_discount: None,
-            gross_price: None,
-            base_quantity: None,
-            base_quantity_code: None,
-        },
+        price: price_details(line),
         vat: line_vat(category, line.tax_rate)?,
         item: Item {
             name: Some(line.name.to_owned()),

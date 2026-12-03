@@ -369,6 +369,7 @@ mod tests {
             tax_details: Vec::new(),
             quantity: None,
             unit_price: None,
+            list_unit_price: None,
             start_date: day,
             end_date: day,
             sub_lines: Vec::new(),
@@ -633,6 +634,7 @@ mod tests {
         taxed.tax_inclusive_quote = Some(TaxInclusiveQuote {
             amount_subtotal: 12_000,
             unit_price: None,
+            list_unit_price: None,
             sub_lines: Vec::new(),
         });
         assert_eq!(net_share(&taxed), 4_167);

@@ -382,6 +382,7 @@ pub(super) fn credit_purchase_line(
         taxable_amount: amount_minor,
         tax_amount: 0,
         unit_price: Some(Decimal::new(amount_minor, u32::from(precision))),
+        list_unit_price: None,
         quantity: Some(Decimal::ONE),
         start_date: date,
         end_date: date,

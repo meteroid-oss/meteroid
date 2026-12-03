@@ -1151,6 +1151,9 @@ mod mapper {
                     unit_price: line
                         .unit_price
                         .map(|p| meteroid_money::Money::from_decimal(p, currency)),
+                    list_unit_price: line
+                        .list_unit_price
+                        .map(|p| meteroid_money::Money::from_decimal(p, currency)),
                     name,
                     end_date: line.end_date,
                     start_date: line.start_date,
@@ -1169,6 +1172,9 @@ mod mapper {
                             ),
                             unit_price: quote
                                 .unit_price
+                                .map(|p| meteroid_money::Money::from_decimal(p, currency)),
+                            list_unit_price: quote
+                                .list_unit_price
                                 .map(|p| meteroid_money::Money::from_decimal(p, currency)),
                             sub_lines: quote.sub_lines.iter().map(map_sub_line).collect(),
                         }

@@ -583,6 +583,7 @@ fn negate_line_items(
                 tax_details: item.tax_details.iter().map(core_detail).collect(),
                 quantity: item.quantity,
                 unit_price: item.unit_price,
+                list_unit_price: item.list_unit_price,
                 is_prorated: item.is_prorated,
                 credit_grant_amount: item.credit_grant_amount,
                 promotional_credit: item.promotional_credit,
@@ -608,6 +609,7 @@ fn negate_line_items(
                 tax_details: credited.tax_details.into_iter().map(store_detail).collect(),
                 quantity: credited.quantity,
                 unit_price: credited.unit_price,
+                list_unit_price: credited.list_unit_price,
                 start_date: item.start_date,
                 end_date: item.end_date,
                 sub_lines: negated_sub_lines,
@@ -2727,6 +2729,7 @@ mod tests {
             tax_details,
             quantity: Some(Decimal::ONE),
             unit_price: Some(Decimal::from(amount_subtotal) / Decimal::from(100)),
+            list_unit_price: None,
             start_date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
             sub_lines: Vec::<SubLineItem>::new(),
@@ -3123,6 +3126,7 @@ mod tests {
             tax_inclusive_quote: Some(meteroid_domain::TaxInclusiveQuote {
                 amount_subtotal: 12_000,
                 unit_price: None,
+                list_unit_price: None,
                 sub_lines: Vec::new(),
             }),
             ..make_line("seats", 10_000, 5_000, 1_000, vec![])

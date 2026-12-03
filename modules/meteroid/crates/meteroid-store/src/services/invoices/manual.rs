@@ -115,6 +115,7 @@ impl Services {
                 amount_total: 0,                 // Will be calculated after discount
                 quantity: line.quantity,
                 unit_price: line.unit_price,
+                list_unit_price: None,
                 start_date: line.start_date,
                 end_date: line.end_date,
                 sub_lines,

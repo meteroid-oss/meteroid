@@ -34,6 +34,7 @@ pub(crate) fn quoted(name: &str, quoted: i64) -> LineItem {
         tax_inclusive_quote: Some(TaxInclusiveQuote {
             amount_subtotal: quoted,
             unit_price: None,
+            list_unit_price: None,
             sub_lines: Vec::new(),
         }),
         ..taxed(name, net)

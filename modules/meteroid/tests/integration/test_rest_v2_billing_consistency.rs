@@ -3,6 +3,8 @@
 //! read from the days their lines bill.
 use crate::helpers::rest_v2::{Fixture, fixture, publish, refused, seed, version};
 use reqwest::StatusCode;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
 use serde_json::{Value, json};
 
 fn subscription(customer: &str, plan: &str, external_id: &str, users: &str) -> Value {
@@ -233,6 +235,114 @@ async fn trial_estimates_price_the_seats_held() {
         "{previewed:#} {opening:#}"
     );
     assert_eq!(estimate, opening["total"].as_i64().unwrap(), "{opening:#}");
+}
+
+/// A prorated line keeps `unit_price` as what each unit bills (its amount over its quantity) and
+/// states the whole period's price of a unit as `list_unit_price`, as does a note crediting all of
+/// it; a line billed whole has both.
+#[tokio::test]
+async fn prorated_lines_state_the_whole_period_unit_price() {
+    use chrono::Datelike;
+    let f = fixture().await;
+    seed(&f).await;
+    let product = f
+        .post(
+            "/api/v2/products",
+            json!({"code": "member", "name": "Member"}),
+        )
+        .await;
+    assert_eq!(product.status, StatusCode::CREATED, "{:#}", product.body);
+    let mut team = version("99", "20");
+    team["charges"][1]["product"] = json!("member");
+    publish(&f, "team", "Team", team).await;
+
+    let today = chrono::Utc::now().date_naive();
+    let mut body = subscription("uber", "studio", "stub", "3");
+    body["billing_day_anchor"] = json!(if today.day() == 15 { 1 } else { 15 });
+    let sub = created(&f, "stub", body).await;
+    let issued = invoices(&f, sub["id"].as_str().unwrap()).await;
+    let opening = issued.first().expect("an opening invoice");
+    let seats = lines_of(opening, "seat");
+    assert!(
+        seats.iter().any(|line| line["prorated"] == true),
+        "{opening:#}"
+    );
+    for line in seats {
+        let prorated = line["prorated"].as_bool().unwrap();
+        let unit = dec(&line["unit_price"]);
+        assert_eq!(line["quantity"], "3", "{line:#}");
+        assert_eq!(line["list_unit_price"], "10", "{line:#}");
+        if prorated {
+            assert!(unit < dec!(10), "{line:#}");
+        }
+        assert_eq!(
+            (unit * dec!(3) * dec!(100)).round(),
+            Decimal::from(line["amount"].as_i64().unwrap()),
+            "{line:#}"
+        );
+    }
+
+    let invoice_id = opening["id"].as_str().unwrap();
+    if opening["status"] == "draft" {
+        let finalized = f
+            .post(
+                &format!("/api/v2/invoices/{invoice_id}/finalize"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(finalized.status, StatusCode::OK, "{:#}", finalized.body);
+    }
+    let prorated_seat = lines_of(opening, "seat")
+        .into_iter()
+        .find(|line| line["prorated"] == true)
+        .unwrap();
+    let note = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "credit-stub-seats",
+            json!({
+                "invoice": invoice_id,
+                "type": "debt_cancellation",
+                "lines": [{"line": prorated_seat["id"], "quantity": "3"}],
+                "reason": "Seats credited"
+            }),
+        )
+        .await;
+    assert_eq!(note.status, StatusCode::CREATED, "{:#}", note.body);
+    let credited = &lines(&note.body)[0];
+    assert_eq!(credited["list_unit_price"], "10", "{credited:#}");
+    assert_eq!(
+        credited["unit_price"], prorated_seat["unit_price"],
+        "{credited:#}"
+    );
+
+    let preview = f
+        .post(
+            "/api/v2/subscriptions/stub/plan-change/preview",
+            json!({"plan": "team", "quantities": {"users": "3"}, "when": {"type": "immediate"}}),
+        )
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:#}", preview.body);
+    let members: Vec<&Value> = preview.body["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|document| lines_of(document, "member"))
+        .filter(|line| line["prorated"] == true)
+        .collect();
+    assert!(!members.is_empty(), "{:#}", preview.body);
+    for line in members {
+        assert_eq!(line["quantity"], "3", "{line:#}");
+        assert_eq!(line["list_unit_price"], "20", "{line:#}");
+        assert!(dec(&line["unit_price"]) < dec!(20), "{line:#}");
+    }
+}
+
+fn dec(value: &Value) -> Decimal {
+    value
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("not a decimal: {value}"))
 }
 
 /// B5, B7, C10: charges and lines in the plan's order; an invoice's and the upcoming invoice's

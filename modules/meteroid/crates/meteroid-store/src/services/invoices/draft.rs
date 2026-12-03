@@ -89,6 +89,7 @@ fn proration_lines_to_invoice_lines(
                 tax_details: vec![],
                 quantity,
                 unit_price,
+                list_unit_price: None,
                 start_date: invoice_date,
                 end_date,
                 sub_lines: vec![],

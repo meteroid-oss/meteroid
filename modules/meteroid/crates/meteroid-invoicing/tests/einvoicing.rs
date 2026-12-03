@@ -100,6 +100,7 @@ fn domestic_invoice() -> Invoice {
             taxable_amount: Money::from_major(1000, eur),
             quantity: Some(Decimal::from(10)),
             unit_price: Some(Money::from_major(100, eur)),
+            list_unit_price: None,
             tax_rate: rate(20),
             start_date: start,
             end_date: end,
@@ -392,6 +393,48 @@ fn a_discounted_line_states_where_the_difference_went() {
     invoice.tax_breakdown[0].taxable_amount = Money::from_major(900, eur);
 
     assert_valid(&invoice, EInvoiceFormat::FacturX);
+}
+
+/// 3 seats at 1,200.00 a period, billed 1,000.00 for part of it: the net price (BT-146) is what
+/// each seat bills, the gross price (BT-148) the whole period's, the proration its discount
+/// (BT-147), exactly as PEPPOL-EN16931-R046 checks.
+#[test]
+fn a_prorated_line_states_its_whole_period_price_as_gross() {
+    let eur = eur();
+    let mut invoice = domestic_invoice();
+    let line = &mut invoice.lines[0];
+    line.quantity = Some(Decimal::from(3));
+    line.unit_price = Some(Money::from_decimal(Decimal::new(33_333_333_333, 8), eur));
+    line.list_unit_price = Some(Money::from_major(1200, eur));
+    line.is_prorated = true;
+
+    assert_valid(&invoice, EInvoiceFormat::FacturX);
+    let doc = generate(&invoice, EInvoiceFormat::FacturX).expect("a document");
+    let read = en16931_formats::cii::from_str(&doc.xml).expect("the document reads back");
+    let price = &read.invoice.lines[0].price;
+    let decimal = |price: Option<en16931::UnitPriceAmount>| price.map(|p| p.into_decimal());
+    assert_eq!(
+        price.net_price.into_decimal(),
+        Decimal::new(33_333_333_333, 8)
+    );
+    assert_eq!(decimal(price.gross_price), Some(Decimal::from(1200)));
+    assert_eq!(
+        decimal(price.price_discount),
+        Some(Decimal::new(86_666_666_667, 8))
+    );
+
+    let price_rules = |invoice: &Invoice| match generate(invoice, EInvoiceFormat::PeppolBis) {
+        Ok(_) => Vec::new(),
+        Err(rejection) => rejection
+            .findings()
+            .iter()
+            .map(|f| f.rule.to_string())
+            .filter(|rule| rule.ends_with("-R046") || rule.ends_with("-R120"))
+            .collect(),
+    };
+    assert_eq!(price_rules(&invoice), Vec::<String>::new());
+    invoice.lines[0].unit_price = Some(Money::from_major(333, eur));
+    assert!(!price_rules(&invoice).is_empty(), "Peppol checks the price");
 }
 
 /// The line allowances (BG-27) of a Factur-X document, read back: (reason, BT-140 code, amount).
@@ -1045,6 +1088,7 @@ mod credit_notes {
                 taxable_amount: Money::from_major(-1000, eur),
                 quantity: Some(Decimal::from(10)),
                 unit_price: Some(Money::from_major(100, eur)),
+                list_unit_price: None,
                 tax_rate: rate(20),
                 start_date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
                 end_date: NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
@@ -1240,6 +1284,30 @@ mod credit_notes {
         assert!(
             doc.xml
                 .contains("<ram:ChargeAmount>1000</ram:ChargeAmount>")
+        );
+    }
+
+    /// A note crediting a whole prorated line states its price as the invoice did: the whole
+    /// period's as gross, positive like every figure on the note.
+    #[test]
+    fn a_whole_prorated_line_credited_keeps_its_gross_price() {
+        let eur = eur();
+        let mut note = credit_note();
+        note.lines[0].quantity = Some(Decimal::from(3));
+        note.lines[0].unit_price = Some(Money::from_decimal(Decimal::new(33_333_333_333, 8), eur));
+        note.lines[0].list_unit_price = Some(Money::from_major(1200, eur));
+        note.lines[0].is_prorated = true;
+        let doc = generate_credit_note(&note, EInvoiceFormat::FacturX)
+            .unwrap_or_else(|rejection| panic!("rejected: {rejection}"));
+        let read = en16931_formats::cii::from_str(&doc.xml).expect("the document reads back");
+        let price = &read.invoice.lines[0].price;
+        assert_eq!(
+            price.gross_price.map(|p| p.into_decimal()),
+            Some(Decimal::from(1200))
+        );
+        assert_eq!(
+            price.price_discount.map(|p| p.into_decimal()),
+            Some(Decimal::new(86_666_666_667, 8))
         );
     }
 

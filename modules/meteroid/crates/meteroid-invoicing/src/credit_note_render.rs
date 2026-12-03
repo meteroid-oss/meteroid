@@ -187,8 +187,9 @@ impl TryFrom<&CreditNoteLine> for TypstCreditNoteLine {
             description: line.description.clone(),
             quantity: line.quantity.and_then(|d| d.to_f64()),
             unit_price: line
-                .unit_price
+                .list_unit_price
                 .as_ref()
+                .or(line.unit_price.as_ref())
                 .map(format::unit_price)
                 .transpose()?,
             vat_rate: (line.tax_rate * Decimal::from(100)).to_f64(),

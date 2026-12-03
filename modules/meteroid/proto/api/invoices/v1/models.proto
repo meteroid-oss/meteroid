@@ -411,6 +411,7 @@ message LineItem {
     int64 subtotal = 1;
     optional string unit_price = 2;
     repeated SubLineItem sub_line_items = 3;
+    optional string list_unit_price = 4;
   }
 
   message CreditUnitUsage {
@@ -429,6 +430,9 @@ message LineItem {
   }
   // What the subscription's contract bills apart from its plan; NONE otherwise.
   ContractCharge contract_charge = 26;
+  // On a prorated line priced by the unit, what one unit costs for a whole period; `unit_price`
+  // is then what each unit bills for the days the line covers.
+  optional string list_unit_price = 27;
 }
 
 message SubLineItem {

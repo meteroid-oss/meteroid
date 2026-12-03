@@ -17,6 +17,7 @@ pub(crate) fn net_line(line: &mut LineItem, quoted_taxable: i64) -> i64 {
         taxable_amount: line.taxable_amount,
         tax_rate: line.tax_rate,
         unit_price: line.unit_price,
+        list_unit_price: line.list_unit_price,
         sub_lines: line
             .sub_lines
             .iter()
@@ -49,10 +50,12 @@ pub(crate) fn net_line(line: &mut LineItem, quoted_taxable: i64) -> i64 {
     line.tax_inclusive_quote = Some(TaxInclusiveQuote {
         amount_subtotal: line.amount_subtotal,
         unit_price: line.unit_price,
+        list_unit_price: line.list_unit_price,
         sub_lines: line.sub_lines.clone(),
     });
     line.amount_subtotal = net.amount_subtotal;
     line.unit_price = net.unit_price;
+    line.list_unit_price = net.list_unit_price;
     for (sub_line, price) in line.sub_lines.iter_mut().zip(net.sub_lines) {
         sub_line.total = price.total;
         sub_line.unit_price = price.unit_price;
@@ -111,6 +114,7 @@ mod tests {
             tax_details: vec![],
             quantity: Some(dec!(1)),
             unit_price: Some(unit_price),
+            list_unit_price: None,
             start_date: day,
             end_date: day,
             sub_lines: vec![],

@@ -79,6 +79,9 @@ pub struct CreditNoteLine {
     pub taxable_amount: Price,
     pub quantity: Option<Decimal>,
     pub unit_price: Option<Price>,
+    /// On a note crediting a whole prorated line, the whole period's price of a unit: printed in
+    /// place of `unit_price`, which the e-invoice keeps as the item net price.
+    pub list_unit_price: Option<Price>,
     pub tax_rate: Decimal,
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,

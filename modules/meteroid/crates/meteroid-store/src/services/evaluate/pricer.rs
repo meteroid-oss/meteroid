@@ -1534,6 +1534,7 @@ mod tests {
             tax_details: Vec::new(),
             quantity: Some(dec!(10)),
             unit_price: Some(unit_price),
+            list_unit_price: None,
             start_date: d(2026, 1, 1),
             end_date: d(2026, 2, 1),
             sub_lines: Vec::new(),

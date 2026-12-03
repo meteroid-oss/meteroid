@@ -33,6 +33,7 @@ pub struct QuotedLine {
     pub taxable_amount: i64,
     pub tax_rate: Decimal,
     pub unit_price: Option<Decimal>,
+    pub list_unit_price: Option<Decimal>,
     pub sub_lines: Vec<SubLinePrice>,
 }
 
@@ -41,6 +42,7 @@ pub struct QuotedLine {
 pub struct NetLine {
     pub amount_subtotal: i64,
     pub unit_price: Option<Decimal>,
+    pub list_unit_price: Option<Decimal>,
     pub sub_lines: Vec<SubLinePrice>,
     pub discount_tax: i64,
 }
@@ -71,16 +73,19 @@ pub fn net_line(line: &QuotedLine, quoted_taxable: i64) -> Option<NetLine> {
     };
 
     let mut unit_price = line.unit_price;
+    let mut list_unit_price = line.list_unit_price;
     let mut sub_lines = line.sub_lines.clone();
     if quoted_subtotal != 0 {
         let ratio = Decimal::from(net_subtotal) / Decimal::from(quoted_subtotal);
         unit_price = unit_price.map(|price| net_price(price, ratio));
+        list_unit_price = list_unit_price.map(|price| net_price(price, ratio));
         net_sub_lines(&mut sub_lines, ratio);
     }
 
     Some(NetLine {
         amount_subtotal: net_subtotal,
         unit_price,
+        list_unit_price,
         sub_lines,
         discount_tax: (quoted_subtotal - quoted_taxable) - (net_subtotal - net_taxable),
     })
@@ -141,6 +146,7 @@ mod tests {
             taxable_amount,
             tax_rate: dec!(0.2),
             unit_price: Some(unit_price),
+            list_unit_price: None,
             sub_lines: vec![],
         }
     }
@@ -152,6 +158,18 @@ mod tests {
         assert_eq!(net.discount_tax, 0);
         assert_eq!(net.amount_subtotal, 832);
         assert_eq!(net.unit_price, Some(dec!(8.32)));
+    }
+
+    #[test]
+    fn a_prorated_line_nets_its_whole_period_price_alike() {
+        // 3 × 12.00 quoted for a period, 18.00 billed for half of it: 15.00 net at 20%.
+        let quoted = QuotedLine {
+            list_unit_price: Some(dec!(12)),
+            ..line(1800, 1500, dec!(6))
+        };
+        let net = net_line(&quoted, 1800).expect("netted");
+        assert_eq!(net.unit_price, Some(dec!(5)));
+        assert_eq!(net.list_unit_price, Some(dec!(10)));
     }
 
     #[test]

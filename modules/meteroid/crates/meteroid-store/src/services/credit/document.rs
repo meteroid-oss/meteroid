@@ -88,6 +88,7 @@ pub(crate) fn line_of(item: &LineItem, subscription: Option<SubscriptionId>) -> 
         figures: core::Figures {
             subtotal: item.amount_subtotal,
             unit_price: item.unit_price,
+            list_unit_price: item.list_unit_price,
             sub_lines: sub_prices(&item.sub_lines),
         },
         quote: item
@@ -96,6 +97,7 @@ pub(crate) fn line_of(item: &LineItem, subscription: Option<SubscriptionId>) -> 
             .map(|quote| core::Figures {
                 subtotal: quote.amount_subtotal,
                 unit_price: quote.unit_price,
+                list_unit_price: quote.list_unit_price,
                 sub_lines: sub_prices(&quote.sub_lines),
             }),
         taxable: item.taxable_amount,
@@ -172,11 +174,13 @@ pub(crate) fn write_money(item: &mut LineItem, line: &core::Line, netted: bool) 
         item.tax_inclusive_quote = Some(TaxInclusiveQuote {
             amount_subtotal: quote.subtotal,
             unit_price: quote.unit_price,
+            list_unit_price: quote.list_unit_price,
             sub_lines,
         });
     }
     item.amount_subtotal = line.figures.subtotal;
     item.unit_price = line.figures.unit_price;
+    item.list_unit_price = line.figures.list_unit_price;
     write_sub_lines(&mut item.sub_lines, &line.figures.sub_lines);
     item.taxable_amount = line.taxable;
     item.tax_amount = line.tax;

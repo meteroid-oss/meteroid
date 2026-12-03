@@ -85,6 +85,10 @@ pub struct LineItem {
 
     pub quantity: Option<Decimal>,
     pub unit_price: Option<Decimal>, // stored as-is in JSONB, no enforced scale
+    /// What one unit costs for a whole period, on a prorated line priced by the unit:
+    /// `unit_price` is then what each unit bills for the days the line covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_unit_price: Option<Decimal>,
 
     pub start_date: chrono::NaiveDate,
     pub end_date: chrono::NaiveDate, // TODO check incl/excl
@@ -263,6 +267,8 @@ pub struct LineCreditUnit {
 pub struct TaxInclusiveQuote {
     pub amount_subtotal: i64,
     pub unit_price: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_unit_price: Option<Decimal>,
     pub sub_lines: Vec<SubLineItem>,
 }
 
@@ -438,6 +444,7 @@ impl LineItem {
         if let Some(quote) = self.tax_inclusive_quote.take() {
             self.amount_subtotal = quote.amount_subtotal;
             self.unit_price = quote.unit_price;
+            self.list_unit_price = quote.list_unit_price;
             self.sub_lines = quote.sub_lines;
         } else if !self.tax_rate.is_zero() {
             let factor = Decimal::ONE + self.tax_rate;
@@ -450,6 +457,7 @@ impl LineItem {
             };
             self.amount_subtotal = gross_up(self.amount_subtotal);
             self.unit_price = self.unit_price.map(|price| price * factor);
+            self.list_unit_price = self.list_unit_price.map(|price| price * factor);
             for sub_line in &mut self.sub_lines {
                 sub_line.total = gross_up(sub_line.total);
                 sub_line.unit_price *= factor;

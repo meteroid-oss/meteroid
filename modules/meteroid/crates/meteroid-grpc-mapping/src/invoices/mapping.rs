@@ -192,6 +192,7 @@ pub mod invoices {
                 quantity: line.quantity.as_proto(),
                 subtotal: line.amount_subtotal,
                 unit_price: line.unit_price.as_proto(),
+                list_unit_price: line.list_unit_price.as_proto(),
                 is_prorated: line.is_prorated,
                 product_id: line.product_id.map(|x| x.as_proto()),
                 description: line.description,
@@ -213,6 +214,7 @@ pub mod invoices {
                     meteroid_grpc::meteroid::api::invoices::v1::line_item::TaxInclusiveQuote {
                         subtotal: quote.amount_subtotal,
                         unit_price: quote.unit_price.as_proto(),
+                        list_unit_price: quote.list_unit_price.as_proto(),
                         sub_line_items: quote
                             .sub_lines
                             .into_iter()

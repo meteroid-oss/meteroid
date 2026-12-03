@@ -1816,6 +1816,7 @@ mod tests {
             tax_details: vec![],
             quantity: Some(dec!(1)),
             unit_price: None,
+            list_unit_price: None,
             start_date: chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
             end_date: chrono::NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
             sub_lines: vec![],
@@ -1860,6 +1861,7 @@ mod tests {
         stored.tax_inclusive_quote = Some(meteroid_domain::TaxInclusiveQuote {
             amount_subtotal: 999,
             unit_price: stored.unit_price,
+            list_unit_price: None,
             sub_lines: vec![],
         });
         let mut lines = vec![stored.into_tax_inclusive_quote()];

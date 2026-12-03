@@ -1015,6 +1015,7 @@ mod tests {
             tax_details: vec![],
             quantity: None, // matrix parent line: quantity lives on the sub-lines
             unit_price: None,
+            list_unit_price: None,
             start_date: NaiveDate::from_ymd_opt(2026, 4, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2026, 6, 30).unwrap(),
             sub_lines: vec![sub("TDF", 14, 100), sub("Boulanger", 15, 200)],

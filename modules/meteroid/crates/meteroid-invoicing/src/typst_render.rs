@@ -230,8 +230,19 @@ impl TypstInvoiceLine {
         // A tax-inclusive document shows the line as the customer was quoted it; the net
         // figures stay on the model for the e-invoice.
         let (subtotal, unit_price, model_sub_lines) = match &line.quoted {
-            Some(quoted) => (&quoted.subtotal, &quoted.unit_price, &quoted.sub_lines),
-            None => (&line.subtotal, &line.unit_price, &line.sub_lines),
+            Some(quoted) => (
+                &quoted.subtotal,
+                quoted
+                    .list_unit_price
+                    .as_ref()
+                    .or(quoted.unit_price.as_ref()),
+                &quoted.sub_lines,
+            ),
+            None => (
+                &line.subtotal,
+                line.list_unit_price.as_ref().or(line.unit_price.as_ref()),
+                &line.sub_lines,
+            ),
         };
 
         let mut sub_lines = Vec::with_capacity(model_sub_lines.len());
@@ -243,7 +254,7 @@ impl TypstInvoiceLine {
             name: line.name.clone(),
             description: line.description.clone(),
             quantity: line.quantity.and_then(|d| d.to_f64()),
-            unit_price: unit_price.as_ref().map(format::unit_price).transpose()?,
+            unit_price: unit_price.map(format::unit_price).transpose()?,
             vat_rate: (line.tax_rate * Decimal::from(100)).to_f64(),
             subtotal: format::money(subtotal)?,
             start_date,

@@ -183,6 +183,7 @@ mod tests {
             tax_details: Vec::new(),
             quantity: None,
             unit_price: None,
+            list_unit_price: None,
             start_date: day,
             end_date: day,
             sub_lines: Vec::new(),
@@ -282,6 +283,7 @@ mod tests {
         taxed.tax_inclusive_quote = Some(meteroid_domain::invoice_lines::TaxInclusiveQuote {
             amount_subtotal: 1_199,
             unit_price: None,
+            list_unit_price: None,
             sub_lines: Vec::new(),
         });
         assert_eq!(usage_gross_subtotal(&[taxed], true).unwrap(), 1_199);

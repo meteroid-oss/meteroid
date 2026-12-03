@@ -264,6 +264,7 @@ fn create_sub_cent_invoice() -> Invoice {
             taxable_amount: money("10.00"),
             quantity: Some(dec("4000")),
             unit_price: Some(money("0.0025")),
+            list_unit_price: None,
             tax_rate: Decimal::ZERO,
             start_date: invoice.metadata.issue_date,
             end_date: invoice.metadata.issue_date,
@@ -360,6 +361,7 @@ fn a_tax_inclusive_invoice_shows_quoted_prices_and_marks_the_tax_as_included() {
     invoice.lines[0].quoted = Some(meteroid_invoicing::model::QuotedLine {
         subtotal: money("120"),
         unit_price: Some(money("120")),
+        list_unit_price: None,
         sub_lines: vec![],
     });
 
@@ -388,6 +390,44 @@ fn a_tax_inclusive_invoice_shows_quoted_prices_and_marks_the_tax_as_included() {
     let exclusive = render_text(&create_minimal_invoice());
     assert!(!exclusive.contains("Total excluding tax"));
     assert!(!exclusive.contains("(included)"));
+}
+
+/// A prorated line prints what a unit costs for a whole period, marked prorated, rather than
+/// the share its amount works out to.
+#[test]
+fn a_prorated_line_prints_the_whole_period_unit_price() {
+    let eur = iso::find("EUR").unwrap();
+    let money = |s: &str| Money::from_decimal(Decimal::from_str(s).unwrap(), eur);
+
+    let mut invoice = create_minimal_invoice();
+    let line = &mut invoice.lines[0];
+    line.quantity = Some(Decimal::from(3));
+    line.unit_price = Some(money("33.33333333"));
+    line.list_unit_price = Some(money("120"));
+    line.is_prorated = true;
+
+    let text = render_text(&invoice);
+    assert!(text.contains("120.00"), "the whole period's price: {text}");
+    assert!(text.contains("prorated"), "{text}");
+    assert!(!text.contains("33.33"), "not the prorated share: {text}");
+}
+
+/// A note crediting a whole prorated line prints its price as the invoice did.
+#[test]
+fn a_credited_prorated_line_prints_the_whole_period_unit_price() {
+    let eur = iso::find("EUR").unwrap();
+    let money = |s: &str| Money::from_decimal(Decimal::from_str(s).unwrap(), eur);
+
+    let mut note = create_minimal_credit_note();
+    let line = &mut note.lines[0];
+    line.quantity = Some(Decimal::from(3));
+    line.unit_price = Some(money("33.33333333"));
+    line.list_unit_price = Some(money("120"));
+    line.is_prorated = true;
+
+    let text = render_credit_note_text(&note);
+    assert!(text.contains("120.00"), "the whole period's price: {text}");
+    assert!(!text.contains("33.33"), "not the prorated share: {text}");
 }
 
 /// Promotional credit comes off before tax, between the subtotal and the tax rows.
@@ -430,6 +470,7 @@ fn a_tax_inclusive_promotional_credit_is_shown_as_quoted() {
     invoice.lines[0].quoted = Some(meteroid_invoicing::model::QuotedLine {
         subtotal: money("120"),
         unit_price: Some(money("120")),
+        list_unit_price: None,
         sub_lines: vec![],
     });
     invoice.lines[0].taxable_amount = money("75");
@@ -1588,6 +1629,7 @@ fn invoice_with_lines(count: usize) -> Invoice {
             taxable_amount: template.taxable_amount,
             quantity: template.quantity,
             unit_price: template.unit_price,
+            list_unit_price: None,
             tax_rate: template.tax_rate,
             start_date: template.start_date,
             end_date: template.end_date,
@@ -1735,6 +1777,7 @@ fn create_minimal_invoice() -> Invoice {
             taxable_amount: Money::from_major(100, eur),
             quantity: Some(Decimal::from_str("1.0").unwrap()),
             unit_price: Some(Money::from_major(100, eur)),
+            list_unit_price: None,
             tax_rate: Decimal::from_str("20.0").unwrap(),
             start_date,
             end_date,
@@ -1864,6 +1907,7 @@ fn create_full_invoice() -> Invoice {
                 taxable_amount: Money::from_major(800, eur),
                 quantity: Some(Decimal::from_str("40.0").unwrap()),
                 unit_price: Some(Money::from_major(20, eur)),
+                list_unit_price: None,
                 tax_rate: Decimal::from_str("20.0").unwrap(),
                 start_date,
                 end_date,
@@ -1896,6 +1940,7 @@ fn create_full_invoice() -> Invoice {
                 taxable_amount: Money::from_major(200, eur),
                 quantity: Some(Decimal::from_str("1.0").unwrap()),
                 unit_price: Some(Money::from_major(200, eur)),
+                list_unit_price: None,
                 tax_rate: Decimal::from_str("20.0").unwrap(),
                 start_date,
                 end_date,
@@ -2229,6 +2274,7 @@ fn create_minimal_credit_note() -> CreditNote {
             taxable_amount: Money::from_major(100, eur),
             quantity: Some(Decimal::from_str("1.0").unwrap()),
             unit_price: Some(Money::from_major(100, eur)),
+            list_unit_price: None,
             tax_rate: Decimal::from_str("20.0").unwrap(),
             start_date,
             end_date,
@@ -2330,6 +2376,7 @@ fn create_full_credit_note() -> CreditNote {
                 taxable_amount: Money::from_major(400, eur),
                 quantity: Some(Decimal::from_str("20.0").unwrap()),
                 unit_price: Some(Money::from_major(20, eur)),
+                list_unit_price: None,
                 tax_rate: Decimal::from_str("20.0").unwrap(),
                 start_date,
                 end_date,
@@ -2357,6 +2404,7 @@ fn create_full_credit_note() -> CreditNote {
                 taxable_amount: Money::from_major(100, eur),
                 quantity: Some(Decimal::from_str("1.0").unwrap()),
                 unit_price: Some(Money::from_major(100, eur)),
+                list_unit_price: None,
                 tax_rate: Decimal::from_str("20.0").unwrap(),
                 start_date,
                 end_date,

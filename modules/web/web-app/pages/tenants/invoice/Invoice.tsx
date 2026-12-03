@@ -1684,6 +1684,7 @@ const InvoiceLineItemCard: React.FC<{
             <div className="text-[11px] text-muted-foreground">
               {formatUsage(parseFloat(line_item.quantity))} ×{' '}
               {formatCurrencyNoRounding(unitPrice, invoice.currency)}
+              {line_item.isProrated && <span className="italic"> (prorated)</span>}
             </div>
           )}
           {hasSubItems && line_item.quantity && !line_item.metricId && (
