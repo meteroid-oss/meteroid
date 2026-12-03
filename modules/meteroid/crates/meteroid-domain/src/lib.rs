@@ -182,6 +182,7 @@ pub mod subscription_components;
 pub mod subscription_coupons;
 pub mod subscription_minimums;
 pub mod subscription_phases;
+pub mod subscription_start;
 pub mod subscription_trial;
 pub mod subscriptions;
 pub mod tax_report;

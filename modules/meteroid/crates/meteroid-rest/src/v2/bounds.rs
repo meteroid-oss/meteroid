@@ -43,6 +43,8 @@ pub const MAX_COUNTRIES: usize = 250;
 pub const MAX_PLANS: usize = 100;
 /// The most low-balance thresholds a wallet holds.
 pub const MAX_LOW_BALANCE_THRESHOLDS: usize = 5;
+/// The most invoicing emails, locales or custom tax rates a customer holds.
+pub const MAX_CUSTOMER_LIST: usize = 50;
 /// The most dimensions a rate card rates by.
 pub const MAX_DIMENSIONS: usize = 4;
 

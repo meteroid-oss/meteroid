@@ -9,6 +9,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
+use chrono::NaiveDate;
 use common_domain::ids::{AliasOr, BillableMetricId, CustomerId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
@@ -51,6 +52,8 @@ pub async fn get_customer_usage(
     ApiValid(ApiPath(customer_id_or_alias)): ApiValid<ApiPath<AliasOr<CustomerId>>>,
     ApiValid(QueryParams(query)): ApiValid<QueryParams<CustomerUsageQuery>>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    bounded(query.start_date, query.end_date)?;
+    rate_limit_usage_costs(&app_state, &authorized_state).await?;
     let customer = app_state
         .store
         .find_customer_by_id_or_alias(customer_id_or_alias, authorized_state.tenant_id)
@@ -127,6 +130,8 @@ pub async fn get_unattributed_usage(
     let (default_start, default_end) = unattributed_default_range(common_clock::now().date_naive());
     let period_start = query.start_date.unwrap_or(default_start);
     let period_end = query.end_date.unwrap_or(default_end);
+    bounded(period_start, period_end)?;
+    rate_limit_usage_costs(&app_state, &authorized_state).await?;
 
     let usage = app_state
         .services
@@ -235,6 +240,7 @@ pub async fn get_subscription_usage(
             .current_period_end
             .unwrap_or_else(|| common_clock::now().date_naive() + chrono::Duration::days(1))
     });
+    bounded(period_start, period_end)?;
 
     // Filter subscription metrics by optional metric_id
     let metrics: Vec<BillableMetric> = match query.metric_id {
@@ -296,6 +302,8 @@ pub async fn get_usage_summary(
     State(app_state): State<AppState>,
     ApiValid(QueryParams(query)): ApiValid<QueryParams<UsageSummaryQuery>>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    bounded(query.start_date, query.end_date)?;
+    rate_limit_usage_costs(&app_state, &authorized_state).await?;
     let metrics = load_metrics(&app_state, authorized_state.tenant_id, query.metric_id).await?;
 
     let period = UsagePeriod {
@@ -320,6 +328,23 @@ pub async fn get_usage_summary(
         totals: None,
         projected_totals: None,
     }))
+}
+
+/// The longest range a usage read covers, as API v2 bounds it.
+const MAX_RANGE_DAYS: i64 = 366;
+
+fn bounded(start: NaiveDate, end: NaiveDate) -> Result<(), RestApiError> {
+    if end < start {
+        return Err(RestApiError::InvalidInput(
+            "end_date must not be before start_date".to_string(),
+        ));
+    }
+    if (end - start).num_days() > MAX_RANGE_DAYS {
+        return Err(RestApiError::InvalidInput(format!(
+            "A usage read covers {MAX_RANGE_DAYS} days at most"
+        )));
+    }
+    Ok(())
 }
 
 async fn load_metrics(

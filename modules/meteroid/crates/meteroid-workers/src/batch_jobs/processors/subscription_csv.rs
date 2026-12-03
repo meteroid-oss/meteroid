@@ -14,12 +14,13 @@ use meteroid_domain::enums::{BatchJobStatusEnum, CustomPropertyEntityType};
 use meteroid_store::Services;
 use meteroid_store::hooks::AnalyticsHook;
 use meteroid_store::repositories::{
-    CustomPropertyDefinitionsInterface, CustomersInterface, PlansInterface,
+    CustomPropertyDefinitionsInterface, CustomersInterface, PlansInterface, TenantInterface,
 };
 
 use crate::batch_jobs::engine::{
     BatchJobProcessor, ChunkDefinition, ChunkResult, CreatedEntity, ItemFailure,
 };
+use meteroid_app::features::Entitlements;
 use meteroid_app::services::csv_ingest::normalize_csv_encoding;
 use meteroid_app::services::custom_properties_csv::CustomPropertyColumns;
 use meteroid_app::services::idempotency::IdempotencyService;
@@ -47,6 +48,7 @@ pub struct SubscriptionCsvProcessor {
     // Imported subscriptions are back-dated, so once the job completes analytics catch up
     // for the imported tenant (see `finalize_job`).
     analytics: Arc<dyn AnalyticsHook>,
+    entitlements: Arc<dyn Entitlements>,
 }
 
 impl SubscriptionCsvProcessor {
@@ -54,10 +56,12 @@ impl SubscriptionCsvProcessor {
         services: Services,
         idempotency: Arc<dyn IdempotencyService>,
         analytics: Arc<dyn AnalyticsHook>,
+        entitlements: Arc<dyn Entitlements>,
     ) -> Self {
         Self {
             services,
             idempotency,
+            entitlements,
             analytics,
         }
     }
@@ -75,6 +79,20 @@ impl SubscriptionCsvProcessor {
             )
             .await
             .map_err(|e| format!("Failed to load custom property definitions: {e}"))
+    }
+
+    async fn backdate_days(&self, tenant_id: TenantId) -> Result<u32, String> {
+        let tenant = self
+            .services
+            .store()
+            .find_tenant_by_id(tenant_id)
+            .await
+            .map_err(|e| format!("Failed to load the tenant: {e}"))?;
+        Ok(self
+            .entitlements
+            .resolve_tenant(tenant.organization.id, tenant_id)
+            .await
+            .subscription_backdate_days())
     }
 }
 
@@ -348,6 +366,8 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
 
         let offset = chunk.item_offset as usize;
         let count = chunk.item_count as usize;
+        let backdate_days = self.backdate_days(job.tenant_id).await?;
+        let today = common_clock::now().date_naive();
 
         // Stage 1: Parse CSV rows for this chunk
         let mut parsed_rows = Vec::with_capacity(count);
@@ -369,7 +389,15 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
             };
 
             match record.deserialize::<NewSubscriptionCsv>(Some(&headers)) {
-                Ok(mut csv) => match custom_property_columns.parse_row(&record) {
+                Ok(mut csv) => match meteroid_domain::subscription_start::check_start(
+                    csv.start_date,
+                    None,
+                    csv.skip_past_invoices,
+                    today,
+                    backdate_days,
+                )
+                .and_then(|()| custom_property_columns.parse_row(&record))
+                {
                     Ok(custom_properties) => {
                         csv.custom_properties = custom_properties;
                         parsed_rows.push(ParsedRow { row_index, csv });

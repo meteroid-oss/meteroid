@@ -662,14 +662,20 @@ pub struct CreatePlanRequest {
     pub self_service_rank: Option<i32>,
     pub billing: Option<BillingConfig>,
     pub trial: Option<TrialConfig>,
+    #[validate(length(max = 100))]
     pub components: Vec<PriceComponentInput>,
     #[serde(default)]
+    #[validate(length(max = 100))]
     pub add_ons: Vec<PlanAddOnInput>,
     /// Entitlements to attach to this plan's version. Replacing a published plan creates a
     /// new version, and entitlements belong to a version, so passing them here keeps them
     /// attached to whichever version the call produces.
     #[serde(default)]
-    #[validate(nested, custom(function = "validate_unique_feature_ids"))]
+    #[validate(
+        nested,
+        length(max = 500),
+        custom(function = "validate_unique_feature_ids")
+    )]
     pub entitlements: Vec<EntitlementSpecRequest>,
 }
 
@@ -705,10 +711,16 @@ pub struct ReplacePlanRequest {
     /// new version, and entitlements belong to a version, so passing them here keeps them
     /// attached to whichever version the call produces.
     #[serde(default)]
-    #[validate(nested, custom(function = "validate_unique_feature_ids"))]
+    #[validate(
+        nested,
+        length(max = 500),
+        custom(function = "validate_unique_feature_ids")
+    )]
     pub entitlements: Vec<EntitlementSpecRequest>,
+    #[validate(length(max = 100))]
     pub components: Vec<PriceComponentInput>,
     #[serde(default)]
+    #[validate(length(max = 100))]
     pub add_ons: Vec<PlanAddOnInput>,
     /// Optional plan-level period minimum commitment. Component scope must reference names
     /// that exist in `components` (matched by name, not by ID, since component IDs are

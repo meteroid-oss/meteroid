@@ -100,6 +100,7 @@ pub struct CustomerCreateRequest {
     pub alias: Option<String>,
     pub billing_email: Option<String>,
     #[serde(default)]
+    #[validate(length(max = 50))]
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
     /// One of the tenant's currencies. Omitted: the first subscription, invoice or wallet
@@ -118,6 +119,7 @@ pub struct CustomerCreateRequest {
     /// BT-49 — where the buyer receives e-invoices.
     pub electronic_address: Option<ElectronicAddress>,
     #[serde(default)]
+    #[validate(length(max = 50))]
     pub custom_taxes: Vec<CustomTaxRate>,
     pub is_tax_exempt: Option<bool>,
     /// Free-text legal exemption mention surfaced on exempt invoices.
@@ -133,6 +135,7 @@ pub struct CustomerCreateRequest {
     /// renderer has a template for wins, so an unsupported entry alongside a supported
     /// one just falls through; a list of only unsupported ones is rejected.
     #[serde(default)]
+    #[validate(length(max = 50))]
     pub preferred_locales: Option<Vec<String>>,
     /// Deprecated: use `preferred_locales`. Applied only when `preferred_locales` is absent.
     #[serde(default)]
@@ -161,6 +164,7 @@ pub struct CustomerUpdateRequest {
     pub last_name: Option<String>,
     pub alias: Option<String>,
     pub billing_email: Option<String>,
+    #[validate(length(max = 50))]
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
     /// Omit to keep the stored value. Fixed once the customer has a live subscription, a
@@ -178,6 +182,7 @@ pub struct CustomerUpdateRequest {
     pub buyer_reference: Option<String>,
     /// BT-49 — where the buyer receives e-invoices. A full replace: omit it to clear it.
     pub electronic_address: Option<ElectronicAddress>,
+    #[validate(length(max = 50))]
     pub custom_taxes: Vec<CustomTaxRate>,
     pub is_tax_exempt: Option<bool>,
     /// User-defined custom property values (full replace). Omit to leave unchanged.
@@ -188,6 +193,7 @@ pub struct CustomerUpdateRequest {
     /// `["fr-FR", "en"]`); overrides the invoicing entity default. Omit or send `[]` to
     /// reset to that default (full-replace update).
     #[serde(default)]
+    #[validate(length(max = 50))]
     pub preferred_locales: Option<Vec<String>>,
     /// Deprecated: use `preferred_locales`. Applied only when `preferred_locales` is absent.
     #[serde(default)]
@@ -205,6 +211,7 @@ pub struct CustomerPatchRequest {
     pub last_name: Option<String>,
     pub alias: Option<String>,
     pub billing_email: Option<String>,
+    #[validate(length(max = 50))]
     pub invoicing_emails: Option<Vec<String>>,
     pub phone: Option<String>,
     pub currency: Option<Currency>,
@@ -221,6 +228,7 @@ pub struct CustomerPatchRequest {
     /// BT-49 — where the buyer receives e-invoices. Omit to leave it unchanged; an empty
     /// `scheme` and `value` clear it.
     pub electronic_address: Option<ElectronicAddress>,
+    #[validate(length(max = 50))]
     pub custom_taxes: Option<Vec<CustomTaxRate>>,
     pub is_tax_exempt: Option<bool>,
     /// Partial update of custom property values (merge; send a key with `null` to remove it).
@@ -232,6 +240,7 @@ pub struct CustomerPatchRequest {
     /// `["fr-FR", "en"]`); overrides the invoicing entity default. Omit to leave
     /// unchanged, send `[]` to reset to that default.
     #[serde(default)]
+    #[validate(length(max = 50))]
     pub preferred_locales: Option<Vec<String>>,
     /// Deprecated: use `preferred_locales`. Applied only when `preferred_locales` is absent.
     #[serde(default)]

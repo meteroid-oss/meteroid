@@ -36,6 +36,52 @@ const REVENUE_TREND_DAYS: u32 = 7;
 /// The dashboard MRR log feed length (the legacy endpoint's fixed page size).
 const MRR_LOG_LIMIT: u32 = 10;
 
+/// The longest range a chart spans: charts hold one point per day.
+const MAX_CHART_MONTHS: u32 = 120;
+/// The most plans a chart splits by, and customers a ranking lists.
+const MAX_CHART_SERIES: usize = 50;
+const MAX_TOP_CUSTOMERS: u32 = 100;
+
+/// The requested range, `default_months` back from today when unset.
+fn chart_range(
+    start: Option<chrono::NaiveDate>,
+    end: Option<chrono::NaiveDate>,
+    default_months: u32,
+) -> Result<(chrono::NaiveDate, chrono::NaiveDate), Status> {
+    let end = end.unwrap_or_else(|| common_clock::now().naive_utc().date());
+    let start = start.unwrap_or_else(|| {
+        end.checked_sub_months(Months::new(default_months))
+            .unwrap_or(end)
+    });
+    if start > end {
+        return Err(Status::invalid_argument(
+            "start_date must not be after end_date",
+        ));
+    }
+    if end
+        .checked_sub_months(Months::new(MAX_CHART_MONTHS))
+        .is_none_or(|earliest| start < earliest)
+    {
+        return Err(Status::invalid_argument(format!(
+            "A chart spans {} years at most",
+            MAX_CHART_MONTHS / 12
+        )));
+    }
+    Ok((start, end))
+}
+
+fn chart_plans(plans_id: &[String]) -> Result<Vec<common_domain::ids::PlanId>, Status> {
+    if plans_id.len() > MAX_CHART_SERIES {
+        return Err(Status::invalid_argument(format!(
+            "A chart splits by {MAX_CHART_SERIES} plans at most"
+        )));
+    }
+    plans_id
+        .iter()
+        .map(common_domain::ids::PlanId::from_proto)
+        .collect::<Result<Vec<_>, _>>()
+}
+
 #[tonic::async_trait]
 impl StatsService for StatsServiceComponents {
     #[tracing::instrument(skip_all)]
@@ -120,22 +166,14 @@ impl StatsService for StatsServiceComponents {
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
 
-        let now = common_clock::now().naive_utc().date();
-        let start_date = req
-            .start_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now.checked_sub_months(Months::new(12)).unwrap());
-
-        let end_date = req
-            .end_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now);
-
-        let plans_id: Vec<common_domain::ids::PlanId> = req
-            .plans_id
-            .iter()
-            .map(common_domain::ids::PlanId::from_proto)
-            .collect::<Result<Vec<_>, _>>()?;
+        let (start_date, end_date) = chart_range(
+            req.start_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            req.end_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            12,
+        )?;
+        let plans_id = chart_plans(&req.plans_id)?;
 
         let reporting = self
             .store
@@ -210,22 +248,14 @@ impl StatsService for StatsServiceComponents {
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
 
-        let now = common_clock::now().naive_utc().date();
-        let start_date = req
-            .start_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now.checked_sub_months(Months::new(12)).unwrap());
-
-        let end_date = req
-            .end_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now);
-
-        let plans_id: Vec<common_domain::ids::PlanId> = req
-            .plans_id
-            .iter()
-            .map(common_domain::ids::PlanId::from_proto)
-            .collect::<Result<Vec<_>, _>>()?;
+        let (start_date, end_date) = chart_range(
+            req.start_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            req.end_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            12,
+        )?;
+        let plans_id = chart_plans(&req.plans_id)?;
 
         let reporting = self
             .store
@@ -263,16 +293,13 @@ impl StatsService for StatsServiceComponents {
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
 
-        let now = common_clock::now().naive_utc().date();
-        let start_date = req
-            .start_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now.checked_sub_months(Months::new(1)).unwrap());
-
-        let end_date = req
-            .end_date
-            .and_then(shared::mapping::date::chrono_from_proto)
-            .unwrap_or(now);
+        let (start_date, end_date) = chart_range(
+            req.start_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            req.end_date
+                .and_then(shared::mapping::date::chrono_from_proto),
+            1,
+        )?;
 
         let reporting = self
             .store
@@ -423,7 +450,7 @@ impl StatsService for StatsServiceComponents {
 
         let top_revenue_by_customer = self
             .revenue_stats
-            .top_revenue_by_customer(tenant_id, req.count, reporting.code)
+            .top_revenue_by_customer(tenant_id, req.count.min(MAX_TOP_CUSTOMERS), reporting.code)
             .await
             .map_err(|e| {
                 Status::internal(format!("Failed to fetch top revenue by customer: {e}"))

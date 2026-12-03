@@ -302,6 +302,14 @@ pub async fn create_subscription(
         asked_resource_id,
         payload,
     )?;
+    meteroid_app::features::check_subscription_starts(
+        app_state.feature_resolver.as_ref(),
+        authorized_state.organization_id,
+        authorized_state.tenant_id,
+        [&create.subscription],
+    )
+    .await
+    .map_err(RestApiError::InvalidInput)?;
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,

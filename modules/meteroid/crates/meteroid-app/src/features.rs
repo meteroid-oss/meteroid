@@ -212,6 +212,7 @@ pub const TENANTS_CODE: &str = "tenants";
 pub const INVOICING_ENTITIES_CODE: &str = "invoicing_entities";
 pub const USAGE_COSTS_RATE_LIMIT_CODE: &str = "usage_costs_rate_limit";
 pub const METERING_EPS_RATE_LIMIT_CODE: &str = "metering_eps_rate_limit";
+pub const SUBSCRIPTION_BACKDATE_DAYS_CODE: &str = "subscription_backdate_days";
 /// The self-hosted free tier's cap on alert definitions.
 pub const DEFAULT_FREE_TIER_ALERT_LIMIT: u32 = 3;
 
@@ -219,8 +220,8 @@ pub const DEFAULT_FREE_TIER_ALERT_LIMIT: u32 = 3;
 pub mod quotas {
     use super::{
         ALERT_DEFINITIONS_CODE, FeatureCode, FeatureGate, INVOICING_ENTITIES_CODE,
-        METERING_EPS_RATE_LIMIT_CODE, PRODUCTION_TENANTS_CODE, TENANTS_CODE,
-        USAGE_COSTS_RATE_LIMIT_CODE,
+        METERING_EPS_RATE_LIMIT_CODE, PRODUCTION_TENANTS_CODE, SUBSCRIPTION_BACKDATE_DAYS_CODE,
+        TENANTS_CODE, USAGE_COSTS_RATE_LIMIT_CODE,
     };
 
     pub const ALERT_DEFINITIONS: FeatureGate =
@@ -243,6 +244,9 @@ pub mod quotas {
         "events per second",
     )
     .per_tenant();
+    /// How far back a subscription created through the API may start and bill its past.
+    pub const SUBSCRIPTION_BACKDATE_DAYS: FeatureGate =
+        FeatureGate::number(FeatureCode::new(SUBSCRIPTION_BACKDATE_DAYS_CODE), "days").per_tenant();
 }
 
 /// Resolved entitlement for a single gate.
@@ -529,6 +533,14 @@ impl ResolvedEntitlements {
         self.number(&quotas::METERING_EPS_RATE_LIMIT)
             .filter(|n| *n > 0)
     }
+
+    /// Days back a subscription may start and bill its past: the plan's number, else the default.
+    pub fn subscription_backdate_days(&self) -> u32 {
+        self.number(&quotas::SUBSCRIPTION_BACKDATE_DAYS).map_or(
+            meteroid_domain::subscription_start::DEFAULT_BACKDATE_DAYS,
+            |n| n.min(u64::from(u32::MAX)) as u32,
+        )
+    }
 }
 
 #[doc(hidden)]
@@ -717,6 +729,30 @@ pub async fn check_count(
         Some(limit) if current_count >= limit as usize => Err(limit),
         _ => Ok(()),
     }
+}
+
+/// Refuses subscriptions starting too far from today, or billing a past longer than the tenant's
+/// `subscription_backdate_days` (`meteroid_domain::subscription_start`).
+pub async fn check_subscription_starts<'a>(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+    tenant_id: TenantId,
+    subscriptions: impl IntoIterator<Item = &'a meteroid_domain::subscriptions::SubscriptionNew>,
+) -> Result<(), String> {
+    let backdate_days = resolver
+        .resolve_tenant(org_id, tenant_id)
+        .await
+        .subscription_backdate_days();
+    let today = common_clock::now().date_naive();
+    subscriptions.into_iter().try_for_each(|sub| {
+        meteroid_domain::subscription_start::check_start(
+            sub.start_date,
+            sub.billing_start_date,
+            sub.skip_past_invoices,
+            today,
+            backdate_days,
+        )
+    })
 }
 
 /// The org's `production_tenants` limit, which the store counts again in the transaction that

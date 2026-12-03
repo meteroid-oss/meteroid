@@ -100,6 +100,9 @@ fn seat_charge_from_proto(
     }
 }
 
+/// The most subscriptions one `CreateSubscriptions` call creates, as one transaction.
+const MAX_CREATED_AT_ONCE: usize = 100;
+
 impl SubscriptionServiceComponents {
     /// The managed quantity a seat request names: by id, else by code (a unit of a client
     /// predating quantity ids). None when neither is set or the code has no quantity.
@@ -198,6 +201,22 @@ impl SubscriptionServiceComponents {
 
     /// A creation's own term is gated as setting one is (`contract_terms`, a lock-in or fee
     /// `contract_terms_full`); the plan's default, or none, stays open.
+    async fn ensure_starts_allowed(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        creates: &[meteroid_domain::CreateSubscription],
+    ) -> Result<(), Status> {
+        meteroid_app::features::check_subscription_starts(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            creates.iter().map(|c| &c.subscription),
+        )
+        .await
+        .map_err(Status::invalid_argument)
+    }
+
     async fn ensure_terms_allowed(
         &self,
         organization_id: OrganizationId,
@@ -268,6 +287,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             ))?;
 
         let subscription = mapping::subscriptions::create_proto_to_domain(subscription)?;
+        self.ensure_starts_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
         self.ensure_minimum_overrides_allowed(
             organization_id,
             tenant_id,
@@ -320,12 +345,19 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let actor = request.actor_typed()?;
 
         let inner = request.into_inner();
+        if inner.subscriptions.len() > MAX_CREATED_AT_ONCE {
+            return Err(Status::invalid_argument(format!(
+                "{MAX_CREATED_AT_ONCE} subscriptions at most per call"
+            )));
+        }
 
         let subscriptions = inner
             .subscriptions
             .into_iter()
             .map(mapping::subscriptions::create_proto_to_domain)
             .collect::<Result<Vec<_>, _>>()?;
+        self.ensure_starts_allowed(organization_id, tenant_id, &subscriptions)
+            .await?;
         self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)

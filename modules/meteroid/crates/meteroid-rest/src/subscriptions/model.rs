@@ -426,12 +426,15 @@ pub struct SubscriptionCreateRequest {
     /// code that names no live coupon, or several differing only in case, refuses the request with
     /// 400 listing the codes (unknown codes used to be ignored silently).
     #[schema(nullable = false)]
+    #[validate(length(max = 20))]
     pub coupon_codes: Option<Vec<String>>,
     #[schema(nullable = false)]
     pub activation_condition: SubscriptionActivationConditionEnum,
     #[schema(nullable = false)]
+    #[validate(nested)]
     pub price_components: Option<CreateSubscriptionComponents>,
     #[schema(nullable = false)]
+    #[validate(length(max = 100))]
     pub add_ons: Option<Vec<CreateSubscriptionAddOn>>,
     pub purchase_order: Option<String>,
     #[schema(nullable = false)]
@@ -545,12 +548,16 @@ impl SubscriptionStatusEnum {
     }
 }
 
-#[derive(ToSchema, Serialize, Deserialize, Clone, Debug)]
+#[derive(ToSchema, Serialize, Deserialize, Validate, Clone, Debug)]
 pub struct CreateSubscriptionComponents {
+    #[validate(length(max = 100))]
     pub parameterized_components: Option<Vec<ComponentParameterization>>,
+    #[validate(length(max = 100))]
     pub overridden_components: Option<Vec<ComponentOverride>>,
+    #[validate(length(max = 100))]
     pub extra_components: Option<Vec<ExtraComponent>>,
     #[serde(default, with = "string_serde_vec_opt")]
+    #[validate(length(max = 100))]
     pub remove_components: Option<Vec<PriceComponentId>>,
 }
 

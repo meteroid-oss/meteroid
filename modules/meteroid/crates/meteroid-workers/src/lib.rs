@@ -448,6 +448,7 @@ pub async fn spawn_workers(
         let usage_client = services.usage_clients();
         let idempotency = idempotency.clone();
         let analytics = analytics.clone();
+        let entitlements = entitlements.clone();
         join_set.spawn(async move {
             // Captured before the worker takes ownership of them below: the export processors
             // write their files through their own object-store handle.
@@ -474,6 +475,7 @@ pub async fn spawn_workers(
                     (*services).clone(),
                     idempotency,
                     analytics,
+                    entitlements,
                 )),
             );
             worker.register_processor(

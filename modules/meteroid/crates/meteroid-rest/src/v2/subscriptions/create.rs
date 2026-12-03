@@ -176,9 +176,15 @@ pub async fn create_subscription(
         billing_day_anchor: body.billing_day_anchor,
         net_terms: body.invoicing.net_terms,
     })?;
-    let start_date = body
-        .start_date
-        .unwrap_or_else(|| common_clock::now().date_naive());
+    let today = common_clock::now().date_naive();
+    let start_date = body.start_date.unwrap_or(today);
+    let backdate_days = state
+        .feature_resolver
+        .resolve_tenant(auth.organization_id, tenant_id)
+        .await
+        .subscription_backdate_days();
+    meteroid_domain::subscription_start::check_start(start_date, None, false, today, backdate_days)
+        .map_err(|message| Problem::field("/start_date", "invalid", message))?;
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
     if body.phases.is_some() {

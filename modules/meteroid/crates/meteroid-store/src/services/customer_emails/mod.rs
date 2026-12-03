@@ -209,9 +209,15 @@ fn recipients(customer: &Customer) -> Vec<String> {
     )
 }
 
+/// The most addresses one billing email goes to.
+const MAX_RECIPIENTS: usize = 10;
+
 fn email_recipients(invoicing_emails: &[String], billing_email: Option<&str>) -> Vec<String> {
     let mut recipients: Vec<String> = Vec::new();
     for email in invoicing_emails.iter().map(|e| e.trim()) {
+        if recipients.len() == MAX_RECIPIENTS {
+            break;
+        }
         if !email.is_empty() && !recipients.iter().any(|r| r.eq_ignore_ascii_case(email)) {
             recipients.push(email.to_string());
         }
@@ -2235,6 +2241,8 @@ mod tests {
         );
         assert!(email_recipients(&invoicing(&[" "]), Some("  ")).is_empty());
         assert!(email_recipients(&[], None).is_empty());
+        let many: Vec<String> = (0..50).map(|i| format!("ap{i}@acme.test")).collect();
+        assert_eq!(email_recipients(&many, None).len(), MAX_RECIPIENTS);
     }
 
     #[test]

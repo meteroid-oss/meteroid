@@ -138,6 +138,25 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
         return Err(Problem::field("/name", "required", "A company has a name"));
     }
     crate::v2::bounds::name(&name, "/name")?;
+    use crate::v2::bounds::{MAX_CUSTOMER_LIST, count};
+    count(
+        input.invoicing.emails.len(),
+        MAX_CUSTOMER_LIST,
+        "/invoicing/emails",
+        "emails",
+    )?;
+    count(
+        input.invoicing.preferred_locales.len(),
+        MAX_CUSTOMER_LIST,
+        "/invoicing/preferred_locales",
+        "locales",
+    )?;
+    count(
+        input.tax.custom_rates.len(),
+        MAX_CUSTOMER_LIST,
+        "/tax/custom_rates",
+        "rates",
+    )?;
     let currency = input
         .currency
         .as_deref()
