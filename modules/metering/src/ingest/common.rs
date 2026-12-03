@@ -10,6 +10,7 @@ use tonic::Status;
 
 use crate::cache::CUSTOMER_ID_CACHE;
 use crate::domain::RejectionReason;
+use crate::ingest::clock::billing_offset;
 use crate::ingest::domain::{EventKind, FailedEvent, RawEvent};
 use crate::ingest::errors::IngestError;
 use crate::ingest::rejections::RejectionCounter;
@@ -28,6 +29,7 @@ pub struct EventProcessor {
     pub internal_client: InternalServiceClient<LayeredClientService>,
     pub sink: Arc<dyn Sink + Send + Sync>,
     rejections: Arc<RejectionCounter>,
+    test_clock: bool,
 }
 
 impl EventProcessor {
@@ -35,12 +37,18 @@ impl EventProcessor {
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
         rejections: Arc<RejectionCounter>,
+        test_clock: bool,
     ) -> Self {
         Self {
             internal_client,
             sink,
             rejections,
+            test_clock,
         }
+    }
+
+    pub async fn billing_offset(&self) -> Result<chrono::Duration, Status> {
+        billing_offset(&self.internal_client, self.test_clock).await
     }
 
     pub async fn process_events(
@@ -78,9 +86,18 @@ impl EventProcessor {
         // An id naming no customer is kept as sent, as before ids were resolved.
         let mut id_fallbacks: HashMap<String, CustomerId> = HashMap::new();
 
-        let now = Utc::now();
+        let ingested_at = Utc::now();
+        let now = ingested_at + self.billing_offset().await?;
         let stamp = |event, customer_id, ts, position| {
-            to_domain_event(event, customer_id, tenant_id, ts, now, position, keep_last)
+            to_domain_event(
+                event,
+                customer_id,
+                tenant_id,
+                ts,
+                ingested_at,
+                position,
+                keep_last,
+            )
         };
 
         for (position, event) in events.into_iter().enumerate() {
@@ -329,14 +346,14 @@ fn sink_rejection(error: &IngestError) -> RejectionReason {
     }
 }
 
-/// `ingested_at` is `now` plus the event's position in the request, so copies sent in one
+/// `ingested_at` is the wall clock plus the event's position in the request, so copies sent in one
 /// request never tie and "first" and "last" stay well defined.
 fn to_domain_event(
     event: Event,
     customer_id: CustomerId,
     tenant_id: TenantId,
     ts: DateTime<Utc>,
-    now: DateTime<Utc>,
+    ingested_at: DateTime<Utc>,
     position: usize,
     keep_last: bool,
 ) -> RawEvent {
@@ -346,7 +363,7 @@ fn to_domain_event(
         customer_id,
         tenant_id,
         timestamp: ts.naive_utc(),
-        ingested_at: (now + chrono::Duration::nanoseconds(position as i64)).naive_utc(),
+        ingested_at: (ingested_at + chrono::Duration::nanoseconds(position as i64)).naive_utc(),
         properties: event.properties,
         keep_last,
         kind: EventKind::Event,
@@ -421,9 +438,9 @@ mod tests {
         InternalService, InternalServiceServer,
     };
     use meteroid_grpc::meteroid::internal::v1::{
-        ListBillableMetricsRequest, ListBillableMetricsResponse, ReportApiKeyUsageRequest,
-        ReportApiKeyUsageResponse, ResolveApiKeyRequest, ResolveApiKeyResponse,
-        ResolveCustomerAliasesResponse, ResolvedId,
+        GetBillingClockRequest, GetBillingClockResponse, ListBillableMetricsRequest,
+        ListBillableMetricsResponse, ReportApiKeyUsageRequest, ReportApiKeyUsageResponse,
+        ResolveApiKeyRequest, ResolveApiKeyResponse, ResolveCustomerAliasesResponse, ResolvedId,
     };
     use tokio::sync::Mutex;
     use tonic::transport::Endpoint;
@@ -431,6 +448,7 @@ mod tests {
     use uuid::Uuid;
 
     const STRIPE_ID: &str = "cus_NffrFeUfNV2Hib";
+    const AHEAD_OF_THE_WALL_CLOCK: chrono::Duration = chrono::Duration::days(90);
 
     struct AliasResolver;
 
@@ -478,6 +496,15 @@ mod tests {
             _: tonic::Request<ListBillableMetricsRequest>,
         ) -> Result<tonic::Response<ListBillableMetricsResponse>, Status> {
             Err(Status::unimplemented("unused"))
+        }
+
+        async fn get_billing_clock(
+            &self,
+            _: tonic::Request<GetBillingClockRequest>,
+        ) -> Result<tonic::Response<GetBillingClockResponse>, Status> {
+            Ok(tonic::Response::new(GetBillingClockResponse {
+                offset_micros: AHEAD_OF_THE_WALL_CLOCK.num_microseconds().unwrap(),
+            }))
         }
     }
 
@@ -578,7 +605,7 @@ mod tests {
     #[tokio::test]
     async fn events_reach_the_sink_in_request_order_across_alias_resolution() {
         let sink = Arc::new(CapturingSink::default());
-        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default());
+        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default(), false);
         let direct =
             || ProtoCustomerId::MeteroidCustomerId(CustomerId::from(Uuid::from_u128(8)).as_proto());
         let alias = || ProtoCustomerId::ExternalCustomerAlias(Uuid::now_v7().to_string());
@@ -618,7 +645,7 @@ mod tests {
     #[tokio::test]
     async fn a_stripe_id_held_as_an_alias_names_its_customer_and_an_unknown_id_is_kept() {
         let sink = Arc::new(CapturingSink::default());
-        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default());
+        let processor = EventProcessor::new(internal_client(), sink.clone(), Arc::default(), false);
         let unknown = CustomerId::from(Uuid::from_u128(8));
         let events = vec![
             event(
@@ -660,7 +687,8 @@ mod tests {
     async fn refused_events_are_counted_by_reason() {
         let sink = Arc::new(CapturingSink::default());
         let rejections = Arc::new(RejectionCounter::default());
-        let processor = EventProcessor::new(internal_client(), sink.clone(), rejections.clone());
+        let processor =
+            EventProcessor::new(internal_client(), sink.clone(), rejections.clone(), false);
         let tenant_id = TenantId::from(Uuid::from_u128(3));
         let direct =
             || ProtoCustomerId::MeteroidCustomerId(CustomerId::from(Uuid::from_u128(8)).as_proto());
@@ -703,6 +731,52 @@ mod tests {
                 (RejectionReason::InvalidTimestamp, 1),
                 (RejectionReason::InvalidEvent, 1),
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn on_a_test_clock_events_are_dated_in_billing_time_and_stamped_in_wall_time() {
+        let direct =
+            || ProtoCustomerId::MeteroidCustomerId(CustomerId::from(Uuid::from_u128(8)).as_proto());
+        let billing_now = Utc::now() + AHEAD_OF_THE_WALL_CLOCK;
+        let events = || {
+            vec![
+                Event {
+                    timestamp: billing_now.to_rfc3339(),
+                    ..event("dated", direct())
+                },
+                event("undated", direct()),
+            ]
+        };
+        let tenant_id = TenantId::from(Uuid::from_u128(4));
+
+        let on_the_wall_clock = EventProcessor::new(
+            internal_client(),
+            Arc::new(CapturingSink::default()),
+            Arc::default(),
+            false,
+        );
+        let result = on_the_wall_clock
+            .process_events(events(), tenant_id, false, false, false)
+            .await
+            .unwrap();
+        assert_eq!(result.failures.len(), 1, "dated ahead of the wall clock");
+
+        let sink = Arc::new(CapturingSink::default());
+        let on_a_test_clock =
+            EventProcessor::new(internal_client(), sink.clone(), Arc::default(), true);
+        let result = on_a_test_clock
+            .process_events(events(), tenant_id, false, true, false)
+            .await
+            .unwrap();
+        assert!(result.failures.is_empty());
+
+        let sent = sink.0.lock().await;
+        let undated = sent.iter().find(|e| e.id == "undated").unwrap();
+        assert!((undated.timestamp - billing_now.naive_utc()).abs() < chrono::Duration::minutes(1));
+        assert!(
+            sent.iter()
+                .all(|e| Utc::now().naive_utc() - e.ingested_at < chrono::Duration::minutes(1))
         );
     }
 }

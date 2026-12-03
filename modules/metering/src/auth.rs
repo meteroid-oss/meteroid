@@ -281,9 +281,9 @@ mod tests {
         InternalService, InternalServiceServer,
     };
     use meteroid_grpc::meteroid::internal::v1::{
-        ListBillableMetricsRequest, ListBillableMetricsResponse, ReportApiKeyUsageRequest,
-        ReportApiKeyUsageResponse, ResolveApiKeyResponse, ResolveCustomerAliasesRequest,
-        ResolveCustomerAliasesResponse,
+        GetBillingClockRequest, GetBillingClockResponse, ListBillableMetricsRequest,
+        ListBillableMetricsResponse, ReportApiKeyUsageRequest, ReportApiKeyUsageResponse,
+        ResolveApiKeyResponse, ResolveCustomerAliasesRequest, ResolveCustomerAliasesResponse,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tonic::transport::Endpoint;
@@ -336,6 +336,13 @@ mod tests {
             &self,
             _: tonic::Request<ListBillableMetricsRequest>,
         ) -> Result<tonic::Response<ListBillableMetricsResponse>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+
+        async fn get_billing_clock(
+            &self,
+            _: tonic::Request<GetBillingClockRequest>,
+        ) -> Result<tonic::Response<GetBillingClockResponse>, Status> {
             Err(Status::unimplemented("unused"))
         }
     }

@@ -22,9 +22,15 @@ impl EventsService {
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
         rejections: Arc<RejectionCounter>,
+        test_clock: bool,
     ) -> Self {
         EventsService {
-            processor: Arc::new(EventProcessor::new(internal_client, sink, rejections)),
+            processor: Arc::new(EventProcessor::new(
+                internal_client,
+                sink,
+                rejections,
+                test_clock,
+            )),
         }
     }
 }

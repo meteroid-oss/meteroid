@@ -8,9 +8,10 @@ use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::BillableMetric;
 use meteroid_grpc::meteroid::internal::v1::internal_service_server::InternalService;
 use meteroid_grpc::meteroid::internal::v1::{
-    ListBillableMetricsRequest, ListBillableMetricsResponse, ReportApiKeyUsageRequest,
-    ReportApiKeyUsageResponse, ResolveApiKeyRequest, ResolveApiKeyResponse,
-    ResolveCustomerAliasesRequest, ResolveCustomerAliasesResponse, ResolvedId,
+    GetBillingClockRequest, GetBillingClockResponse, ListBillableMetricsRequest,
+    ListBillableMetricsResponse, ReportApiKeyUsageRequest, ReportApiKeyUsageResponse,
+    ResolveApiKeyRequest, ResolveApiKeyResponse, ResolveCustomerAliasesRequest,
+    ResolveCustomerAliasesResponse, ResolvedId,
 };
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -119,5 +120,16 @@ impl InternalService for InternalServiceComponents {
             .map_err(Into::<InternalApiError>::into)?;
 
         Ok(Response::new(ListBillableMetricsResponse { items }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn get_billing_clock(
+        &self,
+        _request: Request<GetBillingClockRequest>,
+    ) -> Result<Response<GetBillingClockResponse>, Status> {
+        let offset_micros = common_clock::travel::offset()
+            .num_microseconds()
+            .unwrap_or_default();
+        Ok(Response::new(GetBillingClockResponse { offset_micros }))
     }
 }

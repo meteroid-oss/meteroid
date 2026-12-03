@@ -1,3 +1,4 @@
+pub mod clock;
 pub mod common;
 #[cfg(all(feature = "kafka", feature = "clickhouse"))]
 pub mod consumer;
@@ -24,8 +25,9 @@ pub fn service(
     internal_client: InternalServiceClient<LayeredClientService>,
     sink: Arc<dyn Sink + Send + Sync>,
     rejections: Arc<RejectionCounter>,
+    test_clock: bool,
 ) -> EventsServiceServer<EventsService> {
-    let inner = EventsService::new(internal_client, sink, rejections);
+    let inner = EventsService::new(internal_client, sink, rejections, test_clock);
     EventsServiceServer::new(inner)
 }
 
@@ -33,7 +35,8 @@ pub fn internal_service(
     internal_client: InternalServiceClient<LayeredClientService>,
     sink: Arc<dyn Sink + Send + Sync>,
     rejections: Arc<RejectionCounter>,
+    test_clock: bool,
 ) -> InternalEventsServiceServer<InternalEventsService> {
-    let inner = InternalEventsService::new(internal_client, sink, rejections);
+    let inner = InternalEventsService::new(internal_client, sink, rejections, test_clock);
     InternalEventsServiceServer::new(inner)
 }

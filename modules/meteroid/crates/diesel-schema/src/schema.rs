@@ -2045,6 +2045,7 @@ diesel::table! {
         revoked_at -> Nullable<Timestamp>,
         clock_offset_micros -> Int8,
         clock_advancing_to -> Nullable<Timestamp>,
+        clock_unsettled_days -> Array<Timestamp>,
     }
 }
 

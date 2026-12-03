@@ -13,7 +13,7 @@ use crate::ingest::common::{EventProcessor, validate_timestamp};
 use crate::ingest::domain::{EventKind, RawEvent};
 use crate::ingest::rejections::RejectionCounter;
 use crate::ingest::sinks::Sink;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
 
@@ -27,9 +27,15 @@ impl InternalEventsService {
         internal_client: InternalServiceClient<LayeredClientService>,
         sink: Arc<dyn Sink + Send + Sync>,
         rejections: Arc<RejectionCounter>,
+        test_clock: bool,
     ) -> Self {
         InternalEventsService {
-            processor: Arc::new(EventProcessor::new(internal_client, sink, rejections)),
+            processor: Arc::new(EventProcessor::new(
+                internal_client,
+                sink,
+                rejections,
+                test_clock,
+            )),
         }
     }
 }
@@ -68,7 +74,8 @@ impl InternalEventsServiceGrpc for InternalEventsService {
         &self,
         request: Request<EnqueueEventChangeRequest>,
     ) -> Result<Response<EnqueueEventChangeResponse>, Status> {
-        let change = to_change(request.into_inner())?;
+        let offset = self.processor.billing_offset().await?;
+        let change = to_change(request.into_inner(), offset)?;
         self.processor.enqueue_change(change).await?;
         Ok(Response::new(EnqueueEventChangeResponse {}))
     }
@@ -76,7 +83,8 @@ impl InternalEventsServiceGrpc for InternalEventsService {
 
 /// The change as a Kafka message: an amend's new row gets the caller's `ingested_at` stamp (within
 /// the 35-day id window, at most 1 h ahead), or now. The stored code is kept, so none is sent.
-fn to_change(req: EnqueueEventChangeRequest) -> Result<RawEvent, Status> {
+/// Event times are in billing's present, `offset` ahead of the wall clock.
+fn to_change(req: EnqueueEventChangeRequest, offset: Duration) -> Result<RawEvent, Status> {
     if req.keep_last_events {
         return Err(Status::invalid_argument(
             "keep-last tenants correct an event by sending it again",
@@ -85,12 +93,13 @@ fn to_change(req: EnqueueEventChangeRequest) -> Result<RawEvent, Status> {
     if req.event_id.is_empty() {
         return Err(Status::invalid_argument("Event ID is required"));
     }
-    let now = Utc::now();
+    let wall = Utc::now();
+    let now = wall + offset;
     let ingested_at = match &req.ingested_at {
-        None => now,
+        None => wall,
         Some(stamp) => DateTime::from_timestamp(stamp.seconds, stamp.nanos as u32)
-            .filter(|stamp| *stamp - now <= chrono::Duration::hours(1))
-            .filter(|stamp| now - *stamp < chrono::Duration::days(35))
+            .filter(|stamp| *stamp - wall <= chrono::Duration::hours(1))
+            .filter(|stamp| wall - *stamp < chrono::Duration::days(35))
             .ok_or_else(|| Status::invalid_argument("Invalid ingested_at"))?,
     };
     let (kind, timestamp, properties) = match req.kind() {
@@ -141,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_change_is_keyed_like_its_event() {
-        let amend = to_change(request(EventChangeKind::Amend)).unwrap();
+        let amend = to_change(request(EventChangeKind::Amend), Duration::zero()).unwrap();
         assert_eq!(amend.kind, EventKind::Amend);
         assert_eq!(
             amend.key(),
@@ -149,7 +158,7 @@ mod tests {
         );
         assert_eq!(amend.properties["v"], "1");
 
-        let void = to_change(request(EventChangeKind::Void)).unwrap();
+        let void = to_change(request(EventChangeKind::Void), Duration::zero()).unwrap();
         assert_eq!(void.kind, EventKind::Void);
         assert!(void.properties.is_empty());
     }
@@ -168,7 +177,21 @@ mod tests {
             stamp.timestamp(),
             stamp.timestamp_subsec_nanos() as i32,
         );
-        assert_eq!(to_change(req).unwrap().ingested_at, stamp.naive_utc());
+        assert_eq!(
+            to_change(req, Duration::zero()).unwrap().ingested_at,
+            stamp.naive_utc()
+        );
+    }
+
+    #[test]
+    fn an_amend_is_dated_in_billing_time_and_stamped_in_wall_time() {
+        let ahead = Duration::days(90);
+        let mut req = request(EventChangeKind::Amend);
+        req.timestamp = (Utc::now() + ahead).to_rfc3339();
+        assert!(to_change(req.clone(), Duration::zero()).is_err());
+
+        let amend = to_change(req, ahead).unwrap();
+        assert!(Utc::now().naive_utc() - amend.ingested_at < Duration::minutes(1));
     }
 
     #[test]
@@ -202,7 +225,7 @@ mod tests {
             request(EventChangeKind::Unspecified),
         ] {
             assert_eq!(
-                to_change(req).unwrap_err().code(),
+                to_change(req, Duration::zero()).unwrap_err().code(),
                 tonic::Code::InvalidArgument
             );
         }

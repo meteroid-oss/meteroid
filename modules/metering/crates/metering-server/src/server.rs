@@ -210,8 +210,13 @@ async fn start_api_server(
     let ingest_services = if mode.serves_ingest() {
         let sink = Arc::new(KafkaSink::new(&config.kafka)?);
         Some((
-            ingest::service(internal_client.clone(), sink.clone(), rejections.clone()),
-            ingest::internal_service(internal_client.clone(), sink, rejections),
+            ingest::service(
+                internal_client.clone(),
+                sink.clone(),
+                rejections.clone(),
+                config.test_clock,
+            ),
+            ingest::internal_service(internal_client.clone(), sink, rejections, config.test_clock),
         ))
     } else {
         None

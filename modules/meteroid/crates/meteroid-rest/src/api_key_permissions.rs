@@ -50,7 +50,7 @@ const CATALOG: &[&str] = &[
 ];
 
 /// Routes only an unrestricted key reaches, on purpose: they act on (workflows, connected
-/// accounts, OAuth apps) or read across (margins, SQL) every resource.
+/// accounts, OAuth apps, the test clock) or read across (margins, SQL) every resource.
 pub const FULL_ACCESS_ONLY: &[&str] = &[
     "workflows",
     "workflow-runs",
@@ -60,6 +60,7 @@ pub const FULL_ACCESS_ONLY: &[&str] = &[
     "connected-accounts",
     "oauth-apps",
     "oauth",
+    "test_clock",
 ];
 
 const CUSTOMER_MONEY: &[&str] = &[

@@ -35,6 +35,10 @@ pub struct Config {
 
     #[envconfig(nested)]
     pub internal_auth: InternalAuthConfig,
+
+    /// Dates events in billing's present, which meteroid's test clock may have moved.
+    #[envconfig(from = "TEST_CLOCK_ENABLED", default = "false")]
+    pub test_clock: bool,
 }
 
 #[cfg(feature = "clickhouse")]

@@ -80,6 +80,7 @@ pub(super) fn config(meteroid_port: u16, metering_port: u16, infra: Infra) -> Co
         internal_auth: InternalAuthConfig {
             hmac_secret: "secret".to_string().into(),
         },
+        test_clock: false,
         kafka: KafkaConfig {
             kafka_connection: KafkaConnectionConfig {
                 bootstrap_servers: Some(format!("127.0.0.1:{}", kafka_port)),
