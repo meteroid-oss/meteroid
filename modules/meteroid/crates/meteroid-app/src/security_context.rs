@@ -45,6 +45,21 @@ fn resolve_client_ip(
         .or_else(|| remote.map(|a| a.ip().to_string()))
 }
 
+/// The key a client IP is rate limited by: an IPv6 address by its /64, which one host can rotate
+/// through freely; anything else as it is.
+pub fn rate_limit_ip_key(ip: &str) -> String {
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) if v6.to_ipv4_mapped().is_none() => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Ok(std::net::IpAddr::V6(v6)) => v6
+            .to_ipv4_mapped()
+            .map_or_else(|| ip.to_string(), |v4| v4.to_string()),
+        _ => ip.to_string(),
+    }
+}
+
 /// Same resolution as [`from_request`], for tower layers that see the raw HTTP request.
 pub fn client_ip_from_http<B>(request: &http::Request<B>, trusted_hops: usize) -> Option<String> {
     let headers = request.headers();
@@ -177,6 +192,22 @@ pub fn device_label(user_agent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ipv6_host_is_limited_by_its_64() {
+        assert_eq!(
+            rate_limit_ip_key("2001:db8:1:2:aaaa::1"),
+            rate_limit_ip_key("2001:db8:1:2:bbbb::9")
+        );
+        assert_eq!(rate_limit_ip_key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_ne!(
+            rate_limit_ip_key("2001:db8:1:2::1"),
+            rate_limit_ip_key("2001:db8:1:3::1")
+        );
+        assert_eq!(rate_limit_ip_key("::ffff:203.0.113.7"), "203.0.113.7");
+        assert_eq!(rate_limit_ip_key("203.0.113.7"), "203.0.113.7");
+        assert_eq!(rate_limit_ip_key("not an ip"), "not an ip");
+    }
 
     #[test]
     fn parses_chrome_macos_desktop() {

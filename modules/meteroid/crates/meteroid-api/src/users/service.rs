@@ -564,6 +564,11 @@ impl UsersService for UsersServiceComponents {
                 );
             }
 
+            // Throttled first: the email check can be a paid lookup.
+            self.auth_throttle
+                .check_init_registration(&request_context, &req.email)
+                .await?;
+
             if !self
                 .store
                 .organization_hooks
@@ -575,10 +580,6 @@ impl UsersService for UsersServiceComponents {
                 )
                 .into());
             }
-
-            self.auth_throttle
-                .check_init_registration(&request_context, &req.email)
-                .await?;
 
             let resp = self
                 .store
@@ -614,6 +615,21 @@ impl UsersService for UsersServiceComponents {
                 .into());
             }
 
+            // The per-email key falls back to the validation_token when the
+            // user submits via the email-link flow (req.email is empty).
+            let throttle_key = if !req.email.is_empty() {
+                req.email.clone()
+            } else if let Some(tok) = req.validation_token.as_deref() {
+                tok.to_string()
+            } else {
+                String::new()
+            };
+            if !throttle_key.is_empty() {
+                self.auth_throttle
+                    .check_complete_registration(&request_context, &throttle_key)
+                    .await?;
+            }
+
             // we validate email only if we don't have a validation token (as req.email is empty otherwise)
             // and not registering via invite (admin already approved the email)
             if req.validation_token.is_none() && req.invite_key.is_none() {
@@ -635,21 +651,6 @@ impl UsersService for UsersServiceComponents {
                     )
                     .into());
                 }
-            }
-
-            // The per-email key falls back to the validation_token when the
-            // user submits via the email-link flow (req.email is empty).
-            let throttle_key = if !req.email.is_empty() {
-                req.email.clone()
-            } else if let Some(tok) = req.validation_token.as_deref() {
-                tok.to_string()
-            } else {
-                String::new()
-            };
-            if !throttle_key.is_empty() {
-                self.auth_throttle
-                    .check_complete_registration(&request_context, &throttle_key)
-                    .await?;
             }
 
             let resp = self

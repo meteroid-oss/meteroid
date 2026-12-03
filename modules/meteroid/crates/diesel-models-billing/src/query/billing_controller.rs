@@ -8,8 +8,9 @@ use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl BillingControllerRow {
-    /// Leases up to `limit` customers whose wake is due or whose inputs changed, oldest first,
-    /// skipping those another replica leased: tenants paused or seeding a sandbox wait.
+    /// Leases up to `limit` customers whose wake is due or whose inputs changed, skipping those
+    /// another replica leased: tenants paused or seeding a sandbox wait. Tenants take turns,
+    /// oldest first within each, so one tenant's backlog never holds the others back.
     pub async fn claim_due(
         conn: &mut PgConn,
         now: DateTime<Utc>,
@@ -17,10 +18,12 @@ impl BillingControllerRow {
         limit: i64,
     ) -> DbResult<Vec<BillingControllerRow>> {
         diesel::sql_query(
-            "UPDATE billing_controller bc
-             SET lease_until = $2, updated_at = $1
-             FROM (
-                 SELECT c.tenant_id, c.customer_id
+            "WITH due AS (
+                 SELECT c.tenant_id, c.customer_id,
+                        LEAST(c.next_wake_at, c.dirty_since) AS due_at,
+                        row_number() OVER (
+                            PARTITION BY c.tenant_id ORDER BY LEAST(c.next_wake_at, c.dirty_since)
+                        ) AS turn
                  FROM billing_controller c
                  JOIN tenant t ON t.id = c.tenant_id AND t.status = 'ACTIVE'
                  LEFT JOIN sandbox_seed sd ON sd.tenant_id = c.tenant_id AND sd.status = 'IN_PROGRESS'
@@ -28,11 +31,20 @@ impl BillingControllerRow {
                    -- A failed run waits for its retry, dirty or not.
                    AND (c.next_wake_at <= $1 OR (c.dirty_since IS NOT NULL AND c.attempts = 0))
                    AND (c.lease_until IS NULL OR c.lease_until < $1)
-                 ORDER BY LEAST(c.next_wake_at, c.dirty_since)
+             )
+             UPDATE billing_controller bc
+             SET lease_until = $2, updated_at = $1
+             FROM (
+                 SELECT c.tenant_id, c.customer_id
+                 FROM billing_controller c
+                 JOIN (SELECT * FROM due ORDER BY turn, due_at LIMIT $3 * 4) d
+                   ON d.tenant_id = c.tenant_id AND d.customer_id = c.customer_id
+                 WHERE c.lease_until IS NULL OR c.lease_until < $1
+                 ORDER BY d.turn, d.due_at
                  LIMIT $3
                  FOR UPDATE OF c SKIP LOCKED
-             ) due
-             WHERE bc.tenant_id = due.tenant_id AND bc.customer_id = due.customer_id
+             ) picked
+             WHERE bc.tenant_id = picked.tenant_id AND bc.customer_id = picked.customer_id
              RETURNING bc.*",
         )
         .bind::<sql_types::Timestamptz, _>(now)

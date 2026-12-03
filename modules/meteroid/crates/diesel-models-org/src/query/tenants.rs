@@ -186,6 +186,29 @@ impl TenantRow {
             .into_db_result()
     }
 
+    /// The tenants of `environment` the organization created since `since`, archived or not.
+    pub async fn count_created_since(
+        conn: &mut PgConn,
+        organization_id: OrganizationId,
+        environment: TenantEnvironmentEnum,
+        since: chrono::NaiveDateTime,
+    ) -> DbResult<i64> {
+        use crate::schema::tenant::dsl as t_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = t_dsl::tenant
+            .filter(t_dsl::organization_id.eq(organization_id))
+            .filter(t_dsl::environment.eq(environment))
+            .filter(t_dsl::created_at.ge(since))
+            .count();
+        let query = crate::debug_sql(query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while counting recent tenants")
+            .into_db_result()
+    }
+
     pub async fn list_by_organization_id(
         conn: &mut PgConn,
         organization_id: OrganizationId,

@@ -4,8 +4,8 @@
 //!
 //! ## Two layers, both backed by the same token-bucket limiter
 //!
-//! * **Per-IP** is enforced via the existing `RateLimitLayer` in the tower
-//!   stack (see `api/server.rs`). Catches naive single-source brute force.
+//! * **Per-IP** is enforced in-handler too, an IPv6 client by its /64. The tower
+//!   `RateLimitLayer` (see `api/server.rs`) limits every anonymous call per IP besides.
 //!
 //! * **Per-email / per-user** is enforced in-handler by calling
 //!   [`AuthThrottle`] before the store call. Catches *distributed*
@@ -178,6 +178,7 @@ async fn check_pair(
     // Per-IP first. If no IP can be extracted (test harness, etc.) skip
     // silently — the per-email layer still catches it.
     if let Some(ip) = ctx.ip_address.as_deref() {
+        let ip = &crate::security_context::rate_limit_ip_key(ip);
         match ip_limiter.check(ip).await {
             RateLimitResult::Allowed { .. } => {}
             RateLimitResult::RateLimited {

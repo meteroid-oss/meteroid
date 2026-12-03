@@ -1078,3 +1078,65 @@ async fn the_sweep_enrols_a_customer_never_enrolled(#[future] test_env: TestEnv)
         day(2024, 2, 1)
     );
 }
+
+/// Tenants take turns in a claim: one tenant's backlog, however old, leaves a slot to another's
+/// customer due later.
+#[rstest]
+#[tokio::test]
+async fn a_claim_takes_turns_between_tenants(#[future] test_env: TestEnv) {
+    use diesel_models::billing_controller::BillingControllerRow;
+    use meteroid_domain::enums::{EmailDeliveryMode, TenantEnvironmentEnum};
+    use meteroid_domain::tenants::TenantNew;
+    use meteroid_store::repositories::TenantInterface;
+    let env = test_env.await;
+    let other = env
+        .store()
+        .insert_tenant(
+            TenantNew {
+                name: "Other tenant".to_string(),
+                environment: TenantEnvironmentEnum::Development,
+                email_delivery_mode: Some(EmailDeliveryMode::Off),
+                invoicing_entity: None,
+            },
+            ORGANIZATION_ID,
+        )
+        .await
+        .expect("a tenant");
+    let now = common_clock::now();
+    let mut conn = env.conn().await;
+    diesel::delete(bc::table)
+        .execute(&mut conn)
+        .await
+        .expect("no controller");
+    let due = |tenant, customer, minutes_ago| {
+        (
+            bc::tenant_id.eq(tenant),
+            bc::customer_id.eq(customer),
+            bc::next_wake_at.eq(Some(now - chrono::Duration::minutes(minutes_ago))),
+            bc::updated_at.eq(now),
+        )
+    };
+    diesel::insert_into(bc::table)
+        .values(vec![
+            due(TENANT_ID, CUST_UBER_ID, 30),
+            due(TENANT_ID, CUST_SPOTIFY_ID, 20),
+            due(TENANT_ID, CUST_COMODO_ID, 10),
+            due(other.id, CUST_UBER_ID, 1),
+        ])
+        .execute(&mut conn)
+        .await
+        .expect("due customers");
+
+    let claimed =
+        BillingControllerRow::claim_due(&mut conn, now, now + chrono::Duration::minutes(5), 2)
+            .await
+            .expect("a claim");
+    let mut picked: Vec<_> = claimed
+        .iter()
+        .map(|row| (row.tenant_id, row.customer_id))
+        .collect();
+    picked.sort();
+    let mut expected = vec![(TENANT_ID, CUST_UBER_ID), (other.id, CUST_UBER_ID)];
+    expected.sort();
+    assert_eq!(picked, expected);
+}

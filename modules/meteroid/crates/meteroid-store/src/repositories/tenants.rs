@@ -236,6 +236,12 @@ pub trait TenantInterface {
 
     async fn find_tenant_by_id(&self, tenant_id: TenantId) -> StoreResult<TenantWithOrganization>;
 
+    /// The sandboxes the organization created in the last day, deleted ones included.
+    async fn count_sandboxes_created_today(
+        &self,
+        organization_id: OrganizationId,
+    ) -> StoreResult<i64>;
+
     /// Read uncached, so removing an origin applies at once on every replica.
     async fn get_portal_embed_origins(&self, tenant_id: TenantId) -> StoreResult<Vec<String>>;
 
@@ -1332,6 +1338,21 @@ impl TenantInterface for Store {
 
     async fn find_tenant_by_id(&self, tenant_id: TenantId) -> StoreResult<TenantWithOrganization> {
         find_tenant_by_id_cached(self, tenant_id).await
+    }
+
+    async fn count_sandboxes_created_today(
+        &self,
+        organization_id: OrganizationId,
+    ) -> StoreResult<i64> {
+        let mut conn = self.get_conn().await?;
+        TenantRow::count_created_since(
+            &mut conn,
+            organization_id,
+            diesel_models::enums::TenantEnvironmentEnum::Sandbox,
+            (common_clock::now() - chrono::Duration::days(1)).naive_utc(),
+        )
+        .await
+        .map_err(Into::into)
     }
 
     async fn get_portal_embed_origins(&self, tenant_id: TenantId) -> StoreResult<Vec<String>> {

@@ -98,6 +98,10 @@ fn ensure_environment_entitled(
     }
 }
 
+/// Each seeds a backdated history: without `admin_sandboxes`, deleting and creating again is
+/// limited too.
+const MAX_SANDBOXES_PER_DAY: i64 = 3;
+
 /// Without `admin_sandboxes`, an organization holds one sandbox of the default example: the
 /// signup's or onboarding's, or one made again after deleting it.
 fn ensure_sandbox_entitled(
@@ -564,6 +568,18 @@ impl TenantsService for TenantServiceComponents {
                     t.environment == TenantEnvironmentEnum::Sandbox && t.archived_at.is_none()
                 });
             ensure_sandbox_entitled(&resolved, holds_a_sandbox, preset, template.as_deref())?;
+            if !resolved.is_enabled(gates::ADMIN_SANDBOXES)
+                && self
+                    .store
+                    .count_sandboxes_created_today(organization_id)
+                    .await
+                    .map_err(Into::<TenantApiError>::into)?
+                    >= MAX_SANDBOXES_PER_DAY
+            {
+                return Err(Status::resource_exhausted(format!(
+                    "This organization created {MAX_SANDBOXES_PER_DAY} sandboxes today: try again tomorrow"
+                )));
+            }
         } else {
             ensure_environment_entitled(&req.environment, &resolved)?;
         }

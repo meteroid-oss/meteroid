@@ -309,14 +309,13 @@ async fn test_org_invite_flow() {
         .await;
     assert!(bad_token_err.is_err());
 
-    admin_clients
-        .users
-        .clone()
-        .resend_invite(api::users::v1::ResendInviteRequest {
-            invite_id: invite_id.clone(),
-        })
-        .await
-        .unwrap();
+    let mut users = admin_clients.users.clone();
+    let resend = || api::users::v1::ResendInviteRequest {
+        invite_id: invite_id.clone(),
+    };
+    assert!(users.resend_invite(resend()).await.is_err(), "just sent");
+    common_clock::test::advance(chrono::Duration::minutes(11));
+    users.resend_invite(resend()).await.unwrap();
 
     let wrong_email_err = admin_clients
         .users

@@ -25,6 +25,11 @@ use scoped_futures::ScopedFutureExt;
 use tracing::info;
 use tracing_log::log;
 
+/// The most invites an organization sends in a rolling day.
+const MAX_INVITES_PER_DAY: i64 = 100;
+/// How soon an invite can be sent again.
+const INVITE_RESEND_COOLDOWN: chrono::Duration = chrono::Duration::minutes(10);
+
 #[async_trait::async_trait]
 pub trait OrganizationsInterface {
     async fn insert_organization(
@@ -362,6 +367,20 @@ impl OrganizationsInterface for Store {
                 .map_err(Into::<Report<StoreError>>::into)?;
         }
 
+        let sent_today = OrganizationInviteRow::count_created_since(
+            &mut conn,
+            org_id,
+            common_clock::now() - chrono::Duration::days(1),
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        if sent_today >= MAX_INVITES_PER_DAY {
+            return Err(StoreError::InvalidArgument(format!(
+                "An organization sends {MAX_INVITES_PER_DAY} invites a day at most: try again later"
+            ))
+            .into());
+        }
+
         let actor_user = UserRow::find_by_id(&mut conn, actor_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
@@ -508,6 +527,14 @@ impl OrganizationsInterface for Store {
 
         let ttl_days = self.settings.invite_ttl_days;
         let new_expires_at = common_clock::now() + chrono::Duration::days(ttl_days as i64);
+        // Sending refreshes the expiry, so an expiry this close to a fresh one was sent just now.
+        if new_expires_at - invite.expires_at < INVITE_RESEND_COOLDOWN {
+            return Err(StoreError::InvalidArgument(format!(
+                "This invite was just sent: resend it in {} minutes",
+                INVITE_RESEND_COOLDOWN.num_minutes()
+            ))
+            .into());
+        }
 
         OrganizationInviteRow::update_expires_at(&mut conn, invite_id, new_expires_at)
             .await

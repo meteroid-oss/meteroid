@@ -28,8 +28,6 @@ fn reject_all(_path: &str) -> bool {
     false
 }
 
-const PURCHASE_SERVICE_PREFIX: &str = "/meteroid.portal.purchase.v1.PurchaseService/";
-
 pub async fn start_api_server(
     config: Config,
     store: Store,
@@ -433,7 +431,8 @@ pub async fn start_api_server_with_incoming(
 }
 
 /// Who a call is rate limited as: its actor, or for a portal link without one (checkout, invoice,
-/// quote, dashboard) the resource the link opens, else the client IP for anonymous purchases.
+/// quote, dashboard) the resource the link opens, else the client IP: login, registration and the
+/// other anonymous calls are limited per IP like any other.
 fn rate_limit_subject<B>(req: &http::Request<B>, trusted_proxy_hops: usize) -> Option<String> {
     let subject = req.actor().ok().or_else(|| {
         req.portal_resource()
@@ -449,11 +448,12 @@ fn rate_limit_subject<B>(req: &http::Request<B>, trusted_proxy_hops: usize) -> O
     if let Some(subject) = subject {
         return Some(subject.simple().to_string());
     }
-    if req.uri().path().starts_with(PURCHASE_SERVICE_PREFIX) {
-        return meteroid_app::security_context::client_ip_from_http(req, trusted_proxy_hops)
-            .map(|ip| format!("ip:{ip}"));
-    }
-    None
+    meteroid_app::security_context::client_ip_from_http(req, trusted_proxy_hops).map(|ip| {
+        format!(
+            "ip:{}",
+            meteroid_app::security_context::rate_limit_ip_key(&ip)
+        )
+    })
 }
 
 #[cfg(test)]
@@ -495,5 +495,24 @@ mod tests {
             Some(quote_id.as_uuid().simple().to_string())
         );
         assert_eq!(rate_limit_subject(&http::Request::new(()), 0), None);
+    }
+
+    #[test]
+    fn anonymous_calls_are_rate_limited_by_their_ip() {
+        let from = |ip: &str| {
+            http::Request::builder()
+                .uri("/meteroid.api.users.v1.UsersService/Login")
+                .header("x-forwarded-for", ip)
+                .body(())
+                .unwrap()
+        };
+        assert_eq!(
+            rate_limit_subject(&from("203.0.113.7"), 0),
+            Some("ip:203.0.113.7".to_owned())
+        );
+        assert_eq!(
+            rate_limit_subject(&from("2001:db8:0:1::42"), 0),
+            rate_limit_subject(&from("2001:db8:0:1::43"), 0)
+        );
     }
 }

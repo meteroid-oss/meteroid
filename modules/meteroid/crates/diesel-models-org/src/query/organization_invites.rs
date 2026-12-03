@@ -199,6 +199,25 @@ impl OrganizationInviteRow {
             .into_db_result()
     }
 
+    /// The invites the organization created since `since`, revoked or not.
+    pub async fn count_created_since(
+        conn: &mut PgConn,
+        org_id: OrganizationId,
+        since: DateTime<Utc>,
+    ) -> DbResult<i64> {
+        use crate::schema::organization_invite::dsl as oi_dsl;
+        let query = oi_dsl::organization_invite
+            .filter(oi_dsl::organization_id.eq(org_id))
+            .filter(oi_dsl::created_at.ge(since))
+            .count();
+        let query = crate::debug_sql(query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error counting recent invites")
+            .into_db_result()
+    }
+
     /// Points the invites neither accepted nor revoked that grant `from` at another role.
     pub async fn reassign_pending_custom_role(
         conn: &mut PgConn,
