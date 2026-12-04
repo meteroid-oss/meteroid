@@ -98,7 +98,8 @@ export const LoginForm = () => {
       const res = await finishPasskeyMut.mutateAsync({ challengeId, credentialJson })
       onAuthenticated(create(LoginResponseSchema, { token: res.token, user: res.user }))
     } catch (err) {
-      if (!isPasskeyCancelled(err)) {
+      // An autofill ceremony the browser can't run fails before anyone picked a passkey.
+      if (showsPending && !isPasskeyCancelled(err)) {
         setError(passkeyErrorMessage(err, 'Unable to sign in with this passkey.'))
       }
     } finally {
