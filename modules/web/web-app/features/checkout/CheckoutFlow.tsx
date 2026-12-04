@@ -30,6 +30,7 @@ import { checkoutSubmitLabel } from '@/features/checkout/utils/submitLabel'
 import { BankTransferInfo } from '@/features/invoice-payment/components/BankTransferInfo'
 import { topUpSettlesCopy } from '@/pages/portal/experience/screens/creditCopy'
 import { walletAmount } from '@/pages/portal/experience/walletFormat'
+import { Transaction_PaymentStatusEnum } from '@/rpc/api/invoices/v1/models_pb'
 import { SubscriptionStatus } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   confirmCheckout,
@@ -246,7 +247,11 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
       await completeNextAction(res.nextAction)
 
       // Not settled yet (direct debit, a charge the provider confirms later): "processing".
-      navigateToSuccess(res.status === ConfirmCheckoutStatus.AWAITING_PAYMENT)
+      // An accepted debit completes the checkout while its transaction is still pending.
+      navigateToSuccess(
+        res.status === ConfirmCheckoutStatus.AWAITING_PAYMENT ||
+          res.transaction?.status === Transaction_PaymentStatusEnum.PENDING
+      )
     } catch (error) {
       console.error('Payment submission error:', error)
 
