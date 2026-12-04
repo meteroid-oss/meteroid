@@ -348,7 +348,10 @@ async fn test_org_invite_flow() {
             invite_id: invite_id.clone(),
         })
         .await;
-    assert!(used_token_err.is_err());
+    assert_eq!(
+        used_token_err.unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
 
     let reuse_err = admin_clients
         .users
@@ -396,7 +399,10 @@ async fn test_org_invite_flow() {
             invite_id: fourth_invite_id.clone(),
         })
         .await;
-    assert!(revoked_err.is_err());
+    assert_eq!(
+        revoked_err.unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
 
     let reg_err = admin_clients
         .users
