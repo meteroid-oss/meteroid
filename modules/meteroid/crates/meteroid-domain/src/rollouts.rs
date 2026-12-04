@@ -398,7 +398,7 @@ impl Proposal {
             .find_map(|plan| plan.option.as_deref())
     }
 
-    /// Without the option its move names: a proposal approved before moves named theirs compares
+    /// Without the option its move names: a proposal planned before moves named theirs compares
     /// to a new one without it.
     fn without_moved_option(&self) -> Proposal {
         let mut proposal = self.clone();
@@ -453,11 +453,11 @@ impl Proposal {
             && written(this) == written(other)
     }
 
-    /// The `approved` change on its dates or later ones: the same prices, phases and track, the
-    /// renewal a later write still gives its notice. An approved date only ever comes later.
-    pub fn holds_approved(&self, approved: &Proposal) -> bool {
-        let (this, approved) = self.comparable(approved);
-        let (this, approved) = (&this, &approved);
+    /// The `planned` change on its dates or later ones: the same prices, phases and track, the
+    /// renewal a later write still gives its notice. A planned date only ever comes later.
+    pub fn holds_planned(&self, planned: &Proposal) -> bool {
+        let (this, planned) = self.comparable(planned);
+        let (this, planned) = (&this, &planned);
         let undated = |p: &Proposal| {
             let phases: Vec<_> = p.phases.iter().map(|ph| (&ph.label, &ph.terms)).collect();
             let prices: Vec<_> = p
@@ -479,32 +479,32 @@ impl Proposal {
             (None, None) => true,
             _ => false,
         };
-        this.track == approved.track
-            && this.effective >= approved.effective
-            && not_earlier(this.ramp_from, approved.ramp_from)
-            && undated(this) == undated(approved)
+        this.track == planned.track
+            && this.effective >= planned.effective
+            && not_earlier(this.ramp_from, planned.ramp_from)
+            && undated(this) == undated(planned)
     }
 
     /// What differs from `other`, for the operator.
-    pub fn difference(&self, approved: &Proposal) -> String {
-        if self.segment != approved.segment {
+    pub fn difference(&self, planned: &Proposal) -> String {
+        if self.segment != planned.segment {
             return "it is now sales-led: its owner decides".into();
         }
-        if self.ended_add_ons != approved.ended_add_ons {
+        if self.ended_add_ons != planned.ended_add_ons {
             return format!(
                 "it would now end add-ons: {}",
                 self.ended_add_ons.join(", ")
             );
         }
-        if let (Some(was), now) = (approved.moved_option(), self.moved_option())
+        if let (Some(was), now) = (planned.moved_option(), self.moved_option())
             && Some(was) != now
         {
             return format!("its option changed from {was} to {}", now.unwrap_or("none"));
         }
-        if self.effective != approved.effective || self.ramp_from != approved.ramp_from {
+        if self.effective != planned.effective || self.ramp_from != planned.ramp_from {
             return format!(
                 "its date moved from {} to {}",
-                approved.ramp_from.unwrap_or(approved.effective),
+                planned.ramp_from.unwrap_or(planned.effective),
                 self.ramp_from.unwrap_or(self.effective)
             );
         }
@@ -512,7 +512,7 @@ impl Proposal {
             self.lines
                 .iter()
                 .filter(|line| {
-                    !approved.lines.iter().any(|a| {
+                    !planned.lines.iter().any(|a| {
                         a.name == line.name && a.new == line.new && a.current == line.current
                     })
                 })
@@ -717,15 +717,15 @@ mod tests {
     }
 
     #[test]
-    fn an_approval_holds_the_option_moved_to() {
+    fn a_plan_holds_the_option_moved_to() {
         let annual = move_in(Some("annual"));
-        assert!(annual.holds_approved(&move_in(Some("annual"))));
+        assert!(annual.holds_planned(&move_in(Some("annual"))));
         assert!(
-            annual.holds_approved(&move_in(None)),
-            "approved before moves named their option"
+            annual.holds_planned(&move_in(None)),
+            "planned before moves named their option"
         );
         let monthly = move_in(Some("monthly"));
-        assert!(!monthly.holds_approved(&annual));
+        assert!(!monthly.holds_planned(&annual));
         assert!(!monthly.same_change(&annual));
         assert_eq!(
             monthly.difference(&annual),

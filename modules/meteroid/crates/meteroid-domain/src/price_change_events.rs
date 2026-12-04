@@ -29,7 +29,7 @@ impl PriceChangeTransition {
     }
 }
 
-/// A rollout's change on one subscription, as its approved proposal states it.
+/// A rollout's change on one subscription, as its planned proposal states it.
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PriceChangeEvent {

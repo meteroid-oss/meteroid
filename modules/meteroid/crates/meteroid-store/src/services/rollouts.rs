@@ -1,5 +1,5 @@
 //! The rollout engine (ADR-0026): what a rollout proposes for one subscription, read on its live
-//! facts, and its write under the subscription's lock, verified against what was approved.
+//! facts, and its write under the subscription's lock, verified against what was planned.
 //! The rollouts module orchestrates; billing decisions are made here, next to the phases.
 use std::sync::Arc;
 
@@ -58,7 +58,7 @@ pub struct Ask<'a> {
 #[derive(Debug, Clone)]
 pub enum WriteOutcome {
     Written(Box<Proposal>),
-    /// Prepared again, it differs from what was approved: nothing written.
+    /// Prepared again, it differs from what was planned: nothing written.
     Changed(String),
     LeftOut(String),
     Blocked(String),
@@ -198,7 +198,7 @@ impl RolloutEngine {
         Ok(Ok(draft))
     }
 
-    /// Prepares the subscription again under its lock and writes it when it holds `approved` (on
+    /// Prepares the subscription again under its lock and writes it when it holds `planned` (on
     /// its dates, or later ones its notice still reaches), then runs `then` with what is written
     /// in the same transaction: the caller's record commits with the write or not.
     pub async fn write<'a, F>(
@@ -207,7 +207,7 @@ impl RolloutEngine {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         ask: Ask<'a>,
-        approved: &'a Proposal,
+        planned: &'a Proposal,
         then: F,
     ) -> StoreResult<WriteOutcome>
     where
@@ -231,7 +231,7 @@ impl RolloutEngine {
                             Loaded::Context(context) => context,
                         };
                     let draft =
-                        match plan(conn, services, &context, ask, today, Some(approved.track))
+                        match plan(conn, services, &context, ask, today, Some(planned.track))
                             .await?
                         {
                             Ok(draft) => draft,
@@ -239,8 +239,8 @@ impl RolloutEngine {
                         };
                     let mut proposal = draft.proposal.clone();
                     proposal.segment = Some(context.segment);
-                    if !proposal.holds_approved(approved) {
-                        return Ok(WriteOutcome::Changed(proposal.difference(approved)));
+                    if !proposal.holds_planned(planned) {
+                        return Ok(WriteOutcome::Changed(proposal.difference(planned)));
                     }
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
                     apply_tx(
@@ -1022,7 +1022,7 @@ async fn plan(
                     "Usage is priced as the target lists it; the amounts leave usage aside.".into(),
                 );
             }
-            // Named, so the move applies in the option it was priced, approved and announced in.
+            // Named, so the move applies in the option it was priced, planned and announced in.
             target_plan = Some(PhasePlan {
                 plan_version_id: *plan_version_id,
                 option: moved_to,

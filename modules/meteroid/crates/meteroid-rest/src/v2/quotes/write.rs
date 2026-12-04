@@ -8,7 +8,7 @@ use super::model::{
 use super::render;
 use crate::AppState;
 use crate::auth::DelegatedCredentials;
-use crate::v2::extract::{Body, Path, read_body};
+use crate::v2::extract::{Body, Path, read_optional_body as optional};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::offers::OFFERS_NOT_IN_PLAN;
@@ -852,15 +852,6 @@ fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
                 status_name(other)
             ),
         )),
-    }
-}
-
-/// An optional JSON body: blank reads as `T::default()`.
-fn optional<T: serde::de::DeserializeOwned + Default>(body: &[u8]) -> Result<T, Problem> {
-    if body.iter().all(u8::is_ascii_whitespace) {
-        Ok(T::default())
-    } else {
-        read_body(body)
     }
 }
 

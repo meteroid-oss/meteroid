@@ -178,28 +178,6 @@ message WithdrawRolloutSubscriptionResponse {
   RolloutSubscription row = 1;
 }
 
-message RequestRolloutApprovalRequest {
-  string id = 1;
-  optional string comment = 2;
-}
-
-message RequestRolloutApprovalResponse {
-  Rollout rollout = 1;
-}
-
-message DecideRolloutRequest {
-  string id = 1;
-  bool approve = 2;
-  // Needed to send it back.
-  optional string comment = 3;
-  // The revision seen: refused when it changed since.
-  optional int32 expected_revision = 4;
-}
-
-message DecideRolloutResponse {
-  Rollout rollout = 1;
-}
-
 message ScheduleRolloutRequest {
   string id = 1;
   optional int32 expected_revision = 2;
@@ -262,8 +240,6 @@ service RolloutsService {
   rpc SetRolloutSubscription(SetRolloutSubscriptionRequest) returns (SetRolloutSubscriptionResponse) {}
   rpc ReviewRolloutSubscription(ReviewRolloutSubscriptionRequest) returns (ReviewRolloutSubscriptionResponse) {}
   rpc WithdrawRolloutSubscription(WithdrawRolloutSubscriptionRequest) returns (WithdrawRolloutSubscriptionResponse) {}
-  rpc RequestRolloutApproval(RequestRolloutApprovalRequest) returns (RequestRolloutApprovalResponse) {}
-  rpc DecideRollout(DecideRolloutRequest) returns (DecideRolloutResponse) {}
   rpc ScheduleRollout(ScheduleRolloutRequest) returns (ScheduleRolloutResponse) {}
   rpc CancelRollout(CancelRolloutRequest) returns (CancelRolloutResponse) {}
   rpc ListRolloutEvents(ListRolloutEventsRequest) returns (ListRolloutEventsResponse) {}

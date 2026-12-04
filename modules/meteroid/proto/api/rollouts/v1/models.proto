@@ -14,8 +14,8 @@ enum RolloutKind {
 enum RolloutStatus {
   ROLLOUT_STATUS_UNSPECIFIED = 0;
   DRAFT = 1;
-  PENDING_APPROVAL = 2;
-  APPROVED = 3;
+  reserved 2, 3;
+  reserved "PENDING_APPROVAL", "APPROVED";
   SCHEDULED = 4;
   COMPLETED = 5;
   CANCELLED = 6;
@@ -212,34 +212,24 @@ message Rollout {
   RolloutCounts counts = 18;
   repeated CurrencyTotal totals = 19;
   repeated MonthMoves months = 20;
-  optional string requested_by_name = 21;
-  optional string requested_at = 22;
-  optional string approved_by_name = 23;
-  optional string approved_at = 24;
-  bool self_approved = 25;
+  reserved 21 to 25, 30, 31, 39, 40;
+  reserved "requested_by_name", "requested_at", "approved_by_name", "approved_at", "self_approved",
+    "can_approve", "approves_alone", "approver_names", "approves_as_owner";
   optional string scheduled_at = 26;
   optional string finished_at = 27;
   string created_at = 28;
   optional string created_by_name = 29;
-  // What the viewer may do now.
-  bool can_approve = 30;
-  // Approving alone: no other member may approve.
-  bool approves_alone = 31;
   // Its first and last dates.
   optional string first_date = 32;
   optional string last_date = 33;
   // The first notice still to send.
   optional string first_notice = 34;
-  // Sent back with Decide and Schedule: what was approved is what is scheduled.
+  // Sent back with Schedule: what was previewed is what is scheduled.
   int32 revision = 35;
   optional CustomerFilter customer_filter = 36;
   repeated string excluded_customer_ids = 37;
   // Once scheduled: owners decide by it, or the review default does.
   optional string review_due_on = 38;
-  // Who may approve besides the requester (the viewer, while a draft).
-  repeated string approver_names = 39;
-  // The requester approving their own request as an owner, while others could approve it.
-  bool approves_as_owner = 40;
 }
 
 message RolloutSubscription {

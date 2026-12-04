@@ -276,7 +276,7 @@ pub struct OutlookPriceChangeRow {
     pub rollout_on: Option<NaiveDate>,
 }
 
-/// A rollout counts once approved or scheduled, for the subscriptions it is ready to write or
+/// A rollout counts once scheduled, for the subscriptions it is ready to write or
 /// has written on and does not leave at their price.
 pub async fn list_price_changes(
     conn: &mut PgConn,
@@ -295,7 +295,7 @@ pub async fn list_price_changes(
              JOIN rollout r ON r.id = x.rollout_id AND r.tenant_id = $1
              WHERE x.tenant_id = $1
                AND x.subscription_id = ANY($2)
-               AND r.status IN ('APPROVED', 'SCHEDULED')
+               AND r.status = 'SCHEDULED'
                AND x.status IN ('READY', 'WRITTEN')
                AND NOT x.left_out_by_hand
                AND x.effective_date >= $3

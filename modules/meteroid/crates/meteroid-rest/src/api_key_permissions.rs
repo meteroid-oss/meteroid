@@ -406,6 +406,14 @@ mod tests {
             (Subscriptions, true)
         );
         assert_eq!(
+            needs(Method::POST, "/api/v2/rollouts/rlt_1/schedule"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/rollouts/rlt_1/cancel"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
             needs(Method::GET, "/api/v2/subscriptions/sub_1/price-changes"),
             (Subscriptions, false)
         );
