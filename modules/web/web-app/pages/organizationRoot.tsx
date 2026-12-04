@@ -4,6 +4,7 @@ import { Loading } from '@/components/Loading'
 import { useUserPreferences } from '@/features/updates/useUserPreferences'
 import { useQuery } from '@/lib/connectrpc'
 import { useTypedParams } from '@/lib/utils/params'
+import { TenantStatusEnum } from '@/rpc/api/tenants/v1/models_pb'
 import { listTenants } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
 export const OrganizationRoot: React.FC = () => {
@@ -19,8 +20,10 @@ export const OrganizationRoot: React.FC = () => {
 
   if (tenants.length >= 1) {
     const lastSlug = organizationSlug ? preferences.lastTenantByOrg?.[organizationSlug] : undefined
-    const lastVisited = tenants.find(t => t.slug === lastSlug)
-    const target = lastVisited ?? tenants[0]
+    // A tenant pending deletion opens read-only: land there only when nothing else is left.
+    const live = tenants.filter(t => t.status !== TenantStatusEnum.PENDING_DELETION)
+    const lastVisited = live.find(t => t.slug === lastSlug)
+    const target = lastVisited ?? live[0] ?? tenants[0]
     return <Navigate to={target.slug} />
   }
 
