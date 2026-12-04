@@ -853,20 +853,19 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
     }
 }
 
-/// The subscription as `GET /subscriptions/{id}` reads it: its summary when a charge v2 cannot
-/// express refuses the whole read, which the summary never is.
+/// The subscription as `GET /subscriptions/{id}` reads it: its id alone when a charge v2 cannot
+/// express refuses the whole read, never a partial one.
 async fn subscription(
     reader: &impl Reader,
     tenant_id: TenantId,
     id: SubscriptionId,
 ) -> Result<Value, Problem> {
-    let read = match crate::v2::subscriptions::render::subscription(reader, tenant_id, id).await {
+    match crate::v2::subscriptions::render::subscription(reader, tenant_id, id).await {
         Err(problem) if problem.code == ProblemCode::NotExpressible => {
-            crate::v2::subscriptions::render::summary(reader, tenant_id, id).await
+            Ok(json!({ "id": id.to_string() }))
         }
-        read => read,
-    };
-    resource_or_id(read, id)
+        read => resource_or_id(read, id),
+    }
 }
 
 /// The subscription as `subscription` reads it, and its trial read whole when it reads whole.
@@ -883,7 +882,7 @@ async fn subscription_and_trial(
 > {
     match crate::v2::subscriptions::render::subscription(reader, tenant_id, id).await {
         Ok(read) => {
-            let trial = read.trial.clone();
+            let trial = read.summary.trial.clone();
             Ok((resource_or_id(Ok(read), id)?, trial))
         }
         Err(_) => Ok((subscription(reader, tenant_id, id).await?, None)),

@@ -533,7 +533,6 @@ pub async fn unarchive_customer(
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
-    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn create_portal_token(
@@ -605,7 +604,7 @@ pub async fn create_portal_token(
         expires_at: expires_at.into(),
         api_url: state.api_url.clone(),
     });
-    // A bearer token, valid up to 30 days: its key keeps a marker, never the token.
+    // A bearer token, valid up to 30 days: its key never keeps the token.
     Ok(holds_secret(axum::response::IntoResponse::into_response((
         StatusCode::CREATED,
         issued,

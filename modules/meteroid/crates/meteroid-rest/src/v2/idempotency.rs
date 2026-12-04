@@ -10,11 +10,12 @@
 //! task of its own: a client gone mid-request never leaves its key claimed without an answer. A
 //! key left unanswered by a crash answers 409 for 10 minutes; then a retry runs the request again,
 //! unless one of its store transactions wrote and committed: that retry answers 409
-//! `idempotency_response_lost`, the write never made twice. Writes made outside a store
+//! `idempotency_response_lost`, the write never made twice. A response holding a secret, or larger
+//! than 512 KB, is kept as `409 idempotency_response_not_kept` naming what was written. Writes made outside a store
 //! transaction, or in a task the handler spawns, leave no mark and are not covered.
 //! Keys are forgotten after 24 hours.
 use crate::AppState;
-use crate::v2::problem::{Problem, ProblemCode};
+use crate::v2::problem::{PROBLEM_CONTENT_TYPE, Problem, ProblemCode};
 use crate::v2::version::ApiVersion;
 use axum::Json;
 use axum::body::Body;
@@ -27,8 +28,7 @@ use meteroid_domain::credit::ApiIdempotency;
 use meteroid_store::repositories::{
     ApiIdempotentResponsesInterface, ApiResponseClaim, V2_OPERATION, WriteMark,
 };
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use serde::Serialize;
 
 pub const IDEMPOTENCY_KEY_HEADER: &str = "Idempotency-Key";
 /// The PATCHes taking an `Idempotency-Key` as a POST does, by path: those whose body lists
@@ -41,9 +41,6 @@ pub const KEYED_PATCHES: &[&str] = &[
 /// The POSTs taking no key though they are no read, by path: asked again they answer the same
 /// (a payment link reuses its live token), so a retry needs none.
 pub const UNKEYED_POSTS: &[&str] = &["/api/v2/invoices/{id}/payment-link"];
-/// The extension an operation's `#[utoipa::path]` carries (`extensions(("x-holds-secret" =
-/// json!(true)))`) when it marks its response [`HoldsSecret`]: its document answers a marker too.
-pub const HOLDS_SECRET_EXTENSION: &str = "x-holds-secret";
 pub const REPLAYED_HEADER: &str = "Idempotent-Replayed";
 pub const KEY_REUSED_DETAIL: &str =
     "This Idempotency-Key was used with another request: use a new key for a new request";
@@ -53,34 +50,8 @@ pub const RESPONSE_LOST_DETAIL: &str = "The first request with this Idempotency-
 pub const IN_PROGRESS_DETAIL: &str =
     "The first request with this Idempotency-Key is still running: retry later";
 const BODY_LIMIT: usize = 1024 * 1024;
-/// A response larger than this is kept as a marker: its retry is told to read the resource.
+/// A response larger than this is not kept: its retry is told to read the resource.
 const STORED_RESPONSE_LIMIT: usize = 512 * 1024;
-/// A marker kept in a response's place is JSON, whatever the response was.
-const MARKER_CONTENT_TYPE: &str = "application/json";
-
-/// What a marker says of the first response: it was not kept.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum IdempotentReplay {
-    ResponseNotKept,
-}
-
-/// What a retry with an `Idempotency-Key` replays when the first response was not kept (larger
-/// than 512 KB, or holding a secret): its write was made and never runs again; read the resource
-/// for its result, by `id` when the first response named one.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-pub struct IdempotentReplayMarker {
-    /// `response_not_kept`: what tells a marker from the response it stands for.
-    pub idempotent_replay: IdempotentReplay,
-    /// The first response's status, which the replay answers with too.
-    pub status: u16,
-    /// The `id` of the first response, when it was a JSON object with one: the resource the
-    /// write created or changed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    /// Why the response was not kept, and how to read the result, for a person to read.
-    pub detail: String,
-}
 
 /// A response extension a handler sets once the store committed its write: the response is kept
 /// for the key's retries whatever its status, and the key is never released (a retry must not
@@ -127,9 +98,8 @@ pub fn committed_write<T: Serialize, K: Serialize>(
 }
 
 /// A response extension a handler sets when its body holds a secret (a webhook signing secret):
-/// the key keeps a marker in its place, never the secret, and its retry is told to read the
-/// resource, the secret having a read of its own. Its operation carries
-/// [`HOLDS_SECRET_EXTENSION`], so the document says a retry may answer the marker.
+/// the key never keeps it, and its retry is told to read the resource, the secret having a read
+/// of its own.
 #[derive(Debug, Clone, Copy)]
 pub struct HoldsSecret;
 
@@ -437,20 +407,17 @@ fn id_of(body: &[u8]) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn marker(status: StatusCode, body: &[u8], detail: &str) -> Vec<u8> {
-    serde_json::to_vec(&IdempotentReplayMarker {
-        idempotent_replay: IdempotentReplay::ResponseNotKept,
-        status: status.as_u16(),
-        id: id_of(body),
-        detail: detail.to_owned(),
-    })
-    .unwrap_or_default()
+/// What a retry of a response not kept replays: `409 idempotency_response_not_kept`, naming the
+/// `id` of `body` when it had one, so its typed success is never something else.
+fn not_kept(body: &[u8], detail: &str) -> Vec<u8> {
+    let mut problem = Problem::conflict(ProblemCode::IdempotencyResponseNotKept, detail);
+    problem.id = id_of(body);
+    serde_json::to_vec(&problem).unwrap_or_default()
 }
 
 /// What a retry of a response too large to keep replays: the write was made, read its result.
-fn too_large_marker(status: StatusCode, body: &[u8]) -> Vec<u8> {
-    marker(
-        status,
+fn too_large(body: &[u8]) -> Vec<u8> {
+    not_kept(
         body,
         "The first response with this Idempotency-Key was too large to keep: its write was made, \
          read the resource for its result",
@@ -458,9 +425,8 @@ fn too_large_marker(status: StatusCode, body: &[u8]) -> Vec<u8> {
 }
 
 /// What a retry of a response holding a secret replays: the write was made, read its result.
-fn secret_marker(status: StatusCode, body: &[u8]) -> Vec<u8> {
-    marker(
-        status,
+fn secret(body: &[u8]) -> Vec<u8> {
+    not_kept(
         body,
         "The first response with this Idempotency-Key held a secret, which is never kept: its \
          write was made, read the resource and its secret for its result",
@@ -487,44 +453,44 @@ async fn settle(
         Err(error) => {
             // Unreadable: the write is done all the same, its retry must not run it again.
             log::error!("A v2 response could not be read for its Idempotency-Key: {error}");
-            let marker = too_large_marker(parts.status, &[]);
             keep_response(
                 state,
                 auth,
                 identity,
-                parts.status,
-                Some(MARKER_CONTENT_TYPE),
-                &marker,
+                StatusCode::CONFLICT,
+                Some(PROBLEM_CONTENT_TYPE),
+                &too_large(&[]),
             )
             .await;
             return Problem::internal().into_response();
         }
     };
-    let (content_type, kept) = if holds_secret {
+    let (status, content_type, kept) = if holds_secret {
         (
-            Some(MARKER_CONTENT_TYPE),
-            secret_marker(parts.status, &bytes),
+            StatusCode::CONFLICT,
+            Some(PROBLEM_CONTENT_TYPE),
+            secret(&bytes),
         )
     } else if bytes.len() > STORED_RESPONSE_LIMIT {
         log::warn!(
-            "A v2 response of {} bytes was kept as a marker for its Idempotency-Key",
+            "A v2 response of {} bytes was not kept for its Idempotency-Key",
             bytes.len()
         );
         (
-            Some(MARKER_CONTENT_TYPE),
-            too_large_marker(parts.status, &bytes),
+            StatusCode::CONFLICT,
+            Some(PROBLEM_CONTENT_TYPE),
+            too_large(&bytes),
         )
     } else {
-        (content_type_of(&parts), bytes.to_vec())
+        (parts.status, content_type_of(&parts), bytes.to_vec())
     };
-    keep_response(state, auth, identity, parts.status, content_type, &kept).await;
+    keep_response(state, auth, identity, status, content_type, &kept).await;
     Response::from_parts(parts, Body::from(bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v2::problem::PROBLEM_CONTENT_TYPE;
     use common_domain::ids::{BaseId, TenantId};
 
     /// The mark of a run none of whose transactions wrote.
@@ -636,19 +602,15 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_names_what_the_write_made() {
-        let marker: serde_json::Value = serde_json::from_slice(&secret_marker(
-            StatusCode::CREATED,
-            br#"{"id":"whep_1","secret":"whsec_x"}"#,
-        ))
-        .unwrap();
-        assert_eq!(marker["idempotent_replay"], "response_not_kept");
-        assert_eq!(marker["status"], 201);
-        assert_eq!(marker["id"], "whep_1");
-        assert!(!marker.to_string().contains("whsec_x"));
-        let unnamed: IdempotentReplayMarker =
-            serde_json::from_slice(&too_large_marker(StatusCode::OK, b"[1, 2]")).unwrap();
-        assert_eq!(unnamed.id, None);
+    fn a_response_not_kept_names_what_the_write_made() {
+        let kept: serde_json::Value =
+            serde_json::from_slice(&secret(br#"{"id":"whep_1","secret":"whsec_x"}"#)).unwrap();
+        assert_eq!(kept["code"], "idempotency_response_not_kept");
+        assert_eq!(kept["status"], 409);
+        assert_eq!(kept["id"], "whep_1");
+        assert!(!kept.to_string().contains("whsec_x"));
+        let unnamed: serde_json::Value = serde_json::from_slice(&too_large(b"[1, 2]")).unwrap();
+        assert!(unnamed.get("id").is_none());
     }
 
     #[test]

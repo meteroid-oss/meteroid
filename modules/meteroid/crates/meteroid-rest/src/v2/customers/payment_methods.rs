@@ -83,7 +83,7 @@ pub struct PaymentMethod {
 
 crate::v2_list!(PaymentMethodList, PaymentMethod);
 
-fn to_api(
+pub fn to_api(
     method: CustomerPaymentMethod,
     default: Option<CustomerPaymentMethodId>,
 ) -> PaymentMethod {

@@ -65,10 +65,9 @@ pub struct Rate {
     pub label: Option<String>,
 }
 
-/// Dated rates of a metric's usage by its dimensions: each usage event is rated by the key its
-/// dimensions' values match. What it rates is fixed once created.
+/// A rate card as lists read it, without its rates: read a card for them.
 #[derive(Serialize, ToSchema, Debug, Clone)]
-pub struct RateCard {
+pub struct RateCardSummary {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: RateCardId,
     pub code: String,
@@ -90,18 +89,23 @@ pub struct RateCard {
     /// Archived: it prices no new charge; the prices it rates keep rating.
     pub archived: bool,
     pub created_at: ApiDateTime,
-    /// The day `rates` are in force on (a single card only).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub at: Option<NaiveDate>,
-    /// The rate of each key and currency in force on `at` (a single card only).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rates: Option<Vec<Rate>>,
-    /// The changes dated after `at` (a single card only).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scheduled: Option<Vec<Rate>>,
 }
 
-crate::v2_list!(RateCardList, RateCard);
+/// Dated rates of a metric's usage by its dimensions: each usage event is rated by the key its
+/// dimensions' values match. What it rates is fixed once created.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct RateCard {
+    #[serde(flatten)]
+    pub card: RateCardSummary,
+    /// The day `rates` are in force on.
+    pub at: NaiveDate,
+    /// The rate of each key and currency in force on `at`.
+    pub rates: Vec<Rate>,
+    /// The changes dated after `at`.
+    pub scheduled: Vec<Rate>,
+}
+
+crate::v2_list!(RateCardList, RateCardSummary);
 
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
@@ -200,41 +204,42 @@ fn rate(entry: &domain::RateCardEntry) -> Rate {
     }
 }
 
+/// `card` with the rates of `entries` in force on `at`, and those scheduled after it.
 pub fn to_api(
     card: domain::RateCard,
     refs: &Refs,
-    entries: Option<(&[domain::RateCardEntry], NaiveDate)>,
+    entries: &[domain::RateCardEntry],
+    at: NaiveDate,
 ) -> RateCard {
+    let rates = domain::rates_at(entries, at)
+        .into_iter()
+        .filter(|entry| entry.rate.is_some())
+        .map(rate)
+        .collect();
+    let mut scheduled: Vec<Rate> = entries
+        .iter()
+        .filter(|entry| entry.effective_from > at)
+        .map(rate)
+        .collect();
+    scheduled.sort_by(|a, b| {
+        (a.effective_from, &a.key, &a.currency).cmp(&(b.effective_from, &b.key, &b.currency))
+    });
+    RateCard {
+        card: summary(card, refs),
+        at,
+        rates,
+        scheduled,
+    }
+}
+
+pub fn summary(card: domain::RateCard, refs: &Refs) -> RateCardSummary {
     let (denomination, credit_unit) = match card.denomination {
         domain::RateCardDenomination::Money => (Denomination::Money, None),
         domain::RateCardDenomination::CreditUnit(unit) => {
             (Denomination::CreditUnit, Some(refs.credit_unit(unit)))
         }
     };
-    let (at, rates, scheduled) = match entries {
-        None => (None, None, None),
-        Some((entries, at)) => {
-            let rates = domain::rates_at(entries, at)
-                .into_iter()
-                .filter(|entry| entry.rate.is_some())
-                .map(rate)
-                .collect();
-            let mut scheduled: Vec<Rate> = entries
-                .iter()
-                .filter(|entry| entry.effective_from > at)
-                .map(rate)
-                .collect();
-            scheduled.sort_by(|a, b| {
-                (a.effective_from, &a.key, &a.currency).cmp(&(
-                    b.effective_from,
-                    &b.key,
-                    &b.currency,
-                ))
-            });
-            (Some(at), Some(rates), Some(scheduled))
-        }
-    };
-    RateCard {
+    RateCardSummary {
         id: card.id,
         metric: refs.metric(card.metric_id),
         code: card.code,
@@ -249,9 +254,6 @@ pub fn to_api(
         },
         archived: card.archived_at.is_some(),
         created_at: card.created_at.into(),
-        at,
-        rates,
-        scheduled,
     }
 }
 
@@ -298,7 +300,7 @@ pub async fn read_card(
 ) -> Result<RateCard, Problem> {
     let (card, entries) = store.get_rate_card(tenant_id, id).await?;
     let refs = card_refs(store, tenant_id, std::slice::from_ref(&card)).await?;
-    Ok(to_api(card, &refs, Some((&entries, at))))
+    Ok(to_api(card, &refs, &entries, at))
 }
 
 /// A card written, read back; by its id when it is not (the write is made all the same: a write
@@ -340,7 +342,7 @@ pub async fn list_cards(
         .await?;
     let paged = keyset(rows, limit, LIST, |card| card.id.as_uuid());
     let refs = card_refs(store, tenant_id, &paged.data).await?;
-    Ok(paged.map(|card| to_api(card, &refs, None)).into())
+    Ok(paged.map(|card| summary(card, &refs)).into())
 }
 
 /// The card of `purpose` with the rates in force on `at` (today by default).
@@ -571,7 +573,7 @@ fn unmatched(on: crate::v2::charges::Unmatched) -> domain::RateCardUnmatched {
     path = "/api/v2/rate-cards",
     request_body(content = CreateRateCard, example = json!(crate::v2::examples::request("create_rate_card"))),
     responses(
-        (status = 201, description = "Created, without rates", body = RateCard),
+        (status = 201, description = "Created, with no rates yet", body = RateCard),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -594,9 +596,9 @@ pub async fn create_rate_card(
     let known = card.clone();
     let read = card_refs(&state.store, tenant_id, std::slice::from_ref(&card))
         .await
-        .map(|refs| to_api(card, &refs, Some((no_entries, today()))));
+        .map(|refs| to_api(card, &refs, no_entries, today()));
     Ok(committed_write(StatusCode::CREATED, read, || {
-        to_api(known, &Refs::default(), Some((no_entries, today())))
+        to_api(known, &Refs::default(), no_entries, today())
     }))
 }
 

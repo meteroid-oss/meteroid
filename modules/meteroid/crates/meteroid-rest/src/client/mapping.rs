@@ -1,5 +1,5 @@
 use crate::client::model::{ClientCustomer, ClientPlanRef, ClientSubscription};
-use crate::v2::subscriptions::model::Subscription;
+use crate::v2::subscriptions::model::SubscriptionSummary;
 use meteroid_domain as domain;
 
 pub fn customer_to_client(customer: domain::Customer) -> ClientCustomer {
@@ -19,7 +19,7 @@ pub fn customer_to_client(customer: domain::Customer) -> ClientCustomer {
 
 /// v2's summary of the subscription, with the flat fields v2.3.3 read from its row.
 pub fn subscription_to_client(
-    summary: Subscription,
+    summary: SubscriptionSummary,
     listed: domain::Subscription,
 ) -> ClientSubscription {
     ClientSubscription {

@@ -301,6 +301,23 @@ impl ServicesEdge {
             .await
     }
 
+    /// Whether the coupon `code` names gives a catalog offer rather than a discount: the
+    /// `offers` gate's on a running subscription. An unknown code gives none, refused on redeem.
+    pub async fn code_gives_offer(
+        &self,
+        tenant_id: TenantId,
+        code: CodeAsk<'_>,
+    ) -> StoreResult<bool> {
+        let mut conn = self.store.get_conn().await?;
+        let (named, rows) =
+            codes::named_rows_tx(&mut conn, tenant_id, std::slice::from_ref(&code), false).await?;
+        Ok(named
+            .first()
+            .and_then(|named| named.as_ref().ok())
+            .and_then(|id| rows.iter().find(|row| row.id == *id))
+            .is_some_and(|row| row.discount.is_none()))
+    }
+
     /// What a code would give a running subscription now, or why it is refused; nothing is
     /// locked or written. A subscription not running is an error, as for `redeem_now`.
     pub async fn check_redeem_now(

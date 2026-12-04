@@ -130,7 +130,8 @@ impl SubscriptionServiceComponents {
             .find(|quantity| quantity.code == unit)
             .map(|quantity| quantity.id))
     }
-    /// Taking the plan's minimum or dropping it stays open; an override introduces one.
+    /// Taking the plan's minimum or dropping it stays open; an override or a phase's minimum
+    /// introduces one.
     async fn ensure_minimum_overrides_allowed(
         &self,
         organization_id: OrganizationId,
@@ -143,6 +144,17 @@ impl SubscriptionServiceComponents {
         {
             return Err(minimum_commitments_refused());
         }
+        meteroid_app::features::ensure_phase_minimums_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            &creates
+                .iter()
+                .flat_map(|c| c.phases.iter().flatten().map(|phase| &phase.terms))
+                .collect::<Vec<_>>(),
+            &[],
+        )
+        .await?;
         let credit_products = creates.iter().any(|c| {
             c.price_components.as_ref().is_some_and(|components| {
                 components.extra_components.iter().any(|e| {

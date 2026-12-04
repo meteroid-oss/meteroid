@@ -13,13 +13,13 @@ use crate::v2::extract::{Body, Path};
 use crate::v2::ids;
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::Extension;
-use axum::Json;
 use axum::extract::State;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use chrono::NaiveDate;
 use common_domain::ids::{SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
+use http::StatusCode;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::{SubscriptionPatch, SubscriptionUpdate, SubscriptionUpdatePart};
 use meteroid_store::repositories::CatalogCodesInterface;
@@ -263,19 +263,9 @@ pub async fn update_subscription(
         .await
         .map_err(|error| update_refused(error, asked_id.as_deref()))?;
 
-    // Written: the patch answers what it did, whatever is read back.
-    let body = match render::subscription(&state, tenant_id, id).await {
-        Ok(subscription) => serde_json::to_value(subscription),
-        Err(problem) => {
-            log::warn!(
-                "Subscription {id} was updated but is not read back whole in v2: {problem:?}"
-            );
-            match render::summary(&state, tenant_id, id).await {
-                Ok(summary) => serde_json::to_value(summary),
-                Err(_) => Ok(serde_json::json!({"id": id.to_string()})),
-            }
-        }
-    }
-    .unwrap_or_else(|_| serde_json::json!({"id": id.to_string()}));
-    Ok(Json(body).into_response())
+    Ok(crate::v2::idempotency::committed_write(
+        StatusCode::OK,
+        render::subscription(&state, tenant_id, id).await,
+        || serde_json::json!({"id": id.to_string()}),
+    ))
 }

@@ -60,6 +60,18 @@ pub struct PhasePlan {
     pub name: Option<String>,
 }
 
+/// Whether `asked` sets a minimum amount none of `stored` sets: a commitment the
+/// `minimum_commitments` gate opens, where keeping a stored one stays open after a downgrade.
+pub fn introduces_minimum<'a>(
+    asked: impl IntoIterator<Item = &'a PhaseTerms>,
+    stored: &[&PhaseTerms],
+) -> bool {
+    asked.into_iter().any(|terms| {
+        matches!(terms.minimum, PhaseMinimum::Amount { .. })
+            && !stored.iter().any(|kept| kept.minimum == terms.minimum)
+    })
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PhaseMinimum {
     #[default]

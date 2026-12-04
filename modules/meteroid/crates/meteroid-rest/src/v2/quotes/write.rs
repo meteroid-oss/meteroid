@@ -11,6 +11,7 @@ use crate::auth::DelegatedCredentials;
 use crate::v2::extract::{Body, Path, read_body};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
+use crate::v2::offers::OFFERS_NOT_IN_PLAN;
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::subscriptions::create::{
     PurchaseAsked, Terms, check_terms, phases_in, resolve_purchase,
@@ -26,7 +27,8 @@ use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::{
     CPQ_NOT_IN_PLAN, FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN,
-    QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, ensure_change_allowed, gates, minimum_commitments_open,
+    QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, ensure_change_allowed, ensure_phase_minimums_allowed, gates,
+    minimum_commitments_open,
 };
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::QuoteStatusEnum;
@@ -34,10 +36,11 @@ use meteroid_domain::plan_minimums::CreateMinimumScope;
 use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::quote_document::{discount_fee, takes_discount};
 use meteroid_domain::quotes::{
-    DetailedQuote, QuoteContractParts, QuoteCountersigner, QuoteCouponNew, QuoteNew,
-    QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd, RecipientDetails,
+    DetailedQuote, QuoteAddOnNew, QuoteContractParts, QuoteCountersigner, QuoteCouponNew, QuoteNew,
+    QuoteOfferAsk, QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd,
+    RecipientDetails,
 };
-use meteroid_domain::subscription_phases::same_milestones;
+use meteroid_domain::subscription_phases::{PhaseTerms, same_milestones};
 use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents, SubscriptionFee};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
@@ -532,28 +535,49 @@ fn contract_in(body: &CreateQuote, replaces: bool) -> Result<QuoteContractParts,
     })
 }
 
-/// The `cpq` and minimum gates on a prepared quote; `stored` the quote replaced.
+/// What a new or replaced quote is gated on, prepared or copied from another.
+struct Gated<'a> {
+    quote: &'a QuoteNew,
+    components: &'a [QuotePriceComponentNew],
+    add_ons: &'a [QuoteAddOnNew],
+    minimum: Option<&'a (i64, CreateMinimumScope)>,
+    schedule: &'a QuoteSchedule,
+    /// None: none asked, as a copy asks none.
+    contract: Option<&'a QuoteContractParts>,
+    purchase_order: Option<&'a String>,
+}
+
+impl Prepared {
+    fn gated(&self) -> Gated<'_> {
+        Gated {
+            quote: &self.quote,
+            components: &self.lines.components,
+            add_ons: &self.lines.add_ons,
+            minimum: self.minimum.as_ref(),
+            schedule: &self.schedule,
+            contract: Some(&self.contract),
+            purchase_order: self.purchase_order.as_ref(),
+        }
+    }
+}
+
+/// The `cpq` and minimum gates on a quote; `stored` the quote replaced.
 async fn gates_on(
     state: &AppState,
     auth: &AuthorizedAsTenant,
-    prepared: &Prepared,
+    asked: Gated<'_>,
     stored: Option<&meteroid_domain::quotes::DetailedQuote>,
 ) -> Result<(), Problem> {
     gated(
         state,
         auth,
         gates::CPQ,
-        changes_quotes_full(
-            &prepared.quote,
-            &prepared.lines.components,
-            &prepared.lines.add_ons,
-            stored,
-        ),
+        changes_quotes_full(asked.quote, asked.components, asked.add_ons, stored),
         CPQ_NOT_IN_PLAN,
     )
     .await?;
     // A replaced quote may keep the lock-in or fee it has.
-    let full_terms = prepared.schedule.term.as_ref().is_some_and(|term| {
+    let full_terms = asked.schedule.term.as_ref().is_some_and(|term| {
         !term.cancellation.is_anytime()
             && stored
                 .and_then(|stored| stored.term.as_ref())
@@ -568,10 +592,9 @@ async fn gates_on(
     )
     .await?;
     // Keeping or clearing the stored schedule, agreement or order number stays open.
-    let milestones_changed = prepared
+    let milestones_changed = asked
         .contract
-        .milestones
-        .as_ref()
+        .and_then(|contract| contract.milestones.as_ref())
         .is_some_and(|milestones| {
             !milestones.is_empty()
                 && stored.is_none_or(|stored| !same_milestones(milestones, &stored.milestones))
@@ -584,10 +607,14 @@ async fn gates_on(
         "Payment schedules are not available for your plan",
     )
     .await?;
-    let agreement_changed = prepared.contract.volume_agreement.is_some_and(|agreement| {
-        agreement.is_some()
-            && agreement != stored.and_then(|stored| stored.volume_agreement.as_ref().map(|a| a.id))
-    });
+    let agreement_changed = asked
+        .contract
+        .and_then(|contract| contract.volume_agreement)
+        .is_some_and(|agreement| {
+            agreement.is_some()
+                && agreement
+                    != stored.and_then(|stored| stored.volume_agreement.as_ref().map(|a| a.id))
+        });
     gated(
         state,
         auth,
@@ -596,8 +623,8 @@ async fn gates_on(
         "Volume agreements are not available for your plan",
     )
     .await?;
-    let purchase_order_changed = prepared.purchase_order.is_some()
-        && prepared.purchase_order != stored.and_then(|stored| stored.quote.purchase_order.clone());
+    let purchase_order_changed = asked.purchase_order.is_some()
+        && asked.purchase_order != stored.and_then(|stored| stored.quote.purchase_order.as_ref());
     gated(
         state,
         auth,
@@ -611,11 +638,11 @@ async fn gates_on(
         state,
         auth,
         gates::CPQ,
-        prepared.quote.recipients.len() > stored_signers.max(1),
+        asked.quote.recipients.len() > stored_signers.max(1),
         QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN,
     )
     .await?;
-    if let Some((amount, scope)) = &prepared.minimum
+    if let Some((amount, scope)) = asked.minimum
         && !minimum_commitments_open(
             state.feature_resolver.as_ref(),
             auth.organization_id,
@@ -635,7 +662,23 @@ async fn gates_on(
             ));
         }
     }
-    Ok(())
+    let kept: Vec<&PhaseTerms> = stored
+        .map(|stored| stored.phases.iter().map(|phase| &phase.terms).collect())
+        .unwrap_or_default();
+    ensure_phase_minimums_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        auth.tenant_id,
+        &asked
+            .schedule
+            .phases
+            .iter()
+            .map(|phase| &phase.terms)
+            .collect::<Vec<_>>(),
+        &kept,
+    )
+    .await
+    .map_err(Problem::gated)
 }
 
 /// What v2 does not write, kept from the quote `stored` replaced: the dashboard's presentation
@@ -848,7 +891,7 @@ pub async fn create_quote(
     let tenant_id = auth.tenant_id;
     let quote_id = QuoteId::new();
     let prepared = prepare(&state, &auth, quote_id, &body, String::new(), None).await?;
-    gates_on(&state, &auth, &prepared, None).await?;
+    gates_on(&state, &auth, prepared.gated(), None).await?;
     let schedules = prepared.schedules();
     let created = state
         .store
@@ -926,7 +969,7 @@ pub async fn update_quote(
     .await?;
     prepared.quote.owner_id = stored.quote.owner_id;
     keep_unexpressed(&mut prepared, &stored, body.payment_methods.is_some());
-    gates_on(&state, &auth, &prepared, Some(&stored)).await?;
+    gates_on(&state, &auth, prepared.gated(), Some(&stored)).await?;
     let revisions = gate_open(&state, &auth, gates::CPQ).await;
     let actor = auth.as_actor();
     let replaced = state
@@ -1286,7 +1329,7 @@ pub async fn cancel_quote(
     request_body(content = DuplicateQuote, content_type = "application/json", example = json!(crate::v2::examples::request("duplicate_quote"))),
     responses(
         (status = 201, description = "The new draft", body = Quote),
-        (status = 403, description = "The quote has a schedule (phases or a term), not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The quote holds content not in the plan, as creating it would refuse (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1316,11 +1359,35 @@ pub async fn duplicate_quote(
         .await?;
     let actor = auth.as_actor();
     let copy = source.copy_as(QuoteId::new(), customer_id, owner(&actor));
+    gated(
+        &state,
+        &auth,
+        gates::OFFERS,
+        matches!(copy.quote.offer, Some(QuoteOfferAsk::Offer(_))),
+        OFFERS_NOT_IN_PLAN,
+    )
+    .await?;
+    gates_on(
+        &state,
+        &auth,
+        Gated {
+            quote: &copy.quote,
+            components: &copy.components,
+            add_ons: &copy.add_ons,
+            minimum: copy.minimum.as_ref(),
+            schedule: &copy.schedule,
+            contract: None,
+            purchase_order: None,
+        },
+        None,
+    )
+    .await?;
     meteroid_app::features::ensure_schedule_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
         auth.tenant_id,
         Some(&copy.schedule),
+        &[],
     )
     .await
     .map_err(Problem::gated)?;

@@ -45,6 +45,7 @@ RATE_LIMIT = ("RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Rate
 KEYED = (
     ("409", "idempotency_request_in_progress"),
     ("409", "idempotency_response_lost"),
+    ("409", "idempotency_response_not_kept"),
     ("422", "idempotency_key_reused"),
 )
 NOT_A_CURRENCY = {("AutoTopUpConsentChangedEventData", "currency"), ("AutoTopUpFailedEventData", "currency")}
@@ -166,7 +167,6 @@ def check(spec, doc):
                 refs(media, patch_roots)
     patched = held(doc, patch_roots)
 
-    marker_used = False
     for path, method, op in operations(doc):
         where = f"{method.upper()} {path}"
         responses = op.get("responses", {})
@@ -192,8 +192,9 @@ def check(spec, doc):
             text = response.get("description") or ""
             if status != "400" and re.search(r"no Idempotency-Key", text):
                 problems.append(f"{where}: {status} says a missing Idempotency-Key answers {status}, it is a 400")
-            if "IdempotentReplayMarker" in json.dumps(response.get("content", {})):
-                marker_used = True
+            schema = ((response.get("content") or {}).get("application/json") or {}).get("schema") or {}
+            if status.startswith("2") and "oneOf" in schema:
+                problems.append(f"{where} {status}: a success typed as a union")
             if "$ref" in response:
                 continue
             headers = response.get("headers") or {}
@@ -207,8 +208,6 @@ def check(spec, doc):
         for kind, media in body.items():
             if kind.endswith("json") and "example" not in media and "examples" not in media:
                 (problems if "/ee/" not in f"/{spec}" else notes).append(f"{where}: no request example")
-    if not marker_used:
-        problems.append("no response schema names the IdempotentReplayMarker")
     common = ("BadRequest", "Unauthorized", "TooManyRequests", "InternalError", "Unavailable",
               "IdempotencyConflict", "IdempotencyKeyReused")
     for name, response in shared.items():

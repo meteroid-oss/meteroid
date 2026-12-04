@@ -10,6 +10,7 @@ use common_domain::ids::{ApiTokenId, OrganizationId, TenantId};
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantActor};
 use meteroid_domain::enums::{ApiTokenKind, TenantEnvironmentEnum};
 use meteroid_rest_common::datetime::ApiDateTime;
+use meteroid_store::hooks::{InstanceEdition, InstanceLicenseCondition};
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::{OrganizationsInterface, TenantInterface};
 use serde::Serialize;
@@ -86,19 +87,104 @@ pub struct MeKey {
     pub created_at: ApiDateTime,
 }
 
+/// Where a license stands on the process that answered.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LicenseCondition {
+    Licensed,
+    /// None installed: the free tier.
+    Unlicensed,
+    Expired,
+    /// `LICENSE_KEY` was issued to another installation.
+    Withdrawn,
+    /// Not valid, or revoked.
+    Rejected,
+}
+
+impl From<InstanceLicenseCondition> for LicenseCondition {
+    fn from(condition: InstanceLicenseCondition) -> Self {
+        match condition {
+            InstanceLicenseCondition::Licensed => Self::Licensed,
+            InstanceLicenseCondition::Unlicensed => Self::Unlicensed,
+            InstanceLicenseCondition::Expired => Self::Expired,
+            InstanceLicenseCondition::Withdrawn => Self::Withdrawn,
+            InstanceLicenseCondition::Rejected => Self::Rejected,
+        }
+    }
+}
+
+/// The instance's license as the process that answered holds it: a license stored by another
+/// process reaches every process within seconds, so a test harness polls it here.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct MeLicense {
+    pub condition: LicenseCondition,
+    /// The license's id, while licensed.
+    pub id: Option<String>,
+    pub expires_at: Option<ApiDateTime>,
+    /// Signed for one activation of a reusable code, for a few hours, never renewed.
+    pub ephemeral: bool,
+    /// For dev and staging use only: no Production tenant.
+    pub non_production: bool,
+    /// A non-production license grants nothing while a Production tenant exists.
+    pub suspended_by_production_tenant: bool,
+    /// Signed before entitlements: it grants every feature, listed or not.
+    pub grants_all: bool,
+    /// The codes of the features it enables.
+    pub entitlements: Vec<String>,
+}
+
+/// The software serving the API.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Edition {
+    Oss,
+    Enterprise,
+    Cloud,
+}
+
+/// The instance serving the API.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct MeInstance {
+    pub edition: Edition,
+    /// A self-hosted Enterprise instance's license; absent in the other editions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<MeLicense>,
+}
+
 /// Who the calling credentials are.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Me {
     pub tenant: MeTenant,
     pub organization: MeOrganization,
     pub key: MeKey,
+    pub instance: MeInstance,
+}
+
+fn instance(edition: &dyn InstanceEdition) -> MeInstance {
+    MeInstance {
+        edition: match edition.edition() {
+            "cloud" => Edition::Cloud,
+            "enterprise" => Edition::Enterprise,
+            _ => Edition::Oss,
+        },
+        license: edition.license().map(|license| MeLicense {
+            condition: license.condition.into(),
+            id: license.license_id,
+            expires_at: license.expires_at.map(Into::into),
+            ephemeral: license.ephemeral,
+            non_production: license.non_production,
+            suspended_by_production_tenant: license.suspended_by_production_tenant,
+            grants_all: license.grants_all,
+            entitlements: license.entitlements,
+        }),
+    }
 }
 
 /// Get the calling credentials
 ///
 /// What the key of the request is: its tenant (environment and currency), its organization and
-/// the key itself (never its secret). A first call to check a key works; a restricted key reads it
-/// too.
+/// the key itself (never its secret), and the instance serving it (edition and license). A first
+/// call to check a key works; a restricted key reads it too.
 #[utoipa::path(
     get,
     tag = "Credentials",
@@ -158,5 +244,6 @@ pub async fn get_me(
             name: organization.trade_name,
         },
         key,
+        instance: instance(state.store.instance.as_ref()),
     }))
 }

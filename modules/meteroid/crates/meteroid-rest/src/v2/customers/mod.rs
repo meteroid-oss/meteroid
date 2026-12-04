@@ -13,7 +13,7 @@ pub(crate) mod credits;
 mod entitlement_overrides;
 pub(crate) mod entitlements;
 pub mod model;
-pub(crate) mod payment_methods;
+pub mod payment_methods;
 pub(crate) mod read;
 pub(crate) mod resources;
 mod write;

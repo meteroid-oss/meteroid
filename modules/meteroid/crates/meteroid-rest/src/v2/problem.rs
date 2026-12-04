@@ -48,6 +48,7 @@ pub enum ProblemCode {
     IdempotencyKeyReused,
     IdempotencyRequestInProgress,
     IdempotencyResponseLost,
+    IdempotencyResponseNotKept,
     IdempotencyKeyRequired,
     UnsupportedVersion,
     Unauthorized,
@@ -66,7 +67,7 @@ pub enum ProblemCode {
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 40] = [
+    pub const ALL: [ProblemCode; 41] = [
         ProblemCode::InvalidRequest,
         ProblemCode::ValidationFailed,
         ProblemCode::NotExpressible,
@@ -93,6 +94,7 @@ impl ProblemCode {
         ProblemCode::IdempotencyKeyReused,
         ProblemCode::IdempotencyRequestInProgress,
         ProblemCode::IdempotencyResponseLost,
+        ProblemCode::IdempotencyResponseNotKept,
         ProblemCode::IdempotencyKeyRequired,
         ProblemCode::UnsupportedVersion,
         ProblemCode::Unauthorized,
@@ -137,6 +139,7 @@ impl ProblemCode {
             ProblemCode::IdempotencyKeyReused => "idempotency_key_reused",
             ProblemCode::IdempotencyRequestInProgress => "idempotency_request_in_progress",
             ProblemCode::IdempotencyResponseLost => "idempotency_response_lost",
+            ProblemCode::IdempotencyResponseNotKept => "idempotency_response_not_kept",
             ProblemCode::IdempotencyKeyRequired => "idempotency_key_required",
             ProblemCode::UnsupportedVersion => "unsupported_version",
             ProblemCode::Unauthorized => "unauthorized",
@@ -191,6 +194,9 @@ impl ProblemCode {
             }
             ProblemCode::IdempotencyResponseLost => {
                 "The first request with this Idempotency-Key was applied, its response lost"
+            }
+            ProblemCode::IdempotencyResponseNotKept => {
+                "The first request with this Idempotency-Key was applied, its response not kept"
             }
             ProblemCode::IdempotencyKeyRequired => "An Idempotency-Key is required",
             ProblemCode::UnsupportedVersion => "Unsupported Meteroid-Version",
@@ -294,6 +300,11 @@ impl ProblemCode {
             ProblemCode::IdempotencyResponseLost => {
                 "409. The first request with this `Idempotency-Key` was applied but its response \
                  was lost. Read the resource for its result."
+            }
+            ProblemCode::IdempotencyResponseNotKept => {
+                "409. The first request with this `Idempotency-Key` was applied, but its response \
+                 was not kept: it held a secret, or was larger than 512 KB. Read the resource by \
+                 the problem's `id` (a secret has a read of its own); it never runs again."
             }
             ProblemCode::IdempotencyKeyRequired => {
                 "400. The operation moves money and requires an `Idempotency-Key`."
@@ -487,7 +498,8 @@ pub struct Problem {
     /// The id of the request, as in the `Request-Id` header: quote it to support.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
-    /// With `written_not_read_back`: the resource the write made or changed, when it named one.
+    /// With `written_not_read_back` or `idempotency_response_not_kept`: the resource the write
+    /// made or changed, when it named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Sent as the `Retry-After` header, not in the body.

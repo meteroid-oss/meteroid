@@ -283,7 +283,7 @@ pub(crate) async fn check_explained_tx(
 }
 
 /// What each ask names, and the rows named, locked when asked.
-async fn named_rows_tx(
+pub(super) async fn named_rows_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     asks: &[CodeAsk<'_>],

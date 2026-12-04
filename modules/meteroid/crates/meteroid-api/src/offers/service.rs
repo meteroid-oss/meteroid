@@ -490,15 +490,20 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::RedeemCouponRequest>,
     ) -> Result<Response<proto::RedeemCouponResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let gives_offer = self
+            .services
+            .code_gives_offer(tenant_id, CodeAsk::Code(&request.get_ref().code))
+            .await
+            .map_err(store_status)?;
         ensure_gate(
             self.feature_resolver.as_ref(),
             request.organization()?,
-            request.tenant()?,
-            true,
+            tenant_id,
+            gives_offer,
             RUNNING_OFFERS_NOT_IN_PLAN,
         )
         .await?;
-        let tenant_id = request.tenant()?;
         let actor = request.actor_typed()?;
         let req = request.into_inner();
         let subscription_id = SubscriptionId::from_proto(&req.subscription_id)?;

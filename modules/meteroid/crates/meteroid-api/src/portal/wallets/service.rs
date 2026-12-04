@@ -146,6 +146,21 @@ impl PortalWalletsServiceComponents {
         coupon_id: common_domain::ids::CouponId,
         named: Option<SubscriptionId>,
     ) -> Result<Redeemed, Report<StoreError>> {
+        // A catalog offer given to a running subscription needs `offers`, as in the dashboard.
+        if self
+            .services
+            .code_gives_offer(tenant_id, CodeAsk::Id(coupon_id))
+            .await?
+            && !meteroid_app::features::portal_gate_open(
+                self.feature_resolver.as_ref(),
+                &self.store,
+                tenant_id,
+                meteroid_app::features::gates::OFFERS,
+            )
+            .await?
+        {
+            return Err(portal_refused(CODE_NOT_REDEEMABLE));
+        }
         let mut subscriptions = self.running_subscriptions(tenant_id, customer_id).await?;
         if subscriptions.is_empty() {
             return Err(portal_refused(NO_ACTIVE_SUBSCRIPTION));

@@ -4031,8 +4031,9 @@ async fn test_a_sale_for_a_resource_names_the_metrics_its_type_never_bills() {
             .unwrap(),
     )
     .await;
-    assert!(
-        v2_customer_wide.get("warnings").is_none(),
+    assert_eq!(
+        v2_customer_wide["warnings"],
+        serde_json::json!([]),
         "{v2_customer_wide}"
     );
 

@@ -1468,9 +1468,6 @@ pub async fn check_coupon(
 
     if let Some(sent) = body.subscription.as_deref() {
         refuse_beside_subscription(&body)?;
-        if !offers_included(&state, &auth).await {
-            return Err(Problem::feature_not_available(RUNNING_OFFERS_NOT_IN_PLAN));
-        }
         let not_found = not_found_at("/subscription".to_owned(), "subscription", sent);
         let id = ids::subscription_id(&state, tenant_id, sent)
             .await
@@ -1483,6 +1480,17 @@ pub async fn check_coupon(
                     error,
                 ))
             })?;
+        // A discount on a running subscription is Core; a catalog offer needs `offers`.
+        let gives_offer = match &checked {
+            Ok(checked) => checked.coupon.discount.is_none(),
+            Err(refused) => refused
+                .coupon
+                .as_ref()
+                .is_some_and(|coupon| coupon.discount.is_none()),
+        };
+        if gives_offer && !offers_included(&state, &auth).await {
+            return Err(Problem::feature_not_available(RUNNING_OFFERS_NOT_IN_PLAN));
+        }
         return Ok(Json(check_out(&state, tenant_id, checked).await?));
     }
 

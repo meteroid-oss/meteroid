@@ -15,7 +15,7 @@ use super::resolve::{
 use super::when::{self, ChangeKind, Rules, Timing};
 use crate::AppState;
 use crate::v2::extract::{Body, Path};
-use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed};
+use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed, committed_write};
 use crate::v2::ids;
 use crate::v2::problem::{Problem, store_message};
 use crate::v2::refs::{ReferenceIds, Refs};
@@ -28,7 +28,7 @@ use common_domain::ids::{
     BaseId, CreditNoteId, InvoiceId, ProductId, ScheduledEventId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use http::HeaderMap;
+use http::{HeaderMap, StatusCode};
 use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
 use meteroid_domain::managed_quantities::{ManagedQuantity, SeatChange};
@@ -543,7 +543,7 @@ pub async fn preview_plan_change(
         None => {
             let mut out =
                 render::after_change(&state, tenant_id, &ask.details, &ask.details, change).await?;
-            out.charges = Some(charges_after(&state, tenant_id, &ask, &preview.preview).await?);
+            out.charges = charges_after(&state, tenant_id, &ask, &preview.preview).await?;
             out
         }
     };
@@ -1056,7 +1056,6 @@ pub async fn preview_level_change(
     // The level moved to, as the move prices it.
     subscription_after
         .levels
-        .get_or_insert_with(BTreeMap::new)
         .insert(ask.code.clone(), preview.to_included.to_string());
     let missing = left_out(&preview.preview.missing);
     Ok(Json(ChangePreview {
@@ -1777,24 +1776,17 @@ pub async fn activate_subscription(
     .await)
 }
 
-/// A subscription a write changed: read back whole, else as lists read it, else `500
-/// written_not_read_back` naming it.
+/// A subscription a write changed: read back whole, else `500 written_not_read_back` naming it.
 async fn written_subscription(
     state: &AppState,
     tenant_id: TenantId,
     id: SubscriptionId,
 ) -> Response {
-    let read = match read_back(state, tenant_id, id).await {
-        Some(subscription) => Ok(subscription),
-        None => render::summary(state, tenant_id, id).await,
-    };
-    committed(match read {
-        Ok(subscription) => Json(subscription).into_response(),
-        Err(problem) => {
-            log::warn!("Subscription {id} is not read back in v2: {problem:?}");
-            Problem::written_not_read_back(Some(id.to_string())).into_response()
-        }
-    })
+    committed_write(
+        StatusCode::OK,
+        render::subscription(state, tenant_id, id).await,
+        || serde_json::json!({"id": id.to_string()}),
+    )
 }
 
 /// Revoke a scheduled change

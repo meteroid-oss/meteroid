@@ -61,6 +61,7 @@ pub const FULL_ACCESS_ONLY: &[&str] = &[
     "oauth-apps",
     "oauth",
     "test_clock",
+    "test_cards",
 ];
 
 const CUSTOMER_MONEY: &[&str] = &[

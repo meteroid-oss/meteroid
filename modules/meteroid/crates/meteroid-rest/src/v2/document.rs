@@ -33,7 +33,7 @@
 //!   (`maxLength`, `pattern`, `maxItems`, `minimum`…), and a currency is `^[A-Z]{3}$`.
 use crate::v2::envelope::{CALLER_REQUEST_ID_HEADER, REQUEST_ID_HEADER};
 use crate::v2::idempotency::{
-    HOLDS_SECRET_EXTENSION, IDEMPOTENCY_KEY_HEADER, KEYED_PATCHES, REPLAYED_HEADER, keyless_post,
+    IDEMPOTENCY_KEY_HEADER, KEYED_PATCHES, REPLAYED_HEADER, keyless_post,
 };
 use crate::v2::pagination::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::v2::problem::PROBLEM_CONTENT_TYPE;
@@ -87,8 +87,6 @@ pub const KEY_REQUIRED: &[&str] = &[
 /// theirs.
 pub const RENAMED_SCHEMAS: &[(&str, &str)] = &[("EventChangeResponse", "EventChange")];
 
-/// The schema a retry's replay reads as when the first response was not kept.
-const REPLAY_MARKER: &str = "IdempotentReplayMarker";
 /// The `components.parameters` entry an operation whose `x-idempotency` is `required` declares:
 /// `Idempotency-Key`, required. An `optional` one declares [`IDEMPOTENCY_KEY_HEADER`]'s.
 const REQUIRED_KEY_PARAMETER: &str = "Idempotency-Key-Required";
@@ -159,11 +157,13 @@ const KEYED_PROBLEMS: &[(&str, &str, &[&str], &str)] = &[
         &[
             "idempotency_request_in_progress",
             "idempotency_response_lost",
+            "idempotency_response_not_kept",
         ],
         "The first request with this `Idempotency-Key` is still running \
          (`idempotency_request_in_progress`): retry later with the same key. Or it was applied \
-         but its response was lost (`idempotency_response_lost`): read the resource for its \
-         result, never send it again with a new key.",
+         but its response was lost (`idempotency_response_lost`), or not kept, holding a secret \
+         or larger than 512 KB (`idempotency_response_not_kept`, naming the resource in `id`): \
+         read the resource for its result, never send it again with a new key.",
     ),
     (
         "422",
@@ -1107,7 +1107,7 @@ fn constraints() -> Vec<(&'static str, &'static str, Value)> {
             "CreateQuote",
             "CreateSubscription",
             "Quote",
-            "Subscription",
+            "SubscriptionSummary",
         ],
         "billing_day_anchor",
         &day,
@@ -1263,8 +1263,7 @@ fn constrain(root: &mut Map<String, Value>) {
     for (schema, property, what) in constraints() {
         if let Some(target) = schemas
             .get_mut(schema)
-            .and_then(|schema| schema.get_mut("properties"))
-            .and_then(|properties| properties.get_mut(property))
+            .and_then(|schema| declared_mut(schema, property))
         {
             merge(target, what);
         }
@@ -1272,6 +1271,19 @@ fn constrain(root: &mut Map<String, Value>) {
     for (name, schema) in schemas.iter_mut() {
         currencies(name, schema);
     }
+}
+
+/// The property `schema` declares, in its own `properties` or an inline `allOf` part's (a
+/// flattened struct's own fields).
+fn declared_mut<'a>(schema: &'a mut Value, property: &str) -> Option<&'a mut Value> {
+    if schema["properties"].get(property).is_some() {
+        return schema.get_mut("properties")?.get_mut(property);
+    }
+    schema
+        .get_mut("allOf")?
+        .as_array_mut()?
+        .iter_mut()
+        .find_map(|part| part.get_mut("properties")?.get_mut(property))
 }
 
 fn merge(target: &mut Value, what: Value) {
@@ -1479,12 +1491,6 @@ fn finish_operation(
         .get("parameters")
         .and_then(Value::as_array)
         .is_some_and(|parameters| parameters.iter().any(|p| p["in"] == "query"));
-    // Its retry with the same key always replays an `IdempotentReplayMarker`: the response holds
-    // a secret never kept (`idempotency::holds_secret`), so its success is either.
-    let replayed_as_marker = operation
-        .remove(HOLDS_SECRET_EXTENSION)
-        .is_some_and(|holds| holds == Value::Bool(true))
-        && idempotency.is_some();
     if let Some(responses) = operation
         .get_mut("responses")
         .and_then(Value::as_object_mut)
@@ -1508,9 +1514,6 @@ fn finish_operation(
             responses
                 .entry(status)
                 .or_insert_with(|| json!({"$ref": format!("#/components/responses/{name}")}));
-        }
-        if replayed_as_marker {
-            answer_or_marker(responses);
         }
         let conditional = responses.contains_key("304");
         for (status, response) in responses.iter_mut() {
@@ -1672,19 +1675,6 @@ fn keyed_problem(
     own.insert("description".to_owned(), Value::String(described));
 }
 
-/// Gives each JSON success the replay marker as the other answer it may be.
-fn answer_or_marker(responses: &mut Map<String, Value>) {
-    for (status, response) in responses.iter_mut() {
-        if !status.starts_with('2') {
-            continue;
-        }
-        if let Some(schema) = response.pointer_mut("/content/application~1json/schema") {
-            let answer = schema.take();
-            *schema = json!({"oneOf": [answer, {"$ref": schema_ref(REPLAY_MARKER)}]});
-        }
-    }
-}
-
 fn header_refs(names: &[&str]) -> Map<String, Value> {
     names
         .iter()
@@ -1788,25 +1778,20 @@ fn request_headers() -> Value {
             json!({"type": "string", "format": "date"}),
         ),
     );
-    let mut key = header(
+    let key = header(
         IDEMPOTENCY_KEY_HEADER,
         format!(
             "Makes a retry safe on operations whose `{IDEMPOTENCY_EXTENSION}` is `required` \
              (`400 idempotency_key_required` without it) or `optional`. Kept 24 hours.\n\
              - Same key and request: the first response is replayed (`{REPLAYED_HEADER}: \
-             true`), or an `{REPLAY_MARKER}` if it was not kept.\n\
+             true`), or `409 idempotency_response_not_kept` if it was not kept (it held a \
+             secret, or was larger than 512 KB); read the resource by the problem's `id`.\n\
              - Same key, other request: `422 idempotency_key_reused`.\n\
              - First still running: `409 idempotency_request_in_progress`.\n\
              - First applied, response lost: `409 idempotency_response_lost`; read the resource."
         ),
         json!({"type": "string", "minLength": 1, "maxLength": 255}),
     );
-    if let Some(key) = key.as_object_mut() {
-        key.insert(
-            "x-replay-marker".to_owned(),
-            json!({"$ref": schema_ref(REPLAY_MARKER)}),
-        );
-    }
     let mut required_key = key.clone();
     required_key["required"] = Value::Bool(true);
     parameters.insert(IDEMPOTENCY_KEY_HEADER.to_owned(), key);
@@ -1851,8 +1836,9 @@ fn response_headers() -> Value {
         json!({
             "description": format!(
                 "`true` on the replay of the first response to a request with the same \
-                 `{IDEMPOTENCY_KEY_HEADER}`: its status and body, or an `{REPLAY_MARKER}` when \
-                 the first response was not kept (read the resource by its `id`)."
+                 `{IDEMPOTENCY_KEY_HEADER}`: its status and body, or `409 \
+                 idempotency_response_not_kept` when the first response was not kept (read the \
+                 resource by the problem's `id`)."
             ),
             "schema": {"type": "boolean"}
         }),
@@ -2816,12 +2802,6 @@ mod tests {
                 "{name}"
             );
         }
-        let marker =
-            spec["components"]["parameters"][IDEMPOTENCY_KEY_HEADER]["x-replay-marker"]["$ref"]
-                .as_str()
-                .expect("the marker is named");
-        let marker = resolves(&spec, marker).expect("the marker resolves");
-        assert!(marker["properties"]["id"].is_object());
     }
 
     /// An SDK names its methods by the operation ids: none carries a version, and a PATCH whose
@@ -3059,65 +3039,33 @@ mod tests {
         }
     }
 
-    /// The operations of `spec` whose every 2xx may be a replay marker, and those of which only
-    /// some 2xx may.
-    fn replayed_as_marker(spec: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
-        let (mut all, mut some) = (BTreeSet::new(), BTreeSet::new());
-        for (_, _, operation) in operations(spec) {
-            let id = operation["operationId"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            let marked: Vec<bool> = operation["responses"]
-                .as_object()
-                .expect("responses")
-                .iter()
-                .filter(|(status, response)| {
-                    status.starts_with('2')
-                        && !response["content"]["application/json"]["schema"].is_null()
-                })
-                .map(|(_, response)| {
-                    response["content"]["application/json"]["schema"]["oneOf"]
-                        .as_array()
-                        .is_some_and(|members| {
-                            members
-                                .iter()
-                                .any(|member| member["$ref"] == schema_ref(REPLAY_MARKER))
-                        })
-                })
-                .collect();
-            if !marked.is_empty() && marked.iter().all(|marked| *marked) {
-                all.insert(id);
-            } else if marked.iter().any(|marked| *marked) {
-                some.insert(id);
+    /// A retry whose first response was not kept (a secret, or over 512 KB) answers a `409`
+    /// problem: every success reads as one schema, never a union an SDK makes callers unwrap.
+    #[test]
+    fn a_response_not_kept_is_a_conflict_never_another_success() {
+        let spec = published();
+        for (method, path, operation) in operations(&spec) {
+            for (status, response) in operation["responses"].as_object().expect("responses") {
+                if status.starts_with('2') {
+                    assert!(
+                        response["content"]["application/json"]["schema"]["oneOf"].is_null(),
+                        "{method} {path} {status}"
+                    );
+                }
             }
         }
-        (all, some)
-    }
-
-    /// The routes marking their response `HoldsSecret` say so (`x-holds-secret`), and the
-    /// document answers each of their successes as the response or a marker; the extension
-    /// itself is not published.
-    #[test]
-    fn a_reply_holding_a_secret_may_be_a_marker() {
-        let spec = published();
-        let (all, some) = replayed_as_marker(&spec);
-        assert_eq!(
-            all,
-            BTreeSet::from(
-                [
-                    "create_portal_token",
-                    "create_webhook_endpoint",
-                    "rotate_webhook_endpoint_secret",
-                ]
-                .map(str::to_owned)
-            )
-        );
-        assert!(some.is_empty(), "{some:?}");
+        let conflict = spec["components"]["responses"]["IdempotencyConflict"]["description"]
+            .as_str()
+            .expect("described");
         assert!(
-            !spec.to_string().contains(HOLDS_SECRET_EXTENSION),
-            "an input of the document only"
+            conflict.contains("idempotency_response_not_kept"),
+            "{conflict}"
         );
+        let own =
+            spec["paths"]["/api/v2/webhooks/endpoints"]["post"]["responses"]["409"]["description"]
+                .as_str()
+                .expect("its own 409");
+        assert!(own.contains("idempotency_response_not_kept"), "{own}");
     }
 
     #[test]
@@ -3163,7 +3111,10 @@ mod tests {
         let spec = published();
         let schemas = &spec["components"]["schemas"];
         for (schema, property, what) in constraints() {
-            let declared = &schemas[schema]["properties"][property];
+            let mut declared = schemas[schema].clone();
+            let declared = declared_mut(&mut declared, property)
+                .cloned()
+                .unwrap_or_default();
             assert!(declared.is_object(), "{schema}.{property} is no property");
             for (key, value) in what.as_object().expect("an object") {
                 if value.is_object() {

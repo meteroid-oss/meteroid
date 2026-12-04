@@ -17,6 +17,8 @@ pub const CHANNEL: &str = "meteroid_tenant_changed";
 /// API keys change far more often than tenants: on their own channel, a key change forgets the
 /// keys' cache only, not every replica's tenant caches.
 pub const API_TOKEN_CHANNEL: &str = "meteroid_api_token_changed";
+/// The instance's stored license changed: every process reloads it at once.
+pub const LICENSE_CHANNEL: &str = "meteroid_license_changed";
 
 /// `None`: any tenant may have changed (the listener reconnected and may have missed some).
 pub type TenantChange = Option<TenantId>;
@@ -47,6 +49,11 @@ impl Store {
             }
         }
         let _ = self.tenant_changes.send(change);
+    }
+
+    /// The stored license changed, or may have while the listener was away.
+    pub fn subscribe_license_changes(&self) -> broadcast::Receiver<()> {
+        self.license_changes.subscribe()
     }
 
     /// An API key of the tenant changed: the REST API keys' cache forgets it.
@@ -88,12 +95,17 @@ async fn listen(store: &Store) -> Result<(), tokio_postgres::Error> {
         }
     });
     client
-        .batch_execute(&format!("LISTEN {CHANNEL}; LISTEN {API_TOKEN_CHANNEL}"))
+        .batch_execute(&format!(
+            "LISTEN {CHANNEL}; LISTEN {API_TOKEN_CHANNEL}; LISTEN {LICENSE_CHANNEL}"
+        ))
         .await?;
     store.forget_tenant(None).await;
+    let _ = store.license_changes.send(());
     while let Some((channel, payload)) = rx.recv().await {
         let change = uuid::Uuid::parse_str(&payload).ok().map(TenantId::from);
-        if channel == API_TOKEN_CHANNEL {
+        if channel == LICENSE_CHANNEL {
+            let _ = store.license_changes.send(());
+        } else if channel == API_TOKEN_CHANNEL {
             store.forget_api_tokens(change);
         } else {
             store.forget_tenant(change).await;

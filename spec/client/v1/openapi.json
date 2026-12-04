@@ -3994,7 +3994,7 @@
               "string",
               "null"
             ],
-            "description": "With `written_not_read_back`: the resource the write made or changed, when it named one."
+            "description": "With `written_not_read_back` or `idempotency_response_not_kept`: the resource the write\nmade or changed, when it named one."
           },
           "request_id": {
             "type": [
@@ -4049,6 +4049,7 @@
           "idempotency_key_reused",
           "idempotency_request_in_progress",
           "idempotency_response_lost",
+          "idempotency_response_not_kept",
           "idempotency_key_required",
           "unsupported_version",
           "unauthorized",

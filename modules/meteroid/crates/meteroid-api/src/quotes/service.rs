@@ -69,39 +69,16 @@ impl QuotesService for QuoteServiceComponents {
         if let common_domain::actor::Actor::User { id } = &actor {
             prepared.quote_new.owner_id = Some(*id);
         }
-        ensure_quote_offer_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            prepared.quote_new.offer,
-            None,
-        )
-        .await?;
-        super::v2::ensure_v2_allowed(
-            self.feature_resolver.as_ref(),
+        self.ensure_new_quote_allowed(
             organization_id,
             tenant_id,
             &prepared.quote_new,
             &prepared.components,
             &prepared.add_ons,
-            None,
+            prepared.minimum.is_some(),
+            prepared.schedule.as_ref(),
         )
         .await?;
-        if prepared.minimum.is_some()
-            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id, tenant_id)
-                .await
-        {
-            return Err(minimum_commitments_refused());
-        }
-        self.ensure_signers_allowed(
-            organization_id,
-            tenant_id,
-            prepared.quote_new.recipients.len(),
-            1,
-        )
-        .await?;
-        self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
-            .await?;
         self.ensure_contract_allowed(organization_id, tenant_id, &prepared.contract, None)
             .await?;
         ensure_credit_pricing_allowed(
@@ -418,10 +395,13 @@ impl QuotesService for QuoteServiceComponents {
             _ => None,
         };
         let copy = source.copy_as(QuoteId::new(), customer_id, owner_id);
-        meteroid_app::features::ensure_schedule_allowed(
-            self.feature_resolver.as_ref(),
+        self.ensure_new_quote_allowed(
             organization_id,
             tenant_id,
+            &copy.quote,
+            &copy.components,
+            &copy.add_ons,
+            copy.minimum.is_some(),
             Some(&copy.schedule),
         )
         .await?;
@@ -575,8 +555,14 @@ impl QuotesService for QuoteServiceComponents {
             existing.recipients.len(),
         )
         .await?;
-        self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
-            .await?;
+        meteroid_app::features::ensure_schedule_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            prepared.schedule.as_ref(),
+            &stored.phases,
+        )
+        .await?;
         self.ensure_contract_allowed(
             organization_id,
             tenant_id,
@@ -1683,17 +1669,41 @@ impl QuoteServiceComponents {
         .await
     }
 
-    async fn ensure_schedule_allowed(
+    /// The gates a new quote passes, written or copied from another.
+    #[allow(clippy::too_many_arguments)]
+    async fn ensure_new_quote_allowed(
         &self,
         organization_id: common_domain::ids::OrganizationId,
         tenant_id: common_domain::ids::TenantId,
-        prepared: &PreparedQuote,
+        quote: &meteroid_domain::quotes::QuoteNew,
+        components: &[meteroid_domain::quotes::QuotePriceComponentNew],
+        add_ons: &[meteroid_domain::quotes::QuoteAddOnNew],
+        has_minimum: bool,
+        schedule: Option<&meteroid_domain::quotes::QuoteSchedule>,
     ) -> Result<(), Status> {
-        meteroid_app::features::ensure_schedule_allowed(
-            self.feature_resolver.as_ref(),
+        let resolver = self.feature_resolver.as_ref();
+        ensure_quote_offer_allowed(resolver, organization_id, tenant_id, quote.offer, None).await?;
+        super::v2::ensure_v2_allowed(
+            resolver,
             organization_id,
             tenant_id,
-            prepared.schedule.as_ref(),
+            quote,
+            components,
+            add_ons,
+            None,
+        )
+        .await?;
+        if has_minimum && !minimum_commitments_open(resolver, organization_id, tenant_id).await {
+            return Err(minimum_commitments_refused());
+        }
+        self.ensure_signers_allowed(organization_id, tenant_id, quote.recipients.len(), 1)
+            .await?;
+        meteroid_app::features::ensure_schedule_allowed(
+            resolver,
+            organization_id,
+            tenant_id,
+            schedule,
+            &[],
         )
         .await
     }

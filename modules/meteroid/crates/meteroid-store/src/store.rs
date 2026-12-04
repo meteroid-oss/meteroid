@@ -143,6 +143,7 @@ pub struct Store {
     pub auth_cache: AuthCache,
     pub(crate) database_url: String,
     pub(crate) tenant_changes: tokio::sync::broadcast::Sender<crate::tenant_changes::TenantChange>,
+    pub(crate) license_changes: tokio::sync::broadcast::Sender<()>,
 }
 
 /// What the auth layer reads on every request, held by the store like its other caches.
@@ -300,6 +301,7 @@ impl Store {
         Ok(Store {
             database_url,
             tenant_changes: crate::tenant_changes::channel(),
+            license_changes: tokio::sync::broadcast::channel(16).0,
             keep_last_events: crate::repositories::tenants::KeepLastEventsLookup::new(lookup_pool),
             slug_ids: crate::repositories::tenants::SlugIds::new(),
             tenant_cache: TimedCache::new(200, Duration::from_secs(300)),

@@ -3,7 +3,7 @@
 use crate::hooks::CreditControlHooks;
 use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::credit::CustomerCreditWalletsInterface;
-use crate::repositories::credit::customer_credit::lock_customer_tx;
+use crate::repositories::credit::customer_credit::{account_tx, lock_customer_tx};
 use crate::services::ServicesEdge;
 use crate::store::PgConn;
 use common_domain::ids::{CustomerId, TenantId, WalletId};
@@ -113,6 +113,43 @@ impl ServicesEdge {
                         None,
                     )
                     .await
+                }
+                .scope_boxed()
+            })
+            .await?;
+        let wallet = self
+            .store
+            .customer_credit_wallet(tenant_id, wallet_id)
+            .await?
+            .ok_or_else(|| Report::new(StoreError::ValueNotFound("wallet".to_owned())))?;
+        Ok((wallet, stored))
+    }
+
+    /// `configure_credit_wallet` on the customer's wallet in `denomination`, opened in the same
+    /// transaction when missing: a refused configuration opens none. `command.wallet_id` is
+    /// replaced by the wallet's.
+    pub async fn open_and_configure_credit_wallet(
+        &self,
+        denomination: &str,
+        command: ConfigureCreditWallet,
+    ) -> StoreResult<(CreditWallet, Option<AutomaticTopUp>)> {
+        let tenant_id = command.tenant_id;
+        let (wallet_id, stored) = self
+            .store
+            .transaction(|conn| {
+                let mut command = command.clone();
+                async move {
+                    let lock =
+                        lock_customer_tx(conn, command.tenant_id, command.customer_id).await?;
+                    command.wallet_id = account_tx(conn, &lock, denomination).await?.id;
+                    let stored = apply_configure_credit_wallet_tx(
+                        conn,
+                        &*self.store.hooks.credit,
+                        &command,
+                        None,
+                    )
+                    .await?;
+                    Ok::<_, Report<StoreError>>((command.wallet_id, stored))
                 }
                 .scope_boxed()
             })

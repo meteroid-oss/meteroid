@@ -6,7 +6,7 @@ use super::model::{
     CouponRef, CurrentPeriod, CustomerRef, Dates, Document, DocumentType, Invoicing, Money,
     PendingQuantity, PlanRef, QuantityState, ResourceRef, ScheduledChange, ScheduledChangeType,
     SubscribedAddOn, Subscription, SubscriptionCharge, SubscriptionPortal, SubscriptionStatus,
-    SubscriptionTrial,
+    SubscriptionSummary, SubscriptionTrial,
 };
 use crate::AppState;
 use crate::v2::Reader;
@@ -412,8 +412,8 @@ pub fn base(
     plan: PlanRef,
     resource: Option<ResourceRef>,
     trial: Option<SubscriptionTrial>,
-) -> Subscription {
-    Subscription {
+) -> SubscriptionSummary {
+    SubscriptionSummary {
         id: sub.id,
         external_id,
         customer: CustomerRef {
@@ -439,27 +439,14 @@ pub fn base(
             end: sub.current_period_end,
         },
         trial,
-        quantities: None,
-        levels: None,
-        charges: None,
-        add_ons: None,
-        coupons: None,
         grants: Vec::new(),
-        schedule: None,
-        cancellation: None,
-        minimum: None,
         mrr: Money {
             amount: i64::try_from(sub.mrr_cents).unwrap_or(i64::MAX),
             currency: sub.currency.clone(),
         },
         tax_inclusive: sub.tax_inclusive,
         resource,
-        entitlement_overrides: None,
-        warnings: Vec::new(),
-        metrics_not_attributed: Vec::new(),
-        checkout_session: None,
         payment_methods: sub.payment_methods_config.clone().map(Into::into),
-        portal: None,
         invoicing: Invoicing {
             net_terms: sub.net_terms,
             purchase_order: sub.purchase_order.clone(),
@@ -537,7 +524,7 @@ pub async fn summaries(
     state: &impl Reader,
     tenant_id: TenantId,
     listed: Vec<ListedSubscription>,
-) -> Result<Vec<Subscription>, Problem> {
+) -> Result<Vec<SubscriptionSummary>, Problem> {
     let mut plan_ids: Vec<PlanId> = listed.iter().map(|l| l.subscription.plan_id).collect();
     plan_ids.sort_by_key(|id| id.as_uuid());
     plan_ids.dedup();
@@ -600,19 +587,6 @@ pub async fn summaries(
         .collect())
 }
 
-/// The subscription as lists read it: its own fields, nothing read beside.
-pub async fn summary(
-    state: &impl Reader,
-    tenant_id: TenantId,
-    id: SubscriptionId,
-) -> Result<Subscription, Problem> {
-    let listed = state.store().get_listed_subscription(tenant_id, id).await?;
-    summaries(state, tenant_id, vec![listed])
-        .await?
-        .pop()
-        .ok_or_else(Problem::internal)
-}
-
 /// The subscription, read whole.
 pub async fn subscription(
     state: &impl Reader,
@@ -653,8 +627,8 @@ pub async fn detailed(
     Ok(out)
 }
 
-/// The products the subscription's usage-levels charges bill; none when its levels cannot be
-/// read (a read never fails on them).
+/// The products the subscription's usage-levels charges bill, an allowance (one free level) left
+/// out; none when its levels cannot be read (a read never fails on them).
 async fn level_products(
     state: &impl Reader,
     tenant_id: TenantId,
@@ -676,6 +650,9 @@ async fn level_products(
     };
     Ok(levels
         .iter()
+        .filter(|charge| {
+            charge.levels.len() > 1 || charge.levels.iter().any(|level| !level.rate.is_zero())
+        })
         .filter_map(|levels| {
             details
                 .price_components
@@ -687,7 +664,7 @@ async fn level_products(
 }
 
 /// The level of each usage-levels charge among `sources` (those billing `level_products`), by
-/// the product code its charge reads; one free level reads as an allowance, not a level.
+/// the product code its charge reads, its free level too.
 fn levels_of(
     sources: &[ChargeSource],
     charges: &[SubscriptionCharge],
@@ -696,9 +673,8 @@ fn levels_of(
     sources
         .iter()
         .zip(charges)
-        .filter(|(source, charge)| {
+        .filter(|(source, _)| {
             source.origin != ChargeOrigin::AddOn
-                && charge.charge.preset == Some(crate::v2::charges::Preset::UsageLevels)
                 && level_products.contains(&source.stored.product_id)
         })
         .filter_map(|(source, charge)| match source.stored.prices.first() {
@@ -729,7 +705,7 @@ async fn read_whole(
     let resources = resource_refs(state, tenant_id, sub.resource_id).await?;
     let resource = resource_of(sub, &resources);
     let trial = subscription_trial(state, tenant_id, details).await?;
-    let mut out = base(
+    let summary = base(
         sub,
         listed.external_id,
         listed.updated_at,
@@ -737,7 +713,7 @@ async fn read_whole(
         resource,
         trial,
     );
-    out.entitlement_overrides = Some(entitlement_overrides(state, tenant_id, sub.id).await?);
+    let entitlement_overrides = entitlement_overrides(state, tenant_id, sub.id).await?;
 
     let mut add_on_ids: Vec<AddOnId> = details.add_ons.iter().map(|a| a.add_on_id).collect();
     add_on_ids.sort_by_key(|id| id.as_uuid());
@@ -745,20 +721,17 @@ async fn read_whole(
     let add_on_codes = add_on_codes(state, tenant_id, add_on_ids).await?;
     let sources = charge_sources(details)?;
     let charges = render_charges(state, tenant_id, &sources, &add_on_codes).await?;
-    out.levels = Some(levels_of(&sources, &charges, level_products));
-    out.charges = Some(charges);
+    let levels = levels_of(&sources, &charges, level_products);
     let mut add_ons: Vec<_> = details.add_ons.iter().collect();
     add_ons.sort_by_key(|add_on| add_on.id.as_uuid());
-    out.add_ons = Some(
-        add_ons
-            .into_iter()
-            .map(|add_on| SubscribedAddOn {
-                add_on: add_on_ref(&add_on_codes, add_on.add_on_id),
-                name: add_on.name.clone(),
-                quantity: add_on.quantity,
-            })
-            .collect(),
-    );
+    let add_ons = add_ons
+        .into_iter()
+        .map(|add_on| SubscribedAddOn {
+            add_on: add_on_ref(&add_on_codes, add_on.add_on_id),
+            name: add_on.name.clone(),
+            quantity: add_on.quantity,
+        })
+        .collect();
 
     let held = held_quantities(details);
     let mut quantities = BTreeMap::new();
@@ -775,16 +748,27 @@ async fn read_whole(
             );
         }
     }
-    out.quantities = Some(quantities);
 
-    out.coupons = Some(redeemed_coupons(state, tenant_id, details).await?);
-    out.grants = crate::v2::offers::subscriptions_grants(state, tenant_id, &[sub.id])
+    let mut out = Subscription {
+        summary,
+        quantities,
+        levels,
+        charges,
+        add_ons,
+        coupons: redeemed_coupons(state, tenant_id, details).await?,
+        schedule: schedule(state, tenant_id, &details.pending_events).await?,
+        cancellation: cancellation(&details.pending_events),
+        minimum: minimum(state, tenant_id, details).await?,
+        portal: None,
+        entitlement_overrides,
+        warnings: Vec::new(),
+        metrics_not_attributed: Vec::new(),
+        checkout_session: None,
+    };
+    out.summary.grants = crate::v2::offers::subscriptions_grants(state, tenant_id, &[sub.id])
         .await?
         .remove(&sub.id)
         .unwrap_or_default();
-    out.schedule = Some(schedule(state, tenant_id, &details.pending_events).await?);
-    out.cancellation = cancellation(&details.pending_events);
-    out.minimum = minimum(state, tenant_id, details).await?;
     Ok(out)
 }
 
@@ -1011,17 +995,16 @@ pub async fn after_change(
     level_products.extend(change.level_products);
     let mut out = read_whole(state, tenant_id, listed, after, &level_products).await?;
     if let Some(plan) = change.plan {
-        out.plan = plan;
+        out.summary.plan = plan;
     }
     if let Some(status) = change.status {
-        out.status = status;
+        out.summary.status = status;
     }
     if let Some(mrr) = change.mrr {
-        out.mrr.amount = mrr;
+        out.summary.mrr.amount = mrr;
     }
-    let quantities = out.quantities.get_or_insert_with(BTreeMap::new);
     for (code, held) in change.quantities {
-        quantities
+        out.quantities
             .entry(code)
             .and_modify(|state| state.held = held)
             .or_insert_with(|| QuantityState {

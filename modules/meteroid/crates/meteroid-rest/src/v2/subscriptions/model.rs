@@ -675,11 +675,11 @@ impl SubscriptionPortal {
     }
 }
 
-/// A subscription. Lists carry what the subscription itself holds; `quantities`, `levels`,
-/// `charges`, `add_ons`, `coupons`, `schedule`, `cancellation`, `minimum` and `portal` are read
-/// on a single one.
+/// A subscription as lists read it: what the subscription itself holds. A single read adds
+/// its charges, levels, quantities, add-ons, coupons, schedule, cancellation, minimum and portal
+/// (`Subscription`).
 #[derive(Serialize, ToSchema, Debug, Clone)]
-pub struct Subscription {
+pub struct SubscriptionSummary {
     /// The subscription's id, `sub_…`.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: SubscriptionId,
@@ -709,36 +709,9 @@ pub struct Subscription {
     /// Its trial; absent when it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trial: Option<SubscriptionTrial>,
-    /// The managed quantities it holds (seats), by code.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quantities: Option<BTreeMap<String, QuantityState>>,
-    /// The level of each usage-levels charge, by product code, as the usage it includes:
-    /// `{"api": "10000"}`. A charge of one free level is not listed: it reads as an allowance, a
-    /// `usage` charge with `included` and its overage price, billed in arrears.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub levels: Option<BTreeMap<String, String>>,
-    /// The charges it bills: its plan's, its add-ons' and those added to it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub charges: Option<Vec<SubscriptionCharge>>,
-    /// The add-ons it holds.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub add_ons: Option<Vec<SubscribedAddOn>>,
-    /// The codes redeemed on it, oldest first: a code's own discount, or the offer it gives.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub coupons: Option<Vec<AppliedCoupon>>,
     /// What the offers applied to it give: each grant with its window, where it came from and
-    /// what it wrote; absent when it has none.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// what it wrote.
     pub grants: Vec<crate::v2::offers::SubscriptionGrant>,
-    /// The changes waiting for their date, soonest first.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub schedule: Option<Vec<ScheduledChange>>,
-    /// The cancellation waiting for its date; absent when none is scheduled.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cancellation: Option<Cancellation>,
-    /// The floor on what it is billed each period; absent when it has none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub minimum: Option<Minimum>,
     /// Monthly recurring revenue, tax excluded.
     pub mrr: Money,
     /// Its prices are quoted tax included (its plan version's, when it was created).
@@ -748,31 +721,11 @@ pub struct Subscription {
     /// the whole customer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource: Option<ResourceRef>,
-    /// Its own entitlement rows, the subscription tier (`set` only); read on a single one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub entitlement_overrides: Option<Vec<Entitlement>>,
-    /// Read whole, what it is sold with as it stands: `plan_sold_for_mismatch` (the plan is sold
-    /// for another resource type than the subscription's resource, or for the customer),
-    /// `metric_not_attributed` (its resource never bills some metrics it prices).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<String>,
-    /// With `metric_not_attributed`: the codes of the metrics it prices that are not attributed
-    /// to its resource's type, so it bills none of their usage.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub metrics_not_attributed: Vec<String>,
-    /// Answered by `POST /subscriptions` with `activation: on_checkout`: the checkout session
-    /// the customer pays on, which activates it. Absent otherwise.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checkout_session: Option<SubscriptionCheckout>,
     /// How it is invoiced.
     pub invoicing: Invoicing,
     /// How its invoices are paid; absent: as its invoicing entity offers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment_methods: Option<PaymentMethods>,
-    /// How the customer portal treats it: its own portal policy and the actions it sets over the
-    /// policy it follows. Read on a single one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portal: Option<SubscriptionPortal>,
     /// Values of the tenant's subscription properties, by key.
     #[schema(value_type = HashMap<String, Value>)]
     pub custom_properties: serde_json::Value,
@@ -782,7 +735,51 @@ pub struct Subscription {
     pub updated_at: ApiDateTime,
 }
 
-crate::v2_list!(SubscriptionList, Subscription);
+/// A subscription read whole.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct Subscription {
+    #[serde(flatten)]
+    pub summary: SubscriptionSummary,
+    /// The managed quantities it holds (seats), by code.
+    pub quantities: BTreeMap<String, QuantityState>,
+    /// The level of each usage-levels charge, by product code, as the usage it includes:
+    /// `{"api": "10000"}`, its free level too (whose charge reads as an allowance, a `usage`
+    /// charge with `included` and its overage price).
+    pub levels: BTreeMap<String, String>,
+    /// The charges it bills: its plan's, its add-ons' and those added to it.
+    pub charges: Vec<SubscriptionCharge>,
+    /// The add-ons it holds.
+    pub add_ons: Vec<SubscribedAddOn>,
+    /// The codes redeemed on it, oldest first: a code's own discount, or the offer it gives.
+    pub coupons: Vec<AppliedCoupon>,
+    /// The changes waiting for their date, soonest first.
+    pub schedule: Vec<ScheduledChange>,
+    /// The cancellation waiting for its date; absent when none is scheduled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancellation: Option<Cancellation>,
+    /// The floor on what it is billed each period; absent when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<Minimum>,
+    /// How the customer portal treats it: its own portal policy and the actions it sets over the
+    /// policy it follows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portal: Option<SubscriptionPortal>,
+    /// Its own entitlement rows, the subscription tier (`set` only).
+    pub entitlement_overrides: Vec<Entitlement>,
+    /// Read whole, what it is sold with as it stands: `plan_sold_for_mismatch` (the plan is sold
+    /// for another resource type than the subscription's resource, or for the customer),
+    /// `metric_not_attributed` (its resource never bills some metrics it prices).
+    pub warnings: Vec<String>,
+    /// With `metric_not_attributed`: the codes of the metrics it prices that are not attributed
+    /// to its resource's type, so it bills none of their usage.
+    pub metrics_not_attributed: Vec<String>,
+    /// Answered by `POST /subscriptions` with `activation: on_checkout`: the checkout session
+    /// the customer pays on, which activates it. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout_session: Option<SubscriptionCheckout>,
+}
+
+crate::v2_list!(SubscriptionList, SubscriptionSummary);
 
 /// The trials a list narrows to.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]

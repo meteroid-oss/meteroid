@@ -1,6 +1,8 @@
 use common_domain::ids::{OrganizationId, TenantId};
 use meteroid_domain::billable_metrics::normalize_usage_breakdown_key;
 use meteroid_domain::enums::TenantEnvironmentEnum;
+use meteroid_domain::subscription_phases::{PhaseTerms, introduces_minimum};
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
 use meteroid_store::Store;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -968,17 +970,51 @@ pub async fn ensure_change_allowed(
     Err(tonic::Status::permission_denied(refusal))
 }
 
+/// Refuses phases setting a minimum amount `stored` does not, without `minimum_commitments`.
+pub async fn ensure_phase_minimums_allowed(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+    tenant_id: TenantId,
+    asked: &[&PhaseTerms],
+    stored: &[&PhaseTerms],
+) -> Result<(), tonic::Status> {
+    ensure_change_allowed(
+        resolver,
+        org_id,
+        tenant_id,
+        gates::MINIMUM_COMMITMENTS,
+        introduces_minimum(asked.iter().copied(), stored),
+        MINIMUM_COMMITMENTS_NOT_IN_PLAN,
+    )
+    .await
+}
+
 /// A quote's schedule against its gates: phases `multiple_phases`, a term `contract_terms`,
-/// a lock-in or termination fee `contract_terms_full`.
+/// a lock-in or termination fee `contract_terms_full`, a phase minimum not in `stored`
+/// `minimum_commitments`.
 pub async fn ensure_schedule_allowed(
     resolver: &dyn Entitlements,
     org_id: OrganizationId,
     tenant_id: TenantId,
     schedule: Option<&meteroid_domain::quotes::QuoteSchedule>,
+    stored: &[PlanPhaseTemplate],
 ) -> Result<(), tonic::Status> {
     let Some(schedule) = schedule else {
         return Ok(());
     };
+    let kept: Vec<&PhaseTerms> = stored.iter().map(|phase| &phase.terms).collect();
+    ensure_phase_minimums_allowed(
+        resolver,
+        org_id,
+        tenant_id,
+        &schedule
+            .phases
+            .iter()
+            .map(|phase| &phase.terms)
+            .collect::<Vec<_>>(),
+        &kept,
+    )
+    .await?;
     ensure_change_allowed(
         resolver,
         org_id,

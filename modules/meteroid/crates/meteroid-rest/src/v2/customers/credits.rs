@@ -22,7 +22,7 @@ use axum::extract::State;
 use axum::response::Response;
 use common_domain::ids::{
     BaseId, CreditGrantId, CustomerId, CustomerPaymentMethodId, InvoiceId, LedgerEntryId,
-    PaymentTransactionId, TenantId,
+    PaymentTransactionId, TenantId, WalletId,
 };
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantActor};
 use http::{HeaderMap, StatusCode};
@@ -693,25 +693,25 @@ pub async fn update_wallet(
             .credit_unit_coded(unit),
         None => None,
     };
-    let opened = state
-        .store
-        .create_customer_credit_wallet(tenant_id, customer.id, &code)
-        .await?;
+    // Opened with its configuration, in one transaction: a refused one opens no wallet.
     state
         .services
-        .configure_credit_wallet(ConfigureCreditWallet {
-            tenant_id,
-            customer_id: customer.id,
-            wallet_id: opened.id,
-            auto_top_up,
-            low_balance_thresholds_minor: thresholds,
-            usage_at_zero: body
-                .usage_at_zero
-                .map(|usage| v1::UsageAtZero::from(usage).into()),
-            unit_price,
-            actor_id: actor_user(&auth),
-            consent_attested_by: attested.then(|| auth.as_actor()),
-        })
+        .open_and_configure_credit_wallet(
+            &code,
+            ConfigureCreditWallet {
+                tenant_id,
+                customer_id: customer.id,
+                wallet_id: WalletId::new(),
+                auto_top_up,
+                low_balance_thresholds_minor: thresholds,
+                usage_at_zero: body
+                    .usage_at_zero
+                    .map(|usage| v1::UsageAtZero::from(usage).into()),
+                unit_price,
+                actor_id: actor_user(&auth),
+                consent_attested_by: attested.then(|| auth.as_actor()),
+            },
+        )
         .await
         .map_err(|error| {
             if meteroid_domain::errors::EntitlementRefusal::of(&error)

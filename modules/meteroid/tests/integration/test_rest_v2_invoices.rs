@@ -150,7 +150,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     assert_eq!(invoice["payments"], json!([]));
     assert_eq!(invoice["credit_notes"], json!([]));
 
-    // Its payment link takes no key: a retry with one answers a working link, never a marker.
+    // Its payment link takes no key: a retry with one answers a working link, never a problem.
     let link = f
         .post_once(
             &format!("/api/v2/invoices/{id}/payment-link"),
@@ -170,7 +170,6 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
         .await;
     assert_eq!(again.status, StatusCode::OK, "{:#}", again.body);
     assert!(again.header("Idempotent-Replayed").is_none());
-    assert!(again.body.get("idempotent_replay").is_none());
     assert_eq!(again.body["url"], url.as_str(), "the live token reused");
 
     // An id is its prefixed form only: its UUID names nothing.

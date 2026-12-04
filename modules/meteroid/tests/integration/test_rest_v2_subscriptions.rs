@@ -127,7 +127,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert_eq!(by_id.body["external_id"], "crm-spotify-1");
     assert_eq!(by_id.body["tax_inclusive"], false);
     assert!(by_id.body.get("resource").is_none(), "{:#}", by_id.body);
-    assert!(by_id.body.get("warnings").is_none(), "{:#}", by_id.body);
+    assert_eq!(by_id.body["warnings"], json!([]), "{:#}", by_id.body);
     assert_eq!(by_id.body["entitlement_overrides"], json!([]));
 
     // What it grants, not paged: the add-on's row, at the customer level.
@@ -1804,6 +1804,56 @@ async fn test_rest_v2_plan_change_keeps_the_cadence_of_its_option() {
     assert_eq!(changed.body["subscription"]["plan"]["option"], "yearly");
 }
 
+/// Rules: ADR-0013 §10 (`levels` names each usage-levels charge, on its free level too)
+#[tokio::test]
+async fn test_rest_v2_subscription_on_a_free_level_lists_it() {
+    let f = fixture().await;
+    seed(&f).await;
+    let mut free = version("29", "10");
+    free["charges"][2]["prices"][0]["model"]["levels"][0]["price"] = json!("0");
+    publish(&f, "free-tier", "Free tier", free).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "create-free-level",
+            json!({
+                "customer": "comodo",
+                "plan": "free-tier",
+                "option": "monthly",
+                "external_id": "comodo-free-level",
+                "quantities": {"users": "1"},
+                "levels": {"api": "1000"},
+                "invoicing": {"charge_automatically": false}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(created.body["levels"], json!({"api": "1000"}));
+    let api = charge(&created.body, "api");
+    assert_eq!(
+        api["preset"], "usage",
+        "one free level reads as its allowance"
+    );
+    assert_eq!(api["included"], "1000");
+
+    let base = "/api/v2/subscriptions/comodo-free-level";
+    let read = f.get(base).await;
+    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    assert_eq!(read.body["levels"], json!({"api": "1000"}));
+
+    let up = f
+        .post(
+            &format!("{base}/levels/api/preview"),
+            json!({"included": "10000"}),
+        )
+        .await;
+    assert_eq!(up.status, StatusCode::OK, "{:#}", up.body);
+    assert_eq!(
+        up.body["subscription_after"]["levels"],
+        json!({"api": "10000"})
+    );
+}
+
 /// Rules: ADR-0013 §10 (PATCH is one write: a refused field writes nothing)
 #[tokio::test]
 async fn test_rest_v2_subscription_patch_is_one_write() {
@@ -2080,8 +2130,9 @@ async fn test_rest_v2_subscription_for_a_resource() {
         customer_wide.body
     );
     assert!(customer_wide.body.get("resource").is_none());
-    assert!(
-        customer_wide.body.get("warnings").is_none(),
+    assert_eq!(
+        customer_wide.body["warnings"],
+        json!([]),
         "{:#}",
         customer_wide.body
     );
@@ -2117,8 +2168,9 @@ async fn test_rest_v2_subscription_for_a_resource() {
         "{:#}",
         sold_for_sites.body
     );
-    assert!(
-        sold_for_sites.body.get("warnings").is_none(),
+    assert_eq!(
+        sold_for_sites.body["warnings"],
+        json!([]),
         "{:#}",
         sold_for_sites.body
     );

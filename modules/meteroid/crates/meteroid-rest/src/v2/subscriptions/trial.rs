@@ -192,7 +192,7 @@ async fn preview(
                 },
             )
             .await?;
-            if let Some(trial) = after.trial.as_mut() {
+            if let Some(trial) = after.summary.trial.as_mut() {
                 trial.status = status;
                 trial.end_date = effective_date;
                 trial.billing_start_date = effective_date;

@@ -108,6 +108,7 @@ pub use subscriptions::payment_resolution;
 pub use subscriptions::proration;
 pub use subscriptions::utils::PendingMaterialization;
 pub use subscriptions::utils::validate_charge_automatically_with_provider_ids;
+pub use test_gateway_checkout::TestCard;
 
 // INTERNAL. Share connections
 #[derive(Clone)]

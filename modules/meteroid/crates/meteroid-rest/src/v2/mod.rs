@@ -154,8 +154,6 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         problem::FieldError,
         problem::FieldErrorCode,
         problem::ProblemCode,
-        idempotency::IdempotentReplayMarker,
-        idempotency::IdempotentReplay,
         coupons::CouponStatus,
         checkout_sessions::CheckoutStatus,
         subscriptions::model::TrialListParam,

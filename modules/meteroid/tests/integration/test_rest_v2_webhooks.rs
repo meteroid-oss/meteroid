@@ -102,13 +102,13 @@ async fn test_rest_v2_webhook_endpoints() {
     let replay = f
         .post_once("/api/v2/webhooks/endpoints", "create-hook", body)
         .await;
-    assert_eq!(replay.status, StatusCode::CREATED);
+    assert_eq!(replay.status, StatusCode::CONFLICT);
     assert_eq!(replay.header("Idempotent-Replayed"), Some("true"));
-    assert_eq!(replay.body["idempotent_replay"], "response_not_kept");
+    assert_eq!(replay.body["code"], "idempotency_response_not_kept");
     assert_eq!(
         replay.body["id"],
         id.as_str(),
-        "the marker names what was created"
+        "the problem names what was created"
     );
     assert!(replay.body.get("secret").is_none(), "{:#}", replay.body);
     let read_secret = f

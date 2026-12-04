@@ -86,8 +86,36 @@ pub trait InstanceEdition: Send + Sync + 'static {
         false
     }
 
+    /// The license as this process holds it; `None` where the edition has none to report.
+    fn license(&self) -> Option<InstanceLicenseView> {
+        None
+    }
+
     /// Lets the edition reach its own state (e.g. the license) from a `Store`.
     fn as_any(&self) -> &dyn Any;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstanceLicenseCondition {
+    Licensed,
+    Unlicensed,
+    Expired,
+    Withdrawn,
+    Rejected,
+}
+
+#[derive(Debug, Clone)]
+pub struct InstanceLicenseView {
+    pub condition: InstanceLicenseCondition,
+    pub license_id: Option<String>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub ephemeral: bool,
+    pub non_production: bool,
+    pub suspended_by_production_tenant: bool,
+    /// Signed before entitlements: grants every feature, listed or not.
+    pub grants_all: bool,
+    /// The codes of the features it enables.
+    pub entitlements: Vec<String>,
 }
 
 pub struct CoreInstance;

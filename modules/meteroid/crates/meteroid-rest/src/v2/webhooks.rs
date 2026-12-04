@@ -607,7 +607,8 @@ pub async fn list_webhook_endpoints(
 /// Create a webhook endpoint
 ///
 /// Answers the endpoint with its signing secret. A retry under the same `Idempotency-Key` does
-/// not create another, and does not answer the secret again: read it with `GET …/secret`. Its
+/// not create another, and answers `409 idempotency_response_not_kept` naming it, never the
+/// secret again: read it with `GET …/secret`. Its
 /// `api_version` is the request's `Meteroid-Version`, or the latest version when the request
 /// sends none: its payloads keep that shape until it is changed.
 #[utoipa::path(
@@ -620,7 +621,6 @@ pub async fn list_webhook_endpoints(
         (status = 409, description = "The tenant has the most endpoints it may have", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: a URL the worker would not send to, an unknown event type…", body = Problem, content_type = "application/problem+json"),
     ),
-    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn create_webhook_endpoint(
@@ -834,7 +834,6 @@ pub async fn get_webhook_endpoint_secret(
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Rotated 10 times in 24 hours, each secret still signing", body = Problem, content_type = "application/problem+json"),
     ),
-    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn rotate_webhook_endpoint_secret(

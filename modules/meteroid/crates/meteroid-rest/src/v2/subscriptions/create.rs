@@ -29,8 +29,8 @@ use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, ProductId, Tenant
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_app::features::{
-    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed, gates,
-    minimum_commitments_open,
+    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed,
+    ensure_phase_minimums_allowed, gates, minimum_commitments_open,
 };
 use meteroid_domain::entitlement_fold::Tier;
 use meteroid_domain::entitlements::EntitlementSpec;
@@ -263,6 +263,19 @@ pub async fn create_subscription(
         Some(asked) => Some(phases_in(&state, tenant_id, asked, &purchase).await?),
         None => None,
     };
+    ensure_phase_minimums_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        tenant_id,
+        &phases
+            .iter()
+            .flatten()
+            .map(|phase| &phase.terms)
+            .collect::<Vec<_>>(),
+        &[],
+    )
+    .await
+    .map_err(Problem::gated)?;
     let invoicing = body.invoicing;
     let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
