@@ -23,6 +23,10 @@ use crate::{bootstrap, migrations, workers};
 
 pub use meteroid_workers::run::run_workers;
 
+// The API and every worker share this one pool. Deployed apart, they get 5 and 15 (the Helm
+// chart's defaults); the store's default of 10 starves them under load.
+const STANDALONE_PG_POOL_MAX_SIZE: usize = 20;
+
 type MeteringServer = Pin<Box<dyn Future<Output = Result<(), Box<dyn std::error::Error>>>>>;
 
 /// API, workers and, with `metering-server`, the metering server in one process.
@@ -81,7 +85,11 @@ async fn run_standalone_serving(
         store,
         usage_client,
         egress,
-    } = process::start(edition)?;
+    } = process::start_with(edition, |config| {
+        if std::env::var_os("PG_POOL_MAX_SIZE").is_none() {
+            config.pg.pool.max_size = STANDALONE_PG_POOL_MAX_SIZE;
+        }
+    })?;
 
     let store_arc = Arc::new(store.clone());
 

@@ -162,8 +162,17 @@ pub struct Process {
 
 /// Loads the environment, then builds the edition: its settings are read from the environment.
 pub fn start(edition: impl FnOnce() -> Modules) -> Result<Process, dotenvy::Error> {
+    start_with(edition, |_| {})
+}
+
+/// [`start`], with `adjust` applied to the config once it is loaded.
+pub fn start_with(
+    edition: impl FnOnce() -> Modules,
+    adjust: impl FnOnce(&mut Config),
+) -> Result<Process, dotenvy::Error> {
     crate::load_dotenv()?;
-    let config = Config::load();
+    let mut config = Config::load();
+    adjust(&mut config);
     let modules = edition();
     let egress = egress(&config.webhook_out);
 
