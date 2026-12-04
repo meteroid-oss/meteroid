@@ -1476,6 +1476,12 @@ impl ServicesEdge {
                         )
                         .await?;
                     }
+                    crate::repositories::portal_policies::sold_by_team_portal_tx(
+                        conn,
+                        tenant_id,
+                        inserted.id,
+                    )
+                    .await?;
                     crate::services::contract_milestones::write_quote_milestones_tx(
                         &self.services,
                         conn,
@@ -2106,6 +2112,33 @@ impl ServicesEdge {
         .await
         .map(drop)
         .map_err(Into::into)
+    }
+
+    /// Records subscriptions the team created in the app: sold via `APP`, on the sales-led policy.
+    pub async fn mark_sold_by_team(
+        &self,
+        tenant_id: TenantId,
+        ids: &[SubscriptionId],
+    ) -> StoreResult<()> {
+        self.store
+            .transaction(|conn| {
+                async move {
+                    diesel_models::subscriptions::SubscriptionRow::mark_sold_via(
+                        conn, tenant_id, ids, "APP",
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    for id in ids {
+                        crate::repositories::portal_policies::sold_by_team_portal_tx(
+                            conn, tenant_id, *id,
+                        )
+                        .await?;
+                    }
+                    Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
     }
 
     pub async fn get_plan_version_term(

@@ -198,6 +198,39 @@ pub async fn assign_subscription_portal_tx(
     Ok(())
 }
 
+/// A subscription sold on a quote or by the team, as it is created: the sales-led policy, unless it
+/// names its own or its plan names one. Those created before keep the plan's.
+pub async fn sold_by_team_portal_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<()> {
+    let context = subscription_portal_context(conn, tenant_id, subscription_id)
+        .await?
+        .ok_or_else(|| not_found("subscription"))?;
+    if context.own_policy_id.is_some() || context.plan_policy_id.is_some() || context.plan_sales_led
+    {
+        return Ok(());
+    }
+    ensure_built_ins(conn, tenant_id).await?;
+    let sales_led = NamedPortalPolicyRow::find_built_in(
+        conn,
+        tenant_id,
+        BuiltInPortalPolicy::SalesLed.as_str(),
+    )
+    .await?
+    .ok_or_else(|| not_found("portal policy"))?;
+    let assignment = PortalAssignment {
+        policy_id: Some(sales_led.id),
+        overrides: context
+            .overrides
+            .map(PortalActions::try_from)
+            .transpose()?
+            .unwrap_or_default(),
+    };
+    assign_subscription_portal_tx(conn, tenant_id, subscription_id, &assignment).await
+}
+
 /// A quote's choice, when it set one, for the subscription it becomes.
 pub async fn quote_portal_assignment_tx(
     conn: &mut PgConn,
@@ -586,13 +619,7 @@ impl PortalPoliciesInterface for Store {
         let assignment = quote_portal_assignment_tx(&mut conn, tenant_id, quote_id)
             .await?
             .unwrap_or_default();
-        let default_policy = plan_default(
-            &mut conn,
-            tenant_id,
-            plan.plan_policy_id,
-            plan.plan_sales_led,
-        )
-        .await?;
+        let default_policy = plan_default(&mut conn, tenant_id, plan.plan_policy_id, true).await?;
         choice(&mut conn, tenant_id, assignment, default_policy).await
     }
 

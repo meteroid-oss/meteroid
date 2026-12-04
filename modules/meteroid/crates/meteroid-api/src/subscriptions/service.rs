@@ -395,7 +395,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
         self.services
-            .mark_sold_via(tenant_id, &[created.id], "APP")
+            .mark_sold_by_team(tenant_id, &[created.id])
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
 
@@ -447,7 +447,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .map_err(Into::<SubscriptionApiError>::into)?;
         let ids: Vec<_> = inserted.iter().map(|s| s.id).collect();
         self.services
-            .mark_sold_via(tenant_id, &ids, "APP")
+            .mark_sold_by_team(tenant_id, &ids)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
 
