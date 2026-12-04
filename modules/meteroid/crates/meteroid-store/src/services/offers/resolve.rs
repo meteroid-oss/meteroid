@@ -64,9 +64,17 @@ pub(crate) async fn resolve_tx(
             Some(offer)
         }
         Some(mut offer) => {
-            offer
-                .grants
-                .retain(|grant| not_givable_in(grant, currency).is_none());
+            offer.grants.retain(|grant| {
+                let left_out = not_givable_in(grant, currency);
+                if let Some(reason) = &left_out {
+                    log::warn!(
+                        "offer {} ({}): a grant is left out in {currency}: {reason:?} (R-189)",
+                        offer.name,
+                        offer.id
+                    );
+                }
+                left_out.is_none()
+            });
             Some(offer)
         }
         None => None,

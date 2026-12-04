@@ -794,6 +794,7 @@ pub(in crate::services) async fn redeem_tx(
             tenant_id: row.tenant_id,
             customer_id: row.customer_id,
             current_period_start: row.current_period_start,
+            billing_day_anchor: row.billing_day_anchor.max(0) as u32,
         };
         let (start_on, billing_start_on, discounts) = match redemption.anchoring {
             Anchoring::Created => {
@@ -878,6 +879,7 @@ pub(in crate::services) async fn redeem_tx(
                         crate::services::subscriptions::coupon_months_from(
                             billing_start_on,
                             row.current_period_start,
+                            row.billing_day_anchor.max(0) as u32,
                         ),
                         None,
                     ),

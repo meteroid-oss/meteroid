@@ -178,11 +178,15 @@ impl Services {
         }
         crate::services::facts::record_trial_end_tx(conn, subscription_id, &trial, until).await?;
         // A free trial's periods start on its end: an anchor derived from the old end follows.
+        let mut billing_day_anchor = subscription.billing_day_anchor;
         if trial.free && i32::from(subscription.billing_day_anchor) == trial.until_date.day() as i32
         {
-            let anchor = i16::try_from(until.max(trial.from_date).day())
+            billing_day_anchor = i16::try_from(until.max(trial.from_date).day())
                 .unwrap_or(subscription.billing_day_anchor);
-            db(SubscriptionRow::set_billing_day_anchor(conn, subscription_id, anchor).await)?;
+            db(
+                SubscriptionRow::set_billing_day_anchor(conn, subscription_id, billing_day_anchor)
+                    .await,
+            )?;
         }
         if trial.free {
             crate::services::offers::follow::follow_trial_tx(
@@ -192,6 +196,7 @@ impl Services {
                 tenant_id,
                 subscription_id,
                 subscription.current_period_start,
+                billing_day_anchor.max(0) as u32,
                 trial.until_date,
                 until,
             )

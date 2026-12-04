@@ -318,6 +318,7 @@ pub(in crate::services) async fn apply_now_tx(
         tenant_id,
         customer_id: subscription.customer_id,
         current_period_start: subscription.current_period_start,
+        billing_day_anchor: u32::from(subscription.billing_day_anchor),
     };
     let application = apply::insert_application_tx(
         conn,

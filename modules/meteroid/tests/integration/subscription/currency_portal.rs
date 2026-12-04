@@ -312,3 +312,109 @@ async fn a_plan_of_fees_on_their_own_cadences_is_offered() {
     );
     assert_eq!(platform.amount.parse::<Decimal>().ok(), Some(dec!(1200)));
 }
+
+/// Staff changing a EUR subscription's plan are offered a plan whose version is in USD but is
+/// also priced in EUR, as the portal offers it; a plan priced only in USD is not.
+#[tokio::test]
+async fn the_plans_listed_in_a_currency_include_those_also_priced_in_it() {
+    use crate::data::plans::default_option_id;
+    use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
+    use diesel_models::prices::PriceRowNew;
+    use meteroid_domain::{PaginationRequest, PlanFilters};
+    use meteroid_store::repositories::plans::PlansInterface;
+
+    let env = test_env().await;
+    let team = plan(
+        &env,
+        "Team",
+        1,
+        "USD",
+        vec![rate(
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            dec!(50),
+        )],
+    )
+    .await;
+    plan(
+        &env,
+        "Business",
+        2,
+        "USD",
+        vec![rate(
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            dec!(90),
+        )],
+    )
+    .await;
+    let mut conn = env.conn().await;
+    let eur = PriceRowNew {
+        id: PriceId::new(),
+        product_id: PRODUCT_PLATFORM_FEE_ID,
+        cadence: DieselBillingPeriodEnum::Monthly,
+        currency: "EUR".to_string(),
+        pricing: serde_json::to_value(Pricing::Rate { rate: dec!(45) }).unwrap(),
+        tenant_id: TENANT_ID,
+        catalog: true,
+        credit_unit_id: None,
+        credit_unit_rate: None,
+    }
+    .insert(&mut conn)
+    .await
+    .expect("its EUR price");
+    let component = diesel_models::price_components::PriceComponentRow::list_by_plan_version_id(
+        &mut conn, TENANT_ID, team,
+    )
+    .await
+    .expect("its components")
+    .remove(0)
+    .id;
+    PlanComponentPriceRowNew::insert_batch(
+        &mut conn,
+        &[PlanComponentPriceRowNew {
+            plan_component_id: component,
+            price_id: eur.id,
+            option_id: default_option_id(team),
+        }],
+    )
+    .await
+    .expect("sold in EUR");
+
+    let listed = |currency: &'static str| {
+        let env = &env;
+        async move {
+            let mut names: Vec<String> = env
+                .store()
+                .list_plans(
+                    TENANT_ID,
+                    None,
+                    PlanFilters {
+                        search: None,
+                        filter_status: vec![],
+                        filter_type: vec![],
+                        filter_currency: Some(currency.to_string()),
+                    },
+                    PaginationRequest {
+                        per_page: Some(100),
+                        page: 0,
+                    },
+                    None,
+                )
+                .await
+                .expect("the plans")
+                .items
+                .into_iter()
+                .map(|p| p.name)
+                .filter(|n| n == "Team" || n == "Business")
+                .collect();
+            names.sort();
+            names
+        }
+    };
+    assert_eq!(listed("EUR").await, vec!["Team".to_string()]);
+    assert_eq!(
+        listed("USD").await,
+        vec!["Business".to_string(), "Team".to_string()]
+    );
+}

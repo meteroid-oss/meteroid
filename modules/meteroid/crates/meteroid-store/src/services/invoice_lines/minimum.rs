@@ -360,9 +360,10 @@ pub(in crate::services) async fn load_period_true_up_priced(
         return Ok(None);
     }
     let (minimum, cadence) = match outgoing_terms(conn, details, invoice_date).await? {
-        // A phase that set the minimum on this renewal starts after the period it closes.
+        // A phase that set the minimum since the period's end starts after the period it closes,
+        // however late its invoice is issued.
         Terms::Current => match invoice_date.pred_opt() {
-            Some(last) if phase_sets_minimum_on(conn, details, invoice_date).await? => (
+            Some(last) if phase_set_minimum_since(conn, details, invoice_date).await? => (
                 crate::repositories::subscriptions::load_subscription_minimum_on(
                     conn, sub.id, last,
                 )
@@ -974,10 +975,9 @@ enum Terms {
     Unknown,
 }
 
-/// The terms a period ran under when a plan change applied at its end replaced them: as the
-/// change recorded them, else rebuilt from the plan version it left and the components it closed.
-/// Whether a phase's boundary on `on`, not withdrawn, wrote the minimum (R-146).
-async fn phase_sets_minimum_on(
+/// Whether a phase's boundary on or after `on`, in force now and not withdrawn, wrote the
+/// minimum (R-146).
+async fn phase_set_minimum_since(
     conn: &mut PgConn,
     details: &SubscriptionDetails,
     on: NaiveDate,
@@ -988,12 +988,14 @@ async fn phase_sets_minimum_on(
         &sub.tenant_id,
         sub.id,
         diesel_models::enums::SubscriptionChangeKindEnum::Phase,
-        on.and_time(chrono::NaiveTime::MIN),
+        common_clock::now()
+            .naive_utc()
+            .max(on.and_time(chrono::NaiveTime::MIN)),
     )
     .await
     .map_err(Into::<Report<StoreError>>::into)?;
     Ok(changes.into_iter().any(|change| {
-        change.effective_at.date() == on
+        change.effective_at.date() >= on
             && change
                 .written_facts
                 .and_then(|written| written.get("minimum").and_then(serde_json::Value::as_bool))
@@ -1001,6 +1003,8 @@ async fn phase_sets_minimum_on(
     }))
 }
 
+/// The terms a period ran under when a plan change applied at its end replaced them: as the
+/// change recorded them, else rebuilt from the plan version it left and the components it closed.
 async fn outgoing_terms(
     conn: &mut PgConn,
     details: &SubscriptionDetails,

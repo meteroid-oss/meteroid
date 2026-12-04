@@ -61,11 +61,30 @@ pub(crate) async fn coupon_start(
 /// The first paid period's start of a subscription billing from `billing_from` (a free trial's
 /// end, else its billing start), in `current_period_start` now: a coupon lasting months redeemed
 /// now counts them from it, so one redeemed once billing counts from the period it is in (R-089).
+/// A first period starting off the billing day counts as one of them when it lasts half a month
+/// or more: its months then end on a billing day, never one period more than they last.
 pub(crate) fn coupon_months_from(
     billing_from: chrono::NaiveDate,
     current_period_start: chrono::NaiveDate,
+    billing_day: u32,
 ) -> chrono::NaiveDate {
-    billing_from.max(current_period_start)
+    use common_utils::date::NaiveDateExt;
+    let from = billing_from.max(current_period_start);
+    let on_or_before = |months_back| {
+        meteroid_domain::utils::periods::subtract_months_at_billing_day(
+            from,
+            months_back,
+            billing_day,
+        )
+    };
+    let billing_day_before = match on_or_before(0) {
+        Some(day) if day <= from => Some(day),
+        _ => on_or_before(1),
+    };
+    match billing_day_before {
+        Some(day) if (from - day).num_days() * 2 < i64::from(day.days_in_month()) => day,
+        _ => from,
+    }
 }
 
 /// [`coupon_months_from`] of a stored subscription: what a redemption on it records, and the
@@ -78,6 +97,7 @@ pub(crate) async fn coupon_months_from_tx(
     Ok(coupon_months_from(
         billing_from,
         subscription.current_period_start,
+        u32::from(subscription.billing_day_anchor),
     ))
 }
 
@@ -116,4 +136,36 @@ pub(crate) async fn trial_is_free_tx(
     Ok(recorded_trial_free_tx(conn, subscription.id)
         .await?
         .unwrap_or(false))
+}
+
+#[cfg(test)]
+mod coupon_months_from_tests {
+    use super::coupon_months_from;
+    use chrono::NaiveDate;
+
+    fn d(m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, day).unwrap()
+    }
+
+    #[test]
+    fn a_long_first_period_off_the_billing_day_counts_as_a_month() {
+        assert_eq!(coupon_months_from(d(5, 15), d(5, 15), 6), d(5, 6));
+    }
+
+    #[test]
+    fn a_short_first_period_off_the_billing_day_is_counted_over() {
+        assert_eq!(coupon_months_from(d(5, 3), d(5, 3), 6), d(5, 3));
+    }
+
+    #[test]
+    fn a_first_period_on_the_billing_day_is_unchanged() {
+        assert_eq!(coupon_months_from(d(5, 6), d(5, 6), 6), d(5, 6));
+        assert_eq!(coupon_months_from(d(5, 15), d(6, 6), 6), d(6, 6));
+    }
+
+    #[test]
+    fn a_billing_day_past_the_month_end_falls_on_its_last_day() {
+        assert_eq!(coupon_months_from(d(3, 2), d(3, 2), 31), d(2, 28));
+        assert_eq!(coupon_months_from(d(5, 1), d(5, 1), 31), d(4, 30));
+    }
 }

@@ -139,10 +139,22 @@ impl Coupon {
 
     /// Whether `part`'s service period starts within its window.
     fn covers(&self, part: &Part) -> bool {
-        part.start.is_none_or(|start| {
-            self.from.is_none_or(|from| start >= from)
-                && self.until.is_none_or(|until| start < until)
-        })
+        part.start.is_none_or(|start| self.covers_start(start))
+    }
+
+    fn covers_start(&self, start: NaiveDate) -> bool {
+        self.from.is_none_or(|from| start >= from) && self.until.is_none_or(|until| start < until)
+    }
+
+    /// A fixed amount is given once per period of its window (R-089): an invoice whose latest
+    /// period is past it bills only arrears of a period whose own invoice took it already.
+    fn past_its_window(&self, parts: &[Part]) -> bool {
+        matches!(self.value, CouponValue::Fixed { .. })
+            && parts
+                .iter()
+                .filter_map(|part| part.start)
+                .max()
+                .is_some_and(|latest| !self.covers_start(latest))
     }
 }
 
@@ -279,6 +291,9 @@ pub fn discount_parts(
         let coupon = &coupons[index];
         if subtotal_subunits <= Decimal::ZERO {
             break;
+        }
+        if coupon.past_its_window(parts) {
+            continue;
         }
         let lines: Vec<usize> = (0..parts.len())
             .filter(|i| coupon.discounts(&parts[*i]))
@@ -598,6 +613,63 @@ mod tests {
         assert!(
             uses.take(std::slice::from_ref(&ten), &[fee], "USD")
                 .is_empty()
+        );
+    }
+
+    /// A phase's 10.00 off each of its periods, March to May, billing fees in advance and usage in
+    /// arrears: the May invoice takes it once off May's fee and April's usage; June's, billing
+    /// May's usage after the phase, takes nothing, while a percentage still discounts that usage.
+    /// Rules: R-089, R-192
+    #[test]
+    fn a_fixed_amount_is_given_once_per_period_of_its_window() {
+        let first = |month| NaiveDate::from_ymd_opt(2026, month, 1);
+        let window = |value| Coupon {
+            from: first(3),
+            until: first(6),
+            ..coupon(1, value)
+        };
+        let part = |subtotal, month| Part {
+            subtotal,
+            add_on: None,
+            start: first(month),
+        };
+        let may = [part(5_000, 5), part(1_800, 4)];
+        let (applied, _) = discount_parts(&may, "USD", &[window(usd(Decimal::from(10)))]);
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 1_000
+            }]
+        );
+
+        let june = [part(5_000, 6), part(1_800, 5)];
+        let (applied, taxable) = discount_parts(&june, "USD", &[window(usd(Decimal::from(10)))]);
+        assert!(applied.is_empty(), "{applied:?}");
+        assert_eq!(taxable, vec![None, None]);
+
+        let (applied, _) = discount_parts(
+            &june,
+            "USD",
+            &[window(CouponValue::Percentage(Decimal::from(10)))],
+        );
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 180
+            }]
+        );
+
+        let usage_only = [part(1_800, 5)];
+        let (applied, _) = discount_parts(&usage_only, "USD", &[window(usd(Decimal::from(10)))]);
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 1_000
+            }],
+            "billing usage alone, June's invoice is May's only one"
         );
     }
 

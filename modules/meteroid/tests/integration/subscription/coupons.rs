@@ -526,6 +526,47 @@ async fn test_coupon_lasting_months_counts_from_the_first_paid_period(#[future] 
     );
 }
 
+/// A 14-day free trial from May 1st billing on the 6th, then "10% off for 3 months": the first
+/// paid period, May 15th to June 6th, counts as the first month, so May's, June's and July's
+/// periods are discounted, never August's. Rules: R-089
+#[rstest]
+#[tokio::test]
+async fn test_coupon_lasting_months_after_a_trial_off_the_billing_day(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let coupon_id = env.create_months_coupon("STUB3", 10, 3).await;
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID) // €49/month, free trial
+        .start_date(NaiveDate::from_ymd_opt(2024, 5, 1).unwrap())
+        .on_start()
+        .trial_days(14)
+        .billing_day_anchor(6)
+        .coupon(coupon_id)
+        .create(env.services())
+        .await;
+    for _ in 0..8 {
+        env.process_cycles().await;
+        env.run_outbox_and_orchestration().await;
+    }
+
+    let periods = charged_periods(&env, sub_id).await;
+    let discounted: Vec<NaiveDate> = periods
+        .iter()
+        .filter(|(_, discount)| *discount > 0)
+        .map(|(start, _)| *start)
+        .collect();
+    let day = |m, d| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
+    assert_eq!(
+        discounted,
+        vec![day(5, 15), day(6, 6), day(7, 6)],
+        "R-089: {periods:?}"
+    );
+    assert!(
+        periods.iter().any(|(start, _)| *start == day(8, 6)),
+        "{periods:?}"
+    );
+}
+
 /// "20% off for 3 months" redeemed on June 15th on a subscription billing since January: its
 /// months count from June's period, so July's and August's invoices are discounted (June's was
 /// billed before), September's not. Rules: R-089

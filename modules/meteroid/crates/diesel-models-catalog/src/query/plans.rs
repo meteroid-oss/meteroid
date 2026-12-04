@@ -634,7 +634,12 @@ impl FullPlanRow {
         }
 
         if let Some(currency) = filters.filter_currency {
-            query = query.filter(pv_dsl::currency.eq(currency));
+            let offering = versions_priced_in(conn, tenant_id, &currency).await?;
+            query = query.filter(
+                pv_dsl::currency
+                    .eq(currency)
+                    .or(pv_dsl::id.eq_any(offering)),
+            );
         }
 
         let order = OrderByParam::parse(order_by, "created_at.desc");
@@ -975,10 +980,14 @@ impl PlanRowOverview {
         }
 
         if let Some(currency) = filters.filter_currency {
+            let offering = versions_priced_in(conn, tenant_id, &currency).await?;
             query = query.filter(
                 active_version_alias
                     .field(plan_version::currency)
-                    .eq(currency),
+                    .eq(currency)
+                    .or(active_version_alias
+                        .field(plan_version::id)
+                        .eq_any(offering)),
             );
         }
 
@@ -1196,6 +1205,31 @@ impl PlanRowForSubscription {
     }
 }
 
+/// Versions with a non-archived price in the currency, whatever the version's own currency.
+async fn versions_priced_in(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    currency: &str,
+) -> DbResult<Vec<PlanVersionId>> {
+    use crate::schema::plan_component_price::dsl as pcp_dsl;
+    use crate::schema::price::dsl as pr_dsl;
+    use crate::schema::price_component::dsl as pc_dsl;
+    use diesel_models_core::run::RunQueryDsl;
+
+    pcp_dsl::plan_component_price
+        .inner_join(pc_dsl::price_component.on(pc_dsl::id.eq(pcp_dsl::plan_component_id)))
+        .inner_join(pr_dsl::price.on(pr_dsl::id.eq(pcp_dsl::price_id)))
+        .filter(pr_dsl::tenant_id.eq(tenant_id))
+        .filter(pr_dsl::currency.eq(currency))
+        .filter(pr_dsl::archived_at.is_null())
+        .select(pc_dsl::plan_version_id)
+        .distinct()
+        .load(conn)
+        .await
+        .attach("Error while listing the versions offered in a currency")
+        .into_db_result()
+}
+
 impl SelfServicePlanRow {
     pub async fn list_self_service_plans(
         conn: &mut PgConn,
@@ -1206,25 +1240,10 @@ impl SelfServicePlanRow {
         with_sales_led: bool,
     ) -> DbResult<Vec<SelfServicePlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
-        use crate::schema::plan_component_price::dsl as pcp_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use crate::schema::price::dsl as pr_dsl;
-        use crate::schema::price_component::dsl as pc_dsl;
         use diesel_models_core::run::RunQueryDsl;
 
-        // Versions with a price in the currency.
-        let offering: Vec<PlanVersionId> = pcp_dsl::plan_component_price
-            .inner_join(pc_dsl::price_component.on(pc_dsl::id.eq(pcp_dsl::plan_component_id)))
-            .inner_join(pr_dsl::price.on(pr_dsl::id.eq(pcp_dsl::price_id)))
-            .filter(pr_dsl::tenant_id.eq(tenant_id))
-            .filter(pr_dsl::currency.eq(currency))
-            .filter(pr_dsl::archived_at.is_null())
-            .select(pc_dsl::plan_version_id)
-            .distinct()
-            .load(conn)
-            .await
-            .attach("Error while listing the versions offered in a currency")
-            .into_db_result()?;
+        let offering = versions_priced_in(conn, tenant_id, currency).await?;
 
         let query = p_dsl::plan
             .inner_join(pv_dsl::plan_version.on(pv_dsl::id.nullable().eq(p_dsl::active_version_id)))

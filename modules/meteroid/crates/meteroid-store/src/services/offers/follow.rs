@@ -81,6 +81,7 @@ pub(in crate::services) async fn follow_trial_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     current_period_start: NaiveDate,
+    billing_day_anchor: u32,
     from: NaiveDate,
     to: NaiveDate,
 ) -> StoreResult<()> {
@@ -123,8 +124,11 @@ pub(in crate::services) async fn follow_trial_tx(
             &grant.definition,
         ) {
             (Some(GrantTarget::AppliedCoupon(id)), GrantDefinition::Discount(_)) => {
-                let on =
-                    crate::services::subscriptions::coupon_months_from(to, current_period_start);
+                let on = crate::services::subscriptions::coupon_months_from(
+                    to,
+                    current_period_start,
+                    billing_day_anchor,
+                );
                 db(AppliedCouponRow::move_effective_from(conn, id, on).await)?;
             }
             (Some(GrantTarget::CreditGrant(id)), GrantDefinition::Credit(_))

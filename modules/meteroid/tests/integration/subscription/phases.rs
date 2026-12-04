@@ -477,6 +477,61 @@ async fn a_phase_minimum_binds_its_own_periods(#[future] test_env: TestEnv) {
     );
 }
 
+/// A minimum from May's phase never trues up an earlier period: February's draft, closing January
+/// and issued only in June once the phase is in force, carries no shortfall.
+/// Rules: R-146, R-022
+#[rstest]
+#[tokio::test]
+async fn a_later_phase_minimum_never_trues_up_a_draft_issued_after_it(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .no_auto_advance()
+        .create(env.services())
+        .await;
+    set_phases(
+        &env,
+        sub_id,
+        vec![phase(
+            day(5, 1),
+            "committed",
+            PhaseTerms {
+                minimum: PhaseMinimum::Amount {
+                    amount_subunit: 500_000,
+                    products: vec![],
+                },
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await
+    .expect("phases set");
+
+    env.run_until(day(6, 2)).await;
+    let february = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.invoice_date == day(2, 1))
+        .expect("February's draft");
+    let issued = env
+        .manual_finalize_invoice(february.id)
+        .await
+        .expect("issued");
+    let shortfalls: Vec<_> = issued
+        .invoice
+        .line_items
+        .iter()
+        .filter(|line| line.name.to_lowercase().contains("minimum"))
+        .map(|line| (line.start_date, line.amount_subtotal))
+        .collect();
+    assert!(shortfalls.is_empty(), "R-146: {shortfalls:?}");
+}
+
 async fn item(
     env: &TestEnv,
     sub_id: SubscriptionId,

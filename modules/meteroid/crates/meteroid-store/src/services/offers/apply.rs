@@ -88,6 +88,7 @@ pub(super) struct Owner {
     pub(super) tenant_id: TenantId,
     pub(super) customer_id: common_domain::ids::CustomerId,
     pub(super) current_period_start: NaiveDate,
+    pub(super) billing_day_anchor: u32,
 }
 
 /// From when the applied coupons of an application's discount and credit grants discount.
@@ -107,6 +108,7 @@ impl Owner {
             tenant_id: row.tenant_id,
             customer_id: row.customer_id,
             current_period_start: row.current_period_start,
+            billing_day_anchor: row.billing_day_anchor.max(0) as u32,
         }
     }
 }
@@ -278,6 +280,7 @@ pub(super) async fn write_at_creation_tx(
             crate::services::subscriptions::coupon_months_from(
                 application.billing_start_on,
                 subscription.current_period_start,
+                subscription.billing_day_anchor,
             ),
             None,
         ),
@@ -656,6 +659,7 @@ async fn materialize_tx(
                         tenant_id,
                         customer_id: application.customer_id,
                         current_period_start: subscription.current_period_start,
+                        billing_day_anchor: subscription.billing_day_anchor.max(0) as u32,
                     };
                     let actor = Actor::from_parts(
                         application.actor_type.into(),
@@ -709,6 +713,7 @@ pub(in crate::services) async fn apply_from_tx(
         tenant_id,
         customer_id: sub.customer_id,
         current_period_start: sub.current_period_start,
+        billing_day_anchor: sub.billing_day_anchor.max(0) as u32,
     };
     let now = common_clock::now();
     let application = db(OfferApplicationRow {

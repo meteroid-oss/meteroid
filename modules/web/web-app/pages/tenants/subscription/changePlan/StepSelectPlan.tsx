@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router'
 import { useWizard } from 'react-use-wizard'
 
 import { PageSection } from '@/components/layouts/shared/PageSection'
+import { LADDER_PAGE_SIZE } from '@/features/plans/ladder/useAddToPricingPage'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import {
   byPosition,
@@ -74,6 +75,7 @@ export const StepSelectPlan = () => {
       statuses: [PlanStatus.ACTIVE],
       currency: state.currency || undefined,
     },
+    pagination: { page: 0, perPage: LADDER_PAGE_SIZE },
   })
 
   const plans = plansQuery.data?.plans ?? []
