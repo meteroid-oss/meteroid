@@ -1358,13 +1358,8 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             let max_instances = pva
                 .max_instances_per_subscription
                 .or(addon.max_instances_per_subscription);
+            // Kept at its max too, so the customer can still see and reduce it.
             let current_qty = current_quantities.get(&addon.id).copied().unwrap_or(0);
-
-            if let Some(max) = max_instances
-                && current_qty >= max
-            {
-                continue;
-            }
 
             // Offered only at a price in the subscription's currency, on its term.
             let Ok(addon) = addon.in_currency(
@@ -1868,10 +1863,20 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .list_plan_version_add_ons(details.subscription.plan_version_id, tenant_id)
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
-        let max_instances = plan_version_add_ons
+        let plan_max = plan_version_add_ons
             .iter()
             .find(|p| p.add_on_id == add_on_id)
             .and_then(|pva| pva.max_instances_per_subscription);
+        let max_instances = match plan_max {
+            Some(max) => Some(max),
+            None => {
+                self.store
+                    .get_add_on_by_id(tenant_id, add_on_id)
+                    .await
+                    .map_err(Into::<PortalSubscriptionApiError>::into)?
+                    .max_instances_per_subscription
+            }
+        };
         if let Some(max) = max_instances
             && target as i32 > max
         {

@@ -45,6 +45,7 @@ mod subscription {
     mod plan_change;
     mod plan_change_addons;
     mod plan_change_checkout;
+    mod portal_add_ons;
     mod portal_plan_change;
     mod previews_from_facts;
     mod priced_at_nothing;
