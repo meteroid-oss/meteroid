@@ -1,8 +1,10 @@
+import { ConnectError } from '@connectrpc/connect'
 import { useMutation } from '@connectrpc/connect-query'
 import { Button, FieldLabel, Form, InputFormField, Spinner } from '@md/ui'
 import { ArrowLeft } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { CountrySelect } from '@/components/CountrySelect'
@@ -92,18 +94,25 @@ export const OrganizationOnboardingForm = ({
           : `/${res.organization.slug}?${buildSyncParam('stats')}`
       }
     },
+    onError: error =>
+      toast.error(
+        (error instanceof ConnectError && error.rawMessage) ||
+          'The organization could not be created'
+      ),
   })
 
   const onSubmit = async (
     data: z.infer<typeof schemas.organizations.organizationOnboardingSchema>
   ) => {
-    await createOrganizationMut.mutateAsync({
-      country: data.country,
-      tradeName: data.tradeName,
-      invoicingLanguage: invoiceLanguageDeservesExplicitChoice(data.country)
-        ? invoiceLanguageForCreate(data.invoicingLanguage)
-        : undefined,
-    })
+    await createOrganizationMut
+      .mutateAsync({
+        country: data.country,
+        tradeName: data.tradeName,
+        invoicingLanguage: invoiceLanguageDeservesExplicitChoice(data.country)
+          ? invoiceLanguageForCreate(data.invoicingLanguage)
+          : undefined,
+      })
+      .catch(() => undefined)
   }
 
   return (
