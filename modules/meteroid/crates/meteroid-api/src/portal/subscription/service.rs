@@ -27,7 +27,6 @@ use meteroid_grpc::meteroid::portal::subscription::v1::portal_subscription_servi
 use meteroid_grpc::meteroid::portal::subscription::v1::*;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::PlansInterface;
-use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
@@ -520,7 +519,7 @@ fn pick_plan_headline_fee(
 enum SelfServiceRefusal {
     Status,
     PendingChange,
-    SalesLed,
+    NotOnOffer,
 }
 
 impl SelfServiceRefusal {
@@ -532,7 +531,7 @@ impl SelfServiceRefusal {
             SelfServiceRefusal::PendingChange => {
                 "A plan change or cancellation is already scheduled: cancel it to choose another plan"
             }
-            SelfServiceRefusal::SalesLed => "Managed by your account team",
+            SelfServiceRefusal::NotOnOffer => "Managed by your account team",
         }
     }
 }
@@ -561,7 +560,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        let policy = self.policies.of(tenant_id, &details.customer).await?;
+        let policy = self.policies.of(tenant_id, details.subscription.id).await?;
         let can_change_plan = self.can_self_serve(tenant_id, &details).await?
             && [
                 PortalAction::Upgrade,
@@ -657,6 +656,9 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         };
 
         let subscription = SubscriptionDetails {
+            permissions: Some(meteroid_grpc_mapping::portal_policy::actions_to_proto(
+                policy.actions(),
+            )),
             contract,
             contract_ends_on,
             trial,
@@ -789,12 +791,11 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             Vec::new()
         };
 
-        let offer = self
-            .customer_offer(tenant_id, &details, plan.plan.product_family_id)
-            .await?;
+        let offer = self.customer_offer(tenant_id, &details).await?;
 
         // Build available plans list — include the current plan too if it has a rank
         let mut plans: Vec<AvailablePlan> = Vec::new();
+        let plan_rank = plan.plan.self_service_rank;
 
         if let Some(rank) = plan.plan.self_service_rank {
             let version_id = details.subscription.plan_version_id;
@@ -832,15 +833,20 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             }
         }
 
+        // A plan above the current one is an upgrade, below a downgrade: hidden ones are not offered.
+        if let Some(current) = plan_rank {
+            plans.retain(|p| {
+                let hidden = |action| offer.policy.access(action) == PortalAccess::Hidden;
+                !(p.self_service_rank > current && hidden(PortalAction::Upgrade)
+                    || p.self_service_rank < current && hidden(PortalAction::Downgrade))
+            });
+        }
         plans.sort_by_key(|p| p.self_service_rank);
 
-        let policy = self.policies.of(tenant_id, &details.customer).await?;
         Ok(Response::new(ListAvailablePlansResponse {
             plans,
-            period_switch: offer.journey.period_switch
-                && policy.access(PortalAction::SwitchOption) != PortalAccess::Hidden,
-            self_serve_downgrade: offer.journey.self_serve_downgrade
-                && policy.allows(PortalAction::Downgrade),
+            period_switch: offer.switches_options(),
+            self_serve_downgrade: offer.self_serve_downgrade(),
         }))
     }
 
@@ -1032,17 +1038,8 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         };
         let policy = self
             .policies
-            .ensure(tenant_id, &details.customer, action)
+            .ensure(tenant_id, details.subscription.id, action)
             .await?;
-        if direction == DomainChangeDirection::Downgrade
-            && !period_switch
-            && !offer.journey.self_serve_downgrade
-        {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Downgrades are arranged with our team: please contact us".to_string(),
-            )
-            .into());
-        }
 
         match direction {
             DomainChangeDirection::Upgrade if applies_now(&preview_result) => {
@@ -1173,7 +1170,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
         self.policies
-            .ensure(tenant_id, &details.customer, PortalAction::Cancel)
+            .ensure(tenant_id, details.subscription.id, PortalAction::Cancel)
             .await?;
 
         let effective_at = if inner.at_contract_end {
@@ -1504,7 +1501,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         // attached now and anything owed is billed on an invoice.
         let policy = self
             .policies
-            .ensure(tenant_id, &details.customer, PortalAction::BuyAddOns)
+            .ensure(tenant_id, details.subscription.id, PortalAction::BuyAddOns)
             .await?;
         let resolved = self.resolve_addon_fee(tenant_id, &addon).await?;
         if !resolved.fee.has_upfront_charge()
@@ -1630,17 +1627,13 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         }
 
         let can_self_serve = self.can_self_serve(tenant_id, &details).await?;
-        // A lower level is the customer's to pick when their journey lets them downgrade.
+        // A lower level is the customer's to pick when their policy lets them downgrade.
         let level_downgrade = can_self_serve
-            && match self.self_service_plan(tenant_id, &details).await? {
-                Ok(plan) => {
-                    self.customer_offer(tenant_id, &details, plan.product_family_id)
-                        .await?
-                        .journey
-                        .self_serve_downgrade
-                }
-                Err(_) => false,
-            };
+            && self.self_service_plan(tenant_id, &details).await?.is_ok()
+            && self
+                .customer_offer(tenant_id, &details)
+                .await?
+                .self_serve_downgrade();
         let mut levels = self
             .services
             .list_capacity_levels(tenant_id, subscription_id)
@@ -1866,7 +1859,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             PortalAction::RemoveAddOns
         };
         self.policies
-            .ensure(tenant_id, &details.customer, action)
+            .ensure(tenant_id, details.subscription.id, action)
             .await?;
 
         // Bounds: 0 <= target <= max_instances.
@@ -2055,7 +2048,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             PortalAction::RemoveSeats
         };
         self.policies
-            .ensure(tenant_id, &details.customer, action)
+            .ensure(tenant_id, details.subscription.id, action)
             .await?;
 
         let delta_i32 = i32::try_from(delta).map_err(|_| {
@@ -2363,7 +2356,11 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         }
 
         self.policies
-            .ensure(tenant_id, &details.customer, PortalAction::ChangeLevels)
+            .ensure(
+                tenant_id,
+                details.subscription.id,
+                PortalAction::ChangeLevels,
+            )
             .await?;
         let target = self
             .level_target(tenant_id, &details, &inner.component_id, &inner.price_id)
@@ -2468,7 +2465,7 @@ struct LevelTarget {
 impl PortalSubscriptionServiceComponents {
     /// The level `price_id` of the charge `component_id` (its plan component), when the customer
     /// may move to it: their plan is self-serve (a sales-led plan is the account team's), and a
-    /// lower level only when their journey lets them downgrade.
+    /// lower level only when their policy lets them downgrade.
     async fn level_target(
         &self,
         tenant_id: common_domain::ids::TenantId,
@@ -2482,13 +2479,12 @@ impl PortalSubscriptionServiceComponents {
         let price_id = PriceId::from_proto(price_id)?;
 
         ensure_portal_self_service(self.feature_resolver.as_ref(), &self.store, tenant_id).await?;
-        let plan = self
-            .self_service_plan(tenant_id, details)
+        self.self_service_plan(tenant_id, details)
             .await?
             .map_err(|refusal| {
                 Status::from(PortalSubscriptionApiError::FailedPrecondition(
                     match refusal {
-                        SelfServiceRefusal::SalesLed => refusal.message(),
+                        SelfServiceRefusal::NotOnOffer => refusal.message(),
                         _ => "This subscription cannot change level right now",
                     }
                     .to_string(),
@@ -2518,16 +2514,9 @@ impl PortalSubscriptionServiceComponents {
                 )
             })?;
         if level.included < cell.included {
-            let journey = self
-                .customer_offer(tenant_id, details, plan.product_family_id)
-                .await?
-                .journey;
-            if !journey.self_serve_downgrade {
-                return Err(PortalSubscriptionApiError::FailedPrecondition(
-                    "Lower levels are arranged with our team: please contact us".to_string(),
-                )
-                .into());
-            }
+            self.policies
+                .ensure(tenant_id, details.subscription.id, PortalAction::Downgrade)
+                .await?;
         }
         Ok(LevelTarget {
             subscription_component_id: cell.subscription_component_id,
@@ -2698,9 +2687,7 @@ impl PortalSubscriptionServiceComponents {
                     refusal.message().to_string(),
                 ))
             })?;
-        let mut offer = self
-            .customer_offer(tenant_id, details, plan.product_family_id)
-            .await?;
+        let mut offer = self.customer_offer(tenant_id, details).await?;
         let asked = crate::plans::mapping::plans::option_ref_from_proto(asked_option);
 
         let same_version = new_plan_version_id == details.subscription.plan_version_id;
@@ -2803,20 +2790,14 @@ impl PortalSubscriptionServiceComponents {
         ))
     }
 
-    /// The customer's journey rules, and their subscription's currency plans are priced in.
+    /// What the customer may do with the subscription, and its currency plans are priced in.
     async fn customer_offer(
         &self,
         tenant_id: common_domain::ids::TenantId,
         details: &meteroid_domain::SubscriptionDetails,
-        product_family_id: common_domain::ids::ProductFamilyId,
     ) -> Result<CustomerOffer, Status> {
-        let journey = self
-            .store
-            .get_product_family_journey(tenant_id, product_family_id)
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
         Ok(CustomerOffer {
-            journey,
+            policy: self.policies.of(tenant_id, details.subscription.id).await?,
             currency: details.subscription.currency.clone(),
             period_switch: false,
         })
@@ -2958,8 +2939,8 @@ impl PortalSubscriptionServiceComponents {
             return Ok(Err(SelfServiceRefusal::PendingChange));
         }
 
-        // Sales-led/custom plans (no self-service rank, or sold by contacting sales) are managed
-        // by the account team.
+        // A plan not on offer (no self-service rank) is managed by the account team; how one on
+        // offer is sold is its subscriptions' portal policy.
         let plan = self
             .store
             .get_plan(
@@ -2970,13 +2951,11 @@ impl PortalSubscriptionServiceComponents {
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
-        Ok(
-            if plan.plan.self_service_rank.is_some() && !plan.plan.pricing_sales_led {
-                Ok(plan.plan)
-            } else {
-                Err(SelfServiceRefusal::SalesLed)
-            },
-        )
+        Ok(if plan.plan.self_service_rank.is_some() {
+            Ok(plan.plan)
+        } else {
+            Err(SelfServiceRefusal::NotOnOffer)
+        })
     }
 
     /// Creates a checkout session for add-on purchase and returns the appropriate response.
@@ -3009,7 +2988,6 @@ impl PortalSubscriptionServiceComponents {
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: details.subscription.payment_methods_config.clone(),
             components: None,
@@ -3204,13 +3182,24 @@ impl PortalSubscriptionServiceComponents {
     }
 }
 
-/// What a customer may move to: their family's journey and their currency's prices.
+/// What a customer may move to: their subscription's policy and their currency's prices.
 struct CustomerOffer {
-    journey: meteroid_domain::product_family_journeys::ProductFamilyJourney,
+    policy: meteroid_domain::portal_policy::PortalPolicy,
     /// The subscription's currency: a plan change keeps it.
     currency: String,
     /// Whether the change resolved moves to another option of the same plan.
     period_switch: bool,
+}
+
+impl CustomerOffer {
+    /// Other options of a plan are offered unless switching is hidden.
+    fn switches_options(&self) -> bool {
+        self.policy.access(PortalAction::SwitchOption) != PortalAccess::Hidden
+    }
+
+    fn self_serve_downgrade(&self) -> bool {
+        self.policy.allows(PortalAction::Downgrade)
+    }
 }
 
 /// The alias of the option the subscription bought; none for one made before options.
@@ -3237,7 +3226,7 @@ fn offered_options<'a>(
 ) -> Vec<&'a PlanOption> {
     let mut sold = sold_options(options, components, &offer.currency);
     sold.retain(|o| !o.hidden || (own && current == Some(o.alias.as_str())));
-    if offer.journey.period_switch {
+    if offer.switches_options() {
         return sold;
     }
     kept_option(&sold, current).into_iter().collect()

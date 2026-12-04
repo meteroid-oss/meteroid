@@ -117,6 +117,9 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const isTopUp = checkoutType === CheckoutType.TOP_UP
 
   const [startWithoutCardError, setStartWithoutCardError] = useState<string>()
+  // Nothing it can ever bill: it starts without a payment method.
+  const startsFree = checkoutData.billsNothing && checkoutType === CheckoutType.SELF_SERVE
+  const showsPayment = !billingBlocksPayment && !startsFree
 
   const confirmCheckoutMutation = useMutation(confirmCheckout, {
     onError: error => {
@@ -266,7 +269,7 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
     }
   }
 
-  // The plan's trial asks no card: the subscription starts on it without a payment method.
+  // A free plan, or a trial asking no card: the subscription starts without a payment method.
   const handleStartWithoutCard = async () => {
     setStartWithoutCardError(undefined)
     if (billingBlocksPayment) {
@@ -285,7 +288,7 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
       navigateToSuccess()
     } catch (error) {
       setStartWithoutCardError(
-        error instanceof ConnectError ? error.rawMessage : 'The trial could not be started'
+        error instanceof ConnectError ? error.rawMessage : 'The subscription could not be started'
       )
     }
   }
@@ -496,11 +499,28 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
           )}
 
           {/* Render based on payment availability */}
-          {!billingBlocksPayment && paymentAvailability.type === 'readonly' && (
+          {!billingBlocksPayment && startsFree && (
+            <div className="mt-6 flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={handleStartWithoutCard}
+                disabled={confirmCheckoutMutation.isPending}
+                className="w-full py-3 rounded-lg transition-all font-medium disabled:cursor-not-allowed disabled:opacity-60 hover:opacity-90"
+                style={{ background: 'var(--mtp-accent)', color: 'var(--mtp-on-accent)' }}
+              >
+                Subscribe
+              </button>
+              {startWithoutCardError && (
+                <span className="text-xs text-destructive">{startWithoutCardError}</span>
+              )}
+            </div>
+          )}
+
+          {showsPayment && paymentAvailability.type === 'readonly' && (
             <ReadonlyPaymentView reason={paymentAvailability.reason} />
           )}
 
-          {!billingBlocksPayment && paymentAvailability.type === 'bank_only' && (
+          {showsPayment && paymentAvailability.type === 'bank_only' && (
             <BankTransferInfo
               bankAccount={paymentAvailability.bankAccount}
               invoiceNumber={subscription?.subscription?.planName}
@@ -508,7 +528,7 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             />
           )}
 
-          {!billingBlocksPayment && paymentAvailability.type === 'payment_form' && (
+          {showsPayment && paymentAvailability.type === 'payment_form' && (
             <>
               {hostedReturnPhase ? (
                 <ReadonlyPaymentView

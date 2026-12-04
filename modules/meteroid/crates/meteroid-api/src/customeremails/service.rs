@@ -5,6 +5,7 @@ use meteroid_domain::InvoicingEntity;
 use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind, EmailSettings};
 use meteroid_domain::entity_activity::EntityType;
 use meteroid_domain::payment_reminders::{EmailCopy, PaymentReminderSequencePatch};
+use meteroid_domain::portal_policy::PortalAccount;
 use meteroid_grpc::meteroid::api::customeremails::v1::{
     ClearEmailKindAudienceRequest, ClearEmailKindAudienceResponse, EmailVariable,
     GetEmailSettingsRequest, GetEmailSettingsResponse, GetPaymentRemindersEnabledRequest,
@@ -23,6 +24,7 @@ use meteroid_grpc::meteroid::api::customeremails::v1::{
 use meteroid_mailer::copy::{self, VariableKind};
 use meteroid_mailer::model::EmailRecipient;
 use meteroid_mailer::render::render;
+use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::customer_emails::{
     SENT_EMAILS_DEFAULT_LIMIT, SentEmailFilter, SkippedEmailFilter,
 };
@@ -235,6 +237,12 @@ impl CustomerEmailsServiceComponents {
             .map_err(Into::<CustomerEmailsApiError>::into)?;
         let lang = locale_from_request(&entity, locale)?;
         let draft = draft.filter(|_| kind.editable_copy());
+        let account = self
+            .store
+            .portal_account_settings(tenant_id)
+            .await
+            .map(|settings| PortalAccount::resolve(&settings, &Default::default()))
+            .map_err(Into::<CustomerEmailsApiError>::into)?;
         let test_mode = with_test_banner
             && tenant_test_mode(&self.store, tenant_id)
                 .await
@@ -242,6 +250,7 @@ impl CustomerEmailsServiceComponents {
         self.services
             .build_preview(
                 &entity,
+                &account,
                 &settings,
                 kind,
                 lang,

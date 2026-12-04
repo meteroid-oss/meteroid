@@ -15,6 +15,7 @@ use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::offers::{Offer, OfferGrant, OfferRequest};
+use meteroid_domain::outbox_event::{OutboxEvent, QuoteStatusEvent};
 use meteroid_domain::quote_document::{GrantNames, QuoteDocumentOffer};
 use meteroid_domain::quotes::{
     DetailedQuote, FrozenOffer, FrozenQuoteOffer, QuoteCoupon, QuoteOfferAsk, QuoteOfferView,
@@ -25,65 +26,118 @@ use meteroid_domain::{CreateSubscriptionFromQuote, CreatedSubscription, Subscrip
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 
-/// Struct containing the result of a quote to subscription conversion
 #[derive(Debug)]
 pub struct QuoteConversionResult {
     pub subscription: CreatedSubscription,
+    /// Converted before this call: its subscription is returned as it was created.
+    pub already_converted: bool,
+}
+
+/// What converting an accepted quote did.
+#[derive(Debug)]
+pub enum QuoteConversion {
+    Converted(Box<QuoteConversionResult>),
+    /// Cancelled (or never accepted): there is no subscription to create.
+    NotAccepted(QuoteStatusEnum),
 }
 
 impl ServicesEdge {
+    /// Converts an accepted quote; one converted already returns its subscription.
     pub async fn convert_quote_to_subscription(
         &self,
         actor: Actor,
         tenant_id: TenantId,
         quote_id: QuoteId,
     ) -> StoreResult<QuoteConversionResult> {
+        match self.convert_quote(actor, tenant_id, quote_id).await? {
+            QuoteConversion::Converted(result) => Ok(*result),
+            QuoteConversion::NotAccepted(status) => {
+                Err(Report::new(StoreError::InvalidArgument(format!(
+                    "Quote must be in Accepted status to convert to subscription. Current status: \
+                     {status:?}"
+                ))))
+            }
+        }
+    }
+
+    /// [`Self::convert_quote_to_subscription`], telling a quote no longer accepted apart from a
+    /// failure: the conversion worker has nothing to do for a quote cancelled meanwhile.
+    pub async fn convert_quote(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+    ) -> StoreResult<QuoteConversion> {
         use crate::repositories::QuotesInterface;
 
-        // Fetch the detailed quote
         let detailed_quote = self
             .store
             .get_detailed_quote_by_id(tenant_id, quote_id)
             .await?;
-
-        // Validate the quote is accepted
-        if detailed_quote.quote.status != QuoteStatusEnum::Accepted {
-            return Err(Report::new(StoreError::InvalidArgument(format!(
-                "Quote must be in Accepted status to convert to subscription. Current status: {:?}",
-                detailed_quote.quote.status
-            ))));
-        }
-
-        // Check if quote is already converted
-        if detailed_quote.quote.converted_to_subscription_id.is_some() {
-            return Err(Report::new(StoreError::InvalidArgument(
-                "Quote has already been converted to a subscription".to_string(),
-            )));
+        if let Some(settled) = self
+            .settled_conversion(tenant_id, &detailed_quote.quote)
+            .await?
+        {
+            return Ok(settled);
         }
 
         let converted = async {
             let mut create_subscription = build_subscription_from_quote(&detailed_quote)?;
-            create_subscription.subscription.custom_properties = self
+            let carried = self
                 .carried_custom_properties(tenant_id, &detailed_quote.quote.custom_properties)
                 .await?;
+            // A required property it lacks would refuse the create: written after it instead.
+            let written_after = if carried.unset_required.is_empty() {
+                create_subscription.subscription.custom_properties = carried.properties;
+                None
+            } else {
+                Some(carried.properties).filter(|properties| properties.is_object())
+            };
+            let mut adjustments = carried.dropped;
+            adjustments.extend(carried.unset_required.iter().map(|name| {
+                format!("Custom property {name} is required: the quote does not set it")
+            }));
+            if let Some(adjusted) = self
+                .kept_transfer_account(
+                    tenant_id,
+                    &mut create_subscription.subscription.payment_methods_config,
+                    &detailed_quote.quote.currency,
+                )
+                .await?
+            {
+                adjustments.push(adjusted);
+            }
             // Its lines are priced already: the plan's components are not processed again.
-            self.insert_subscription_from_quote(actor.clone(), create_subscription, tenant_id)
-                .await
+            self.insert_subscription_from_quote(
+                actor.clone(),
+                create_subscription,
+                tenant_id,
+                adjustments,
+                written_after,
+            )
+            .await
         }
         .await;
-        let mut conn = self.store.get_conn().await?;
         match converted {
-            Ok(created) => {
-                diesel_models::quote_lifecycle::QuoteConversionFailureRow::clear(
-                    &mut conn, tenant_id, quote_id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-                Ok(QuoteConversionResult {
+            Ok(created) => Ok(QuoteConversion::Converted(Box::new(
+                QuoteConversionResult {
                     subscription: created,
-                })
-            }
+                    already_converted: false,
+                },
+            ))),
             Err(error) => {
+                // Lost to a conversion or a cancellation committed meanwhile: not a failure.
+                let settled = match self.store.get_quote_by_id(tenant_id, quote_id).await {
+                    Ok(now) => self.settled_conversion(tenant_id, &now).await,
+                    Err(reading) => Err(reading),
+                };
+                match settled {
+                    Ok(Some(settled)) => return Ok(settled),
+                    Ok(None) => {}
+                    Err(reading) => log::warn!(
+                        "quote {quote_id:?} not read after its conversion failed: {reading:?}"
+                    ),
+                }
                 let reason = format!("{}", error.current_context());
                 if let Err(recording) = self
                     .record_conversion_failure(
@@ -104,7 +158,68 @@ impl ServicesEdge {
         }
     }
 
-    /// Kept with the quote until it converts; its first failure is announced.
+    /// The bank account a signed bank transfer names, or the invoicing entity's once it is gone or
+    /// in another currency: where to pay is not a priced term, so it never blocks a conversion.
+    async fn kept_transfer_account(
+        &self,
+        tenant_id: TenantId,
+        config: &mut Option<meteroid_domain::PaymentMethodsConfig>,
+        currency: &str,
+    ) -> StoreResult<Option<String>> {
+        let mut conn = self.store.get_conn().await?;
+        match crate::repositories::bank_accounts::check_transfer_account_tx(
+            &mut conn,
+            tenant_id,
+            config.as_ref(),
+            currency,
+        )
+        .await
+        {
+            Ok(()) => Ok(None),
+            Err(refused) if matches!(refused.current_context(), StoreError::InvalidArgument(_)) => {
+                log::warn!("a quote's bank account is not kept: {refused:?}");
+                *config =
+                    Some(meteroid_domain::PaymentMethodsConfig::BankTransfer { account_id: None });
+                Ok(Some(
+                    "Bank transfers paid to the invoicing entity's account: the quote's account \
+                     is no longer available in its currency"
+                        .to_string(),
+                ))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The outcome of a quote with nothing left to convert: its subscription, or its status.
+    async fn settled_conversion(
+        &self,
+        tenant_id: TenantId,
+        quote: &meteroid_domain::Quote,
+    ) -> StoreResult<Option<QuoteConversion>> {
+        if let Some(subscription_id) = quote.converted_to_subscription_id {
+            let mut conn = self.store.get_conn().await?;
+            let row = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+                &mut conn,
+                &tenant_id,
+                subscription_id,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+            return Ok(Some(QuoteConversion::Converted(Box::new(
+                QuoteConversionResult {
+                    subscription: row.subscription.into(),
+                    already_converted: true,
+                },
+            ))));
+        }
+        if quote.status != QuoteStatusEnum::Accepted {
+            return Ok(Some(QuoteConversion::NotAccepted(quote.status)));
+        }
+        Ok(None)
+    }
+
+    /// Kept with the quote while it waits for its subscription, checked under the quote's lock the
+    /// conversion takes too; announced once per failure episode, the first recorded since a clear.
     async fn record_conversion_failure(
         &self,
         actor: &Actor,
@@ -117,59 +232,61 @@ impl ServicesEdge {
         self.store
             .transaction(|conn| {
                 async move {
-                    let first = QuoteConversionFailureRow::list_for(conn, tenant_id, &[quote_id])
+                    use diesel_models::quotes::QuoteRow;
+                    let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
                         .await
-                        .map_err(Into::<Report<StoreError>>::into)?
-                        .is_empty();
-                    QuoteConversionFailureRow {
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    if quote.status != diesel_models::enums::QuoteStatusEnum::Accepted
+                        || quote.converted_to_subscription_id.is_some()
+                    {
+                        return Ok(());
+                    }
+                    let failure = QuoteConversionFailureRow {
                         quote_id,
                         tenant_id,
                         error: reason.clone(),
                         failed_at: common_clock::now().naive_utc(),
+                    };
+                    let first = failure
+                        .insert_first(conn)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    if !first {
+                        return failure
+                            .record(conn)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into);
                     }
-                    .record(conn)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                    if first {
-                        self.store
-                            .internal
-                            .record_outbox_batch_tx(
-                                conn,
+                    self.store
+                        .internal
+                        .record_outbox_batch_tx(
+                            conn,
+                            tenant_id,
+                            actor,
+                            vec![OutboxEvent::quote_conversion_failed(QuoteStatusEvent::new(
+                                quote_id,
                                 tenant_id,
-                                actor,
-                                vec![meteroid_domain::outbox_event::OutboxEvent::quote_conversion_failed(
-                                    meteroid_domain::outbox_event::QuoteStatusEvent::new(
-                                        quote_id,
-                                        tenant_id,
-                                        customer_id,
-                                        Some(reason),
-                                    ),
-                                )],
-                            )
-                            .await?;
-                    }
-                    Ok(())
+                                customer_id,
+                                Some(reason),
+                            ))],
+                        )
+                        .await
                 }
                 .scope_boxed()
             })
             .await
     }
 
-    /// The quote's custom properties a subscription property shares the key of, when they make
-    /// a valid set of the subscription's; else none, as a subscription created by the system.
+    /// The quote's custom properties a live subscription property shares the key of, each valid
+    /// one kept and normalised, the others dropped and named; the subscription's defaults fill
+    /// the rest. A required property the quote lacks stays unset, named.
     async fn carried_custom_properties(
         &self,
         tenant_id: TenantId,
         quote_properties: &serde_json::Value,
-    ) -> StoreResult<serde_json::Value> {
+    ) -> StoreResult<CarriedProperties> {
         use meteroid_domain::custom_property_definitions::{
             CustomPropertyMode, validate_and_normalize,
-        };
-        let Some(values) = quote_properties
-            .as_object()
-            .filter(|values| !values.is_empty())
-        else {
-            return Ok(serde_json::Value::Null);
         };
         let mut conn = self.store.get_conn().await?;
         let definitions = self
@@ -182,29 +299,129 @@ impl ServicesEdge {
                 meteroid_domain::enums::CustomPropertyEntityType::Subscription,
             )
             .await?;
-        let shared: serde_json::Map<_, _> = values
-            .iter()
-            .filter(|(key, _)| definitions.iter().any(|d| &d.key == *key))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        if shared.is_empty() {
-            return Ok(serde_json::Value::Null);
-        }
-        let shared = serde_json::Value::Object(shared);
-        Ok(
-            match validate_and_normalize(
-                definitions.as_slice(),
-                &shared,
-                &serde_json::json!({}),
-                CustomPropertyMode::Replace,
-            ) {
-                Ok(_) => shared,
-                Err(error) => {
-                    log::warn!("a quote's custom properties are not a subscription's: {error:?}");
-                    serde_json::Value::Null
+        drop(conn);
+        let values = quote_properties.as_object();
+        let mut carried = serde_json::Map::new();
+        let mut dropped = Vec::new();
+        let mut unset_required = Vec::new();
+        for definition in definitions.iter() {
+            let value = values
+                .and_then(|values| values.get(&definition.key))
+                .filter(|value| !value.is_null());
+            let Some(value) = value else {
+                if let Some(default) = &definition.default_value {
+                    carried.insert(definition.key.clone(), default.clone());
+                } else if definition.required {
+                    unset_required.push(definition.name.clone());
                 }
+                continue;
+            };
+            let one = serde_json::Value::Object(serde_json::Map::from_iter([(
+                definition.key.clone(),
+                value.clone(),
+            )]));
+            match validate_and_normalize(
+                std::slice::from_ref(definition),
+                &one,
+                &serde_json::json!({}),
+                CustomPropertyMode::Merge,
+            ) {
+                Ok(serde_json::Value::Object(normalised)) => carried.extend(normalised),
+                Ok(_) => {}
+                Err(error) => {
+                    log::warn!(
+                        "quote property {} not carried to its subscription: {error:?}",
+                        definition.key
+                    );
+                    dropped.push(format!(
+                        "Custom property {} not kept: its value is not valid for a subscription",
+                        definition.name
+                    ));
+                    if let Some(default) = &definition.default_value {
+                        carried.insert(definition.key.clone(), default.clone());
+                    } else if definition.required {
+                        unset_required.push(definition.name.clone());
+                    }
+                }
+            }
+        }
+        Ok(CarriedProperties {
+            properties: if carried.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::Value::Object(carried)
             },
-        )
+            dropped,
+            unset_required,
+        })
+    }
+}
+
+struct CarriedProperties {
+    properties: serde_json::Value,
+    dropped: Vec<String>,
+    unset_required: Vec<String>,
+}
+
+impl ServicesEdge {
+    /// The payment schedule and volume agreement a copy of `source` in `currency` takes: what it
+    /// could still sign. A milestone dated today or before and an agreement no longer taking a
+    /// member in that currency are left out, each named.
+    pub async fn copied_quote_contract(
+        &self,
+        tenant_id: TenantId,
+        source: &DetailedQuote,
+        currency: &str,
+        start: Option<chrono::NaiveDate>,
+    ) -> StoreResult<(meteroid_domain::quotes::QuoteContractParts, Vec<String>)> {
+        use meteroid_domain::subscription_phases::MilestoneDue;
+        let today = common_clock::now().date_naive();
+        let mut left_out = Vec::new();
+        let milestones: Vec<_> = source
+            .milestones
+            .iter()
+            .filter(|milestone| match milestone.due {
+                MilestoneDue::Date { date } if date <= today => {
+                    left_out.push(format!(
+                        "Milestone {} not copied: it was dated {date}",
+                        milestone.label.trim()
+                    ));
+                    false
+                }
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        let agreement = match &source.volume_agreement {
+            None => None,
+            Some(named) => {
+                let mut conn = self.store.get_conn().await?;
+                let agreement = db(diesel_models::volume_agreements::VolumeAgreementRow::find(
+                    &mut conn, tenant_id, named.id,
+                )
+                .await)?;
+                let takes = crate::services::quote_volume_agreements::check_takes_quote(
+                    &agreement, currency, start,
+                );
+                if takes.is_ok() {
+                    Some(agreement.id)
+                } else {
+                    left_out.push(format!(
+                        "Volume agreement {} not copied: it no longer takes this quote",
+                        agreement.name
+                    ));
+                    None
+                }
+            }
+        };
+        Ok((
+            meteroid_domain::quotes::QuoteContractParts {
+                milestones: Some(milestones),
+                volume_agreement: Some(agreement),
+                purchase_order: None,
+            },
+            left_out,
+        ))
     }
 }
 
@@ -225,7 +442,6 @@ pub(super) fn build_subscription_from_quote(
         plan_version_id: quote.plan_version_id,
         net_terms: Some(quote.net_terms as u32),
         invoice_memo: quote.invoice_memo.clone(),
-        invoice_threshold: quote.invoice_threshold,
         start_date,
         end_date: quote.billing_end_date,
         billing_start_date: Some(start_date),

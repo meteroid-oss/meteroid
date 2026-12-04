@@ -2829,6 +2829,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    named_portal_policy (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        name -> Text,
+        built_in -> Nullable<Text>,
+        actions -> Jsonb,
+        increase_payment -> Text,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::ChannelTypeEnum;
 
@@ -3247,6 +3260,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    plan_portal_policy (plan_id) {
+        plan_id -> Uuid,
+        tenant_id -> Uuid,
+        portal_policy_id -> Uuid,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::CreditExhaustedRuleEnum;
 
@@ -3363,6 +3384,7 @@ diesel::table! {
         increase_payment -> Text,
         rules -> Jsonb,
         updated_at -> Timestamptz,
+        spend_limit_stops -> Bool,
     }
 }
 
@@ -3540,6 +3562,10 @@ diesel::table! {
 }
 
 diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::TaxIdCollectionEnum;
+    use super::sql_types::CustomerTypeEnum;
+
     product_family_journey (product_family_id) {
         product_family_id -> Uuid,
         tenant_id -> Uuid,
@@ -3548,6 +3574,17 @@ diesel::table! {
         period_switch -> Bool,
         self_serve_downgrade -> Bool,
         updated_at -> Timestamptz,
+        get_started -> Text,
+        signup_url -> Nullable<Text>,
+        checkout_token -> Nullable<Text>,
+        checkout_allow_coupon_codes -> Bool,
+        checkout_require_billing_address -> Bool,
+        checkout_tax_id_collection -> TaxIdCollectionEnum,
+        checkout_only_buyer_type -> Nullable<CustomerTypeEnum>,
+        checkout_success_url -> Nullable<Text>,
+        checkout_cancel_url -> Nullable<Text>,
+        page_options -> Nullable<Array<Nullable<Text>>>,
+        page_currencies -> Nullable<Array<Nullable<Text>>>,
     }
 }
 
@@ -3591,7 +3628,7 @@ diesel::table! {
     purchase_link_session (id) {
         id -> Uuid,
         tenant_id -> Uuid,
-        purchase_link_id -> Uuid,
+        purchase_link_id -> Nullable<Uuid>,
         customer_id -> Uuid,
         checkout_session_id -> Nullable<Uuid>,
         attempt_id -> Text,
@@ -3599,6 +3636,7 @@ diesel::table! {
         license_instance_public_key -> Nullable<Text>,
         created_at -> Timestamp,
         cleaned_up_at -> Nullable<Timestamp>,
+        product_family_id -> Nullable<Uuid>,
     }
 }
 
@@ -3933,6 +3971,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    quote_portal_access (quote_id) {
+        quote_id -> Uuid,
+        tenant_id -> Uuid,
+        portal_policy_id -> Nullable<Uuid>,
+        actions -> Jsonb,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     quote_recipient_engagement (id) {
         id -> Uuid,
         tenant_id -> Uuid,
@@ -4194,6 +4242,7 @@ diesel::table! {
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
         offer_id -> Nullable<Uuid>,
+        plan_option -> Nullable<Text>,
     }
 }
 
@@ -4868,6 +4917,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    subscription_portal_access (subscription_id) {
+        subscription_id -> Uuid,
+        tenant_id -> Uuid,
+        portal_policy_id -> Nullable<Uuid>,
+        actions -> Jsonb,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     subscription_renewal_notice (subscription_id, renewal_date, mode, audience, days_before) {
         subscription_id -> Uuid,
         tenant_id -> Uuid,
@@ -4958,6 +5017,7 @@ diesel::table! {
         ended_at -> Nullable<Timestamp>,
         without_card -> Text,
         without_card_plan_version_id -> Nullable<Uuid>,
+        without_card_option -> Nullable<Text>,
     }
 }
 
@@ -5049,6 +5109,8 @@ diesel::table! {
         without_card_plan_version_id -> Nullable<Uuid>,
         standalone -> Bool,
         description -> Nullable<Text>,
+        fallback_option -> Nullable<Text>,
+        without_card_option -> Nullable<Text>,
     }
 }
 
@@ -5717,6 +5779,7 @@ diesel::joinable!(migration_subscription -> tenant (tenant_id));
 diesel::joinable!(migration_usage_snapshot -> migration_subscription (migration_subscription_id));
 diesel::joinable!(migration_usage_snapshot -> tenant (tenant_id));
 diesel::joinable!(milestone_definition -> tenant (tenant_id));
+diesel::joinable!(named_portal_policy -> tenant (tenant_id));
 diesel::joinable!(notification_channel -> tenant (tenant_id));
 diesel::joinable!(notification_delivery -> notification_channel (channel_id));
 diesel::joinable!(notification_delivery -> tenant (tenant_id));
@@ -5770,6 +5833,9 @@ diesel::joinable!(plan -> tenant (tenant_id));
 diesel::joinable!(plan_component_price -> plan_version_option (option_id));
 diesel::joinable!(plan_component_price -> price (price_id));
 diesel::joinable!(plan_component_price -> price_component (plan_component_id));
+diesel::joinable!(plan_portal_policy -> named_portal_policy (portal_policy_id));
+diesel::joinable!(plan_portal_policy -> plan (plan_id));
+diesel::joinable!(plan_portal_policy -> tenant (tenant_id));
 diesel::joinable!(plan_version -> tenant (tenant_id));
 diesel::joinable!(plan_version_add_on -> add_on (add_on_id));
 diesel::joinable!(plan_version_add_on -> plan_version (plan_version_id));
@@ -5821,6 +5887,7 @@ diesel::joinable!(purchase_link -> tenant (tenant_id));
 diesel::joinable!(purchase_link -> trial_offer (offer_id));
 diesel::joinable!(purchase_link_session -> checkout_session (checkout_session_id));
 diesel::joinable!(purchase_link_session -> customer (customer_id));
+diesel::joinable!(purchase_link_session -> product_family (product_family_id));
 diesel::joinable!(purchase_link_session -> purchase_link (purchase_link_id));
 diesel::joinable!(purchase_link_session -> tenant (tenant_id));
 diesel::joinable!(quote -> customer (customer_id));
@@ -5857,6 +5924,9 @@ diesel::joinable!(quote_offer -> tenant (tenant_id));
 diesel::joinable!(quote_offer -> trial_offer (offer_id));
 diesel::joinable!(quote_phase -> quote (quote_id));
 diesel::joinable!(quote_phase -> tenant (tenant_id));
+diesel::joinable!(quote_portal_access -> named_portal_policy (portal_policy_id));
+diesel::joinable!(quote_portal_access -> quote (quote_id));
+diesel::joinable!(quote_portal_access -> tenant (tenant_id));
 diesel::joinable!(quote_recipient_engagement -> quote (quote_id));
 diesel::joinable!(quote_recipient_engagement -> tenant (tenant_id));
 diesel::joinable!(quote_revision -> quote (quote_id));
@@ -5964,6 +6034,9 @@ diesel::joinable!(subscription_phase -> tenant (tenant_id));
 diesel::joinable!(subscription_plan_window -> subscription (subscription_id));
 diesel::joinable!(subscription_plan_window -> tenant (tenant_id));
 diesel::joinable!(subscription_plan_window_origin_pending -> subscription_plan_window (window_id));
+diesel::joinable!(subscription_portal_access -> named_portal_policy (portal_policy_id));
+diesel::joinable!(subscription_portal_access -> subscription (subscription_id));
+diesel::joinable!(subscription_portal_access -> tenant (tenant_id));
 diesel::joinable!(subscription_renewal_notice -> subscription (subscription_id));
 diesel::joinable!(subscription_renewal_notice -> tenant (tenant_id));
 diesel::joinable!(subscription_settlement_due -> subscription (subscription_id));

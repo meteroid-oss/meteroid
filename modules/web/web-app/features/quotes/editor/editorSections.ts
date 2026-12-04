@@ -86,6 +86,9 @@ const FIELDS: Record<keyof QuoteFormValues, { section: QuoteSectionId; label: st
   create_subscription_on_acceptance: { section: 'quote-signers', label: 'Subscription creation' },
   net_terms: { section: 'quote-payment', label: 'Net terms' },
   payment_methods_type: { section: 'quote-payment', label: 'Payment methods' },
+  card_enabled: { section: 'quote-payment', label: 'Card' },
+  direct_debit_enabled: { section: 'quote-payment', label: 'Direct debit' },
+  bank_account_id: { section: 'quote-payment', label: 'Bank account' },
   auto_advance_invoices: {
     section: 'quote-payment',
     label: PAYMENT_SWITCH_LABELS.auto_advance_invoices,

@@ -1001,13 +1001,13 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: params.plan_version_id.unwrap_or(PLAN_VERSION_1_LEETCODE_ID),
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: params.start_date,
                     end_date: params.end_date,
                     billing_start_date: params.billing_start_date,

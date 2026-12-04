@@ -549,7 +549,6 @@ async fn a_scheduled_change_is_written_as_facts_once(#[future] test_env: TestEnv
 #[derive(Clone, Copy, Debug)]
 enum Breakage {
     TargetDraft,
-    TargetInUsd,
     SeatsPriceUnlinked,
     SeatsComponentMoved,
     SubscriptionCancelled,
@@ -573,17 +572,6 @@ async fn break_it(env: &TestEnv, sub_id: SubscriptionId, breakage: Breakage) -> 
                 .await
                 .unwrap();
             Unresolvable::TargetVersionNotPublished(PLAN_VERSION_PRO_ID)
-        }
-        Breakage::TargetInUsd => {
-            diesel::update(v::plan_version.filter(v::id.eq(PLAN_VERSION_PRO_ID)))
-                .set(v::currency.eq("USD"))
-                .execute(&mut conn)
-                .await
-                .unwrap();
-            Unresolvable::OtherCurrency {
-                subscription: "EUR".to_string(),
-                target: "USD".to_string(),
-            }
         }
         Breakage::SeatsPriceUnlinked => {
             diesel::delete(
@@ -655,7 +643,6 @@ async fn break_it(env: &TestEnv, sub_id: SubscriptionId, breakage: Breakage) -> 
 /// A change that no longer resolves names why; resolving it changes nothing.
 #[rstest]
 #[case::target_not_published(Breakage::TargetDraft)]
-#[case::target_in_another_currency(Breakage::TargetInUsd)]
 #[case::price_gone(Breakage::SeatsPriceUnlinked)]
 #[case::component_gone(Breakage::SeatsComponentMoved)]
 #[case::subscription_ended(Breakage::SubscriptionCancelled)]
@@ -689,6 +676,29 @@ async fn a_change_that_does_not_resolve_names_why(
         .await
         .expect("the change");
     assert!(change.withdrawn_at.is_none(), "{breakage:?}");
+}
+
+/// A version sells in the currencies of its prices, its own currency a label: a change to one
+/// labelled USD whose prices it names are in EUR still resolves for an EUR subscription.
+#[rstest]
+#[tokio::test]
+async fn a_change_resolves_on_the_currency_of_the_prices_it_names(#[future] test_env: TestEnv) {
+    use diesel_models::schema::plan_version::dsl as v;
+
+    let env = test_env.await;
+    let sub_id = starter_from_jan_1(&env).await;
+    let event = schedule(&env, sub_id, PLAN_VERSION_PRO_ID).await;
+    diesel::update(v::plan_version.filter(v::id.eq(PLAN_VERSION_PRO_ID)))
+        .set(v::currency.eq("USD"))
+        .execute(&mut env.conn().await)
+        .await
+        .unwrap();
+
+    env.services()
+        .resolve_scheduled_change(TENANT_ID, event.id)
+        .await
+        .expect("resolve")
+        .expect("its prices are in EUR");
 }
 
 /// The facts backfill reads a switch's plan version in its public form as the UUID it encodes:

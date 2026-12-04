@@ -66,17 +66,18 @@ pub struct ApiContext {
     pub object_store: Arc<dyn ObjectStoreService>,
     pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
     pub team_channels: Option<Arc<dyn TeamChannels>>,
-    /// What customers may do in the portal; `None`: everything is allowed.
+    /// What customers may do with subscriptions in the portal; `None`: everything is allowed.
     pub portal_policies: Option<Arc<dyn PortalPolicies>>,
 }
 
-/// What a customer may do in the customer portal; without one, everything is allowed.
+/// What a customer may do with a subscription in the customer portal; without one, everything
+/// is allowed.
 #[async_trait::async_trait]
 pub trait PortalPolicies: Send + Sync {
     async fn resolve(
         &self,
         tenant_id: TenantId,
-        customer: &meteroid_domain::Customer,
+        subscription_id: common_domain::ids::SubscriptionId,
     ) -> Result<meteroid_domain::portal_policy::PortalPolicy, tonic::Status>;
 }
 

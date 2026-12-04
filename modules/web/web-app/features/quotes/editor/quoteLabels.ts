@@ -22,3 +22,9 @@ export const optionLabel = (byCadence: boolean) => (byCadence ? 'Billing cadence
 
 /** When the subscription starts, without a start date: the day the quote is accepted. */
 export const startLabel = (start?: string) => start ?? 'When signed'
+
+/** The billing day choices: the start date's anniversary, the 1st, or another day of the month. */
+export const BILLING_DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
+
+export const billingDayLabel = (anchor?: number) =>
+  !anchor ? 'Anniversary of the start date' : anchor === 1 ? '1st of the month' : `Day ${anchor}`

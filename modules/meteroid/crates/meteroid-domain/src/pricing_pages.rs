@@ -12,6 +12,8 @@ pub const MAX_COPY_CHARS: usize = 120;
 pub const MAX_HIGHLIGHTS: usize = 12;
 pub const MAX_HIDDEN_CHARGES: usize = 50;
 pub const MAX_ORDERED_CHARGES: usize = 100;
+pub const MAX_PAGE_OPTIONS: usize = 10;
+pub const MAX_PAGE_CURRENCIES: usize = 20;
 
 /// One line of a plan's card, stored as `{"feature": id}` or `{"text": "..."}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +123,41 @@ pub struct PricingPageRequest {
     pub draft: Option<PlanPricingPage>,
 }
 
+/// What a product line's pricing page lets a visitor switch between, in order, the first shown
+/// first. None: those its plans sell (see [`PricingPage::options`] and [`PricingPage::currencies`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PricingPageSwitches {
+    pub product_family_id: ProductFamilyId,
+    /// Option aliases.
+    pub options: Option<Vec<String>>,
+    /// Currency codes, upper-case.
+    pub currencies: Option<Vec<String>>,
+}
+
+impl PricingPageSwitches {
+    pub fn automatic(product_family_id: ProductFamilyId) -> Self {
+        PricingPageSwitches {
+            product_family_id,
+            options: None,
+            currencies: None,
+        }
+    }
+}
+
+impl From<diesel_models::product_family_journeys::PricingPageSwitchesRow> for PricingPageSwitches {
+    fn from(row: diesel_models::product_family_journeys::PricingPageSwitchesRow) -> Self {
+        let values = |list: Option<Vec<Option<String>>>| {
+            list.map(|values| values.into_iter().flatten().collect::<Vec<_>>())
+                .filter(|values| !values.is_empty())
+        };
+        PricingPageSwitches {
+            product_family_id: row.product_family_id,
+            options: values(row.page_options),
+            currencies: values(row.page_currencies),
+        }
+    }
+}
+
 /// An option a visitor switches to: plans name an option alike by its alias.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageOption {
@@ -135,10 +172,12 @@ pub struct PricingPage {
     pub currency: String,
     /// The alias of the option shown; none when no plan of the ladder is sold in the currency.
     pub option: Option<String>,
-    /// The options a visitor switches between: those two priced plans of the ladder sell in the
-    /// currency at least (when none is shared, every one), hidden ones never; in ladder order.
+    /// The options a visitor switches between: those the page's switches name that a priced plan
+    /// sells in the currency, in their order; unnamed, those two priced plans of the ladder sell
+    /// at least (when none is shared, every one), in ladder order. Hidden ones never.
     pub options: Vec<PageOption>,
-    /// The currencies a visitor switches between: those the ladder is sold in.
+    /// The currencies a visitor switches between: those the page's switches name that the ladder
+    /// is sold in, in their order; unnamed, every one it is sold in.
     pub currencies: Vec<String>,
     pub cards: Vec<PricingCard>,
     /// The plans of the ladder left off the page: not sold in the currency, and not sold by
@@ -168,6 +207,10 @@ pub struct PricingCard {
     /// The plan does not sell the option shown: its default is priced instead, and this reads
     /// under the price ("Billed monthly", "Annual only").
     pub option_note: Option<String>,
+    /// Where a self-serve card's button leads: the product line's sign-up URL or hosted checkout,
+    /// with `plan`, `currency` and `option` appended (`with_card_params`); a usage-levels card
+    /// appends `capacity` per level. None for a sales-led card, or no sign-up URL yet.
+    pub cta_url: Option<String>,
 }
 
 #[derive(Clone, Debug)]

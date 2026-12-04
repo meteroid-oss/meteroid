@@ -21,7 +21,7 @@ interface PortalBrandingPreviewProps {
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
 
-const asTheme = (v?: string): PortalThemeMode => (v === 'dark' ? 'dark' : 'light')
+const asTheme = (v?: string): PortalThemeMode => (v === 'light' ? 'light' : 'dark')
 const asRoundness = (v?: string): PortalRoundness =>
   v === 'Sharp' || v === 'Rounded' ? v : 'Modern'
 

@@ -734,13 +734,20 @@ impl From<&OutboxEvent> for Option<Activity> {
                 e.quote_id.as_uuid(),
             )
             .agg_customer(e.customer_id),
-            OutboxEvent::QuoteConverted(e) => Activity::new(
-                ActivityType::QuoteConverted,
-                EntityType::Quote,
-                e.quote_id.as_uuid(),
-            )
-            .agg_customer(e.customer_id)
-            .agg_subscription(e.subscription_id),
+            OutboxEvent::QuoteConverted(e) => {
+                let activity = Activity::new(
+                    ActivityType::QuoteConverted,
+                    EntityType::Quote,
+                    e.quote_id.as_uuid(),
+                )
+                .agg_customer(e.customer_id)
+                .agg_subscription(e.subscription_id);
+                if e.adjustments.is_empty() {
+                    activity
+                } else {
+                    activity.with_metadata(serde_json::json!({ "adjustments": e.adjustments }))
+                }
+            }
             OutboxEvent::PlanCreated(e) => Activity::new(
                 ActivityType::PlanCreated,
                 EntityType::Plan,

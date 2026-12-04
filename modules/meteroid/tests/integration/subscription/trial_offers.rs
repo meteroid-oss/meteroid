@@ -5,6 +5,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::OfferId;
 use meteroid_domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange};
 use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use rstest::rstest;
 
 use crate::data::ids::*;
@@ -447,6 +448,7 @@ async fn a_trial_offer_falling_back_switches_plan_at_its_end(#[future] test_env:
         &env,
         TrialEndAction::Fallback {
             plan_version_id: annual,
+            option: None,
         },
         TrialEligibility::Offer,
     )
@@ -468,6 +470,253 @@ async fn a_trial_offer_falling_back_switches_plan_at_its_end(#[future] test_env:
         vec!["Recurring 2024-01-15: Platform Fee 2024-01-15..2025-01-15 29000"]
     );
     assert_eq!(env.get_subscription(sub_id).await.plan_version_id, annual);
+}
+
+/// "Pro" sold Monthly at 20.00 or Annual at 200.00, in EUR.
+async fn pro_monthly_or_annual(env: &TestEnv) -> common_domain::ids::PlanVersionId {
+    use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
+    use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
+    use diesel_models::enums::BillingPeriodEnum as Cadence;
+    use meteroid_domain::prices::Pricing;
+    use rust_decimal_macros::dec;
+    let version = PlanVersionId::new();
+    let rate = |cadence: Cadence, rate| SeedPrice {
+        id: PriceId::new(),
+        cadence,
+        pricing: Pricing::Rate { rate },
+    };
+    let mut platform = SeedComp::rate(
+        PriceComponentId::new(),
+        "Platform",
+        PRODUCT_PLATFORM_FEE_ID,
+        PriceId::new(),
+        Cadence::Monthly,
+        dec!(20),
+    );
+    platform.prices = vec![
+        rate(Cadence::Monthly, dec!(20)),
+        rate(Cadence::Annual, dec!(200)),
+    ];
+    PlanSeed::new(PlanId::new(), "Pro", version)
+        .options(&[("Monthly", Cadence::Monthly), ("Annual", Cadence::Annual)])
+        .components(vec![platform])
+        .seed(&mut env.conn().await)
+        .await
+        .expect("Pro");
+    version
+}
+
+/// A trial falling back in an option it names switches to it: Annual, where a switch naming none
+/// takes Monthly, as Starter bills monthly. An option the plan lacks is refused on save.
+/// Rules: R-153, R-150
+#[rstest]
+#[tokio::test]
+async fn a_trial_falling_back_in_an_option_switches_to_it(#[future] test_env: TestEnv) {
+    use meteroid_domain::errors::StoreError;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let pro = pro_monthly_or_annual(&env).await;
+    let fallback = |option: &str| TrialEndAction::Fallback {
+        plan_version_id: pro,
+        option: Some(option.to_string()),
+    };
+
+    let refused = env
+        .services()
+        .create_offer(
+            TENANT_ID,
+            OfferNew {
+                name: "Two weeks, then weekly".to_string(),
+                description: None,
+                trial: Some(two_weeks(fallback("weekly"))),
+                grants: vec![],
+                eligibility: TrialEligibility::None,
+            },
+        )
+        .await
+        .expect_err("Pro has no Weekly");
+    assert!(
+        matches!(refused.current_context(), StoreError::InvalidArgument(message) if message.contains("weekly")),
+        "{refused:?}"
+    );
+
+    let falls_back = offer(&env, fallback(" Annual"), TrialEligibility::None).await;
+    let stored = env
+        .services()
+        .find_offer(TENANT_ID, falls_back)
+        .await
+        .expect("the offer");
+    assert_eq!(
+        stored.trial.map(|trial| trial.end_action),
+        Some(fallback("annual")),
+        "kept as the option editor writes it"
+    );
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_offer(falls_back)
+        .create(env.services())
+        .await;
+    env.run_until(day(1, 16)).await;
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .expect("details");
+    assert_eq!(details.subscription.plan_version_id, pro);
+    assert_eq!(
+        details.plan_option.map(|option| option.alias).as_deref(),
+        Some("annual")
+    );
+    assert!(
+        documents(&env, sub_id)
+            .await
+            .iter()
+            .any(|line| line.starts_with("Recurring 2024-01-15:")
+                && line.contains("2024-01-15..2025-01-15 20000")),
+        "a year of Pro from the trial's end"
+    );
+}
+
+/// "Global": a platform fee of 10.00 a month in EUR, 11.00 in USD.
+async fn sold_in_eur_and_usd(env: &TestEnv) -> common_domain::ids::PlanId {
+    use crate::data::plans::{PlanSeed, SeedComp, default_option_id};
+    use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
+    use diesel_models::enums::BillingPeriodEnum as Cadence;
+    use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
+    use diesel_models::prices::PriceRowNew;
+    use meteroid_domain::prices::Pricing;
+    use rust_decimal_macros::dec;
+    let (plan, version, component) = (PlanId::new(), PlanVersionId::new(), PriceComponentId::new());
+    let mut conn = env.conn().await;
+    PlanSeed::new(plan, "Global", version)
+        .components(vec![SeedComp::rate(
+            component,
+            "Platform",
+            PRODUCT_PLATFORM_FEE_ID,
+            PriceId::new(),
+            Cadence::Monthly,
+            dec!(10),
+        )])
+        .seed(&mut conn)
+        .await
+        .expect("Global");
+    let usd = PriceId::new();
+    PriceRowNew {
+        id: usd,
+        product_id: PRODUCT_PLATFORM_FEE_ID,
+        cadence: Cadence::Monthly,
+        currency: "USD".to_string(),
+        pricing: serde_json::to_value(Pricing::Rate { rate: dec!(11) }).expect("pricing"),
+        tenant_id: TENANT_ID,
+        catalog: true,
+        credit_unit_id: None,
+        credit_unit_rate: None,
+    }
+    .insert(&mut conn)
+    .await
+    .expect("its USD price");
+    PlanComponentPriceRowNew::insert_batch(
+        &mut conn,
+        &[PlanComponentPriceRowNew {
+            plan_component_id: component,
+            price_id: usd,
+            option_id: default_option_id(version),
+        }],
+    )
+    .await
+    .expect("its USD cell");
+    plan
+}
+
+/// A plan's trial switches in an option sold in every currency the plan is sold in: Pro's
+/// Annual, sold in EUR only, is refused as the trial of a plan also sold in USD.
+/// Rules: R-153
+#[rstest]
+#[tokio::test]
+async fn a_trial_switch_option_is_sold_in_every_currency_of_its_plan(#[future] test_env: TestEnv) {
+    use meteroid_domain::errors::StoreError;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let pro = pro_monthly_or_annual(&env).await;
+    let global = sold_in_eur_and_usd(&env).await;
+    let falls_back = offer(
+        &env,
+        TrialEndAction::Fallback {
+            plan_version_id: pro,
+            option: Some("annual".to_string()),
+        },
+        TrialEligibility::None,
+    )
+    .await;
+    let refused = env
+        .services()
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            global,
+            StartOfferChange::Catalog(falls_back),
+        )
+        .await
+        .expect_err("Annual is not sold in USD");
+    assert!(
+        matches!(
+            refused.current_context(),
+            StoreError::InvalidArgument(message)
+                if message == "Annual of Pro is not sold in USD, which Global is sold in"
+        ),
+        "{refused:?}"
+    );
+}
+
+/// A trial of its own naming its switch's option reads it back as written on the trial's end,
+/// with no offer to read it from.
+/// Rules: R-153, R-150
+#[rstest]
+#[tokio::test]
+async fn a_trial_of_its_own_reads_back_its_switch_option(#[future] test_env: TestEnv) {
+    use meteroid_domain::trials::{TrialEnd, TrialLength, TrialRequest};
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let pro = pro_monthly_or_annual(&env).await;
+    let annual = TrialEndAction::Fallback {
+        plan_version_id: pro,
+        option: Some("annual".to_string()),
+    };
+    let sub = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial(TrialRequest::Custom {
+            length: TrialLength::Days(14),
+            free: Some(true),
+            trial_plan: None,
+            at_end: Some(annual.clone()),
+            without_card: None,
+        })
+        .create(env.services())
+        .await;
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub)
+        .await
+        .expect("details");
+    let switch = details
+        .pending_events
+        .iter()
+        .find(|event| event.new_plan_version_id == Some(pro))
+        .expect("the switch on the trial's end");
+    assert_eq!(switch.new_plan_option.as_deref(), Some("annual"));
+    assert_eq!(
+        meteroid_domain::trials::recorded_end_action(
+            TrialEnd::Fallback,
+            switch.scheduled_date,
+            &details.pending_events,
+            None,
+        ),
+        annual
+    );
 }
 
 fn starter_platform_at(
@@ -740,11 +989,13 @@ pub(super) async fn draft_quote(
                 attachments: vec![],
                 pdf_document_id: None,
                 sharing_key: None,
-                recipients: vec![],
+                recipients: vec![meteroid_domain::quotes::RecipientDetails {
+                    name: "Uber Buyer".to_string(),
+                    email: "buyer@uber.example".to_string(),
+                }],
                 auto_advance_invoices: true,
                 charge_automatically: false,
                 invoice_memo: None,
-                invoice_threshold: None,
                 create_subscription_on_acceptance: false,
                 payment_methods_config: None,
                 custom_properties: serde_json::Value::Null,
@@ -1332,6 +1583,7 @@ async fn a_falling_back_trial_ended_now_switches_today(#[future] test_env: TestE
         &env,
         TrialEndAction::Fallback {
             plan_version_id: annual,
+            option: None,
         },
         TrialEligibility::None,
     )
@@ -1504,6 +1756,7 @@ async fn a_trial_ending_without_a_card_cancels_or_switches(#[future] test_env: T
         TrialEndAction::Convert,
         TrialWithoutCard::Switch {
             plan_version_id: annual,
+            option: None,
         },
     )
     .await;
@@ -1562,6 +1815,7 @@ async fn a_trial_end_preview_says_what_the_end_does(#[future] test_env: TestEnv)
         TrialEndAction::Convert,
         TrialWithoutCard::Switch {
             plan_version_id: annual,
+            option: None,
         },
     )
     .await;
@@ -1715,8 +1969,7 @@ async fn a_signup_plan_trial_started_after_the_upgrade_converts_without_a_card(
                 product_family_id: PRODUCT_FAMILY_ID,
                 signup_plan_id: Some(PLAN_STARTER_ID),
                 signup_option: None,
-                period_switch: true,
-                self_serve_downgrade: false,
+                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
             },
         )
         .await

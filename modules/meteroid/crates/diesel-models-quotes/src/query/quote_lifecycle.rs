@@ -28,6 +28,23 @@ impl QuoteConversionFailureRow {
             .into_db_result()
     }
 
+    /// Whether this is the quote's first failure since its last clear: inserted, not replacing one.
+    pub async fn insert_first(&self, conn: &mut PgConn) -> DbResult<bool> {
+        use crate::schema::quote_conversion_failure::dsl as d;
+
+        let query = diesel::insert_into(d::quote_conversion_failure)
+            .values(self)
+            .on_conflict(d::quote_id)
+            .do_nothing();
+        let query = crate::debug_sql(query);
+        query
+            .execute(conn)
+            .await
+            .map(|inserted| inserted == 1)
+            .attach("Error while recording a quote's first failed conversion")
+            .into_db_result()
+    }
+
     pub async fn clear(conn: &mut PgConn, tenant_id: TenantId, quote_id: QuoteId) -> DbResult<()> {
         use crate::schema::quote_conversion_failure::dsl as d;
 

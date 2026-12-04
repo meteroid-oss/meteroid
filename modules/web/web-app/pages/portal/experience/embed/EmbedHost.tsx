@@ -14,7 +14,7 @@ import { BrandChip } from '../PaymentMethodChip'
 import { PortalApp } from '../PortalApp'
 import { usePortalConfig } from '../PortalThemeProvider'
 import { date, feeLabel, invoiceBadge, money, pmLabel, pmSubLabel, subStatusBadge } from '../format'
-import { useInvoices, usePortalAccess, usePortalOverview } from '../hooks'
+import { useAccountAccess, useInvoices, usePortalOverview, useSubscriptionAccess } from '../hooks'
 import { planPriceShort } from '../planPrice'
 import { Card, CenterState, Eyebrow, Mono, PanelCard, PButton, Pill, Spinner } from '../primitives'
 import { CancelSubscription } from '../screens/CancelSubscription'
@@ -443,7 +443,7 @@ const CancelEmbed = () => {
     reportCancelFlow(outcome, effectiveDate)
   }
   const sub = query.data?.subscription
-  const cancelAllowed = usePortalAccess()('cancel') === PortalAccess.ALLOWED
+  const cancelAllowed = useSubscriptionAccess(sub)('cancel') === PortalAccess.ALLOWED
   const unavailable =
     !subscriptionId || !!query.error || (!query.isLoading && !sub) || !cancelAllowed
   useEffect(() => {
@@ -596,7 +596,7 @@ const PaymentMethodsEmbed = ({
 
   const [addOpen, setAddOpen] = useState(false)
   const setDefaultMut = useMutation(setDefaultPaymentMethod)
-  const canSetDefault = usePortalAccess()('managePaymentMethods') === PortalAccess.ALLOWED
+  const canSetDefault = useAccountAccess()('managePaymentMethods') === PortalAccess.ALLOWED
   const [defaultingId, setDefaultingId] = useState<string | null>(null)
 
   const handleSetDefault = async (id: string) => {

@@ -16,6 +16,9 @@ use common_domain::ids::{AddOnId, BaseId, PriceId, ProductId, TenantId};
 use diesel_models::add_ons::{AddOnRow, AddOnRowNew, AddOnRowPatch};
 use std::collections::HashMap;
 
+pub const PRICE_OVERRIDE_TAKES_SEATS: &str =
+    "A price override takes a seat count only: its price sets its cadence and what it includes";
+
 #[derive(Debug, Clone)]
 pub struct AddOn {
     pub id: AddOnId,
@@ -218,8 +221,23 @@ impl AddOn {
                     price_entry: None,
                 })
             }
-            SubscriptionAddOnCustomization::PriceOverride { name, price_entry } => {
+            SubscriptionAddOnCustomization::PriceOverride {
+                name,
+                price_entry,
+                parameters,
+            } => {
+                if parameters
+                    .as_ref()
+                    .is_some_and(|p| p.billing_period.is_some() || p.committed_capacity.is_some())
+                {
+                    return Err(StoreError::InvalidArgument(
+                        PRICE_OVERRIDE_TAKES_SEATS.to_string(),
+                    ));
+                }
                 let fee_structure = self.structure()?;
+                let params = parameters
+                    .as_ref()
+                    .map(Self::params_from_addon_parameterization);
 
                 match price_entry {
                     PriceEntry::Existing(price_id) => {
@@ -234,7 +252,7 @@ impl AddOn {
                             &price.pricing,
                             price.credit_unit.as_ref(),
                             units,
-                            None,
+                            params.as_ref(),
                         )?;
                         let period = prices::fee_type_billing_period(fee_structure)
                             .unwrap_or_else(|| price.cadence.as_subscription_billing_period());
@@ -253,7 +271,7 @@ impl AddOn {
                             &price_input.pricing,
                             price_input.credit_unit.as_ref(),
                             units,
-                            None,
+                            params.as_ref(),
                         )?;
                         let period =
                             prices::fee_type_billing_period(fee_structure).unwrap_or_else(|| {
@@ -556,5 +574,81 @@ mod tests {
             instances_allowed(&FeeStructure::Rate {}, None).unwrap(),
             None
         );
+    }
+
+    /// A seat add-on at its own price bills the seats it is bought with, not its default.
+    #[test]
+    fn a_seat_add_on_at_its_own_price_keeps_its_seats() {
+        use crate::price_components::{DowngradePolicy, RatingModel, UpgradePolicy};
+        let seat = |rate: i64| prices::Pricing::Slot {
+            model: RatingModel::PerUnit {
+                rate: Decimal::from(rate),
+            },
+            min_slots: None,
+            max_slots: None,
+        };
+        let mut seats = add_on(vec![Price {
+            pricing: seat(10),
+            ..price("EUR", BillingPeriodEnum::Monthly, 10)
+        }]);
+        seats.fee_type = Some(FeeTypeEnum::Slot);
+        seats.fee_structure = Some(FeeStructure::Slot {
+            unit_name: "seat".to_owned(),
+            quantity_id: None,
+            upgrade_policy: UpgradePolicy::Prorated,
+            downgrade_policy: DowngradePolicy::RemoveAtEndOfPeriod,
+        });
+        let customization = SubscriptionAddOnCustomization::PriceOverride {
+            name: None,
+            price_entry: PriceEntry::New(PriceInput {
+                cadence: BillingPeriodEnum::Monthly,
+                currency: "EUR".to_owned(),
+                pricing: seat(7),
+                credit_unit: None,
+            }),
+            parameters: Some(SubscriptionAddOnParameterization {
+                initial_slot_count: Some(12),
+                billing_period: None,
+                committed_capacity: None,
+            }),
+        };
+        let resolved = seats
+            .resolve_customized(&HashMap::new(), &CreditUnitsById::new(), &customization)
+            .expect("resolved");
+        match resolved.fee {
+            SubscriptionFee::Slot {
+                initial_slots,
+                model: RatingModel::PerUnit { rate },
+                ..
+            } => {
+                assert_eq!(initial_slots, 12);
+                assert_eq!(rate, Decimal::from(7));
+            }
+            other => panic!("a seat fee, got {other:?}"),
+        }
+    }
+
+    /// A price override names its seats only: a cadence or a capacity beside it is refused.
+    #[test]
+    fn a_price_override_takes_a_seat_count_only() {
+        let support = add_on(vec![price("EUR", BillingPeriodEnum::Monthly, 10)]);
+        let customization = SubscriptionAddOnCustomization::PriceOverride {
+            name: None,
+            price_entry: PriceEntry::Existing(support.price_id),
+            parameters: Some(SubscriptionAddOnParameterization {
+                initial_slot_count: None,
+                billing_period: Some(BillingPeriodEnum::Annual),
+                committed_capacity: None,
+            }),
+        };
+        let prices: HashMap<PriceId, Price> = support
+            .prices
+            .iter()
+            .map(|price| (price.id, price.clone()))
+            .collect();
+        let err = support
+            .resolve_customized(&prices, &CreditUnitsById::new(), &customization)
+            .expect_err("a cadence beside an override");
+        assert!(err.to_string().contains("seat count only"), "{err}");
     }
 }

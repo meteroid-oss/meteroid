@@ -303,6 +303,46 @@ async fn a_charge_now_top_up_funds_a_grant_that_expires_as_requested() -> TestRe
     Ok(())
 }
 
+/// An expiry in months is resolved once per key: a retry later is the same top-up, its expiry
+/// the first request's; other months under the key are another top-up, refused.
+#[tokio::test]
+async fn a_top_up_expiring_in_months_replays_its_first_expiry() -> TestResult {
+    let setup = setup().await;
+    let wallet = wallet(&setup, CUST_UBER_ID).await?;
+    let before = common_clock::now();
+    let first = setup
+        .services
+        .top_up_wallet_in_months(top_up(CUST_UBER_ID, wallet, 5_000, "in-months"), 3)
+        .await
+        .map_err(test_error)?;
+    let retry = setup
+        .services
+        .top_up_wallet_in_months(top_up(CUST_UBER_ID, wallet, 5_000, "in-months"), 3)
+        .await
+        .map_err(test_error)?;
+    assert_eq!(retry.invoice_id, first.invoice_id);
+    assert_eq!(retry.transaction.id, first.transaction.id);
+    let other = setup
+        .services
+        .top_up_wallet_in_months(top_up(CUST_UBER_ID, wallet, 5_000, "in-months"), 6)
+        .await
+        .expect_err("other months: another top-up under the key");
+    assert!(matches!(other.current_context(), StoreError::Conflict(_)));
+    drain(&setup).await;
+
+    let wallets = setup
+        .store
+        .customer_credit_wallets(TENANT_ID, CUST_UBER_ID)
+        .await
+        .map_err(test_error)?;
+    assert_eq!(wallets[0].grants.len(), 1);
+    let expires_at = wallets[0].grants[0].expires_at.expect("an expiry");
+    assert!(expires_at >= before + chrono::Months::new(3));
+    assert!(expires_at <= common_clock::now() + chrono::Months::new(3));
+    assert_eq!(balance(&setup, CUST_UBER_ID).await, 5_000);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_quote_refuses_what_the_purchase_would_refuse() -> TestResult {
     let setup = setup().await;

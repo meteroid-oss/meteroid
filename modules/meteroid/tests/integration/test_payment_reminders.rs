@@ -822,6 +822,7 @@ async fn payment_method_classification_matches_rust_resolver(#[future] test_env:
     env.seed_card_and_direct_debit_same_provider().await;
     env.seed_customer_payment_methods().await;
     env.seed_uber_sepa_payment_method().await;
+    env.seed_bank_account().await;
 
     let cases: Vec<(&str, CustomerId, Option<PaymentMethodsConfig>)> = vec![
         ("card, no config", CUST_UBER_ID, None),

@@ -1225,6 +1225,7 @@ impl PortalCheckoutServiceComponents {
             .trial_config
             .as_ref()
             .is_some_and(meteroid_domain::subscriptions::TrialConfig::starts_without_card);
+        let bills_nothing = subscription_details.bills_nothing();
 
         let customer_proto = ServerCustomerWrapper::try_from(subscription_details.customer)
             .map(|v| v.0)
@@ -1333,6 +1334,7 @@ impl PortalCheckoutServiceComponents {
             top_up_credits: None,
             after_trial,
             trial_card_optional,
+            bills_nothing,
             subscription: Some(subscription_proto),
             customer: Some(customer_proto),
             invoice_lines,

@@ -6,7 +6,7 @@ mod payment_request;
 mod pdf_render;
 mod pennylane;
 pub mod processors;
-mod quote_conversion;
+pub mod quote_conversion;
 mod send_email;
 mod vat_validation;
 mod webhook_in;

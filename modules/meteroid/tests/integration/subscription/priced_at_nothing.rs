@@ -42,8 +42,7 @@ fn journey(plan: PlanId) -> ProductFamilyJourney {
         product_family_id: PRODUCT_FAMILY_ID,
         signup_plan_id: Some(plan),
         signup_option: None,
-        period_switch: true,
-        self_serve_downgrade: false,
+        ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
     }
 }
 

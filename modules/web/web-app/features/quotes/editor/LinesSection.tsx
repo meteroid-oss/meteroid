@@ -12,6 +12,7 @@ import { discountedLines } from '@/features/quotes/editor/quotePreview'
 import { useEditorTotals } from '@/features/quotes/editor/useQuoteTotals'
 
 import type { StartTargets } from '@/edition/types'
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { EditorLine, QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
@@ -23,7 +24,6 @@ import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 
-type AddOnSelection = { addOnId: string; quantity?: number }
 type CouponSelection = { couponId: string }
 
 interface LinesSectionProps {

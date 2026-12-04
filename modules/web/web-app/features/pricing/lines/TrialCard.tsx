@@ -104,6 +104,10 @@ interface TrialCardProps {
   allowAtEnd?: boolean
   /** Under it, when billing starts: "Dec 15", "after 14 days". */
   billingStarts?: ReactNode
+  /** Opens the subject's own editor of its trial in place of the length's popover. */
+  onEdit?: () => void
+  /** What its end does, after whose it is: "cancels at the end". */
+  note?: string
 }
 
 /**
@@ -121,6 +125,8 @@ export const TrialCard = ({
   subject,
   allowAtEnd = false,
   billingStarts,
+  onEdit,
+  note,
 }: TrialCardProps) => {
   const [open, setOpen] = useState(false)
   if (value.mode === 'none') return null
@@ -132,6 +138,7 @@ export const TrialCard = ({
     !own ? base?.source : base ? `Changed for this ${subject}` : `Added for this ${subject}`,
     featuresName ? `${featuresName} features` : undefined,
     own && value.atEnd === 'manual' ? 'you decide at the end' : undefined,
+    note,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -140,38 +147,45 @@ export const TrialCard = ({
     <div className="flex flex-col">
       <div className={cn(CONTAINER, 'flex items-center gap-2.5 py-2.5 pl-4 pr-2')}>
         <span className="text-sm font-medium text-foreground">Free trial</span>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="Edit the free trial"
-              className="inline-flex h-5 items-center rounded-[4px] bg-tag-info-bg/70 px-1.5 text-[11.5px] text-tag-info transition-[filter] hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              {length}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-[300px] p-3">
-            <TrialEditor
-              days={days}
-              featuresOf={featuresOf}
-              atEnd={own ? (value.atEnd ?? 'convert') : 'convert'}
-              base={base}
-              changed={own}
-              featurePlans={featurePlans}
-              planName={planName}
-              allowAtEnd={allowAtEnd}
-              onApply={next => {
-                onChange(trialFrom(base, next))
-                setOpen(false)
-              }}
-              onReset={() => {
-                onChange({ mode: 'plan' })
-                setOpen(false)
-              }}
-              onCancel={() => setOpen(false)}
-            />
-          </PopoverContent>
-        </Popover>
+        {onEdit ? (
+          <button
+            type="button"
+            aria-label="Edit the free trial"
+            className={LENGTH_CHIP}
+            onClick={onEdit}
+          >
+            {length}
+          </button>
+        ) : (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+              <button type="button" aria-label="Edit the free trial" className={LENGTH_CHIP}>
+                {length}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-[300px] p-3">
+              <TrialEditor
+                days={days}
+                featuresOf={featuresOf}
+                atEnd={own ? (value.atEnd ?? 'convert') : 'convert'}
+                base={base}
+                changed={own}
+                featurePlans={featurePlans}
+                planName={planName}
+                allowAtEnd={allowAtEnd}
+                onApply={next => {
+                  onChange(trialFrom(base, next))
+                  setOpen(false)
+                }}
+                onReset={() => {
+                  onChange({ mode: 'plan' })
+                  setOpen(false)
+                }}
+                onCancel={() => setOpen(false)}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
         <span className="min-w-0 truncate text-xs text-muted-foreground">{source}</span>
         <button
           type="button"
@@ -193,6 +207,9 @@ export const TrialCard = ({
 }
 
 const FIELD_LABEL = 'text-xs text-muted-foreground'
+
+const LENGTH_CHIP =
+  'inline-flex h-5 items-center rounded-[4px] bg-tag-info-bg/70 px-1.5 text-[11.5px] text-tag-info transition-[filter] hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
 
 const TrialEditor = ({
   days,

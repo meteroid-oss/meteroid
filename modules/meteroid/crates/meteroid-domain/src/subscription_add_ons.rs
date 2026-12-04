@@ -188,10 +188,14 @@ pub struct SubscriptionAddOnParameterization {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 pub enum SubscriptionAddOnCustomization {
     PriceOverride {
         name: Option<String>,
         price_entry: PriceEntry,
+        /// The seats or capacity it is bought with, billed at the override's price.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameters: Option<SubscriptionAddOnParameterization>,
     },
     Parameterization(SubscriptionAddOnParameterization),
     None,

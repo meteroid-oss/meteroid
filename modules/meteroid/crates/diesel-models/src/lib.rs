@@ -9,8 +9,8 @@ pub use diesel_models_billing::{
 pub use diesel_models_catalog::{
     add_ons, billable_metrics, contract_milestones, credit_units, managed_quantities,
     plan_component_prices, plan_version_add_ons, plan_version_adjustments, plan_version_options,
-    plans, price_components, prices, product_families, product_family_journeys, products,
-    rate_cards, subscription_phases, tax_categories, volume_agreements,
+    plans, portal_policies, price_components, prices, product_families, product_family_journeys,
+    products, rate_cards, subscription_phases, tax_categories, volume_agreements,
 };
 pub use diesel_models_core::{DbResult, PgConn, aliases, debug_sql, enums, run, schema};
 pub use diesel_models_core::{
@@ -57,7 +57,7 @@ pub mod query {
     pub use diesel_models_catalog::query::{
         add_ons, billable_metrics, catalog_codes, contract_milestones, credit_units, eligibility,
         managed_quantities, plan_component_prices, plan_version_add_ons, plan_version_adjustments,
-        plan_version_options, plans, price_components, prices, product_families,
+        plan_version_options, plans, portal_policies, price_components, prices, product_families,
         product_family_journeys, products, rate_cards, subscription_phases, tax_categories,
         volume_agreements,
     };

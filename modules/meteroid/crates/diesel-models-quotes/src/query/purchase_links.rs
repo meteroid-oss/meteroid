@@ -1,15 +1,16 @@
 use crate::errors::IntoDbResult;
 use crate::lock::CustomerLock;
 use crate::purchase_links::{
-    AbandonedPurchaseRow, ListedPurchaseLinkRow, PurchaseBindingRow, PurchaseLinkRow,
-    PurchaseLinkRowNew, PurchaseLinkRowUpdate, PurchaseLinkSessionRestart, PurchaseLinkSessionRow,
-    PurchaseLinkSessionRowNew, PurchaseLinkStatsRow, PurchasePowSpentRowNew,
+    AbandonedPurchaseRow, ListedPurchaseLinkRow, PurchaseBindingRow, PurchaseCountsRow,
+    PurchaseLinkRow, PurchaseLinkRowNew, PurchaseLinkRowUpdate, PurchaseLinkSessionRestart,
+    PurchaseLinkSessionRow, PurchaseLinkSessionRowNew, PurchaseLinkStatsRow,
+    PurchasePowSpentRowNew, PurchaseSessionSource,
 };
 use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CheckoutSessionId, CustomerId, PlanId, PurchaseLinkId, PurchaseLinkSessionId, SubscriptionId,
-    TenantId,
+    CheckoutSessionId, CustomerId, PlanId, ProductFamilyId, PurchaseLinkId, PurchaseLinkSessionId,
+    SubscriptionId, TenantId,
 };
 use diesel::{
     ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, SelectableHelper, sql_query,
@@ -248,25 +249,37 @@ impl PurchaseLinkRow {
             .into_db_result()
     }
 
-    /// `Some(allowed)` when the checkout session was started from a purchase link.
+    /// `Some(allowed)` when the checkout session was started from a purchase link or a product
+    /// line's hosted checkout: their setting as it is now.
     pub async fn coupon_codes_allowed_for_checkout(
         conn: &mut PgConn,
         tenant_id: TenantId,
         checkout_session_id: CheckoutSessionId,
     ) -> DbResult<Option<bool>> {
-        use crate::schema::purchase_link::dsl as pl;
-        use crate::schema::purchase_link_session::dsl as pls;
+        #[derive(QueryableByName)]
+        struct AllowedRow {
+            #[diesel(sql_type = sql_types::Bool)]
+            allowed: bool,
+        }
 
-        pls::purchase_link_session
-            .inner_join(pl::purchase_link)
-            .filter(pls::tenant_id.eq(tenant_id))
-            .filter(pls::checkout_session_id.eq(checkout_session_id))
-            .select(pl::allow_coupon_codes)
-            .first::<bool>(conn)
-            .await
-            .optional()
-            .attach("Error while resolving the purchase link of a checkout session")
-            .into_db_result()
+        sql_query(
+            r#"
+            SELECT COALESCE(pl.allow_coupon_codes, j.checkout_allow_coupon_codes, FALSE) AS allowed
+            FROM purchase_link_session pls
+            LEFT JOIN purchase_link pl ON pl.id = pls.purchase_link_id
+            LEFT JOIN product_family_journey j ON j.product_family_id = pls.product_family_id
+            WHERE pls.tenant_id = $1 AND pls.checkout_session_id = $2
+            LIMIT 1
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(checkout_session_id)
+        .get_result::<AllowedRow>(conn)
+        .await
+        .optional()
+        .map(|row| row.map(|row| row.allowed))
+        .attach("Error while resolving what a checkout session was started from")
+        .into_db_result()
     }
 }
 
@@ -316,16 +329,21 @@ impl PurchaseLinkSessionRow {
     pub async fn find_by_attempt(
         conn: &mut PgConn,
         tenant_id: TenantId,
-        purchase_link_id: PurchaseLinkId,
+        source: PurchaseSessionSource,
         attempt_id: &str,
     ) -> DbResult<Option<PurchaseLinkSessionRow>> {
         use crate::schema::purchase_link_session::dsl as pls;
 
-        pls::purchase_link_session
+        let mut query = pls::purchase_link_session
             .filter(pls::tenant_id.eq(tenant_id))
-            .filter(pls::purchase_link_id.eq(purchase_link_id))
             .filter(pls::attempt_id.eq(attempt_id))
             .select(PurchaseLinkSessionRow::as_select())
+            .into_boxed();
+        query = match source {
+            PurchaseSessionSource::Link(id) => query.filter(pls::purchase_link_id.eq(id)),
+            PurchaseSessionSource::ProductFamily(id) => query.filter(pls::product_family_id.eq(id)),
+        };
+        query
             .first(conn)
             .await
             .optional()
@@ -398,6 +416,28 @@ impl PurchaseLinkSessionRow {
         .await
         .map(|r| r.count)
         .attach("Error while counting declined purchase payments")
+        .into_db_result()
+    }
+
+    pub async fn product_family_counts(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+    ) -> DbResult<PurchaseCountsRow> {
+        sql_query(
+            r#"
+            SELECT COUNT(*) AS started,
+                   COUNT(cs.completed_at) AS completed
+            FROM purchase_link_session pls
+            LEFT JOIN checkout_session cs ON cs.id = pls.checkout_session_id
+            WHERE pls.tenant_id = $1 AND pls.product_family_id = $2
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(product_family_id)
+        .get_result(conn)
+        .await
+        .attach("Error while counting a product line's hosted checkout purchases")
         .into_db_result()
     }
 

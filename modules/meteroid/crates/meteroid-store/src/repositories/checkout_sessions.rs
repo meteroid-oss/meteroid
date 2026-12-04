@@ -208,6 +208,13 @@ impl CheckoutSessionsInterface for Store {
             }
             // And the checks its completion runs on who the customer is, in that currency.
             refuse_unpurchasable(&mut conn, &params, &currency).await?;
+            crate::repositories::bank_accounts::check_transfer_account_tx(
+                &mut conn,
+                params.tenant_id,
+                params.payment_methods_config.as_ref(),
+                &currency,
+            )
+            .await?;
             if creates {
                 metric_ids = self
                     .checkout_metric_ids(&mut conn, &params, &components)

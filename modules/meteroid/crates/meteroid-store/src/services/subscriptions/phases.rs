@@ -774,6 +774,13 @@ async fn priced_fee(
     floored(name, priced, min_seats)
 }
 
+fn with_slots(mut fee: SubscriptionFee, slots: u32) -> SubscriptionFee {
+    if let SubscriptionFee::Slot { initial_slots, .. } = &mut fee {
+        *initial_slots = slots;
+    }
+    fee
+}
+
 /// `fee` holding `base`'s quantities: a price never changes the seats or units bought.
 fn with_quantities_of(base: &SubscriptionFee, mut fee: SubscriptionFee) -> SubscriptionFee {
     match (base, &mut fee) {
@@ -1190,6 +1197,7 @@ async fn phase_add_ons_tx(
             PhasePricing::Entry(entry) => SubscriptionAddOnCustomization::PriceOverride {
                 name: None,
                 price_entry: (*entry).clone(),
+                parameters: None,
             },
             _ => SubscriptionAddOnCustomization::None,
         };
@@ -1244,6 +1252,28 @@ async fn phase_add_ons_tx(
                     .ok_or_else(|| invalid(format!("{} is priced by its events: a phase prices it by an amount of its own, not a share", resolved.name)))?,
                 _ => resolved.fee.clone(),
             };
+            // A seat add-on bills the seats its quantity holds on the phase's start, as a creation
+            // buys it with them; restated, those it holds. A price never changes the seats bought.
+            let held_seats = match fee.seat_quantity() {
+                Some(quantity) => {
+                    use diesel_models::slot_transactions::SlotTransactionRow;
+                    db(SlotTransactionRow::fetch_active_slots(
+                        conn,
+                        tenant_id,
+                        subscription_id,
+                        quantity,
+                        start.and_time(NaiveTime::MIN),
+                    )
+                    .await)?
+                    .and_then(|slots| u32::try_from(slots).ok())
+                }
+                None => None,
+            };
+            let fee = match (held_seats, held.first().and_then(|row| fees.get(&row.id))) {
+                (Some(slots), _) => with_slots(fee, slots),
+                (None, Some(held_fee)) => with_quantities_of(held_fee, fee),
+                (None, None) => fee,
+            };
             let fee = floored(&resolved.name, fee.clone(), seats_of(input, &fee))?;
             let quantity = i32::try_from(add_on.quantity).unwrap_or(i32::MAX);
             if let [row] = held.as_slice()
@@ -1279,6 +1309,7 @@ async fn phase_add_ons_tx(
                 } else {
                     root
                 }),
+                sets_seats: None,
             });
         }
     }
@@ -1377,6 +1408,7 @@ async fn phase_add_ons_tx(
             quantity,
             lineage_id: Some(lineage),
             subscription_add_on_id: Some(phase_add_on_row_id(subscription_id, start, lineage)),
+            sets_seats: None,
         });
     }
     for (base, pricing, quantity) in reopened {
@@ -1408,6 +1440,7 @@ async fn phase_add_ons_tx(
             quantity,
             lineage_id: Some(lineage),
             subscription_add_on_id: Some(phase_add_on_row_id(subscription_id, start, lineage)),
+            sets_seats: None,
         });
     }
     Ok(out)

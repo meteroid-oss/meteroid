@@ -1360,24 +1360,31 @@ impl ServicesEdge {
     }
 
     /// Components and add-ons are already processed, so we skip plan-based processing.
+    /// `adjustments`: what of the signed quote it could not keep, recorded with its conversion;
+    /// `properties_after`: custom properties written once it exists, unchecked against required.
     pub async fn insert_subscription_from_quote(
         &self,
         actor: Actor,
         params: CreateSubscriptionFromQuote,
         tenant_id: TenantId,
+        mut adjustments: Vec<String>,
+        properties_after: Option<serde_json::Value>,
     ) -> StoreResult<CreatedSubscription> {
         let mut conn = self.get_conn().await?;
         let quote_id = params.quote_id;
         let phases =
             crate::services::plan_phases::quote_phases_tx(&mut conn, tenant_id, quote_id).await?;
-        let processed = self
-            .processed_from_quote(&mut conn, &params, phases, tenant_id)
+        let (processed, payment_terms_adjusted) = self
+            .processed_from_quote_adjusted(&mut conn, &params, phases, tenant_id)
             .await?;
+        adjustments.extend(payment_terms_adjusted);
 
-        let inserted = self
+        let mut inserted = self
             .store
             .transaction_with(&mut conn, |conn| {
                 let actor = &actor;
+                let adjustments = &adjustments;
+                let properties_after = properties_after.clone();
                 async move {
                     let mut inserted = self
                         .services
@@ -1406,8 +1413,38 @@ impl ServicesEdge {
 
                     if rows_updated == 0 {
                         return Err(Report::new(StoreError::InvalidArgument(
-                            "Quote has already been converted to a subscription".to_string(),
+                            "The quote is no longer waiting for its subscription: converted or \
+                             cancelled meanwhile"
+                                .to_string(),
                         )));
+                    }
+                    // Cleared with the conversion it ends, under the quote's lock a failure's
+                    // record takes too.
+                    diesel_models::quote_lifecycle::QuoteConversionFailureRow::clear(
+                        conn, tenant_id, quote_id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    if let Some(custom_properties) = properties_after {
+                        diesel_models::subscriptions::SubscriptionRow::patch(
+                            conn,
+                            &tenant_id,
+                            inserted.id,
+                            &diesel_models::subscriptions::SubscriptionRowPatch {
+                                charge_automatically: None,
+                                auto_advance_invoices: None,
+                                net_terms: None,
+                                invoice_memo: None,
+                                purchase_order: None,
+                                payment_methods_config: None,
+                                custom_properties: Some(custom_properties),
+                                usage_filter_property: None,
+                                usage_filter_value: None,
+                                usage_filter_since: None,
+                            },
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                     }
 
                     if let Some(term) = crate::services::plan_phases::converted_quote_term_tx(
@@ -1421,6 +1458,21 @@ impl ServicesEdge {
                             actor,
                             &inserted,
                             &term,
+                        )
+                        .await?;
+                    }
+                    // The portal policy agreed on the quote.
+                    if let Some(assignment) =
+                        crate::repositories::portal_policies::quote_portal_assignment_tx(
+                            conn, tenant_id, quote_id,
+                        )
+                        .await?
+                    {
+                        crate::repositories::portal_policies::assign_subscription_portal_tx(
+                            conn,
+                            tenant_id,
+                            inserted.id,
+                            &assignment,
                         )
                         .await?;
                     }
@@ -1438,6 +1490,8 @@ impl ServicesEdge {
                         tenant_id,
                         quote_id,
                         inserted.id,
+                        inserted.billing_start_date.unwrap_or(inserted.start_date),
+                        inserted.trial_duration,
                     )
                     .await?;
 
@@ -1446,7 +1500,8 @@ impl ServicesEdge {
                         tenant_id,
                         inserted.customer_id,
                         inserted.id,
-                    );
+                    )
+                    .with_adjustments(adjustments.clone());
                     self.store
                         .internal
                         .record_outbox_batch_tx(
@@ -1463,13 +1518,21 @@ impl ServicesEdge {
             })
             .await?;
 
-        self.services
+        // Committed: what follows never turns the conversion into a failure.
+        if let Err(error) = self
+            .services
             .handle_post_insertion(
                 &actor,
                 self.store.eventbus.clone(),
                 std::slice::from_ref(&inserted),
             )
-            .await?;
+            .await
+        {
+            log::error!(
+                "quote {quote_id:?} converted, its subscription's events not published: {error:?}"
+            );
+        }
+        inserted.warnings.extend(adjustments);
 
         Ok(inserted)
     }
@@ -1483,7 +1546,25 @@ impl ServicesEdge {
         phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
         tenant_id: TenantId,
     ) -> StoreResult<crate::services::subscriptions::insert::process::ProcessedSubscription> {
+        self.processed_from_quote_adjusted(conn, params, phases, tenant_id)
+            .await
+            .map(|(processed, _)| processed)
+    }
+
+    /// [`Self::processed_from_quote`], with the signed payment terms it could not keep without a
+    /// payment provider.
+    async fn processed_from_quote_adjusted(
+        &self,
+        conn: &mut PgConn,
+        params: &CreateSubscriptionFromQuote,
+        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+        tenant_id: TenantId,
+    ) -> StoreResult<(
+        crate::services::subscriptions::insert::process::ProcessedSubscription,
+        Vec<String>,
+    )> {
         let quote_id = params.quote_id;
+        let mut adjusted = Vec::new();
         let context = self
             .services
             .gather_subscription_context_from_quote(
@@ -1519,6 +1600,10 @@ impl ServicesEdge {
                     quote_id.as_base62()
                 );
                 sub.subscription.charge_automatically = false;
+                adjusted.push(
+                    "Charge automatically turned off: the payment methods are not online"
+                        .to_string(),
+                );
             } else if let Some(invoicing_entity_providers) =
                 context.get_invoicing_entity_providers_for_customer(&sub.customer)
             {
@@ -1532,6 +1617,10 @@ impl ServicesEdge {
                         quote_id.as_base62()
                     );
                     sub.subscription.charge_automatically = false;
+                    adjusted.push(
+                        "Charge automatically turned off: no payment provider is configured"
+                            .to_string(),
+                    );
                 }
             }
         }
@@ -1552,18 +1641,35 @@ impl ServicesEdge {
                     quote_id.as_base62()
                 );
                 sub.subscription.payment_methods_config = Some(PaymentMethodsConfig::External);
+                adjusted.push(
+                    "Online payment changed to external: no payment provider is configured"
+                        .to_string(),
+                );
             }
+        }
+
+        if crate::services::subscriptions::insert::payment_method::checks_out_nothing(&sub)
+            && self.services.bills_nothing(&sub, &context)?
+        {
+            sub.subscription.activation_condition =
+                meteroid_domain::SubscriptionActivationCondition::OnStart;
+            adjusted.push(
+                "Starts on its start date: a free subscription has nothing to pay at checkout"
+                    .to_string(),
+            );
         }
 
         let payment_result = self.services.setup_payment_provider(&sub, &context)?;
 
-        self.services.process_subscription(
-            &sub,
-            &payment_result,
-            &context,
-            tenant_id,
-            Some(params.quote_id),
-        )
+        self.services
+            .process_subscription(
+                &sub,
+                &payment_result,
+                &context,
+                tenant_id,
+                Some(params.quote_id),
+            )
+            .map(|processed| (processed, adjusted))
     }
 
     pub async fn insert_subscription_batch(
@@ -1658,12 +1764,13 @@ impl ServicesEdge {
         }
 
         let mut results = Vec::new();
-        for sub in subscriptions {
+        for (sub, params) in subscriptions.into_iter().zip(&batch) {
             let result = self.services.setup_payment_provider(&sub, &context)?;
 
             let mut processed = self
                 .services
                 .process_subscription(&sub, &result, &context, tenant_id, None)?;
+            processed.with_portal(params.portal.clone());
             if dry_run {
                 processed.dry_run();
             }
@@ -2333,8 +2440,9 @@ impl ServicesEdge {
     }
 
     /// The option of `version` a plan change naming none moves the subscription to, as the change
-    /// picks it: the one of the alias it holds, else the one billing its fixed fees' cadence, else
-    /// the first sold in its currency. None for a version without options.
+    /// picks it, in the subscription's currency: the one of the alias it holds, else the one
+    /// billing its fixed fees' cadence, else the first sold. None for a version without options;
+    /// refused when the version is not sold in its currency.
     pub async fn plan_change_option(
         &self,
         tenant_id: TenantId,
@@ -2353,6 +2461,35 @@ impl ServicesEdge {
             version,
         )
         .await
+    }
+
+    /// [`Self::plan_change_option`], with why it is that one.
+    pub async fn plan_change_option_choice(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        version: common_domain::ids::PlanVersionId,
+    ) -> StoreResult<
+        Option<(
+            meteroid_domain::plan_options::PlanOption,
+            meteroid_domain::plan_options::OptionChoice,
+        )>,
+    > {
+        let mut conn = self.store.get_conn().await?;
+        let details = self
+            .store
+            .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
+            .await?;
+        Ok(
+            crate::services::subscriptions::plan_change::unnamed_target_choice(
+                &mut conn,
+                &self.store,
+                &details,
+                version,
+            )
+            .await?
+            .map(|chosen| (chosen.option, chosen.choice)),
+        )
     }
 
     /// What cancelling the subscription would issue, nothing written.
@@ -3086,7 +3223,6 @@ impl ServicesEdge {
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config,
             components: (!component_params.is_empty()).then(|| {
@@ -3659,9 +3795,9 @@ impl ServicesEdge {
         .await
     }
 
-    /// Completes a self-serve checkout whose trial asks no card (`card_required = false`) without
-    /// a payment method: its subscription starts on the trial, which takes its `without_card` at
-    /// its end. Refused for a checkout with no such trial.
+    /// Completes a self-serve checkout without a payment method, when it bills nothing or its trial
+    /// asks no card (`card_required = false`); the trial takes its `without_card` at its end.
+    /// Refused for any other checkout.
     pub async fn complete_checkout_without_payment_method(
         &self,
         tenant_id: TenantId,
@@ -4258,14 +4394,9 @@ impl ServicesEdge {
                 .trial_config
                 .as_ref()
                 .is_some_and(|tc| tc.is_free);
-            if payment_method_id.is_none()
-                && !preview_details
-                    .trial_config
-                    .as_ref()
-                    .is_some_and(meteroid_domain::subscriptions::TrialConfig::starts_without_card)
-            {
+            if payment_method_id.is_none() && !preview_details.card_optional() {
                 return Err(Report::new(StoreError::InvalidArgument(
-                    "This checkout collects a payment method: its plan has no trial started without a card"
+                    "This checkout collects a payment method: its plan bills and has no trial started without a card"
                         .to_string(),
                 )));
             }
@@ -4723,7 +4854,6 @@ impl ServicesEdge {
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config,
             components: None,

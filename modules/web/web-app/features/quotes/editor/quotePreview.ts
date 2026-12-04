@@ -2,6 +2,9 @@ import { create } from '@bufbuild/protobuf'
 import { useMemo } from 'react'
 
 import { formDataToPrice } from '@/features/pricing'
+import { addOnBilledPrice } from '@/features/pricing/lines/addOnPrice'
+import { quoteMilestones } from '@/features/quotes/editor/quoteExtras'
+import { filledRecipients } from '@/features/quotes/editor/quoteFormSchema'
 import { scheduleRules } from '@/features/quotes/editor/quoteSchedule'
 import { discountError, lineKeys, v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
@@ -21,7 +24,9 @@ import {
   QuoteSchema,
 } from '@/rpc/api/quotes/v1/models_pb'
 
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { QuoteLine } from '@/features/quotes/detail/QuoteLinesTable'
+import type { QuoteExtras } from '@/features/quotes/editor/quoteExtras'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { EditorLine, LineKey, QuoteV2State } from '@/features/quotes/editor/quoteV2'
@@ -277,7 +282,7 @@ interface PreviewQuoteInput {
   lines: PreviewLine[]
   orderedLines: EditorLine[]
   v2: QuoteV2State
-  addOns: { addOnId: string; quantity?: number }[]
+  addOns: AddOnSelection[]
   availableAddOns: AddOn[]
   coupons: { couponId: string }[]
   availableCoupons: Coupon[]
@@ -287,6 +292,7 @@ interface PreviewQuoteInput {
   customer?: Customer
   invoicingEntity?: InvoicingEntity
   schedule?: QuoteScheduleState
+  extras?: QuoteExtras
 }
 
 /** The unsaved quote as the customer will read it, at list prices: see `withPricedLines`. */
@@ -305,6 +311,7 @@ export function buildPreviewQuote({
   customer,
   invoicingEntity,
   schedule,
+  extras,
 }: PreviewQuoteInput): QuotePreview {
   const v2Fields = v2ToCreateQuote(v2, orderedLines)
   const position = new Map(orderedLines.map((line, index) => [line.key, index + 1]))
@@ -337,7 +344,7 @@ export function buildPreviewQuote({
     expiresAt: expires ? mapDatev2(expires) : undefined,
     internalNotes: data.internal_notes,
     netTerms: typeof data.net_terms === 'number' ? data.net_terms : defaultNetTerms,
-    recipients: (data.recipients ?? []).map(r => ({ name: r.name, email: r.email })),
+    recipients: filledRecipients(data.recipients),
     createdAt: new Date().toISOString(),
     templateId: v2Fields.templateId,
     displayOptions: v2Fields.displayOptions,
@@ -359,15 +366,23 @@ export function buildPreviewQuote({
 
   const addOnItems = addOns.flatMap(sel => {
     const addOn = availableAddOns.find(a => a.id === sel.addOnId)
-    if (!addOn?.price) return []
+    // The price chosen when customized, else its listed one, until the server's totals price it.
+    const price =
+      addOn && (sel.priceOverride || sel.parameterization)
+        ? addOnBilledPrice(addOn, sel, currency ?? '')
+        : addOn?.price
+    if (!addOn || !price) return []
     return [
       {
         id: addOn.id,
         addOnId: addOn.id,
-        name: addOn.name,
+        name: sel.priceOverride?.name || addOn.name,
         quantity: sel.quantity ?? 1,
-        period: priceToSubscriptionPeriod(addOn.price),
-        fee: priceToSubscriptionFee(addOn.price, { creditUnits }),
+        period: priceToSubscriptionPeriod(price),
+        fee: priceToSubscriptionFee(price, {
+          creditUnits,
+          initialSlotCount: sel.parameterization?.initialSlotCount,
+        }),
         ...presentation(lineKeys.addOn(addOn.id)),
       },
     ]
@@ -399,6 +414,7 @@ export function buildPreviewQuote({
       couponTerms,
       customer,
       invoicingEntity,
+      milestones: quoteMilestones(extras?.milestones ?? []),
       contractTerm: term && {
         termMonths: term.termMonths,
         autoRenew: term.autoRenew,

@@ -314,6 +314,23 @@ impl ServicesEdge {
         self.services.top_up_wallet(command, quote).await
     }
 
+    /// [`Self::top_up_wallet`] of credit expiring `months` after its key's first request, from
+    /// billing's clock: a retry resolves the same expiry, so it is the very same request.
+    pub async fn top_up_wallet_in_months(
+        &self,
+        mut command: TopUpWallet,
+        months: u32,
+    ) -> StoreResult<TopUpWalletReceipt> {
+        command.expires_at = Some(
+            self.services
+                .top_up_expiry_in_months(&command, months)
+                .await?,
+        );
+        self.services
+            .top_up_wallet_in(command, None, Some(months))
+            .await
+    }
+
     /// Where the customer's top-up sent under `idempotency_key` stands; None when none was sent.
     pub async fn self_service_top_up_state(
         &self,
@@ -460,19 +477,29 @@ impl Services {
         command: TopUpWallet,
         quote: Option<TopUpWalletQuote>,
     ) -> StoreResult<TopUpWalletReceipt> {
+        self.top_up_wallet_in(command, quote, None).await
+    }
+
+    /// [`Self::top_up_wallet`], its expiry resolved from `expires_in_months` when set.
+    pub(crate) async fn top_up_wallet_in(
+        &self,
+        command: TopUpWallet,
+        quote: Option<TopUpWalletQuote>,
+        expires_in_months: Option<u32>,
+    ) -> StoreResult<TopUpWalletReceipt> {
         if command
             .expires_at
             .is_some_and(|at| at <= common_clock::now())
         {
             return Err(invalid("top-up credit expiry must be in the future"));
         }
-        self.create_top_up_checkout(
+        self.create_top_up_checkout_in(
             command.tenant_id,
             command.customer_id,
             command.wallet_id,
             command.amount_minor,
             command.idempotency_key.clone(),
-            command.expires_at,
+            (command.expires_at, expires_in_months),
             command.unit_price,
             quote.clone(),
             None,

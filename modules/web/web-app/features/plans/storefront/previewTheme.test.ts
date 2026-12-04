@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  METEROID_TEAL,
-  PREVIEW_ACCENTS,
-  accentOf,
+  DEFAULT_PREVIEW_THEME,
   hexToChannels,
   portalSurfaceStyle,
+  resolvePreviewTheme,
 } from '@/features/plans/storefront/previewTheme'
-import { BRAND_PRESETS } from '@/pages/portal/experience/theme'
+import { DEFAULT_ACCENT, hslToHex } from '@/pages/portal/experience/theme'
 
 describe('hexToChannels', () => {
   it('reads a hex colour as the HSL channels the app tokens hold', () => {
@@ -17,24 +16,41 @@ describe('hexToChannels', () => {
     expect(hexToChannels('#0f0')).toBe('120 100% 50%')
   })
 
-  it('round-trips the teal of the info tag', () => {
-    // hsl(180 65.8% 54.1%), the dark mode tag-info, rounded through hex.
-    const [h, s, l] = hexToChannels(METEROID_TEAL.dark).replace(/%/g, '').split(' ').map(Number)
+  it('round-trips an HSL colour through hex', () => {
+    const [h, s, l] = hexToChannels(hslToHex('180 65.8% 54.1%'))
+      .replace(/%/g, '')
+      .split(' ')
+      .map(Number)
     expect(h).toBeCloseTo(180, 0)
     expect(s).toBeCloseTo(65.8, 0)
     expect(l).toBeCloseTo(54.1, 0)
   })
 })
 
-describe('preview accents', () => {
-  it('lists Meteroid teal first, then the portal presets', () => {
-    expect(PREVIEW_ACCENTS[0]).toBe(METEROID_TEAL)
-    expect(PREVIEW_ACCENTS.slice(1)).toEqual(BRAND_PRESETS)
+describe('resolvePreviewTheme', () => {
+  it('shows the portal defaults when nothing is set', () => {
+    expect(resolvePreviewTheme()).toEqual(DEFAULT_PREVIEW_THEME)
+    expect(DEFAULT_PREVIEW_THEME).toEqual({
+      mode: 'dark',
+      roundness: 'Modern',
+      accent: DEFAULT_ACCENT,
+    })
   })
 
-  it('falls back to Meteroid teal for an unknown key', () => {
-    expect(accentOf({ mode: 'dark', accent: 'nope' })).toBe(METEROID_TEAL)
-    expect(accentOf({ mode: 'light', accent: BRAND_PRESETS[0].key })).toBe(BRAND_PRESETS[0])
+  it('inherits only the values the entity leaves unset, as the server does', () => {
+    const own = { brandColor: '#112233', portalThemeMode: undefined, portalRoundness: 'Sharp' }
+    const inherited = { brandColor: '#445566', portalThemeMode: 'light', portalRoundness: 'Rounded' }
+    expect(resolvePreviewTheme(own, inherited)).toEqual({
+      mode: 'light',
+      roundness: 'Sharp',
+      accent: '#112233',
+    })
+  })
+
+  it('falls back to the defaults for values the portal would not read', () => {
+    expect(
+      resolvePreviewTheme({ brandColor: 'teal', portalThemeMode: 'dim', portalRoundness: 'Round' })
+    ).toEqual(DEFAULT_PREVIEW_THEME)
   })
 })
 
@@ -43,6 +59,7 @@ describe('portalSurfaceStyle', () => {
     const style = portalSurfaceStyle('#3dd7d7', 'dark') as Record<string, string>
     expect(style['--brand']).toBe(hexToChannels('#3dd7d7'))
     expect(style['--card']).toBe(hexToChannels('#151515'))
+    expect(style['--radius']).toBe('10px')
     // The popular card's tinted surface is a dark-mode thing only.
     expect(style['--card-spot']).toBeDefined()
     expect((portalSurfaceStyle('#3dd7d7', 'light') as Record<string, string>)['--card-spot']).toBe(

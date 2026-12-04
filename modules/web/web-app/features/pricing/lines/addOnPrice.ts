@@ -5,13 +5,25 @@ import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
 import type { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
-/** An add-on as a deal holds it: how many, and on a subscription its own price or cadence. */
+/** An add-on as a deal holds it: how many, its seats, its own price or another cadence. */
 export interface AddOnSelection {
   addOnId: string
   quantity?: number
-  parameterization?: { billingPeriod?: BillingPeriod }
+  /** The cadence of another of its prices (not with `priceOverride`), the seats of a seat add-on. */
+  parameterization?: { billingPeriod?: BillingPeriod; initialSlotCount?: number }
   priceOverride?: AddOnPriceOverride
 }
+
+export const addOnParameterization = (
+  billingPeriod?: BillingPeriod,
+  initialSlotCount?: number
+): AddOnSelection['parameterization'] =>
+  billingPeriod === undefined && initialSlotCount === undefined
+    ? undefined
+    : {
+        ...(billingPeriod !== undefined && { billingPeriod }),
+        ...(initialSlotCount !== undefined && { initialSlotCount }),
+      }
 
 const inCurrency = (addOn: Pick<AddOn, 'price' | 'prices'>, currency: string): Price[] => {
   const all = addOn.prices.length ? addOn.prices : addOn.price ? [addOn.price] : []

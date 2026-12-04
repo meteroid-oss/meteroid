@@ -10,15 +10,18 @@ import {
   Textarea,
   cn,
 } from '@md/ui'
-import { addDays, endOfMonth, format, getDate, getDaysInMonth } from 'date-fns'
+import { addDays, format } from 'date-fns'
 import { useAtom } from 'jotai'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 
+import { Slot } from '@/edition'
 import { CustomPropertiesFields } from '@/features/customproperties/CustomPropertiesFields'
 import { SettingsGroup, SettingsRow } from '@/features/pricing/lines/Island'
 import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { CollapsibleItem } from '@/features/quotes/editor/CollapsibleItem'
+import { BILLING_DAYS, billingDayLabel } from '@/features/quotes/editor/quoteLabels'
+import { PaymentMethodRows } from '@/features/subscriptions/PaymentMethodRows'
 import { useQuery } from '@/lib/connectrpc'
 import { defaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import {
@@ -33,6 +36,8 @@ import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_p
 import { getInvoicingEntityProviders } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
+
+import { nextPeriodText } from './billingDay'
 
 /** The prices the subscription will bill, from the plan, its component changes and add-ons. */
 const useEffectivePrices = (state: CreateSubscriptionState) => {
@@ -74,34 +79,23 @@ export const useDefaultNetTerms = (state: CreateSubscriptionState) => {
 export const defaultTermsWords = (days: number) =>
   days === 0 ? 'Due on receipt (the plan’s)' : `${days} (the plan’s)`
 
-const ordinal = (n: number) =>
-  `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th')}`
-
 /** The day billing starts: the start, after the trial; none until the start is a date. */
 export const billingStartOf = (state: CreateSubscriptionState, trialDays: number) =>
   state.activationCondition === ActivationCondition.ON_START
     ? addDays(state.startDate, trialDays)
     : undefined
 
-/** What the billing cycle does, in words: the day each period starts, the first one prorated. */
-const cycleText = (billingDay: 'FIRST' | 'SUB_START_DAY', start: Date | undefined) => {
-  if (billingDay === 'SUB_START_DAY')
-    return start
-      ? `Each period starts on the day billing started: the ${ordinal(getDate(start))} of every month.`
-      : 'Each period starts on the day billing starts.'
-  if (!start || getDate(start) === 1) return 'Each period starts on the 1st of the month.'
-  const days = getDaysInMonth(start) - getDate(start) + 1
-  return `Each period starts on the 1st. The first, ${format(start, 'MMM d')} – ${format(endOfMonth(start), 'MMM d')}, is billed for ${days} of its days.`
-}
-
 /**
  * How the subscription bills: its cycle and terms, how it is paid, then (folded) what its invoices
  * carry. Always open: one frame, its groups under grey subheads.
  */
 export const BillingConfiguration = ({
+  planId,
   trialDays,
   hasPhases,
 }: {
+  /** The plan subscribed to, once loaded. */
+  planId?: string
   /** The trial's days: billing starts after them. */
   trialDays: number
   /** Phases change on renewals: the cycle stays on the start day. */
@@ -122,6 +116,10 @@ export const BillingConfiguration = ({
   )
   const hasOnlinePaymentProvider =
     !!providersQuery.data?.cardProvider || !!providersQuery.data?.directDebitProvider
+  // Both online methods offered: each can be turned off, one at least kept.
+  const bothOnline =
+    !!providersQuery.data?.cardProvider && !!providersQuery.data?.directDebitProvider
+  const currency = useSubscriptionSale(state).currency
   const isLoadingProviders = customerQuery.isLoading || providersQuery.isLoading
   const noProvider = !isLoadingProviders && !hasOnlinePaymentProvider
   const netTermsDefault = useDefaultNetTerms(state)
@@ -154,9 +152,15 @@ export const BillingConfiguration = ({
   }, [checkout, offline, state.paymentMethodsType, state.chargeAutomatically])
   // Phases change on renewals: the periods keep to the start day.
   useEffect(() => {
-    if (hasPhases && state.billingDay === 'FIRST') set({ billingDay: 'SUB_START_DAY' })
+    if (hasPhases && state.billingDayAnchor !== undefined) set({ billingDayAnchor: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPhases, state.billingDay])
+  }, [hasPhases, state.billingDayAnchor])
+  // A method turned off only holds while the entity offers both.
+  useEffect(() => {
+    if (!isLoadingProviders && !bothOnline && (!state.cardEnabled || !state.directDebitEnabled))
+      set({ cardEnabled: true, directDebitEnabled: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoadingProviders, bothOnline, state.cardEnabled, state.directDebitEnabled])
 
   // Past invoices are skipped only for a start in the past, activated on it (a migration).
   const pastStart = state.startDate < new Date(new Date().setHours(0, 0, 0, 0))
@@ -169,13 +173,11 @@ export const BillingConfiguration = ({
   const start = billingStartOf(state, trialDays)
   const netTerms = state.netTerms ?? netTermsDefault?.netTerms
   const netHint =
-    netTerms === undefined
-      ? 'Days to pay each invoice.'
-      : netTerms === 0
-        ? 'Due on receipt.'
-        : start
-          ? `Days to pay each invoice. The one of ${format(start, 'MMM d')} is due ${format(addDays(start, netTerms), 'MMM d')}.`
-          : `Days to pay each invoice: due ${netTerms} days after it is issued.`
+    netTerms === 0
+      ? 'Due on receipt'
+      : netTerms !== undefined && start
+        ? `First due ${format(addDays(start, netTerms), 'MMM d')}`
+        : undefined
 
   // The custom properties' fields are the form's own; their values go to the subscription.
   const propertiesForm = useForm({ defaultValues: { customProperties: state.customProperties } })
@@ -202,25 +204,27 @@ export const BillingConfiguration = ({
         <SettingsGroup title="Cycle and terms">
           <SettingsRow
             label="Billing cycle"
-            hint={
-              hasPhases
-                ? 'Fixed while there are phases: they change on renewals.'
-                : cycleText(state.billingDay, start)
-            }
+            hint={hasPhases ? undefined : nextPeriodText(state.billingDayAnchor, start)}
           >
             {hasPhases ? (
               <span className="block pt-1.5">On the start day</span>
             ) : (
               <Select
-                value={state.billingDay}
-                onValueChange={value => set({ billingDay: value as 'FIRST' | 'SUB_START_DAY' })}
+                value={state.billingDayAnchor ? String(state.billingDayAnchor) : 'start'}
+                onValueChange={value =>
+                  set({ billingDayAnchor: value === 'start' ? undefined : Number(value) })
+                }
               >
                 <SelectTrigger aria-label="Billing cycle">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="SUB_START_DAY">Anniversary of the start date</SelectItem>
-                  <SelectItem value="FIRST">1st of the month</SelectItem>
+                  <SelectItem value="start">{billingDayLabel()}</SelectItem>
+                  {BILLING_DAYS.map(day => (
+                    <SelectItem key={day} value={String(day)}>
+                      {billingDayLabel(day)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             )}
@@ -249,13 +253,7 @@ export const BillingConfiguration = ({
           {pastStart && (
             <SettingsRow
               label="Skip past invoices"
-              hint={
-                !onStart
-                  ? 'For migrations. Needs the start to be a date.'
-                  : state.skipPastInvoices
-                    ? 'Only future invoices are issued, with any fees in arrears for the current period.'
-                    : 'Every period since the start date is invoiced, past ones included.'
-              }
+              hint={onStart ? undefined : 'Needs a start date'}
             >
               <div className="flex justify-end">
                 <Switch
@@ -269,14 +267,7 @@ export const BillingConfiguration = ({
           )}
         </SettingsGroup>
         <SettingsGroup title="Payment">
-          <SettingsRow
-            label="Payment method"
-            hint={
-              checkout
-                ? 'Online only: the customer pays at checkout.'
-                : 'How the customer pays its invoices.'
-            }
-          >
+          <SettingsRow label="Payment method">
             <Select
               value={state.paymentMethodsType}
               onValueChange={value =>
@@ -297,14 +288,20 @@ export const BillingConfiguration = ({
               </SelectContent>
             </Select>
           </SettingsRow>
+          <PaymentMethodRows
+            customerId={state.customerId}
+            currency={currency}
+            value={state}
+            onChange={set}
+          />
           <SettingsRow
             label="Collect payment automatically"
             hint={
               noProvider
-                ? 'Needs a card or direct debit provider on the invoicing entity.'
+                ? 'No card or direct debit provider'
                 : offline
-                  ? 'Not with bank transfer or external payment.'
-                  : 'Charges the payment method when an invoice is finalized.'
+                  ? 'Online payment only'
+                  : undefined
             }
           >
             <div className="flex justify-end">
@@ -317,13 +314,18 @@ export const BillingConfiguration = ({
             </div>
           </SettingsRow>
         </SettingsGroup>
+        {planId && (
+          <Slot
+            name="subscriptionCreate.portal"
+            planId={planId}
+            value={state.portal}
+            onChange={portal => set({ portal })}
+          />
+        )}
       </div>
 
       <CollapsibleItem title="Invoices" summary={invoicesSummary}>
-        <SettingsRow
-          label="Finalize invoices automatically"
-          hint="Off: you review and finalize each draft."
-        >
+        <SettingsRow label="Finalize invoices automatically">
           <div className="flex justify-end">
             <Switch
               checked={state.autoAdvanceInvoices}
@@ -332,11 +334,7 @@ export const BillingConfiguration = ({
             />
           </div>
         </SettingsRow>
-        <SettingsRow
-          label="Purchase order"
-          hint="Shown on invoices and credit notes."
-          htmlFor="purchaseOrder"
-        >
+        <SettingsRow label="Purchase order" htmlFor="purchaseOrder">
           <Input
             id="purchaseOrder"
             placeholder="PO-123456"
@@ -348,7 +346,6 @@ export const BillingConfiguration = ({
           <Textarea
             id="invoiceMemo"
             rows={2}
-            placeholder="A note printed on every invoice"
             value={state.invoiceMemo ?? ''}
             onChange={e => set({ invoiceMemo: e.target.value || undefined })}
           />

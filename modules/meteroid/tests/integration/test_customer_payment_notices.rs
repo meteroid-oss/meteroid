@@ -18,6 +18,7 @@ use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::jwt_claims::ResourceAccess;
 use meteroid_domain::outbox_event::InvoicePdfGeneratedEvent;
+use meteroid_domain::portal_policy::AccountAction;
 use meteroid_domain::{
     CreateCheckoutSession, CustomerPatch, InvoicePaymentStatus, InvoicingEntityPatch,
     PaymentStatusEnum,
@@ -34,6 +35,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::payment::{create_customer_payment_method, set_mock_charge_behavior};
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::portal::set_account_actions;
 
 const OWNER: &str = "owner@uber.example";
 
@@ -126,20 +128,16 @@ async fn default_method(env: &TestEnv, customer: CustomerId) -> Option<CustomerP
         .current_payment_method_id
 }
 
-async fn portal_switches(env: &TestEnv, enabled: bool) {
-    env.store()
-        .patch_invoicing_entity(
-            Actor::System,
-            InvoicingEntityPatch {
-                id: INVOICING_ENTITY_ID,
-                portal_credit_top_up_enabled: Some(enabled),
-                portal_auto_top_up_enabled: Some(enabled),
-                ..Default::default()
-            },
-            TENANT_ID,
-        )
-        .await
-        .expect("portal switches");
+async fn portal_credit(env: &TestEnv, enabled: bool) {
+    set_account_actions(
+        env.store(),
+        TENANT_ID,
+        &[
+            (AccountAction::TopUp, enabled),
+            (AccountAction::AutoTopUp, enabled),
+        ],
+    )
+    .await;
 }
 
 async fn eur_wallet(env: &TestEnv, customer: CustomerId) -> WalletId {
@@ -388,7 +386,7 @@ async fn a_wallet_notice_asks_only_what_the_portal_offers(#[future] test_env: Te
     };
 
     // Switches on, but no card provider and no saved card: nothing to pay with.
-    portal_switches(&env, true).await;
+    portal_credit(&env, true).await;
     enqueue(&env, EmailKind::WalletBalanceLow, low.clone(), "low:1").await;
     enqueue(
         &env,
@@ -427,13 +425,13 @@ async fn a_wallet_notice_asks_only_what_the_portal_offers(#[future] test_env: Te
     assert!(!low_body.contains("token=") && !paused.contains("token="));
 }
 
-/// DN-1. A portal switch offers nothing to a customer who cannot pay: no saved payment method
-/// and no card provider to add one with.
+/// DN-1. Credit allowed in the portal offers nothing to a customer who cannot pay: no saved
+/// payment method and no card provider to add one with.
 #[rstest]
 #[tokio::test]
 async fn the_portal_sells_credit_only_with_a_way_to_pay(#[future] test_env: TestEnv) {
     let env = test_env.await;
-    portal_switches(&env, true).await;
+    portal_credit(&env, true).await;
     let capabilities = || {
         env.services()
             .portal_credit_capabilities(TENANT_ID, CUST_UBER_ID)
@@ -1127,7 +1125,6 @@ fn session_with_code(customer: CustomerId, coupon_code: Option<&str>) -> CreateC
         auto_advance_invoices: true,
         charge_automatically: true,
         invoice_memo: None,
-        invoice_threshold: None,
         purchase_order: None,
         payment_methods_config: None,
         components: None,

@@ -1,4 +1,3 @@
-import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { ConnectError } from '@connectrpc/connect'
 import { skipToken, useMutation } from '@connectrpc/connect-query'
 import {
@@ -51,7 +50,6 @@ import {
 } from '@/features/credit/addCreditForm'
 import { parseMinorUnits, parseMinorUnitsAtPrecision } from '@/features/credit/amounts'
 import {
-  addMonthsUtc,
   attemptPayload,
   nextCreditAttempt,
   settleCreditAttempt,
@@ -309,11 +307,8 @@ export const AddCreditDialog = ({
               unitPrice,
               expectedUnitPrice,
             }
-    const next = nextCreditAttempt(
-      attempts.current[mode],
-      attemptPayload(request),
-      new Date(),
-      () => crypto.randomUUID()
+    const next = nextCreditAttempt(attempts.current[mode], attemptPayload(request), () =>
+      crypto.randomUUID()
     )
     if ('blocked' in next) {
       toast.error(
@@ -323,9 +318,6 @@ export const AddCreditDialog = ({
     }
     const attempt = next.attempt
     attempts.current[mode] = attempt
-    // Resolved once per key: a retry sends the same expiry, which the key's request includes.
-    const expiresAt = (term?: number) =>
-      term ? timestampFromDate(addMonthsUtc(attempt.frozenAt, term)) : undefined
     try {
       if (mode === 'grant') {
         const { months: grantMonths, ...grant } = grantFields
@@ -333,7 +325,8 @@ export const AddCreditDialog = ({
           customerId: wallet.customerId,
           walletId: wallet.id,
           amount,
-          expiresAt: expiresAt(grantMonths),
+          // From the server's today; a retry returns the grant its key recorded.
+          expiresInMonths: grantMonths,
           reason: values.reason,
           reference: values.reference || undefined,
           idempotencyKey: attempt.key,
@@ -363,7 +356,8 @@ export const AddCreditDialog = ({
           amount,
           paymentMethodId: values.paymentMethodId,
           idempotencyKey: attempt.key,
-          expiresAt: expiresAt(months),
+          // Resolved once per key by the server, so a retry asks the same expiry.
+          expiresInMonths: months,
           unitPrice,
           expectedUnitPrice,
         })

@@ -33,6 +33,10 @@ pub struct TrialOfferRow {
     /// Listed in the catalog; an offer made for a plan or wrapping a coupon is not.
     pub standalone: bool,
     pub description: Option<String>,
+    /// The option of `fallback_plan_version_id` switched to, by alias; none: as a plan change
+    /// naming none picks it.
+    pub fallback_option: Option<String>,
+    pub without_card_option: Option<String>,
 }
 
 /// A trial given at a subscription's creation, with the plan and family it started on (R-159).

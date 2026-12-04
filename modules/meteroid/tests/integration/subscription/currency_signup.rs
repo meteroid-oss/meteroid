@@ -18,8 +18,7 @@ fn journey(plan: Option<PlanId>, option: Option<&str>) -> ProductFamilyJourney {
         product_family_id: PRODUCT_FAMILY_ID,
         signup_plan_id: plan,
         signup_option: option.map(str::to_owned),
-        period_switch: true,
-        self_serve_downgrade: false,
+        ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
     }
 }
 

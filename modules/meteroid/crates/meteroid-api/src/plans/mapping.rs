@@ -280,6 +280,7 @@ pub mod plans {
             issues_license: plan.issues_license,
             eligibility: plan.eligibility.map(crate::eligibility::to_proto),
             sold_for_resource_type_id: plan.sold_for_resource_type_id.map(|x| x.as_proto()),
+            code: plan.code,
         }
     }
 
@@ -393,21 +394,20 @@ pub mod plans {
     }
 
     pub fn at_end_to_proto(
-        action: domain::trials::TrialEndAction,
+        action: &domain::trials::TrialEndAction,
     ) -> meteroid_grpc::meteroid::api::plans::v1::TrialAtEnd {
         use domain::trials::TrialEndAction;
         use meteroid_grpc::meteroid::api::plans::v1::trial_at_end::Kind;
-        let (kind, plan_version_id) = match action {
-            TrialEndAction::Convert => (Kind::Convert, None),
-            TrialEndAction::Manual => (Kind::Manual, None),
-            TrialEndAction::Cancel => (Kind::Cancel, None),
-            TrialEndAction::Fallback { plan_version_id } => {
-                (Kind::Switch, Some(plan_version_id.as_proto()))
-            }
+        let kind = match action {
+            TrialEndAction::Convert => Kind::Convert,
+            TrialEndAction::Manual => Kind::Manual,
+            TrialEndAction::Cancel => Kind::Cancel,
+            TrialEndAction::Fallback { .. } => Kind::Switch,
         };
         meteroid_grpc::meteroid::api::plans::v1::TrialAtEnd {
             kind: kind as i32,
-            plan_version_id,
+            plan_version_id: action.fallback_version().map(|id| id.as_proto()),
+            option: action.option().map(str::to_owned),
         }
     }
 
@@ -428,27 +428,27 @@ pub mod plans {
                 Kind::Cancel => TrialEndAction::Cancel,
                 Kind::Switch => TrialEndAction::Fallback {
                     plan_version_id: switched_to(at_end.plan_version_id)?,
+                    option: named_option(at_end.option),
                 },
             },
         )
     }
 
     pub fn without_card_to_proto(
-        without_card: domain::trials::TrialWithoutCard,
+        without_card: &domain::trials::TrialWithoutCard,
     ) -> meteroid_grpc::meteroid::api::plans::v1::TrialWithoutCard {
         use domain::trials::TrialWithoutCard;
         use meteroid_grpc::meteroid::api::plans::v1::trial_without_card::Kind;
-        let (kind, plan_version_id) = match without_card {
-            TrialWithoutCard::AwaitPayment => (Kind::AwaitPayment, None),
-            TrialWithoutCard::Cancel => (Kind::Cancel, None),
-            TrialWithoutCard::Switch { plan_version_id } => {
-                (Kind::Switch, Some(plan_version_id.as_proto()))
-            }
-            TrialWithoutCard::Convert => (Kind::Convert, None),
+        let kind = match without_card {
+            TrialWithoutCard::AwaitPayment => Kind::AwaitPayment,
+            TrialWithoutCard::Cancel => Kind::Cancel,
+            TrialWithoutCard::Switch { .. } => Kind::Switch,
+            TrialWithoutCard::Convert => Kind::Convert,
         };
         meteroid_grpc::meteroid::api::plans::v1::TrialWithoutCard {
             kind: kind as i32,
-            plan_version_id,
+            plan_version_id: without_card.plan_version_id().map(|id| id.as_proto()),
+            option: without_card.option().map(str::to_owned),
         }
     }
 
@@ -468,10 +468,18 @@ pub mod plans {
                 Kind::Cancel => TrialWithoutCard::Cancel,
                 Kind::Switch => TrialWithoutCard::Switch {
                     plan_version_id: switched_to(without_card.plan_version_id)?,
+                    option: named_option(without_card.option),
                 },
                 Kind::Convert => TrialWithoutCard::Convert,
             },
         )
+    }
+
+    /// An option alias as the store keeps it; blank is none.
+    fn named_option(option: Option<String>) -> Option<String> {
+        option
+            .map(|alias| alias.trim().to_ascii_lowercase())
+            .filter(|alias| !alias.is_empty())
     }
 
     fn switched_to(
@@ -492,12 +500,12 @@ pub mod plans {
             trial_plan_id: terms.trial_plan_id.map(|id| id.as_proto()),
             card_required: terms.card_required.unwrap_or(true),
             at_end: Some(at_end_to_proto(
-                terms
+                &terms
                     .end_action
                     .unwrap_or(domain::trials::TrialEndAction::Convert),
             )),
             without_card: Some(without_card_to_proto(
-                terms.without_card.unwrap_or_default(),
+                &terms.without_card.unwrap_or_default(),
             )),
         }
     }

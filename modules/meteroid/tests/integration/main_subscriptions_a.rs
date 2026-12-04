@@ -25,6 +25,7 @@ mod subscription {
     mod dated_prices;
     mod derived_state;
     mod emission_date;
+    mod grpc_creation;
     mod hosted_invoice_payment;
     mod invoice_deadlines;
     mod level_choices;

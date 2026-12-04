@@ -95,9 +95,18 @@ pub struct ProcessedSubscription {
     dry_run: bool,
     /// The metrics its charges and add-ons price, for the warnings of its target.
     metric_ids: Vec<common_domain::ids::BillableMetricId>,
+    /// Its own portal policy and changes, written with it; none: its plan's.
+    portal: Option<meteroid_domain::portal_policy::PortalAssignment>,
 }
 
 impl ProcessedSubscription {
+    pub(crate) fn with_portal(
+        &mut self,
+        portal: Option<meteroid_domain::portal_policy::PortalAssignment>,
+    ) {
+        self.portal = portal;
+    }
+
     /// Inserts it not started whatever its start date, for the lifecycle to start it at its
     /// business time (`ActivateSubscription`): the first period is billed and what is owed at
     /// start is funded then, not when it is inserted.
@@ -282,6 +291,7 @@ impl Services {
                 drop_minimum,
                 phases: _,
                 term: _,
+                portal: _,
             } = params;
 
             let customer = context
@@ -625,8 +635,8 @@ impl Services {
                         status = SubscriptionStatusEnum::Completed;
                         current_period_start = last_period.start;
                         current_period_end = Some(end_date);
-                    } else if trial_still_active {
-                        // Trial is still ongoing - set up as trial subscription
+                    } else if trial_still_active && has_free_trial {
+                        // A free trial still running: its period is the trial, billed at its end.
                         let trial_days = effective_trial_duration.unwrap();
                         status = SubscriptionStatusEnum::TrialActive;
                         current_period_start = billing_start_date;
@@ -634,8 +644,8 @@ impl Services {
                             billing_start_date + chrono::Duration::days(i64::from(trial_days)),
                         );
                     } else {
-                        // Trial has ended (or no trial): the current period on the grid its fees
-                        // bill on, from the billing start or the free trial's end (R-084).
+                        // Trial has ended, is paid, or no trial: the current period on the grid
+                        // its fees bill on, from the billing start or the free trial's end (R-084).
                         let grid = meteroid_domain::utils::periods::base_grid(
                             billing_start_date,
                             effective_billing_start,
@@ -656,7 +666,13 @@ impl Services {
                         };
                         let (current, elapsed) = on(now.date())?;
 
-                        status = SubscriptionStatusEnum::Active;
+                        // A paid trial still running bills its cycles: its end only changes the
+                        // status, as when it is created live.
+                        status = if trial_still_active {
+                            SubscriptionStatusEnum::TrialActive
+                        } else {
+                            SubscriptionStatusEnum::Active
+                        };
 
                         // If today is exactly a renewal boundary (period starts today and at least
                         // one cycle has elapsed), use the ending period instead of the new one.
@@ -879,6 +895,7 @@ impl Services {
             start_deferred: false,
             dry_run: false,
             metric_ids,
+            portal: None,
         })
     }
 
@@ -1454,6 +1471,17 @@ impl Services {
                         SubscriptionRow::insert_subscription_batch(conn, subscriptions)
                             .await
                             .map(|v| v.into_iter().map(Into::into).collect())?;
+                    for proc in processed.iter() {
+                        if let Some(portal) = &proc.portal {
+                            crate::repositories::portal_policies::assign_subscription_portal_tx(
+                                conn,
+                                tenant_id,
+                                proc.subscription.id,
+                                portal,
+                            )
+                            .await?;
+                        }
+                    }
                     for (created, proc) in inserted.iter_mut().zip(processed.iter()) {
                         created.trial_duration = proc
                             .trial
@@ -1534,6 +1562,11 @@ impl Services {
                         )
                         .await?;
                     }
+                    // Before the phases: a seat add-on a phase adds bills the seats held (R-137).
+                    SlotTransactionRow::insert_batch(conn, slot_transactions.iter().collect())
+                        .map_err(Into::<StoreErrorReport>::into)
+                        .await?;
+
                     for proc in processed {
                         if !proc.later_phases.is_empty() {
                             crate::services::plan_phases::materialize_tx(
@@ -1731,10 +1764,6 @@ impl Services {
                         .map_err(Into::<StoreErrorReport>::into)
                         .await?;
 
-                    SlotTransactionRow::insert_batch(conn, slot_transactions.iter().collect())
-                        .map_err(Into::<StoreErrorReport>::into)
-                        .await?;
-
                     services.insert_created_outbox_events_tx(conn, actor, &inserted, tenant_id, origin)
                         .await?;
 
@@ -1772,15 +1801,14 @@ impl Services {
                                         ),
                                         free: Some(trial.free),
                                         trial_plan: Some(trial.trial_plan_id),
-                                        at_end: Some(trial.end_action),
-                                        without_card: Some(trial.without_card),
+                                        at_end: Some(trial.end_action.clone()),
+                                        without_card: Some(trial.without_card.clone()),
                                     },
                                 ),
                                 end_date: sub.end_date,
                                 auto_advance_invoices: true,
                                 charge_automatically: true,
                                 invoice_memo: sub.invoice_memo.clone(),
-                                invoice_threshold: sub.invoice_threshold,
                                 purchase_order: sub.purchase_order.clone(),
                                 payment_methods_config,
                                 components: None,

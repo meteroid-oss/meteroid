@@ -4,9 +4,10 @@ import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { Denomination } from '@/features/plans/creditRule'
 import type { PreviewTheme } from '@/features/plans/storefront/previewTheme'
 import type { ComponentFeeType } from '@/features/pricing'
+import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { AttachmentState } from '@/features/quotes/editor/quoteV2'
-import type { PortalCreditValues } from '@/features/settings/components/portalCreditForm'
+import type { PortalAccountValues } from '@/features/settings/components/portalAccountForm'
 import type { UsageProjection } from '@/features/subscriptions/PeriodUsageBar'
 import type { KeyFact } from '@/features/subscriptions/SubscriptionKeyFacts'
 import type { ExpiryContext } from '@/features/subscriptions/subscriptionOverview'
@@ -17,6 +18,7 @@ import type { EmailKind } from '@/rpc/api/customeremails/v1/models_pb'
 import type { CustomerBrief, CustomerPaymentMethod } from '@/rpc/api/customers/v1/models_pb'
 import type { EventSummary } from '@/rpc/api/events/v1/events_pb'
 import type { InvoiceAnnex } from '@/rpc/api/invoices/v1/models_pb'
+import type { Offer } from '@/rpc/api/offers/v1/offers_pb'
 import type {
   CreditUnitRule,
   MinimumCommitment,
@@ -26,7 +28,9 @@ import type {
 } from '@/rpc/api/plans/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
 import type { RateCard, RateCardEntry } from '@/rpc/api/ratecards/v1/models_pb'
+import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
 import type {
+  Milestone,
   PlanPhaseTemplateSchema,
   QuoteTerm,
 } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
@@ -78,7 +82,7 @@ export interface StorefrontContext {
   canEdit: boolean
   /** The currency the pricing page preview shows. */
   currency?: string
-  /** The colour mode and accent the previews show customers' surfaces in. */
+  /** The Branding (or its unsaved draft) the previews show customers' surfaces in. */
   previewTheme?: PreviewTheme
   /** The plan the portal preview shows a customer on (the preview's "On …" select). */
   customerPlanId?: string
@@ -199,13 +203,40 @@ export interface QuoteTermFieldContext {
   currency?: string
   /** A new quote's plan version: its default term fills the field. */
   prefillFrom?: string
+  /** Why the term as typed can't be sent; unset once it can. */
+  onIssue?: (issue: string | undefined) => void
 }
 
-/** The catalog offer a subscription being created is given in place of its plan's start offer. */
-export interface StartOfferFieldContext {
-  planId: string
+/** A quote's payment schedule, edited with the quote. */
+export interface QuotePaymentScheduleContext {
+  /** The quote's currency: the amounts are typed in it. */
+  currency?: string
+  value: Milestone[]
+  onChange: (milestones: Milestone[]) => void
+  /** Why the rows as typed can't be sent; unset once they can. */
+  onIssue: (issue: string | undefined) => void
+}
+
+/** The volume agreement a quote's subscription joins on conversion, edited with the quote. */
+export interface QuoteVolumeAgreementContext {
+  /** The quote's currency: only agreements in it can be joined. */
+  currency?: string
+  /** Unset: none. */
   value?: string
-  onChange: (offerId?: string) => void
+  onChange: (agreementId: string | undefined) => void
+}
+
+/** A new subscription's or quote's start offer: its plan, the catalog offer picked, the pick. */
+export interface StartOfferChoicesContext {
+  planId?: string
+  /** The catalog offer taking the plan's place, once picked: no choice of its own. */
+  pickedId?: string
+  onPick: (offer: Offer) => void
+}
+
+/** The catalog's offers a new subscription or quote can take in place of its plan's start offer. */
+export interface StartOfferCatalog {
+  useChoices: (ctx: StartOfferChoicesContext) => DiscountChoices['offers']
 }
 
 /**
@@ -860,10 +891,23 @@ export interface PortalQuoteSignatureCodeContext {
   disabled?: boolean
 }
 
-export interface PortalCreditSettingsContext {
-  control: Control<PortalCreditValues>
-  /** No invoicing entity is loaded yet. */
+export interface PortalAccountSettingsContext {
+  control: Control<PortalAccountValues>
+  /** The settings are not loaded yet. */
   disabled: boolean
+}
+
+/** The portal policy a subscription being created follows, and its changes over it. */
+export interface SubscriptionPortalFieldContext {
+  planId: string
+  /** Unset: the plan's default, nothing changed; sent as `CreateSubscriptionRequest.portal`. */
+  value?: MessageInitShape<typeof PortalAssignmentSchema>
+  onChange: (value?: MessageInitShape<typeof PortalAssignmentSchema>) => void
+}
+
+/** The quote's Settings tab. */
+export interface QuoteSettingsContext {
+  quote: DetailedQuote
 }
 
 /** A column of the Wallets list, after Status. */
@@ -952,6 +996,8 @@ export interface ComponentSlots {
   'subscriptionDetail.sidebar': SubscriptionDetailContext
   /** Inside the subscription's Term section, after its dates: its contract term. */
   'subscriptionDetail.termRows': SubscriptionDetailContext
+  /** Inside the subscription's Billing section, after its rows: e.g. its portal policy. */
+  'subscriptionDetail.billingRows': SubscriptionDetailContext
   /** Right under the plan version's prices: how they change over a subscription's life. */
   'planDetail.pricing': PlanVersionContext
   /** At the end of the plan page, after the core sections and above the version footer. */
@@ -976,7 +1022,7 @@ export interface ComponentSlots {
   'invoiceDetail.sections': InvoiceDetailContext
   /** Sections of the Branding settings form, after the core sections. */
   'brandingSettings.sections': Record<never, never>
-  /** Sections of the Customer portal settings, before its credit section. */
+  /** Sections of the Customer portal settings, before its Account section. */
   'portalSettings.sections': Record<never, never>
   /** Sections of the Security page's two-factor tab, after the member's own settings. */
   'securitySettings.policies': Record<never, never>
@@ -1007,10 +1053,6 @@ export interface ComponentSlots {
   'planEdit.creditRule': PlanCreditRuleContext
   /** The plan version's minimum, in its Contract terms; without one, a stored minimum shows read-only. */
   'planDetail.minimumCommitment': PlanMinimumCommitmentContext
-  /** In the subscription creation's Start offer card, once "Catalog offer" is chosen; without one, no such choice. */
-  'subscriptionCreate.offer': StartOfferFieldContext
-  /** In the quote editor's subscription terms, once "Catalog offer" is chosen; without one, the choice is locked. */
-  'quoteCreate.offer': StartOfferFieldContext
   /** The Offers page's editor of a catalog offer; the first one is used. Without one, offers are read only. */
   'offers.editor': OfferEditorContext
   /** In the plan's Start offer form, after its grants and before its actions; without one, eligibility shows read-only. */
@@ -1019,18 +1061,22 @@ export interface ComponentSlots {
   'subscriptionCreate.schedule': SubscriptionScheduleFieldContext
   /** In the subscription creation's Contract terms; without one, the subscription takes the plan's default term. */
   'subscriptionCreate.term': SubscriptionTermFieldContext
+  /** In the subscription creation's Billing configuration, after Payment; without one, the subscription follows its plan's portal policy. */
+  'subscriptionCreate.portal': SubscriptionPortalFieldContext
   /** The Contract terms of the subscription creation; without one, the subscription takes the plan's minimum. */
   'subscriptionCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** The Contract terms of the quote form; without one, an edited quote keeps its minimum and a new one takes the plan's. */
   'quoteCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** In the Document section of the quote form, after the sections; without one, an edited quote keeps its files. */
   'quoteCreate.attachments': QuoteAttachmentsFieldContext
-  /** In the quote editor, after its pricing: e.g. its payment schedule; not in a template. */
-  'quoteCreate.phases': QuotePhasesFieldContext
+  /** In the quote editor's payment settings: its payment schedule; not in a template. */
+  'quoteCreate.paymentSchedule': QuotePaymentScheduleContext
   /** In the quote editor's pricing, under its lines: the prices that change later; not in a template. */
   'quoteCreate.priceSchedule': QuotePhasesFieldContext
   /** In the quote editor's subscription terms, after the end; not in a template. */
   'quoteCreate.term': QuoteTermFieldContext
+  /** After the quote's terms: the volume agreement it joins; not in a template. */
+  'quoteCreate.volumeAgreement': QuoteVolumeAgreementContext
   /** In the quote's document, before the signatures: the files signed with it. */
   'quoteView.attachments': QuoteViewAttachmentsContext
   /** Header of the quote form: starting from a template, saving the quote as one. */
@@ -1044,14 +1090,16 @@ export interface ComponentSlots {
    * one is used. Without one, sending stays disabled.
    */
   'quoteDetail.approvalAction': QuoteDetailContext
+  /** In the Customer portal section of the quote's Settings tab, after the recipient's actions. */
+  'quoteSettings.portal': QuoteSettingsContext
   /** In the signers card of an accepted quote, after the signed PDF: the certificate's details. */
   'quoteDetail.certificate': QuoteDetailContext
   /** In the Subscriptions list header, before Import CSV. */
   'subscriptionList.actions': Record<never, never>
   /** In the Plans list header, before New plan; for members managing the catalog. */
   'plans.listActions': Record<never, never>
-  /** The Storefront's sections after "Plans on offer": how customers sign up and change plan. The
-   * first one is used; without one, the core shows them as available with the customer portal. */
+  /** The Storefront's sections after "Plans on offer": how customers sign up, and each plan's portal
+   * policy. The first one is used; without one, the core shows them as available with the customer portal. */
   'storefront.sections': StorefrontContext
   /** The Storefront preview's Portal tab: what a customer can change to. The first one is used. */
   'storefront.portalPreview': StorefrontContext
@@ -1063,8 +1111,8 @@ export interface ComponentSlots {
   'quoteList.actions': Record<never, never>
   /** Replaces the quote list's New Quote button, e.g. with one that also starts from a template. */
   'quoteList.newQuote': Record<never, never>
-  /** Rows of the portal credit settings, after Top-ups; bound to the core form and saved with it. */
-  'portalCreditSettings.rows': PortalCreditSettingsContext
+  /** Rows of the portal Account settings' Credit group, after Top up credit; bound to the core form and saved with it. */
+  'portalAccountSettings.rows': PortalAccountSettingsContext
   /** Portal banners, before the hard-limit one. */
   'portal.alerts': PortalAlertsContext
   /** At the end of the portal overview, after the recent invoices. */
@@ -1079,7 +1127,8 @@ export interface ComponentSlots {
   /** Once on the portal Credit page, after the wallets: the dialogs a module opens. */
   'portal.balance.dialogs': PortalBalanceContext
   /** The cancel dialog of a portal subscription; the first one replaces the core confirmation. */
-  'portal.subscription.cancelFlow': PortalCancelFlowContext /** In the Cancellation stage of the Customer journey page, after how cancelling works. */
+  'portal.subscription.cancelFlow': PortalCancelFlowContext
+  /** In the Storefront's "In the portal" section, under the plans: how cancelling works. */
   'journey.cancellation': Record<never, never>
 }
 
@@ -1173,6 +1222,10 @@ export type Slots = {
   'planDetail.rollouts': PlanRollouts
   /** Cards of the plan's "More for this plan", after the core ones. */
   'planDetail.extras': PlanDetailExtra
+  /** Catalog offers in the subscription creation's discount menu; the first one is used, without one the plan's offer or none. */
+  'subscriptionCreate.offer': StartOfferCatalog
+  /** Catalog offers in the quote editor's discount menu; the first one is used, without one the plan's offer or none. */
+  'quoteCreate.offer': StartOfferCatalog
   /** Campaigns a purchase link's UTM builder suggests; the first one is used. */
   'purchaseLinks.campaigns': CampaignSuggestions
   /** Rows of Home's Needs attention, after the core rows of each group. */

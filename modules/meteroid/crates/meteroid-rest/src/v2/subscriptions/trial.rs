@@ -144,7 +144,10 @@ async fn preview(
     let effective_date = preview.effective_date;
     let currency = details.subscription.currency.clone();
     let action = match (preview.outcome, preview.switch_to) {
-        (_, Some(plan_version_id)) => TrialEndAction::Fallback { plan_version_id },
+        (_, Some(plan_version_id)) => TrialEndAction::Fallback {
+            plan_version_id,
+            option: preview.switch_option.clone(),
+        },
         (TrialOutcome::Cancelled, None) => TrialEndAction::Cancel,
         _ => TrialEndAction::Convert,
     };
@@ -212,13 +215,20 @@ async fn preview(
             .await?;
             (TrialStatus::Cancelled, Vec::new(), Vec::new(), after)
         }
-        TrialEndAction::Fallback { plan_version_id } => {
+        TrialEndAction::Fallback {
+            plan_version_id,
+            option,
+        } => {
             let full = state
                 .services
                 .preview_plan_change_in_full(
                     id,
                     tenant_id,
-                    plan_version_id,
+                    meteroid_domain::subscription_changes::PlanTarget {
+                        version: plan_version_id,
+                        option: option.map(meteroid_domain::plan_options::PlanOptionRef::Alias),
+                        prices: Vec::new(),
+                    },
                     Vec::new(),
                     Some(PlanChangeMode::Immediate),
                 )

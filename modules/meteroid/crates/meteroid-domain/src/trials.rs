@@ -26,14 +26,18 @@ pub fn refuse_billed(free: Option<bool>) -> Result<(), StoreErrorReport> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrialEndAction {
     /// The subscription goes on, billed from the trial's end (`TrialWithoutCard` without a card).
     Convert,
     /// It ends with the trial.
     Cancel,
-    /// It switches to another plan at the trial's end.
-    Fallback { plan_version_id: PlanVersionId },
+    /// It switches to another plan at the trial's end, in `option` (an alias) when named, else as
+    /// a plan change naming none picks it.
+    Fallback {
+        plan_version_id: PlanVersionId,
+        option: Option<String>,
+    },
     /// Nothing is billed at the trial's end: the trial's access holds until an operator converts,
     /// extends or cancels it.
     Manual,
@@ -51,6 +55,68 @@ impl TrialEndAction {
 
     pub fn as_str(&self) -> &'static str {
         self.kind().as_str()
+    }
+
+    pub fn fallback_version(&self) -> Option<PlanVersionId> {
+        match self {
+            TrialEndAction::Fallback {
+                plan_version_id, ..
+            } => Some(*plan_version_id),
+            _ => None,
+        }
+    }
+
+    pub fn option(&self) -> Option<&str> {
+        match self {
+            TrialEndAction::Fallback { option, .. } => option.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// A recorded trial's end action: a switch as written on its end `until` (the plan, and the
+/// option when the change records it), else as `offered` says, its offer's.
+pub fn recorded_end_action(
+    end: TrialEnd,
+    until: NaiveDate,
+    pending: &[crate::subscriptions::PendingScheduledEvent],
+    offered: Option<&TrialEndAction>,
+) -> TrialEndAction {
+    match end {
+        TrialEnd::Convert => TrialEndAction::Convert,
+        TrialEnd::Manual => TrialEndAction::Manual,
+        TrialEnd::Cancel => TrialEndAction::Cancel,
+        TrialEnd::Fallback => {
+            let scheduled = pending
+                .iter()
+                .filter(|event| event.scheduled_date == until)
+                .find_map(|event| {
+                    event
+                        .new_plan_version_id
+                        .map(|version| (version, event.new_plan_option.clone()))
+                });
+            let offered =
+                offered.and_then(|action| action.fallback_version().map(|v| (v, action.option())));
+            match (scheduled, offered) {
+                (Some((plan_version_id, Some(option))), _) => TrialEndAction::Fallback {
+                    plan_version_id,
+                    option: Some(option),
+                },
+                // A switch written before changes recorded their option: the offer's, when it
+                // switches to the offer's version.
+                (Some((plan_version_id, None)), offered) => TrialEndAction::Fallback {
+                    plan_version_id,
+                    option: offered
+                        .filter(|(version, _)| *version == plan_version_id)
+                        .and_then(|(_, option)| option.map(str::to_owned)),
+                },
+                (None, Some((plan_version_id, option))) => TrialEndAction::Fallback {
+                    plan_version_id,
+                    option: option.map(str::to_owned),
+                },
+                (None, None) => TrialEndAction::Convert,
+            }
+        }
     }
 }
 
@@ -88,15 +154,18 @@ impl TrialEnd {
 
 /// What a converting trial's end does when the subscription, charged automatically, resolves no
 /// payment method then (R-179).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum TrialWithoutCard {
     /// TrialExpired, its opening invoice issued: Active once paid.
     #[default]
     AwaitPayment,
     /// It ends on the trial's end, nothing billed.
     Cancel,
-    /// It switches to this plan version on the trial's end.
-    Switch { plan_version_id: PlanVersionId },
+    /// It switches to this plan version on the trial's end, in `option` (an alias) when named.
+    Switch {
+        plan_version_id: PlanVersionId,
+        option: Option<String>,
+    },
     /// A trial running at the upgrade (B1): it converts as on v2.3.3, Active with its opening
     /// invoice unpaid. Never written on an offer nor asked.
     Convert,
@@ -114,16 +183,32 @@ impl TrialWithoutCard {
 
     pub fn plan_version_id(&self) -> Option<PlanVersionId> {
         match self {
-            TrialWithoutCard::Switch { plan_version_id } => Some(*plan_version_id),
+            TrialWithoutCard::Switch {
+                plan_version_id, ..
+            } => Some(*plan_version_id),
             _ => None,
         }
     }
 
-    pub fn parse(value: &str, plan_version_id: Option<PlanVersionId>) -> Option<Self> {
+    pub fn option(&self) -> Option<&str> {
+        match self {
+            TrialWithoutCard::Switch { option, .. } => option.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn parse(
+        value: &str,
+        plan_version_id: Option<PlanVersionId>,
+        option: Option<String>,
+    ) -> Option<Self> {
         Some(match (value, plan_version_id) {
             ("AWAIT_PAYMENT", _) => TrialWithoutCard::AwaitPayment,
             ("CANCEL", _) => TrialWithoutCard::Cancel,
-            ("SWITCH", Some(plan_version_id)) => TrialWithoutCard::Switch { plan_version_id },
+            ("SWITCH", Some(plan_version_id)) => TrialWithoutCard::Switch {
+                plan_version_id,
+                option,
+            },
             ("CONVERT", _) => TrialWithoutCard::Convert,
             _ => return None,
         })
@@ -145,12 +230,28 @@ pub enum TrialOutcome {
 }
 
 /// What ending a running trial today does (R-153), as the end itself decides it: its outcome
-/// and, switching plan, the version it switches to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// and, switching plan, the version it switches to and the option it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrialEndPreview {
     pub effective_date: NaiveDate,
     pub outcome: TrialOutcome,
     pub switch_to: Option<PlanVersionId>,
+    pub switch_option: Option<String>,
+}
+
+impl TrialEndPreview {
+    /// The plan change its switch makes, previewed as the switch writes it.
+    pub fn switch_target(&self) -> Option<crate::subscription_changes::PlanTarget> {
+        self.switch_to
+            .map(|version| crate::subscription_changes::PlanTarget {
+                version,
+                option: self
+                    .switch_option
+                    .clone()
+                    .map(crate::plan_options::PlanOptionRef::Alias),
+                prices: Vec::new(),
+            })
+    }
 }
 
 impl TrialOutcome {
@@ -339,13 +440,20 @@ impl TryFrom<TrialOfferRow> for TrialOffer {
                 row.id
             )))
         };
-        let end_action = end_action_of(&row.end_action, row.fallback_plan_version_id)
-            .ok_or_else(|| bad("unknown end action"))?;
+        let end_action = end_action_of(
+            &row.end_action,
+            row.fallback_plan_version_id,
+            row.fallback_option.clone(),
+        )
+        .ok_or_else(|| bad("unknown end action"))?;
         let eligibility = TrialEligibility::parse(&row.eligibility_scope)
             .ok_or_else(|| bad("unknown eligibility"))?;
-        let without_card =
-            TrialWithoutCard::parse(&row.without_card, row.without_card_plan_version_id)
-                .ok_or_else(|| bad("unknown end without a card"))?;
+        let without_card = TrialWithoutCard::parse(
+            &row.without_card,
+            row.without_card_plan_version_id,
+            row.without_card_option.clone(),
+        )
+        .ok_or_else(|| bad("unknown end without a card"))?;
         Ok(TrialOffer {
             id: row.id,
             code: row.code,
@@ -365,11 +473,18 @@ impl TryFrom<TrialOfferRow> for TrialOffer {
     }
 }
 
-pub fn end_action_of(value: &str, fallback: Option<PlanVersionId>) -> Option<TrialEndAction> {
+pub fn end_action_of(
+    value: &str,
+    fallback: Option<PlanVersionId>,
+    option: Option<String>,
+) -> Option<TrialEndAction> {
     Some(match (value, fallback) {
         ("CONVERT", _) => TrialEndAction::Convert,
         ("CANCEL", _) => TrialEndAction::Cancel,
-        ("FALLBACK", Some(plan_version_id)) => TrialEndAction::Fallback { plan_version_id },
+        ("FALLBACK", Some(plan_version_id)) => TrialEndAction::Fallback {
+            plan_version_id,
+            option,
+        },
         ("MANUAL", _) => TrialEndAction::Manual,
         _ => return None,
     })
@@ -382,15 +497,15 @@ impl TrialOffer {
             free: self.free,
             trial_plan_id: self.trial_plan_id,
             card_required: Some(self.card_required),
-            end_action: Some(self.end_action),
-            without_card: Some(self.without_card),
+            end_action: Some(self.end_action.clone()),
+            without_card: Some(self.without_card.clone()),
         }
     }
 }
 
 /// What a plan's trial gives, as the plan editor writes it; the rest of its offer is kept, and so
 /// is each of the last three left `None` (else card required, convert, await payment).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrialTerms {
     pub duration_days: u32,
     /// Always true: a billed trial is refused (`TRIAL_IS_FREE`).
@@ -423,11 +538,13 @@ impl TrialTerms {
                 .or(Some(true)),
             end_action: self
                 .end_action
-                .or(current.and_then(|c| c.end_action))
+                .clone()
+                .or_else(|| current.and_then(|c| c.end_action.clone()))
                 .or(Some(TrialEndAction::Convert)),
             without_card: self
                 .without_card
-                .or(current.and_then(|c| c.without_card))
+                .clone()
+                .or_else(|| current.and_then(|c| c.without_card.clone()))
                 .or(Some(TrialWithoutCard::AwaitPayment)),
             ..self
         }
@@ -495,6 +612,26 @@ impl TrialRequest {
         }
     }
 
+    /// The plan versions its own terms switch to, at its end or without a payment method, each
+    /// with the option it names.
+    pub fn switches(&self) -> Vec<(PlanVersionId, Option<&str>)> {
+        let TrialRequest::Custom {
+            at_end,
+            without_card,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let at_end = at_end
+            .as_ref()
+            .and_then(|a| a.fallback_version().map(|v| (v, a.option())));
+        let without_card = without_card
+            .as_ref()
+            .and_then(|w| w.plan_version_id().map(|v| (v, w.option())));
+        at_end.into_iter().chain(without_card).collect()
+    }
+
     /// The plan versions its own terms switch to, at its end or without a payment method.
     pub fn switches_to(&self) -> Vec<PlanVersionId> {
         let TrialRequest::Custom {
@@ -505,13 +642,11 @@ impl TrialRequest {
         else {
             return Vec::new();
         };
-        let at_end = match at_end {
-            Some(TrialEndAction::Fallback { plan_version_id }) => Some(*plan_version_id),
-            _ => None,
-        };
         at_end
+            .as_ref()
+            .and_then(TrialEndAction::fallback_version)
             .into_iter()
-            .chain(without_card.and_then(|w| w.plan_version_id()))
+            .chain(without_card.as_ref().and_then(|w| w.plan_version_id()))
             .collect()
     }
 }
@@ -594,6 +729,7 @@ impl From<diesel_models::subscription_facts::SubscriptionTrialRow> for Subscript
             without_card: TrialWithoutCard::parse(
                 &row.without_card,
                 row.without_card_plan_version_id,
+                row.without_card_option,
             )
             .unwrap_or_default(),
             outcome: row.outcome.as_deref().and_then(TrialOutcome::parse),
@@ -609,7 +745,7 @@ mod tests {
     #[test]
     fn a_trial_running_at_the_upgrade_reads_as_converting() {
         assert_eq!(
-            TrialWithoutCard::parse("CONVERT", None),
+            TrialWithoutCard::parse("CONVERT", None, None),
             Some(TrialWithoutCard::Convert)
         );
         assert_eq!(TrialWithoutCard::Convert.as_str(), "CONVERT");

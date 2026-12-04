@@ -1,12 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   Select,
   SelectContent,
   SelectItem,
@@ -19,8 +12,7 @@ import {
   cn,
 } from '@md/ui'
 import { keepPreviousData } from '@tanstack/react-query'
-import SelectChevrons from '@ui/assets/select-chevrons.svg?react'
-import { CheckIcon, LockIcon } from 'lucide-react'
+import { LockIcon } from 'lucide-react'
 import { ReactNode, useState } from 'react'
 
 import { DetailPageSurface } from '@/components/layouts/DetailLayout'
@@ -29,25 +21,20 @@ import { ladderOf } from '@/features/plans/ladder/ladderOrder'
 import { OptionSwitch } from '@/features/plans/pricingpage/OptionSwitch'
 import { PricingPagePreview } from '@/features/plans/pricingpage/PricingPagePreview'
 import { OfferedPlans } from '@/features/plans/storefront/OfferedPlans'
+import { PageSwitches } from '@/features/plans/storefront/PageSwitches'
+import {
+  PreviewBrandingBar,
+  PreviewThemeControls,
+  usePreviewBranding,
+} from '@/features/plans/storefront/PreviewBranding'
 import { StorefrontCardEditor } from '@/features/plans/storefront/StorefrontCardEditor'
 import { SectionHeading } from '@/features/plans/storefront/parts'
-import {
-  PREVIEW_ACCENTS,
-  type PreviewTheme,
-  accentOf,
-} from '@/features/plans/storefront/previewTheme'
-import {
-  SEGMENT,
-  SEGMENTED,
-  SEGMENTED_SMALL,
-  SEGMENT_SMALL,
-} from '@/features/pricing/lines/editorStyles'
+import { SEGMENT, SEGMENTED } from '@/features/pricing/lines/editorStyles'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanOverview, PlanStatus } from '@/rpc/api/plans/v1/models_pb'
 import { getPricingPage } from '@/rpc/api/pricingpage/v1/pricingpage-PricingPageService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
-import { useTheme } from 'providers/ThemeProvider'
 
 import type { StorefrontContext } from '@/edition/types'
 
@@ -81,7 +68,7 @@ const portalPlans = (plans: PlanOverview[], currency?: string) =>
 
 /**
  * What a product line offers its customers: the plans on its pricing page and in its customer
- * portal, in order, how customers sign up and change plan, beside a preview of the pricing page
+ * portal, in order, how customers sign up and what they may do there, beside a preview of the pricing page
  * (or the portal) in the customer's colours. A card opens for editing in the preview's place.
  */
 export const StorefrontView = ({
@@ -104,14 +91,10 @@ export const StorefrontView = ({
     familyId ? { productFamilyId: familyId, currency, option } : skipToken,
     { placeholderData: keepPreviousData }
   ).data?.page
-  const { isDarkMode } = useTheme()
   const [tab, setTab] = useState<PreviewTab>('page')
   const [editingId, setEditingId] = useState<string>()
-  // Only for the preview: the customer's mode starts as the app's, the accent as Meteroid teal.
-  const [theme, setTheme] = useState<PreviewTheme>(() => ({
-    mode: isDarkMode ? 'dark' : 'light',
-    accent: PREVIEW_ACCENTS[0].key,
-  }))
+  const branding = usePreviewBranding()
+  const theme = branding.theme
   const [customerPick, setCustomerPick] = useState<string>()
   const editing = plans.find(plan => plan.id === editingId)
 
@@ -131,7 +114,8 @@ export const StorefrontView = ({
     previewTheme: theme,
     customerPlanId: customer?.id,
   }
-  // The customer portal module adds how customers sign up and change plan, and the portal preview.
+  // The customer portal module adds how customers sign up, each plan's portal policy, and the
+  // portal preview.
   const Sections = slotItems('storefront.sections')[0]
   const PortalPreview = slotItems('storefront.portalPreview')[0]
 
@@ -163,12 +147,19 @@ export const StorefrontView = ({
                 />
               )}
             </StorefrontSection>
+            <StorefrontSection title="Pricing page switches">
+              {isLoading ? (
+                <Skeleton className="h-28 w-full rounded-lg" />
+              ) : (
+                <PageSwitches familyId={familyId} plans={plans} canEdit={canEdit} />
+              )}
+            </StorefrontSection>
             {Sections ? (
               <Sections {...context} />
             ) : (
               <>
-                <StorefrontSection divided title="Sign-up plan" locked />
-                <StorefrontSection divided title="Plan changes in the portal" locked />
+                <StorefrontSection divided title="New customers" locked />
+                <StorefrontSection divided title="In the portal" locked />
               </>
             )}
           </div>
@@ -196,8 +187,8 @@ export const StorefrontView = ({
               />
             ) : (
               <>
-                {/* One line: what is previewed on the left, how and for whom on the right. */}
-                <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
+                {/* What is previewed on the left, how and for whom on the right. */}
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Tabs value={tab} onValueChange={value => setTab(value as PreviewTab)}>
                     <TabsList aria-label="Preview" className={SEGMENTED}>
                       <TabsTrigger value="page" className={SEGMENT}>
@@ -209,25 +200,7 @@ export const StorefrontView = ({
                     </TabsList>
                   </Tabs>
                   <span className="min-w-0 flex-1" />
-                  <Tabs
-                    value={theme.mode}
-                    onValueChange={value =>
-                      setTheme(current => ({ ...current, mode: value as PreviewTheme['mode'] }))
-                    }
-                  >
-                    <TabsList aria-label="Preview colour mode" className={SEGMENTED_SMALL}>
-                      <TabsTrigger value="light" className={SEGMENT_SMALL}>
-                        Light
-                      </TabsTrigger>
-                      <TabsTrigger value="dark" className={SEGMENT_SMALL}>
-                        Dark
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                  <AccentMenu
-                    theme={theme}
-                    onAccent={accent => setTheme(current => ({ ...current, accent }))}
-                  />
+                  <PreviewThemeControls branding={branding} />
                   {tab === 'page' ? (
                     <>
                       {page && page.options.length > 1 && (
@@ -285,6 +258,7 @@ export const StorefrontView = ({
                     )
                   )}
                 </div>
+                <PreviewBrandingBar branding={branding} />
                 {tab === 'page' ? (
                   <PricingPagePreview
                     variant="panel"
@@ -312,66 +286,6 @@ export const StorefrontView = ({
     </DetailPageSurface>
   )
 }
-
-// The preview's segmented controls: the contained tabs, 26px (24px for the colour mode).
-
-/** The accent the preview shows customers' surfaces in: Meteroid teal, or a portal preset. */
-const AccentMenu = ({
-  theme,
-  onAccent,
-}: {
-  theme: PreviewTheme
-  onAccent: (accent: string) => void
-}) => {
-  const current = accentOf(theme)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          hasIcon
-          title={`The accent customers see: ${current.label}`}
-          aria-label={`Preview accent: ${current.label}`}
-          // Its swatch only: the bar stays on one line beside the selects; the name is in the menu.
-          className="shrink-0 gap-1.5 px-2"
-        >
-          <Swatch color={current[theme.mode]} />
-          <SelectChevrons aria-hidden className="shrink-0" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto"
-      >
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Accent
-        </DropdownMenuLabel>
-        {PREVIEW_ACCENTS.map(preset => (
-          <DropdownMenuItem key={preset.key} onSelect={() => onAccent(preset.key)}>
-            <Swatch color={preset[theme.mode]} />
-            <span className="flex-1">{preset.label}</span>
-            {preset.key === current.key && (
-              <CheckIcon size={14} className="text-muted-foreground" />
-            )}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <p className="px-2 pb-1.5 pt-1 text-xs text-muted-foreground">
-          Meteroid teal until a brand colour is set in Settings. Here only for the preview.
-        </p>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-const Swatch = ({ color }: { color: string }) => (
-  <span
-    aria-hidden
-    className="size-3 shrink-0 rounded-full shadow-[inset_0_0_0_0.5px_rgb(127_127_127/0.4)]"
-    style={{ background: color }}
-  />
-)
 
 /** "Available with the customer portal": a section or preview its module would fill. */
 export const AvailableWithPortal = () => (

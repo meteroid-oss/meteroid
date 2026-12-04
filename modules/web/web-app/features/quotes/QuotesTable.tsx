@@ -190,6 +190,9 @@ const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePa
     }
   }
 
+  const awaitingConversion =
+    quote.status === QuoteStatus.ACCEPTED && !quote.convertedToSubscriptionId
+
   const handleCancelQuote = async (quoteId: string) => {
     try {
       await cancelQuoteMutation.mutateAsync({ id: quoteId })
@@ -250,7 +253,7 @@ const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePa
               Send to Customer
             </DropdownMenuItem>
           )}
-          {quote.status === QuoteStatus.ACCEPTED && (
+          {awaitingConversion && (
             <DropdownMenuItem asChild>
               <Link to={`${basePath}/quotes/${quote.id}/convert`}>
                 <FileText className="w-4 h-4 mr-2" />
@@ -258,7 +261,9 @@ const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePa
               </Link>
             </DropdownMenuItem>
           )}
-          {(quote.status === QuoteStatus.DRAFT || quote.status === QuoteStatus.PENDING) && (
+          {(quote.status === QuoteStatus.DRAFT ||
+            quote.status === QuoteStatus.PENDING ||
+            awaitingConversion) && (
             <DropdownMenuItem
               onClick={() => handleCancelQuote(quote.id)}
               className="text-destructive"

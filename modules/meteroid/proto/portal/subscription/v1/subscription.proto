@@ -7,6 +7,7 @@ import "api/customers/v1/models.proto";
 import "api/invoices/v1/models.proto";
 import "api/prices/v1/models.proto";
 import "api/shared/v1/shared.proto";
+import "api/selfserve/v1/policy.proto";
 import "api/subscriptions/v1/models.proto";
 import "portal/wallets/v1/models.proto";
 
@@ -93,6 +94,8 @@ message SubscriptionDetails {
   optional string contract_ends_on = 15;
   // Its contract term; unset without one.
   optional PortalContract contract = 16;
+  // What the customer may do with it, each action specified.
+  api.selfserve.v1.PortalActions permissions = 17;
 }
 
 message PortalContract {

@@ -1,3 +1,4 @@
+import { switchTargetLabel } from '@/features/plans/trial/trialTerms'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { TrialAtEnd_Kind, TrialWithoutCard_Kind } from '@/rpc/api/plans/v1/models_pb'
@@ -6,7 +7,7 @@ import {
   TrialConfig_Status,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import type { PlanNamer } from '@/features/plans/trial/trialTerms'
+import type { OptionNamer, PlanNamer } from '@/features/plans/trial/trialTerms'
 import type { FirstChargeEstimate, TrialConfig } from '@/rpc/api/subscriptions/v1/models_pb'
 
 export const TRIAL_STATUS: Record<
@@ -46,13 +47,18 @@ export const firstChargeText = (
 interface Naming {
   isFreePlan: boolean
   planName: PlanNamer
+  optionName?: OptionNamer
   ownName: string
 }
 
-const switchedTo = (planVersionId: string | undefined, planName: PlanNamer) =>
-  `Switches to ${planName(planVersionId) ?? 'another plan'}`
+const switchedTo = (
+  switched: { planVersionId?: string; option?: string } | undefined,
+  { planName, optionName }: Pick<Naming, 'planName' | 'optionName'>
+) =>
+  `Switches to ${switchTargetLabel(switched?.planVersionId, switched?.option, planName, optionName)}`
 
-export const atEndText = (trial: TrialConfig, { isFreePlan, planName, ownName }: Naming) => {
+export const atEndText = (trial: TrialConfig, naming: Naming) => {
+  const { isFreePlan, ownName } = naming
   if (isFreePlan) return `Stays on ${ownName}`
   switch (trial.atEnd?.kind ?? TrialAtEnd_Kind.CONVERT) {
     case TrialAtEnd_Kind.MANUAL:
@@ -60,7 +66,7 @@ export const atEndText = (trial: TrialConfig, { isFreePlan, planName, ownName }:
     case TrialAtEnd_Kind.CANCEL:
       return 'Cancels'
     case TrialAtEnd_Kind.SWITCH:
-      return switchedTo(trial.atEnd?.planVersionId, planName)
+      return switchedTo(trial.atEnd, naming)
     default:
       return 'Converts'
   }
@@ -69,15 +75,16 @@ export const atEndText = (trial: TrialConfig, { isFreePlan, planName, ownName }:
 /** What a converting trial charged automatically does without a payment method; else none. */
 export const withoutCardText = (
   trial: TrialConfig,
-  { chargedAutomatically, isFreePlan, planName }: Naming & { chargedAutomatically: boolean }
+  naming: Naming & { chargedAutomatically: boolean }
 ) => {
+  const { chargedAutomatically, isFreePlan } = naming
   if (isFreePlan || !chargedAutomatically) return undefined
   if ((trial.atEnd?.kind ?? TrialAtEnd_Kind.CONVERT) !== TrialAtEnd_Kind.CONVERT) return undefined
   switch (trial.withoutCard?.kind ?? TrialWithoutCard_Kind.AWAIT_PAYMENT) {
     case TrialWithoutCard_Kind.CANCEL:
       return 'Cancels'
     case TrialWithoutCard_Kind.SWITCH:
-      return switchedTo(trial.withoutCard?.planVersionId, planName)
+      return switchedTo(trial.withoutCard, naming)
     case TrialWithoutCard_Kind.CONVERT:
       return 'Converts, its first invoice unpaid'
     default:

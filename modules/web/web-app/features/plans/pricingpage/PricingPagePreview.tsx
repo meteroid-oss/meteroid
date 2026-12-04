@@ -183,7 +183,7 @@ export const PricingPagePreview = ({
                         }
                       }}
                       className={cn(
-                        'group/card relative cursor-pointer rounded-[10px] text-left outline-none transition-transform duration-200 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                        'group/card relative cursor-pointer rounded-[var(--mtp-r-card,10px)] text-left outline-none transition-transform duration-200 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                         selectedPlanId === card.planId && 'ring-[3px] ring-brand/25'
                       )}
                     >

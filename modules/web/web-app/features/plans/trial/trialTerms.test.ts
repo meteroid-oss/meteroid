@@ -7,7 +7,14 @@ import {
   TrialWithoutCard_Kind,
 } from '@/rpc/api/plans/v1/models_pb'
 
-import { THIS_PLAN, toTrialForm, toTrialTerms, trialChips, trialTermsSchema } from './trialTerms'
+import {
+  SAME_OPTION,
+  THIS_PLAN,
+  toTrialForm,
+  toTrialTerms,
+  trialChips,
+  trialTermsSchema,
+} from './trialTerms'
 
 import type { TrialTermsForm } from './trialTerms'
 
@@ -31,8 +38,10 @@ describe('toTrialForm', () => {
       card: 'required',
       atEnd: 'convert',
       atEndPlanVersionId: undefined,
+      atEndOption: SAME_OPTION,
       withoutCard: 'await_payment',
       withoutCardPlanVersionId: undefined,
+      withoutCardOption: SAME_OPTION,
     })
   })
 
@@ -41,7 +50,7 @@ describe('toTrialForm', () => {
       durationDays: 30,
       trialPlanId: 'plan_pro',
       cardRequired: false,
-      atEnd: { kind: TrialAtEnd_Kind.SWITCH, planVersionId: 'pv_free' },
+      atEnd: { kind: TrialAtEnd_Kind.SWITCH, planVersionId: 'pv_free', option: 'annual' },
       withoutCard: { kind: TrialWithoutCard_Kind.CANCEL },
     })
     expect(toTrialForm(terms)).toEqual({
@@ -50,8 +59,10 @@ describe('toTrialForm', () => {
       card: 'optional',
       atEnd: 'switch',
       atEndPlanVersionId: 'pv_free',
+      atEndOption: 'annual',
       withoutCard: 'cancel',
       withoutCardPlanVersionId: undefined,
+      withoutCardOption: SAME_OPTION,
     })
   })
 })
@@ -82,6 +93,25 @@ describe('toTrialTerms', () => {
       kind: TrialWithoutCard_Kind.AWAIT_PAYMENT,
       planVersionId: undefined,
     })
+  })
+
+  it('names a switch’s option only when one is chosen', () => {
+    const named = toTrialTerms(
+      form({ atEnd: 'switch', atEndPlanVersionId: 'pv_free', atEndOption: 'annual' }),
+      false
+    )
+    expect(named.atEnd).toEqual({
+      kind: TrialAtEnd_Kind.SWITCH,
+      planVersionId: 'pv_free',
+      option: 'annual',
+    })
+    const same = toTrialTerms(
+      form({ atEnd: 'switch', atEndPlanVersionId: 'pv_free', atEndOption: SAME_OPTION }),
+      false
+    )
+    expect(same.atEnd?.option).toBeUndefined()
+    const cancels = toTrialTerms(form({ atEnd: 'cancel', atEndOption: 'annual' }), false)
+    expect(cancels.atEnd?.option).toBeUndefined()
   })
 
   it('makes a free plan’s trial a reverse trial: no card, stays on the plan', () => {
@@ -132,6 +162,21 @@ describe('trialChips', () => {
     expect(labels(form({ atEnd: 'switch', atEndPlanVersionId: 'pv_free' }))).toContain(
       'Switches to Free'
     )
+  })
+
+  it('names the option a switch moves to', () => {
+    const chips = trialChips(
+      form({ atEnd: 'switch', atEndPlanVersionId: 'pv_free', atEndOption: 'annual' }),
+      {
+        isFreePlan: false,
+        planName: names,
+        optionName: (version, alias) =>
+          version === 'pv_free' && alias === 'annual' ? 'Yearly' : undefined,
+      }
+    ).map(chip => chip.label)
+    expect(chips).toContain('Switches to Free · Yearly')
+    expect(labels(form({ atEnd: 'switch', atEndPlanVersionId: 'pv_free', atEndOption: 'annual' })))
+      .toContain('Switches to Free · annual')
   })
 
   it('reads a free plan’s trial as a reverse trial', () => {

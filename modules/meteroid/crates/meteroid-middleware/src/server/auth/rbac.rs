@@ -200,16 +200,31 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "ResourceTypesService"
         | "PurchaseLinksService" => rw(method, CatalogRead, CatalogManage),
 
-        // Starting customers on the sign-up plan subscribes them.
+        "PortalAccountService" => rw(method, PoliciesRead, PoliciesManage),
         "SelfServeJourneyService" => match method {
+            // Starting customers on the sign-up plan subscribes them.
             "StartSignupPlanBackfill" => RouteAuth::Requires(SubscriptionsManage),
             // What customers may do in the portal is a policy; one customer's, the customer's.
-            "GetPortalPolicy" => RouteAuth::Requires(PoliciesRead),
-            "SavePortalPolicy" => RouteAuth::Requires(PoliciesManage),
+            // Picked from on plans, subscriptions and quotes, not only in settings.
+            "ListPortalPolicies" => {
+                RouteAuth::RequiresAny(&[PoliciesRead, CatalogRead, SubscriptionsRead, QuotesRead])
+            }
+            "CreatePortalPolicy" | "UpdatePortalPolicy" | "DeletePortalPolicy" => {
+                RouteAuth::Requires(PoliciesManage)
+            }
+            // Which policy a plan, subscription or quote follows is part of selling it.
+            "ListPlanPortalPolicies" => RouteAuth::Requires(CatalogRead),
+            "SetPlanPortalPolicy" => RouteAuth::Requires(CatalogManage),
+            "GetSubscriptionPortal" => RouteAuth::Requires(SubscriptionsRead),
+            "SaveSubscriptionPortal" => RouteAuth::Requires(SubscriptionsManage),
+            "GetQuotePortal" => RouteAuth::Requires(QuotesRead),
+            "SaveQuotePortal" => RouteAuth::Requires(QuotesManage),
             "GetCustomerPortalOverride" => RouteAuth::Requires(CustomersRead),
             "SaveCustomerPortalOverride" => RouteAuth::Requires(CustomersManage),
             // Read by the customer creation form.
-            "ListSignupPlans" => RouteAuth::Requires(CustomersRead),
+            "ListSignupPlans" | "ListSignupPlanBackfillCustomers" => {
+                RouteAuth::Requires(CustomersRead)
+            }
             _ => rw(method, CatalogRead, CatalogManage),
         },
 
@@ -1056,7 +1071,22 @@ mod tests {
             Some(RouteAuth::Requires(CustomersRead))
         );
         assert_eq!(
-            method_auth(&gm(service, "SavePortalPolicy")),
+            method_auth(&gm(service, "ListSignupPlanBackfillCustomers")),
+            Some(RouteAuth::Requires(CustomersRead))
+        );
+        assert_eq!(
+            method_auth(&gm(service, "UpdatePortalPolicy")),
+            Some(RouteAuth::Requires(PoliciesManage))
+        );
+        assert_eq!(
+            method_auth(&gm(service, "SaveSubscriptionPortal")),
+            Some(RouteAuth::Requires(SubscriptionsManage))
+        );
+        assert_eq!(
+            method_auth(&gm(
+                "meteroid.api.selfserve.v1.PortalAccountService",
+                "SavePortalAccount"
+            )),
             Some(RouteAuth::Requires(PoliciesManage))
         );
         assert_eq!(

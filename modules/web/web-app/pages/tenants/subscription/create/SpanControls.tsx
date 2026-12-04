@@ -24,6 +24,7 @@ import {
   Signature,
 } from 'lucide-react'
 
+import { Labelled } from '@/features/pricing/lines/Island'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { ReactNode } from 'react'
@@ -61,6 +62,31 @@ export const FixedSegment = ({ children }: { children: ReactNode }) => (
   <span className="flex items-center whitespace-nowrap px-2.5 text-muted-foreground">
     {children}
   </span>
+)
+
+/** When it starts → its trial → how long it lasts, under its label: a span without phases. */
+export const SpanHeading = ({
+  start,
+  end,
+  trialDays,
+}: {
+  start: ReactNode
+  end: ReactNode
+  trialDays?: number
+}) => (
+  <Labelled label="Duration">
+    <Span>
+      {start}
+      {trialDays ? (
+        <>
+          <SpanArrow />
+          <FixedSegment>{trialDays}-day trial</FixedSegment>
+        </>
+      ) : null}
+      <SpanArrow />
+      {end}
+    </Span>
+  </Labelled>
 )
 
 /** A segment of the span control: icon, what it says and its chevron, opening its menu. */

@@ -129,6 +129,7 @@ pub(crate) async fn record_inserted_tx(
                 ended_at: None,
                 without_card: trial.without_card.as_str().to_owned(),
                 without_card_plan_version_id: trial.without_card.plan_version_id(),
+                without_card_option: trial.without_card.option().map(str::to_owned),
             });
         }
         // An On Start subscription's billing starts on its start date, known at insert even when

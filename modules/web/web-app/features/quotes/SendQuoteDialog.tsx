@@ -10,6 +10,7 @@ import {
   Textarea,
 } from '@md/ui'
 
+import { NO_RECIPIENT } from '@/features/quotes/editor/quoteFormSchema'
 import { useTenant } from '@/hooks/useTenant'
 import { EmailDeliveryMode } from '@/rpc/api/tenants/v1/models_pb'
 
@@ -92,7 +93,7 @@ export const SendQuoteDialog = ({
                   </div>
                 ))
               ) : (
-                <div className="text-sm text-muted-foreground">No recipients</div>
+                <div className="text-sm text-destructive">{NO_RECIPIENT}</div>
               )}
             </div>
           </div>
@@ -113,7 +114,10 @@ export const SendQuoteDialog = ({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={onConfirm} disabled={isPending || emailEnabled === false}>
+          <Button
+            onClick={onConfirm}
+            disabled={isPending || emailEnabled === false || recipients?.length === 0}
+          >
             {isPending ? 'Sending...' : reminder ? 'Send reminder' : 'Send Quote'}
           </Button>
         </DialogFooter>

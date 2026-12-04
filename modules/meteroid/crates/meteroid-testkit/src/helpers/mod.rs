@@ -11,6 +11,7 @@ pub mod network;
 pub mod outbox;
 pub mod phases;
 pub mod plans;
+pub mod portal;
 pub mod resources;
 pub mod rest_v2;
 pub mod top_ups;

@@ -105,7 +105,7 @@ pub struct CreateCheckoutSessionRequest {
     /// Automatically try to charge the customer's configured payment method on finalize. Default is true.
     pub charge_automatically: Option<bool>,
     pub invoice_memo: Option<String>,
-    #[schema(value_type = Option<String>, format = "decimal")]
+    #[schema(value_type = Option<String>, format = "decimal", deprecated)]
     pub invoice_threshold: Option<rust_decimal::Decimal>,
     pub purchase_order: Option<String>,
 

@@ -467,6 +467,9 @@ pub enum EmailContext {
         /// The billing period the amounts are of, in months; none: a month.
         #[serde(default)]
         period_months: Option<u32>,
+        /// Set when the change bills on another period: that one, in months.
+        #[serde(default)]
+        new_period_months: Option<u32>,
         /// The change noticed will not happen: the customer is told so.
         #[serde(default)]
         withdrawn: bool,

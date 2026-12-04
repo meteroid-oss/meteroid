@@ -207,6 +207,35 @@ pub struct PhaseAddOn {
     pub name: Option<String>,
 }
 
+/// A catalog object named in a write: by its id or its code, or as a response names it
+/// (`{"id": …, "code": …}`, read by its id).
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(untagged)]
+pub enum CatalogKey {
+    Key(String),
+    Ref(CatalogRefInput),
+}
+
+/// A catalog object as a response names it.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogRefInput {
+    /// Its id.
+    pub id: String,
+    /// Its code, not read: the id names it.
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+impl CatalogKey {
+    pub fn key(&self) -> &str {
+        match self {
+            CatalogKey::Key(key) => key,
+            CatalogKey::Ref(named) => &named.id,
+        }
+    }
+}
+
 /// A promotion over a phase, from its start, for `months` or the whole phase: a `discount`,
 /// promotional `credit` or an `entitlement`. An add-on over a phase is one of its `add_ons`,
 /// never a promotion.
@@ -222,9 +251,9 @@ pub enum PhasePromotionInput {
 #[serde(deny_unknown_fields)]
 pub struct PhaseDiscountInput {
     pub discount: DiscountValue,
-    /// Only these add-ons' lines, by code or id; the whole invoice when left out.
+    /// Only these add-ons' lines, by code or id (or as read); the whole invoice when left out.
     #[serde(default)]
-    pub add_ons: Vec<String>,
+    pub add_ons: Vec<CatalogKey>,
     /// 1 to 120, shorter than the phase; the whole phase when left out.
     #[serde(default)]
     pub months: Option<u32>,
@@ -250,8 +279,8 @@ pub struct PhaseCreditInput {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PhaseEntitlementInput {
-    /// The feature, by code or id.
-    pub feature: String,
+    /// The feature, by code or id (or as read).
+    pub feature: CatalogKey,
     pub value: EntitlementValue,
     /// `set` when left out.
     #[serde(default)]
@@ -1025,14 +1054,25 @@ async fn promotions_in(
     for (k, promotion) in promotions.iter().enumerate() {
         let path = format!("{at}/promotions/{k}");
         let definition = match promotion {
-            PhasePromotionInput::Discount(p) => GrantDefinition::Discount(
-                discount_in(reader, tenant_id, &p.discount, &p.add_ons, &path).await?,
-            ),
+            PhasePromotionInput::Discount(p) => {
+                let add_ons: Vec<String> = p.add_ons.iter().map(|a| a.key().to_owned()).collect();
+                GrantDefinition::Discount(
+                    discount_in(reader, tenant_id, &p.discount, &add_ons, &path).await?,
+                )
+            }
             PhasePromotionInput::Credit(p) => {
                 GrantDefinition::Credit(credit_in(p.amount, &p.currency, p.scope, &path)?)
             }
             PhasePromotionInput::Entitlement(p) => GrantDefinition::Entitlement(
-                entitlement_in(reader, tenant_id, &p.feature, &p.value, p.effect, &path).await?,
+                entitlement_in(
+                    reader,
+                    tenant_id,
+                    p.feature.key(),
+                    &p.value,
+                    p.effect,
+                    &path,
+                )
+                .await?,
             ),
         };
         promotion_in_currency(&definition, currency, &path)?;

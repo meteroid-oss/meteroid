@@ -121,12 +121,7 @@ export const StorefrontCardEditor = ({
         reportingCurrency={reportingCurrency}
       />
 
-      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="text-xs text-muted-foreground">Pricing page card</span>
-        <span className="text-xs text-faint-foreground">
-          Copy only: saving never makes a new version
-        </span>
-      </div>
+      <span className="mt-2 text-xs text-muted-foreground">Pricing page card</span>
       <div className="mx-auto w-full max-w-[300px]">
         {card && page ? (
           <PreviewScope theme={theme}>

@@ -120,7 +120,6 @@ message Quote {
   bool auto_advance_invoices = 29;
   bool charge_automatically = 30;
   optional string invoice_memo = 31;
-  optional string invoice_threshold = 32;
   bool create_subscription_on_acceptance = 33;
   optional meteroid.api.subscriptions.v1.PaymentMethodsConfig payment_methods_config = 36;
 
@@ -462,6 +461,10 @@ message QuoteAddOn {
   int32 sort_order = 9;
   optional string discount_percent = 10;
   optional meteroid.api.subscriptions.v1.SubscriptionFee list_fee = 11;
+  // The price it is sold at; unset on a line saved before prices.
+  optional string price_id = 12;
+  // `price_id` is the line's own price (`fee` states it), not one of the add-on's.
+  bool custom_price = 13;
 }
 
 message QuoteCoupon {
@@ -540,7 +543,6 @@ message CreateQuote {
   optional bool auto_advance_invoices = 22;
   optional bool charge_automatically = 23;
   optional string invoice_memo = 24;
-  optional string invoice_threshold = 25;
   optional bool create_subscription_on_acceptance = 26;
   optional meteroid.api.subscriptions.v1.PaymentMethodsConfig payment_methods_config = 29;
 
@@ -586,6 +588,21 @@ message CreateQuote {
   optional QuoteOffer offer = 48;
   // Its phases and term; absent on an update: kept as they are.
   optional QuoteSchedule schedule = 49;
+  // Its payment schedule; absent on an update: kept as it is. Empty: none.
+  optional QuotePaymentSchedule payment_schedule = 50;
+  // The volume agreement its subscription joins; absent on an update: kept as it is.
+  optional QuoteVolumeAgreementChoice volume_agreement = 51;
+}
+
+// A quote's payment schedule, written with the quote (R-197).
+message QuotePaymentSchedule {
+  repeated meteroid.api.subscriptionphases.v1.Milestone milestones = 1;
+}
+
+// The volume agreement a quote's subscription joins on conversion (ADR-0021).
+message QuoteVolumeAgreementChoice {
+  // Unset: none.
+  optional string agreement_id = 1;
 }
 
 // Unsaved editor state. `payload` is the web editor's JSON, opaque to the server.

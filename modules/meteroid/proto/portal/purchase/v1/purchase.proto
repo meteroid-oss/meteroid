@@ -5,7 +5,18 @@ package meteroid.portal.purchase.v1;
 import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 
-// Anonymous: anyone holding a purchase link's token can call this service.
+// Anonymous: anyone holding a purchase link's token, or a product line's checkout token, can call
+// this service.
+
+// A product line's hosted checkout: what the visitor picked on its pricing page, from the
+// checkout URL's `plan`, `currency` and `option`. A plan of the line's self-serve ladder, not
+// sales-led, in an option and currency it sells; anything else reads as an unknown link.
+message CheckoutChoice {
+  string plan_id = 1;
+  string currency = 2;
+  // An option alias; unset: the plan's first option sold in the currency, as its card shows.
+  optional string option = 3;
+}
 
 // A plan component as the subscription started from the link gets it.
 message OfferComponent {
@@ -75,12 +86,19 @@ message PurchaseOffer {
   bool trial_free = 24;
   // The catalog offer the link gives; its trial is `trial_days`. Applied with any coupon code.
   LinkOffer link_offer = 25;
+  // "light" | "dark".
+  optional string theme_mode = 26;
+  // "Sharp" | "Modern" | "Rounded".
+  optional string roundness = 27;
 }
 
 message GetPurchaseOfferRequest {
+  // A purchase link's token; with `choice`, a product line's checkout token.
   string token = 1;
   // Signed request from licensed software (see StartPurchaseRequest.license_request).
   optional string license_request = 2;
+  // Set for a product line's hosted checkout only.
+  optional CheckoutChoice choice = 3;
 }
 
 message GetPurchaseOfferResponse {
@@ -108,6 +126,7 @@ message BillingAddress {
 }
 
 message StartPurchaseRequest {
+  // As GetPurchaseOfferRequest.token.
   string token = 1;
   string email = 2;
   BuyerType buyer_type = 3;
@@ -140,6 +159,8 @@ message StartPurchaseRequest {
   repeated PurchaseLevel levels = 16;
   // `utm_*` parameters, `ref` and the referrer the page was opened with: the buyer's first touch.
   map<string, string> attribution = 17;
+  // As GetPurchaseOfferRequest.choice.
+  optional CheckoutChoice choice = 18;
 }
 
 message StartPurchaseResponse {

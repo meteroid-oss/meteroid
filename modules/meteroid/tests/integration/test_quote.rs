@@ -60,6 +60,8 @@ pub(crate) fn test_quote_payload(
     let component_id = ids::COMP_NOTION_SEATS_ID.as_proto();
 
     api::quotes::v1::CreateQuote {
+        payment_schedule: None,
+        volume_agreement: None,
         offer: None,
         option: None,
         plan_version_id,
@@ -106,7 +108,6 @@ pub(crate) fn test_quote_payload(
         // if no payment provider is configured on the invoicing entity
         charge_automatically: None,
         invoice_memo: None,
-        invoice_threshold: None,
         create_subscription_on_acceptance: None,
         add_ons: None,
         coupons: None,
@@ -722,7 +723,9 @@ async fn test_quote_minimum_floors_the_converted_mrr() {
 }
 
 #[tokio::test]
-async fn test_quote_conversion_already_converted_fails() {
+/// Converting a quote converted already returns its subscription (A5): a retry or a duplicate
+/// delivery never fails nor creates a second one.
+async fn test_quote_conversion_already_converted_returns_its_subscription() {
     let TestContext { setup, clients } = setup_test(SeedLevel::PLANS).await.unwrap();
 
     // Create and accept quote
@@ -762,14 +765,13 @@ async fn test_quote_conversion_already_converted_fails() {
         ))
         .await;
 
-    assert!(
-        first_conversion.is_ok(),
-        "First conversion should succeed: {:?}",
-        first_conversion.err()
-    );
+    let first = first_conversion
+        .expect("First conversion should succeed")
+        .into_inner()
+        .subscription
+        .expect("its subscription");
 
-    // Second conversion attempt should fail (race condition protection)
-    let second_conversion = clients
+    let second = clients
         .quotes
         .clone()
         .convert_quote_to_subscription(tonic::Request::new(
@@ -777,16 +779,16 @@ async fn test_quote_conversion_already_converted_fails() {
                 quote_id: quote_id_proto.clone(),
             },
         ))
-        .await;
-
-    assert!(second_conversion.is_err(), "Second conversion should fail");
-    let err = second_conversion.err().unwrap();
-    // Should fail because quote is already converted
-    assert_eq!(err.code(), Code::InvalidArgument);
-    assert!(
-        err.message().contains("already been converted"),
-        "Error message should mention already converted: {}",
-        err.message()
+        .await
+        .expect("a second conversion returns the first one's subscription")
+        .into_inner();
+    assert_eq!(second.subscription.expect("its subscription").id, first.id);
+    assert_eq!(
+        second
+            .quote
+            .expect("the quote")
+            .converted_to_subscription_id,
+        Some(first.id)
     );
 }
 
@@ -909,6 +911,8 @@ async fn test_quote_with_inline_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
+                payment_schedule: None,
+                volume_agreement: None,
                 offer: None,
                 option: None,
                 plan_version_id,
@@ -953,7 +957,6 @@ async fn test_quote_with_inline_entitlements() {
                 auto_advance_invoices: None,
                 charge_automatically: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 create_subscription_on_acceptance: None,
                 add_ons: None,
                 coupons: None,
@@ -1059,6 +1062,8 @@ async fn test_quote_conversion_carries_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
+                payment_schedule: None,
+                volume_agreement: None,
                 offer: None,
                 option: None,
                 plan_version_id,
@@ -1103,7 +1108,6 @@ async fn test_quote_conversion_carries_entitlements() {
                 auto_advance_invoices: None,
                 charge_automatically: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 create_subscription_on_acceptance: None,
                 add_ons: None,
                 coupons: None,
@@ -1410,6 +1414,8 @@ pub(crate) fn quote_granting(feature_id: &str) -> api::quotes::v1::CreateQuoteRe
 
     api::quotes::v1::CreateQuoteRequest {
         quote: Some(api::quotes::v1::CreateQuote {
+            payment_schedule: None,
+            volume_agreement: None,
             offer: None,
             option: None,
             plan_version_id: ids::PLAN_VERSION_NOTION_ID.as_proto(),
@@ -1454,7 +1460,6 @@ pub(crate) fn quote_granting(feature_id: &str) -> api::quotes::v1::CreateQuoteRe
             auto_advance_invoices: None,
             charge_automatically: None,
             invoice_memo: None,
-            invoice_threshold: None,
             create_subscription_on_acceptance: None,
             add_ons: None,
             coupons: None,

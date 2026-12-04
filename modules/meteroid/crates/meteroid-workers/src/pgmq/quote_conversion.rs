@@ -8,9 +8,10 @@ use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::pgmq::{PgmqMessage, QuoteConversionRequestEvent};
 use meteroid_domain::workflow_origin::spawn_in_origin;
 use meteroid_store::Services;
+use meteroid_store::services::QuoteConversion as Conversion;
 use std::sync::Arc;
 
-pub(crate) struct QuoteConversion {
+pub struct QuoteConversion {
     services: Arc<Services>,
 }
 
@@ -44,7 +45,7 @@ impl PgmqHandler for QuoteConversion {
                     }
 
                     match services
-                        .convert_quote_to_subscription(
+                        .convert_quote(
                             Actor::Customer {
                                 id: quote_accepted.customer_id,
                             },
@@ -53,11 +54,20 @@ impl PgmqHandler for QuoteConversion {
                         )
                         .await
                     {
-                        Ok(result) => {
+                        Ok(Conversion::Converted(result)) => {
                             log::info!(
-                                "Quote {} converted to subscription {} successfully",
+                                "Quote {} converted to subscription {} (already: {})",
                                 quote_id.as_uuid(),
-                                result.subscription.id.as_uuid()
+                                result.subscription.id.as_uuid(),
+                                result.already_converted
+                            );
+                            Ok(quote_id)
+                        }
+                        // Cancelled once its conversion failed: nothing left to create.
+                        Ok(Conversion::NotAccepted(status)) => {
+                            log::info!(
+                                "Quote {} not converted: it is {status:?}",
+                                quote_id.as_uuid()
                             );
                             Ok(quote_id)
                         }

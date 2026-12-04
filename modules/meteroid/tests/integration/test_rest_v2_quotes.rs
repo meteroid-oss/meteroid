@@ -147,7 +147,13 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert_eq!(quote["activation"], "on_start");
     assert_eq!(
         quote["term"],
-        json!({"term_months": 12, "auto_renew": true, "renewal_months": 12, "notice_days": 30})
+        json!({
+            "term_months": 12,
+            "auto_renew": true,
+            "renewal_months": 12,
+            "notice_days": 30,
+            "cancellation": {"type": "anytime"}
+        })
     );
     assert_eq!(
         phase_prices(quote),

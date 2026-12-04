@@ -10,10 +10,12 @@ use crate::v2::plans::Minimum;
 pub use crate::v2::refs::{AddOnRef, CouponRef, CreditNoteRef, CustomerRef, InvoiceRef, PlanRef};
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AppliedCouponId, BankAccountId, CheckoutSessionId, ScheduledEventId, SubscriptionId,
+    AppliedCouponId, BankAccountId, CheckoutSessionId, PortalPolicyId, ScheduledEventId,
+    SubscriptionId,
 };
 use meteroid_domain::SubscriptionStatusEnum;
 use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::portal_policy::{self, PortalAction, PortalAssignment};
 use meteroid_domain::subscription_changes::ChangeDirection;
 use meteroid_domain::subscriptions::{
     OnlineMethodConfig, OnlineMethodsConfig, PaymentMethodsConfig,
@@ -549,9 +551,133 @@ pub struct SubscriptionCheckout {
     pub url: Option<String>,
 }
 
+/// What a customer may do with a subscription in the customer portal: `allowed`; `ask_team`,
+/// shown, the customer is sent to your team; `hidden`.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PortalAccess {
+    Allowed,
+    AskTeam,
+    Hidden,
+}
+
+impl From<portal_policy::PortalAccess> for PortalAccess {
+    fn from(access: portal_policy::PortalAccess) -> Self {
+        match access {
+            portal_policy::PortalAccess::Allowed => PortalAccess::Allowed,
+            portal_policy::PortalAccess::AskTeam => PortalAccess::AskTeam,
+            portal_policy::PortalAccess::Hidden => PortalAccess::Hidden,
+        }
+    }
+}
+
+impl From<PortalAccess> for portal_policy::PortalAccess {
+    fn from(access: PortalAccess) -> Self {
+        match access {
+            PortalAccess::Allowed => portal_policy::PortalAccess::Allowed,
+            PortalAccess::AskTeam => portal_policy::PortalAccess::AskTeam,
+            PortalAccess::Hidden => portal_policy::PortalAccess::Hidden,
+        }
+    }
+}
+
+/// What the customer may do with the subscription in the customer portal, by action; an action
+/// left out is as the portal policy sets it.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PortalActions {
+    /// Changing to a higher plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<PortalAccess>,
+    /// Changing to a lower plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downgrade: Option<PortalAccess>,
+    /// Changing to another option of its plan, e.g. monthly to annual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch_option: Option<PortalAccess>,
+    /// Adding seats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_seats: Option<PortalAccess>,
+    /// Removing seats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_seats: Option<PortalAccess>,
+    /// Changing the level of a usage-levels charge; a lower level is a downgrade too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_levels: Option<PortalAccess>,
+    /// Buying an add-on, or more of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buy_add_ons: Option<PortalAccess>,
+    /// Removing an add-on, or some of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_add_ons: Option<PortalAccess>,
+    /// Cancelling the subscription.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel: Option<PortalAccess>,
+}
+
+impl PortalActions {
+    fn by_action(&self) -> [(PortalAction, Option<PortalAccess>); 9] {
+        [
+            (PortalAction::Upgrade, self.upgrade),
+            (PortalAction::Downgrade, self.downgrade),
+            (PortalAction::SwitchOption, self.switch_option),
+            (PortalAction::AddSeats, self.add_seats),
+            (PortalAction::RemoveSeats, self.remove_seats),
+            (PortalAction::ChangeLevels, self.change_levels),
+            (PortalAction::BuyAddOns, self.buy_add_ons),
+            (PortalAction::RemoveAddOns, self.remove_add_ons),
+            (PortalAction::Cancel, self.cancel),
+        ]
+    }
+
+    pub fn to_domain(&self) -> portal_policy::PortalActions {
+        let mut actions = portal_policy::PortalActions::default();
+        for (action, access) in self.by_action() {
+            actions.set(action, access.map(Into::into));
+        }
+        actions
+    }
+
+    pub fn of(actions: &portal_policy::PortalActions) -> Self {
+        let access = |action| actions.get(action).map(PortalAccess::from);
+        Self {
+            upgrade: access(PortalAction::Upgrade),
+            downgrade: access(PortalAction::Downgrade),
+            switch_option: access(PortalAction::SwitchOption),
+            add_seats: access(PortalAction::AddSeats),
+            remove_seats: access(PortalAction::RemoveSeats),
+            change_levels: access(PortalAction::ChangeLevels),
+            buy_add_ons: access(PortalAction::BuyAddOns),
+            remove_add_ons: access(PortalAction::RemoveAddOns),
+            cancel: access(PortalAction::Cancel),
+        }
+    }
+}
+
+/// How the customer portal treats the subscription: its own portal policy, if any, and the
+/// actions it sets over the policy it follows.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct SubscriptionPortal {
+    /// Its own portal policy, `ppol_…`; null when it follows its plan's default.
+    #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    #[schema(required)]
+    pub policy_id: Option<PortalPolicyId>,
+    /// The actions it sets over the policy; the others are as the policy sets them.
+    pub actions: PortalActions,
+}
+
+impl SubscriptionPortal {
+    pub fn of(assignment: &PortalAssignment) -> Self {
+        Self {
+            policy_id: assignment.policy_id,
+            actions: PortalActions::of(&assignment.overrides),
+        }
+    }
+}
+
 /// A subscription. Lists carry what the subscription itself holds; `quantities`, `levels`,
-/// `charges`, `add_ons`, `coupons`, `schedule`, `cancellation` and `minimum` are read on a single
-/// one.
+/// `charges`, `add_ons`, `coupons`, `schedule`, `cancellation`, `minimum` and `portal` are read
+/// on a single one.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Subscription {
     /// The subscription's id, `sub_…`.
@@ -643,6 +769,10 @@ pub struct Subscription {
     /// How its invoices are paid; absent: as its invoicing entity offers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment_methods: Option<PaymentMethods>,
+    /// How the customer portal treats it: its own portal policy and the actions it sets over the
+    /// policy it follows. Read on a single one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portal: Option<SubscriptionPortal>,
     /// Values of the tenant's subscription properties, by key.
     #[schema(value_type = HashMap<String, Value>)]
     pub custom_properties: serde_json::Value,
@@ -770,6 +900,70 @@ pub struct AddOnPurchase {
     pub quantity: u32,
 }
 
+/// An add-on bought with a new subscription or quote: at its catalog price, or at its own
+/// (`override`).
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[schema(as = CreateSubscriptionAddOn)]
+#[serde(deny_unknown_fields)]
+pub struct AddOnBought {
+    /// The add-on, by code or id.
+    pub add_on: String,
+    /// Instances held, a whole number from 1 to 2147483647; 1 when left out.
+    #[serde(default = "one")]
+    pub quantity: u32,
+    /// Its price for this subscription in place of its catalog price; the catalog price when left
+    /// out.
+    #[serde(default, rename = "override")]
+    pub price_override: Option<AddOnOverride>,
+}
+
+/// Another price for an add-on bought: the add-on keeps how it bills its product, and a seat
+/// add-on the seats `quantities` sets.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AddOnOverride {
+    /// Its name on invoices; the add-on's when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its price, in the subscription's currency and major units.
+    pub price: PriceModel,
+    /// The cadence of the add-on's catalog price in that currency when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadence: Option<Cadence>,
+}
+
+/// The plan's minimum.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct MinimumOfThePlan {}
+
+/// No minimum, the plan's left out.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct NoMinimum {}
+
+/// A minimum of its own in place of the plan's (Enterprise).
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CustomMinimum {
+    /// Billed at least each period, in minor units of the subscription's currency.
+    #[schema(minimum = 0)]
+    pub amount: i64,
+    /// The products whose charges count, by code or id; every charge when left out.
+    #[serde(default)]
+    pub products: Option<Vec<String>>,
+}
+
+/// The floor on what a new subscription is billed each period: its plan's (`plan`), none
+/// (`none`), or its own (`custom`, Enterprise).
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SubscriptionMinimumInput {
+    Plan(MinimumOfThePlan),
+    None(NoMinimum),
+    Custom(CustomMinimum),
+}
+
 /// A phase of a new subscription, starting `offset_months` after its billing start. What it
 /// changes is stated against what the subscription is sold, not against the previous phase;
 /// plan charges are named by `plan_charge`. A live subscription's timeline dates each phase
@@ -796,6 +990,29 @@ pub struct CreatePhase {
     /// A later phase only.
     #[serde(default)]
     pub plan: Option<PhasePlan>,
+}
+
+/// How the customer portal treats a new subscription (a plan feature).
+#[derive(Deserialize, ToSchema, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriptionPortalInput {
+    /// A portal policy of yours, `ppol_…`, in place of its plan's default; the plan's default
+    /// when left out.
+    #[serde(default, with = "common_domain::ids::string_serde_opt")]
+    pub policy_id: Option<PortalPolicyId>,
+    /// Actions set for this subscription over the policy it follows; an action left out is as
+    /// the policy sets it.
+    #[serde(default)]
+    pub actions: PortalActions,
+}
+
+impl SubscriptionPortalInput {
+    pub fn assignment(&self) -> PortalAssignment {
+        PortalAssignment {
+            policy_id: self.policy_id,
+            overrides: self.actions.to_domain(),
+        }
+    }
 }
 
 /// A subscription to create: a customer on a published version of a plan, in one of its
@@ -828,9 +1045,14 @@ pub struct CreateSubscription {
     /// The subscription's own entitlement rows, above its plan's (`set` only).
     #[serde(default)]
     pub entitlement_overrides: Vec<EntitlementInput>,
-    /// The day it starts; today when left out. A past date bills the periods since.
+    /// The day it starts; today when left out. A past date bills the periods since, unless
+    /// `skip_past_invoices`.
     #[serde(default)]
     pub start_date: Option<NaiveDate>,
+    /// With a past `start_date`: no invoice for the periods before the current one, which it
+    /// starts in (a subscription moved from another system). False when left out.
+    #[serde(default)]
+    pub skip_past_invoices: bool,
     /// The day it stops renewing and completes; it renews until cancelled when left out.
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
@@ -861,19 +1083,22 @@ pub struct CreateSubscription {
     pub charges: CreateCharges,
     /// Add-ons bought with it, 100 at most.
     #[serde(default)]
-    pub add_ons: Vec<AddOnPurchase>,
+    pub add_ons: Vec<AddOnBought>,
     /// Coupons, by id (`cou_…`) or code, 20 at most, each checked as a creation redeems it
     /// (a refusal at `/coupons/<i>`).
     #[serde(default)]
     pub coupons: Vec<String>,
+    /// Its minimum: the plan's when left out, none, or its own (Enterprise).
+    #[serde(default)]
+    pub minimum: Option<SubscriptionMinimumInput>,
     /// How it is invoiced.
     #[serde(default)]
     pub invoicing: InvoicingInput,
     /// How its invoices are paid; as its invoicing entity offers when left out.
     #[serde(default)]
     pub payment_methods: Option<PaymentMethods>,
-    /// Its phases, in place of its plan version's (Enterprise): the plan's when left out, none
-    /// when empty.
+    /// Its phases, in place of its plan version's: the plan's when left out, none when empty.
+    /// Phases of its own are Enterprise.
     #[serde(default)]
     pub phases: Option<Vec<CreatePhase>>,
     /// Its contract term, in place of its plan version's default (Enterprise): the plan's when
@@ -885,6 +1110,10 @@ pub struct CreateSubscription {
     #[serde(default)]
     #[schema(value_type = Option<HashMap<String, Value>>)]
     pub custom_properties: Option<serde_json::Value>,
+    /// How the customer portal treats it (a plan feature): a portal policy in place of its
+    /// plan's default, and actions set over the policy. Left out, it follows its plan's default.
+    #[serde(default)]
+    pub portal: Option<SubscriptionPortalInput>,
 }
 
 // ── Changing ────────────────────────────────────────────────────────
@@ -923,7 +1152,9 @@ pub struct When {
 pub struct PlanChangeInput {
     /// The plan moved to, by code or id.
     pub plan: String,
-    /// The option's alias; the one of the same alias when the plan has it, else the first sold.
+    /// The option's alias. Left out: the subscription's own alias when the new version sells it in
+    /// the subscription's currency, else the option billing on the same period, else the first
+    /// sold there. A subscription never changes currency: a version not sold in it is refused.
     #[serde(default)]
     pub option: Option<String>,
     /// A published version's number; the active one when left out.

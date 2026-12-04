@@ -89,7 +89,6 @@ pub struct CheckoutSessionRowNew {
     pub auto_advance_invoices: bool,
     pub charge_automatically: bool,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub purchase_order: Option<String>,
 
     // Payment configuration

@@ -33,6 +33,7 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::OptionChoice;
 use meteroid_domain::plan_options::PlanOption;
 use meteroid_domain::price_cells::{resolve_option, sold_options};
 use meteroid_domain::price_components::resolve_legacy_subscription_fee;
@@ -370,8 +371,20 @@ pub(crate) async fn unnamed_target_option(
     details: &meteroid_domain::SubscriptionDetails,
     version: PlanVersionId,
 ) -> StoreResult<Option<PlanOption>> {
+    Ok(unnamed_target_choice(conn, store, details, version)
+        .await?
+        .map(|chosen| chosen.option))
+}
+
+/// [`unnamed_target_option`], with why it is that one.
+pub(crate) async fn unnamed_target_choice(
+    conn: &mut PgConn,
+    store: &crate::Store,
+    details: &meteroid_domain::SubscriptionDetails,
+    version: PlanVersionId,
+) -> StoreResult<Option<ChosenOption>> {
     let sub = &details.subscription;
-    target_option(
+    choose_target_option(
         conn,
         store,
         sub.tenant_id,
@@ -383,10 +396,74 @@ pub(crate) async fn unnamed_target_option(
     .await
 }
 
-/// The option a change moves to: the one asked, else the subscription's by alias when the target
-/// version has it, else the one billing its fixed fees on `period` (see [`fixed_fee_cadence`]),
-/// else the first sold in the subscription's currency. None for a version without options.
-async fn target_option(
+#[derive(Clone, Debug)]
+pub(crate) struct ChosenOption {
+    pub option: PlanOption,
+    pub choice: OptionChoice,
+    /// The longest cadence it bills a fixed fee on in the subscription's currency.
+    pub period: Option<meteroid_domain::enums::BillingPeriodEnum>,
+}
+
+/// The longest cadence `option` bills a fixed fee on in `currency`; none when it bills none.
+fn option_cadence(
+    components: &[meteroid_domain::price_components::PriceComponent],
+    option: &PlanOption,
+    currency: &str,
+) -> Option<meteroid_domain::enums::BillingPeriodEnum> {
+    let cell = meteroid_domain::price_cells::OptionPricing::new(option.id, currency);
+    components
+        .iter()
+        .flat_map(|component| cell.prices(component))
+        .filter(|price| !meteroid_domain::price_cells::cadence_free(&price.pricing))
+        .map(|price| price.cadence)
+        .max()
+}
+
+/// A subscription never changes currency: a target selling nothing in it is refused.
+fn not_sold_in(currency: &str) -> Report<StoreError> {
+    Report::new(StoreError::InvalidArgument(format!(
+        "The new plan version is not sold in {currency}, and a subscription never changes currency"
+    )))
+}
+
+/// Whether `version` sells some option in `currency` (a version without options sells in any);
+/// a pre-currency charge sells in its version's currency only.
+pub(crate) async fn sells_in_currency(
+    conn: &mut PgConn,
+    store: &crate::Store,
+    tenant_id: TenantId,
+    version: PlanVersionId,
+    currency: &str,
+) -> StoreResult<bool> {
+    let components = store
+        .list_price_components_with_conn(conn, version, tenant_id)
+        .await?;
+    if components
+        .iter()
+        .any(|c| c.prices.is_empty() && c.legacy_pricing.is_some())
+    {
+        let plan = PlanRow::get_with_version(conn, version, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        if plan
+            .version
+            .is_some_and(|v| !v.currency.eq_ignore_ascii_case(currency))
+        {
+            return Ok(false);
+        }
+    }
+    let options = plan_options_of(conn, tenant_id, &[version])
+        .await?
+        .remove(&version)
+        .unwrap_or_default();
+    Ok(options.is_empty() || !sold_options(&options, &components, currency).is_empty())
+}
+
+/// The option a change moves to, never in another currency: the one asked when sold in the
+/// subscription's, else its own by alias when sold there, else the one billing its fixed fees on
+/// `period` (see [`fixed_fee_cadence`]), else the first sold there. None for a version without
+/// options; refused when nothing of the target is sold in the currency.
+async fn choose_target_option(
     conn: &mut PgConn,
     store: &crate::Store,
     tenant_id: TenantId,
@@ -394,7 +471,7 @@ async fn target_option(
     current: Option<&PlanOption>,
     currency: &str,
     period: meteroid_domain::enums::BillingPeriodEnum,
-) -> StoreResult<Option<PlanOption>> {
+) -> StoreResult<Option<ChosenOption>> {
     let options = plan_options_of(conn, tenant_id, &[target.version])
         .await?
         .remove(&target.version)
@@ -402,22 +479,36 @@ async fn target_option(
     if options.is_empty() {
         return Ok(None);
     }
-    if let Some(asked) = target.option.as_ref() {
-        return resolve_option(&options, Some(asked)).map(|option| Some(option.clone()));
-    }
-    if let Some(kept) = current.and_then(|current| {
-        options
-            .iter()
-            .find(|option| option.alias.eq_ignore_ascii_case(&current.alias))
-    }) {
-        return Ok(Some(kept.clone()));
-    }
     let components = store
         .list_price_components_with_conn(conn, target.version, tenant_id)
         .await?;
     let sold = sold_options(&options, &components, currency);
-    // No option of the same alias: the one billing a fixed fee on the cadence the subscription's
-    // fixed fees bill on, as a change kept it before options; else the first sold.
+    let chosen = |option: &PlanOption, choice| {
+        Ok(Some(ChosenOption {
+            option: option.clone(),
+            choice,
+            period: option_cadence(&components, option, currency),
+        }))
+    };
+    if let Some(asked) = target.option.as_ref() {
+        let option = resolve_option(&options, Some(asked))?;
+        if !sold.iter().any(|sold| sold.id == option.id) {
+            return Err(Report::new(StoreError::InvalidArgument(format!(
+                "{} is not sold in {currency}, and a subscription never changes currency",
+                option.name
+            ))));
+        }
+        return chosen(option, OptionChoice::Named);
+    }
+    if sold.is_empty() {
+        return Err(not_sold_in(currency));
+    }
+    if let Some(kept) = current.and_then(|current| {
+        sold.iter()
+            .find(|option| option.alias.eq_ignore_ascii_case(&current.alias))
+    }) {
+        return chosen(kept, OptionChoice::Kept);
+    }
     let on_period = sold.iter().find(|option| {
         let cell = meteroid_domain::price_cells::OptionPricing::new(option.id, currency);
         components.iter().any(|component| {
@@ -427,10 +518,30 @@ async fn target_option(
             })
         })
     });
-    Ok(on_period
-        .or(sold.first())
-        .map(|option| (*option).clone())
-        .or_else(|| options.first().cloned()))
+    match on_period {
+        Some(option) => chosen(option, OptionChoice::SamePeriod),
+        None => match sold.first() {
+            Some(first) => chosen(first, OptionChoice::First),
+            None => Err(not_sold_in(currency)),
+        },
+    }
+}
+
+/// [`choose_target_option`], the option only.
+async fn target_option(
+    conn: &mut PgConn,
+    store: &crate::Store,
+    tenant_id: TenantId,
+    target: &PlanTarget,
+    current: Option<&PlanOption>,
+    currency: &str,
+    period: meteroid_domain::enums::BillingPeriodEnum,
+) -> StoreResult<Option<PlanOption>> {
+    Ok(
+        choose_target_option(conn, store, tenant_id, target, current, currency, period)
+            .await?
+            .map(|chosen| chosen.option),
+    )
 }
 
 /// An immediate plan change previewed: what it bills, gives back and adds of packs, and in full
@@ -3742,8 +3853,9 @@ pub struct ListedFee {
     pub fee: SubscriptionFee,
 }
 
-/// What `version` lists for `details`' subscription with `components` in force, and the add-ons
-/// it offers. A charge no price of which fits the subscription is refused, as the plan change.
+/// What `version` lists for `details`' subscription with `components` in force, the add-ons it
+/// offers and the option it moves to. A charge no price of which fits the subscription is refused,
+/// as the plan change.
 pub(crate) async fn listed_fees_tx(
     conn: &mut PgConn,
     store: &crate::Store,
@@ -3751,10 +3863,10 @@ pub(crate) async fn listed_fees_tx(
     details: &meteroid_domain::SubscriptionDetails,
     components: &[SubscriptionComponent],
     version: PlanVersionId,
-) -> StoreResult<(Vec<ListedFee>, Vec<AddOnId>)> {
+) -> StoreResult<(Vec<ListedFee>, Vec<AddOnId>, Option<ChosenOption>)> {
     let currency = &details.subscription.currency;
     let target = PlanTarget::from(version);
-    let option = target_option(
+    let chosen = choose_target_option(
         conn,
         store,
         tenant_id,
@@ -3764,6 +3876,7 @@ pub(crate) async fn listed_fees_tx(
         fixed_fee_cadence(components, details.subscription.period),
     )
     .await?;
+    let option = chosen.as_ref().map(|chosen| &chosen.option);
     let plan = PlanRow::get_with_version(conn, version, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -3778,7 +3891,7 @@ pub(crate) async fn listed_fees_tx(
         version,
         version_row.currency.clone(),
         currency,
-        option.as_ref(),
+        option,
     )
     .await?;
     refuse_legacy_in_another_currency(&targets, &version_row.currency, currency)?;
@@ -3811,5 +3924,5 @@ pub(crate) async fn listed_fees_tx(
         .into_iter()
         .map(|pva| pva.add_on_id)
         .collect();
-    Ok((listed, add_ons))
+    Ok((listed, add_ons, chosen))
 }

@@ -11,7 +11,7 @@ import { AskTeam } from '../Contact'
 import { BrandChip } from '../PaymentMethodChip'
 import { usePortalNav } from '../context'
 import { pmLabel, pmSubLabel } from '../format'
-import { usePortalAccess } from '../hooks'
+import { useAccountAccess } from '../hooks'
 import { LinkButton, PanelCard, PButton, Pill } from '../primitives'
 import { customerError } from '../walletFormat'
 
@@ -83,7 +83,7 @@ export const SettingsScreen = () => {
 
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState(false)
-  const access = usePortalAccess()
+  const access = useAccountAccess()
   const methodsAccess = access('managePaymentMethods')
   const detailsAccess = access('editBillingDetails')
 

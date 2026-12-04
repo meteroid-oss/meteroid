@@ -176,6 +176,8 @@ pub struct WebhookOutSubscriptionEventData {
     pub created_at: ApiDateTime,
     pub net_terms: u32,
     pub invoice_memo: Option<String>,
+    #[ghost({None})]
+    #[schema(deprecated)]
     pub invoice_threshold: Option<rust_decimal::Decimal>,
     #[from(~.map(Into::into))]
     pub activated_at: Option<ApiDateTime>,

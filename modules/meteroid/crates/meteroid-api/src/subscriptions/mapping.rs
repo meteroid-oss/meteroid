@@ -4,7 +4,9 @@ pub mod subscriptions {
 
     use crate::connectors::mapping::connectors::connection_metadata_to_server;
     use crate::entitlements::mapping::entitlement_spec_from_proto;
-    use common_domain::ids::{CustomerId, PlanVersionId, ResourceId, SubscriptionId};
+    use common_domain::ids::{
+        BankAccountId, CustomerId, PlanVersionId, ResourceId, SubscriptionId,
+    };
     use common_utils::integers::ToNonNegativeU64;
     use meteroid_app::conversions::{AsProtoOpt, FromProtoOpt, ProtoConv};
     use meteroid_domain::SubscriptionStatusEnum;
@@ -22,6 +24,16 @@ pub mod subscriptions {
             proto2::ActivationCondition::OnStart => SubscriptionActivationCondition::OnStart,
             proto2::ActivationCondition::Manual => SubscriptionActivationCondition::Manual,
             proto2::ActivationCondition::OnCheckout => SubscriptionActivationCondition::OnCheckout,
+        }
+    }
+
+    fn map_activation_condition_domain(
+        e: &SubscriptionActivationCondition,
+    ) -> proto2::ActivationCondition {
+        match e {
+            SubscriptionActivationCondition::OnStart => proto2::ActivationCondition::OnStart,
+            SubscriptionActivationCondition::Manual => proto2::ActivationCondition::Manual,
+            SubscriptionActivationCondition::OnCheckout => proto2::ActivationCondition::OnCheckout,
         }
     }
 
@@ -43,9 +55,11 @@ pub mod subscriptions {
                     },
                 )),
             },
-            PaymentMethodsConfig::BankTransfer { account_id: _ } => proto2::PaymentMethodsConfig {
+            PaymentMethodsConfig::BankTransfer { account_id } => proto2::PaymentMethodsConfig {
                 config: Some(proto2::payment_methods_config::Config::BankTransfer(
-                    proto2::BankTransfer {},
+                    proto2::BankTransfer {
+                        bank_account_id: account_id.map(|id| id.as_proto()),
+                    },
                 )),
             },
             PaymentMethodsConfig::External => proto2::PaymentMethodsConfig {
@@ -73,9 +87,9 @@ pub mod subscriptions {
                         }),
                     }))
                 }
-                Some(proto2::payment_methods_config::Config::BankTransfer(_)) => {
+                Some(proto2::payment_methods_config::Config::BankTransfer(transfer)) => {
                     Ok(Some(PaymentMethodsConfig::BankTransfer {
-                        account_id: None,
+                        account_id: BankAccountId::from_proto_opt(transfer.bank_account_id)?,
                     }))
                 }
                 Some(proto2::payment_methods_config::Config::External(_)) => {
@@ -126,7 +140,6 @@ pub mod subscriptions {
             plan_version_id: s.plan_version_id.as_proto(),
             net_terms: s.net_terms,
             invoice_memo: s.invoice_memo,
-            invoice_threshold: s.invoice_threshold.as_proto(),
             currency: s.currency,
             version: s.version,
             created_at: s.created_at.as_proto(),
@@ -146,6 +159,7 @@ pub mod subscriptions {
             auto_advance_invoices: s.auto_advance_invoices,
             charge_automatically: s.charge_automatically,
             pending_checkout: s.pending_checkout,
+            activation_condition: map_activation_condition_domain(&s.activation_condition) as i32,
             current_period_start: Some(s.current_period_start.as_proto()),
             current_period_end: s.current_period_end.as_proto(),
             error_count: s.error_count,
@@ -243,8 +257,8 @@ pub mod subscriptions {
             plan_version_id: PlanVersionId::from_proto(param.plan_version_id)?,
             net_terms: param.net_terms,
             invoice_memo: param.invoice_memo,
-            invoice_threshold: rust_decimal::Decimal::from_proto_opt(param.invoice_threshold)?,
-            start_date: NaiveDate::from_proto(param.start_date)?,
+            start_date: NaiveDate::from_proto_opt(param.start_date)?
+                .unwrap_or_else(|| common_clock::now().date_naive()),
             end_date: NaiveDate::from_proto_opt(param.end_date)?,
             offer,
             trial,
@@ -282,6 +296,7 @@ pub mod subscriptions {
             .map_err(Status::invalid_argument)?;
 
         let res = domain::CreateSubscription {
+            portal: None,
             subscription: subscription_new,
             price_components: param
                 .components
@@ -322,14 +337,16 @@ pub mod subscriptions {
         Ok(res)
     }
 
-    /// The offer a creation asks for; unset: its plan's start offer (R-170).
+    /// The offer a creation asks for (R-170): unset, its plan's start offer by default; `plan`,
+    /// asked explicitly, as REST v2 reads an explicit `plan`.
     fn offer_request_from_proto(
         offer: Option<proto2::OfferRequest>,
     ) -> Result<meteroid_domain::offers::OfferRequest, Status> {
         use meteroid_domain::offers::OfferRequest;
         use proto2::offer_request::Offer;
         Ok(match offer.and_then(|offer| offer.offer) {
-            None | Some(Offer::Plan(_)) => OfferRequest::Plan,
+            None => OfferRequest::Plan,
+            Some(Offer::Plan(_)) => OfferRequest::PlanAsked,
             Some(Offer::None(_)) => OfferRequest::None,
             Some(Offer::OfferId(id)) => {
                 OfferRequest::Offer(common_domain::ids::OfferId::from_proto(id)?)
@@ -379,8 +396,16 @@ pub mod subscriptions {
                     None if custom.own_features => Some(None),
                     None => None,
                 },
-                at_end: None,
-                without_card: None,
+                at_end: custom
+                    .at_end
+                    .map(|at_end| crate::plans::mapping::plans::at_end_from_proto(Some(at_end)))
+                    .transpose()?,
+                without_card: custom
+                    .missing_payment_method
+                    .map(|missing| {
+                        crate::plans::mapping::plans::without_card_from_proto(Some(missing))
+                    })
+                    .transpose()?,
             },
         })
     }
@@ -403,7 +428,6 @@ pub mod subscriptions {
             created_at: sub.created_at.as_proto(),
             net_terms: sub.net_terms as u32,
             invoice_memo: sub.invoice_memo,
-            invoice_threshold: sub.invoice_threshold.as_proto(),
             activated_at: sub.activated_at.as_proto(),
             mrr_cents: sub.mrr_cents.to_non_negative_u64(),
             checkout_url: sub.checkout_url,
@@ -433,21 +457,21 @@ pub mod subscriptions {
             trial_offer_name: tc.offer.as_ref().map(|offer| offer.name.clone()),
             status: proto2::trial_config::Status::Active as i32,
             ended_on: None,
-            at_end: Some(crate::plans::mapping::plans::at_end_to_proto(
-                match (
-                    tc.end_action,
-                    tc.offer.as_ref().map(|offer| offer.end_action),
-                ) {
-                    (TrialEnd::Fallback, Some(action @ TrialEndAction::Fallback { .. })) => action,
-                    (TrialEnd::Cancel, _) => TrialEndAction::Cancel,
-                    (TrialEnd::Manual, _) => TrialEndAction::Manual,
-                    _ => TrialEndAction::Convert,
-                },
-            )),
+            at_end: Some(crate::plans::mapping::plans::at_end_to_proto(&match (
+                tc.end_action,
+                tc.offer.as_ref().map(|offer| &offer.end_action),
+            ) {
+                (TrialEnd::Fallback, Some(action @ TrialEndAction::Fallback { .. })) => {
+                    action.clone()
+                }
+                (TrialEnd::Cancel, _) => TrialEndAction::Cancel,
+                (TrialEnd::Manual, _) => TrialEndAction::Manual,
+                _ => TrialEndAction::Convert,
+            })),
             without_card: Some(crate::plans::mapping::plans::without_card_to_proto(
-                tc.offer
+                &tc.offer
                     .as_ref()
-                    .map(|offer| offer.without_card)
+                    .map(|offer| offer.without_card.clone())
                     .unwrap_or_default(),
             )),
             has_payment_method: false,
@@ -472,7 +496,6 @@ pub mod subscriptions {
                 plan_version_id: sub.plan_version_id.as_proto(),
                 net_terms: sub.net_terms,
                 invoice_memo: sub.invoice_memo,
-                invoice_threshold: sub.invoice_threshold.as_proto(),
                 currency: sub.currency,
                 version: sub.version,
                 created_at: sub.created_at.as_proto(),
@@ -492,6 +515,8 @@ pub mod subscriptions {
                 auto_advance_invoices: sub.auto_advance_invoices,
                 charge_automatically: sub.charge_automatically,
                 pending_checkout: sub.pending_checkout,
+                activation_condition: map_activation_condition_domain(&sub.activation_condition)
+                    as i32,
                 current_period_start: Some(sub.current_period_start.as_proto()),
                 current_period_end: sub.current_period_end.as_proto(),
                 error_count: sub.error_count,
@@ -611,7 +636,9 @@ pub mod subscriptions {
             payment_methods_config: req
                 .payment_methods_config
                 .as_ref()
-                .map(|proto_config| proto_payment_methods_config_to_domain(Some(*proto_config)))
+                .map(|proto_config| {
+                    proto_payment_methods_config_to_domain(Some(proto_config.clone()))
+                })
                 .transpose()?,
             resource_id: req
                 .resource
@@ -1153,6 +1180,37 @@ pub mod add_ons {
         Ok(domain::CreateSubscriptionAddOns { add_ons })
     }
 
+    pub(super) fn add_on_parameterization(
+        param: api::create_subscription_add_on::AddOnParameterization,
+    ) -> tonic::Result<domain::SubscriptionAddOnParameterization> {
+        let billing_period = param
+            .billing_period
+            .map(api_shared::BillingPeriod::try_from)
+            .transpose()
+            .map_err(|_| Status::invalid_argument("Invalid billing period".to_string()))?
+            .map(map_billing_period_from_grpc);
+        Ok(domain::SubscriptionAddOnParameterization {
+            initial_slot_count: param.initial_slot_count,
+            billing_period,
+            committed_capacity: param.committed_capacity,
+        })
+    }
+
+    /// The seats an override is bought with: its cadence and what it includes are its price's.
+    pub(super) fn override_parameters(
+        param: Option<api::create_subscription_add_on::AddOnParameterization>,
+    ) -> tonic::Result<Option<domain::SubscriptionAddOnParameterization>> {
+        let Some(param) = param else {
+            return Ok(None);
+        };
+        if param.billing_period.is_some() || param.committed_capacity.is_some() {
+            return Err(Status::invalid_argument(
+                domain::add_ons::PRICE_OVERRIDE_TAKES_SEATS,
+            ));
+        }
+        add_on_parameterization(param).map(Some)
+    }
+
     fn create_subscription_add_on_from_grpc(
         data: api::CreateSubscriptionAddOn,
     ) -> tonic::Result<domain::CreateSubscriptionAddOn> {
@@ -1178,23 +1236,13 @@ pub mod add_ons {
                     domain::SubscriptionAddOnCustomization::PriceOverride {
                         name: ov.name,
                         price_entry: entry,
+                        parameters: override_parameters(ov.parameters)?,
                     },
                 )
             }
             Some(api::create_subscription_add_on::Customization::Parameterization(param)) => {
-                let billing_period = param
-                    .billing_period
-                    .map(api_shared::BillingPeriod::try_from)
-                    .transpose()
-                    .map_err(|_| Status::invalid_argument("Invalid billing period".to_string()))?
-                    .map(map_billing_period_from_grpc);
-
                 Ok(domain::SubscriptionAddOnCustomization::Parameterization(
-                    domain::SubscriptionAddOnParameterization {
-                        initial_slot_count: param.initial_slot_count,
-                        billing_period,
-                        committed_capacity: param.committed_capacity,
-                    },
+                    add_on_parameterization(param)?,
                 ))
             }
             None => Ok(domain::SubscriptionAddOnCustomization::None),
@@ -1205,6 +1253,76 @@ pub mod add_ons {
             customization,
             quantity,
         })
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use common_domain::ids::{BaseId, PriceId};
+        use meteroid_grpc::meteroid::api::components::v1 as components;
+
+        /// A price override carries the seats it is bought with.
+        #[test]
+        fn a_price_override_keeps_its_seats() {
+            let price_id = PriceId::new();
+            let asked = api::CreateSubscriptionAddOn {
+                add_on_id: AddOnId::new().as_proto(),
+                quantity: 1,
+                customization: Some(
+                    api::create_subscription_add_on::Customization::PriceOverride(
+                        api::create_subscription_add_on::AddOnPriceOverride {
+                            name: None,
+                            price_entry: Some(components::PriceEntry {
+                                entry: Some(components::price_entry::Entry::ExistingPriceId(
+                                    price_id.as_proto(),
+                                )),
+                            }),
+                            parameters: Some(
+                                api::create_subscription_add_on::AddOnParameterization {
+                                    initial_slot_count: Some(12),
+                                    billing_period: None,
+                                    committed_capacity: None,
+                                },
+                            ),
+                        },
+                    ),
+                ),
+            };
+            let add_on = create_subscription_add_on_from_grpc(asked).expect("mapped");
+            match add_on.customization {
+                domain::SubscriptionAddOnCustomization::PriceOverride {
+                    price_entry: domain::price_components::PriceEntry::Existing(id),
+                    parameters: Some(parameters),
+                    ..
+                } => {
+                    assert_eq!(id, price_id);
+                    assert_eq!(parameters.initial_slot_count, Some(12));
+                }
+                other => panic!("a price override with its seats, got {other:?}"),
+            }
+        }
+
+        /// A cadence or a capacity beside a price override is refused, never ignored.
+        #[test]
+        fn a_price_override_takes_a_seat_count_only() {
+            let refused = override_parameters(Some(
+                api::create_subscription_add_on::AddOnParameterization {
+                    initial_slot_count: Some(3),
+                    billing_period: Some(api_shared::BillingPeriod::Annual as i32),
+                    committed_capacity: None,
+                },
+            ))
+            .expect_err("a cadence beside an override");
+            assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+            let refused = override_parameters(Some(
+                api::create_subscription_add_on::AddOnParameterization {
+                    initial_slot_count: None,
+                    billing_period: None,
+                    committed_capacity: Some(1000),
+                },
+            ))
+            .expect_err("a capacity beside an override");
+            assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+        }
     }
 }
 
@@ -1396,8 +1514,9 @@ pub mod plan_change {
 }
 
 pub mod amendment {
-    use super::add_ons::create_subscription_add_ons_from_grpc;
-    use super::price_components::map_billing_period_from_grpc;
+    use super::add_ons::{
+        add_on_parameterization, create_subscription_add_ons_from_grpc, override_parameters,
+    };
     use crate::pricecomponents::mapping::components::{
         price_entries_from_proto, product_ref_from_proto,
     };
@@ -1407,7 +1526,6 @@ pub mod amendment {
         AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, EditSubscriptionAddOn,
         SubscriptionAmendment,
     };
-    use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
     use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
     use tonic::{Result, Status};
 
@@ -1432,26 +1550,15 @@ pub mod amendment {
                     domain::SubscriptionAddOnCustomization::PriceOverride {
                         name: ov.name.clone(),
                         price_entry: entry,
+                        parameters: override_parameters(ov.parameters)?,
                     },
                 ))
             }
-            Some(api::amendment_edit_add_on::Customization::Parameterization(param)) => {
-                let billing_period = param
-                    .billing_period
-                    .map(api_shared::BillingPeriod::try_from)
-                    .transpose()
-                    .map_err(|_| Status::invalid_argument("Invalid billing period".to_string()))?
-                    .map(map_billing_period_from_grpc);
-                Ok(Some(
-                    domain::SubscriptionAddOnCustomization::Parameterization(
-                        domain::SubscriptionAddOnParameterization {
-                            initial_slot_count: param.initial_slot_count,
-                            billing_period,
-                            committed_capacity: param.committed_capacity,
-                        },
-                    ),
-                ))
-            }
+            Some(api::amendment_edit_add_on::Customization::Parameterization(param)) => Ok(Some(
+                domain::SubscriptionAddOnCustomization::Parameterization(add_on_parameterization(
+                    *param,
+                )?),
+            )),
             None => Ok(None),
         }
     }

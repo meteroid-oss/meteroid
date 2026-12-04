@@ -674,6 +674,15 @@ impl Store {
             Some(new_config) => new_config.clone(),
             None => existing_payment_methods_config,
         };
+        if let Some(new_config) = &patch.payment_methods_config {
+            crate::repositories::bank_accounts::check_transfer_account_tx(
+                conn,
+                tenant_id,
+                new_config.as_ref(),
+                &existing.subscription.currency,
+            )
+            .await?;
+        }
 
         if effective_charge_automatically {
             let invoicing_entity = InvoicingEntityRow::get_invoicing_entity_by_id_and_tenant(
@@ -1118,6 +1127,7 @@ impl Store {
                     scheduled_date: cancellation.at.date(),
                     new_plan_name: None,
                     new_plan_version_id: None,
+                    new_plan_option: None,
                     cancel_reason: cancellation.reason,
                     customer_initiated: cancellation.actor_type
                         == diesel_models::enums::ActorTypeEnum::Customer,
@@ -1134,6 +1144,7 @@ impl Store {
                     scheduled_date: event.scheduled_time.date(),
                     new_plan_name: None,
                     new_plan_version_id: None,
+                    new_plan_option: None,
                     cancel_reason: None,
                     customer_initiated: event.created_by_customer,
                     amendment_summary: None,
@@ -1143,6 +1154,7 @@ impl Store {
                 match &event.event_data {
                     ScheduledEventData::ApplyPlanChange {
                         new_plan_version_id,
+                        new_plan_option_id,
                         ..
                     } => {
                         let plan_with_version =
@@ -1151,6 +1163,16 @@ impl Store {
                                 .map_err(Into::<Report<StoreError>>::into)?;
                         pending.new_plan_name = Some(plan_with_version.plan.name);
                         pending.new_plan_version_id = Some(*new_plan_version_id);
+                        if let Some(option) = new_plan_option_id {
+                            pending.new_plan_option = Some(
+                                diesel_models::plan_version_options::PlanVersionOptionRow::find_by_id(
+                                    conn, tenant_id, *option,
+                                )
+                                .await
+                                .map_err(Into::<Report<StoreError>>::into)?
+                                .alias,
+                            );
+                        }
                     }
                     ScheduledEventData::ApplyPhase {
                         component_close,

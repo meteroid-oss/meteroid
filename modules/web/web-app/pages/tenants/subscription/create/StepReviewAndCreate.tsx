@@ -12,6 +12,7 @@ import { productGroups } from '@/features/entitlements/productGroups'
 import { grantValueText } from '@/features/entitlements/rows/grantDisplay'
 import { draftsToSpecs } from '@/features/entitlements/rows/grantDraft'
 import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
+import { billingDayLabel } from '@/features/quotes/editor/quoteLabels'
 import { termWords } from '@/features/quotes/editor/quoteSchedule'
 import { SubscribedForSummary } from '@/features/subscriptions/SubscribedFor'
 import { useBasePath } from '@/hooks/useBasePath'
@@ -19,10 +20,11 @@ import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { useDefaultNetTerms } from '@/pages/tenants/subscription/create/BillingConfiguration'
 import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
-import { trialRefusal } from '@/pages/tenants/subscription/create/trial'
+import { startOfferIssue, trialRefusal } from '@/pages/tenants/subscription/create/trial'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { LineItemKind } from '@/rpc/api/invoices/v1/models_pb'
+import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
@@ -115,11 +117,15 @@ export const StepReviewAndCreate = () => {
   const previewQuery = useCreatePreview(state)
   const netTermsDefault = useDefaultNetTerms(state)
   const plan = planQuery.data?.plan?.plan
+  const alreadyHad =
+    state.startOfferMode === 'plan' ? previewQuery.data?.startOfferAlreadyHad : undefined
   const trial = useSubscriptionTrial({
     planId: plan?.id,
     planName: plan?.name,
     planTrial: planQuery.data?.plan?.trial?.terms,
     planLoaded: planQuery.isSuccess,
+    isFreePlan: plan?.planType === PlanType.FREE,
+    withheld: !!alreadyHad,
   })
 
   const createSubscriptionMutation = useMutation(createSubscription, {
@@ -134,6 +140,7 @@ export const StepReviewAndCreate = () => {
   })
 
   const refusal = trialRefusal(createSubscriptionMutation.error) ?? trialRefusal(previewQuery.error)
+  const offerIssue = startOfferIssue(state)
   const currency = sale.currency
 
   if (!currency) {
@@ -147,6 +154,7 @@ export const StepReviewAndCreate = () => {
           ...buildCreateSubscriptionMessage(state, currency, sale.handle),
           entitlements: draftsToSpecs(state.entitlements),
         },
+        portal: state.portal,
       })
       toast.success('Subscription created successfully')
       if (created.subscription?.warnings.includes('plan_sold_for_mismatch'))
@@ -173,40 +181,50 @@ export const StepReviewAndCreate = () => {
   const today = differenceInCalendarDays(state.startDate, new Date()) === 0
   const offline =
     state.paymentMethodsType === 'bankTransfer' || state.paymentMethodsType === 'external'
+  const onlineMethods =
+    state.cardEnabled && state.directDebitEnabled
+      ? 'card, direct debit'
+      : state.cardEnabled
+        ? 'card'
+        : 'direct debit'
 
-  const happens = [
-    state.activationCondition === ActivationCondition.MANUAL
-      ? 'It waits until you activate it.'
-      : state.activationCondition === ActivationCondition.ON_CHECKOUT
-        ? `${customerName} gets a checkout link; it starts once they pay.`
-        : today
-          ? 'It starts today.'
-          : `It starts on ${day(state.startDate)}.`,
-    trialDays
-      ? `The ${trialDays}-day free trial runs first: nothing is billed until ${firstOn}.`
-      : undefined,
-    invoice ? (
-      <>
-        The first invoice, <b className="font-medium">{formatCurrency(invoice.total, currency)}</b>,
-        is issued {billingStart ? `on ${firstOn}` : firstOn}
-        {billingStart && netTerms
-          ? ` and due ${day(addDays(billingStart, netTerms))}`
-          : netTerms
-            ? `, due ${netTerms} days later`
-            : ', due on receipt'}
-        .
-      </>
-    ) : undefined,
-    state.paymentMethodsType === 'online'
-      ? state.chargeAutomatically
-        ? 'It is charged to the customer’s payment method automatically.'
-        : 'The customer pays it online; nothing is charged automatically.'
-      : state.paymentMethodsType === 'bankTransfer'
-        ? 'The customer pays it by bank transfer.'
-        : 'Its payment is recorded outside Meteroid.',
-    state.autoAdvanceInvoices ? undefined : 'Invoices wait as drafts until you finalize them.',
-    state.skipPastInvoices ? 'The periods before today are not invoiced (a migration).' : undefined,
-  ].filter(Boolean)
+  const happens: [string, ReactNode, ReactNode?][] = [
+    [
+      'Starts',
+      state.activationCondition === ActivationCondition.MANUAL
+        ? 'On activation'
+        : state.activationCondition === ActivationCondition.ON_CHECKOUT
+          ? 'At checkout'
+          : today
+            ? 'Today'
+            : day(state.startDate),
+      state.activationCondition === ActivationCondition.ON_CHECKOUT
+        ? `Checkout link for ${customerName}`
+        : undefined,
+    ],
+    ...(alreadyHad
+      ? [['Start offer', alreadyHad, 'Already had, not given'] as [string, ReactNode, ReactNode]]
+      : []),
+    ...(invoice
+      ? [
+          [
+            'First invoice',
+            formatCurrency(invoice.total, currency),
+            [
+              billingStart ? `Issued ${firstOn}` : 'Issued when billing starts',
+              netTerms === 0
+                ? 'due on receipt'
+                : billingStart
+                  ? `due ${day(addDays(billingStart, netTerms))}`
+                  : `net ${netTerms}`,
+            ].join(' · '),
+          ] as [string, ReactNode, ReactNode],
+        ]
+      : []),
+    ...(state.skipPastInvoices
+      ? [['Past periods', 'Not invoiced'] as [string, ReactNode]]
+      : []),
+  ]
 
   const regular = invoice?.lineItems.filter(l => l.kind !== LineItemKind.MINIMUM_SHORTFALL) ?? []
   const topUp = invoice?.lineItems.filter(l => l.kind === LineItemKind.MINIMUM_SHORTFALL) ?? []
@@ -231,26 +249,20 @@ export const StepReviewAndCreate = () => {
       ? [day(addMonths(billingStart, months)), `after ${plural(months, 'month')}`]
       : last && last.months !== undefined
         ? [`After ${plural(months, 'month')}`, undefined]
-        : ['Never: runs until cancelled', undefined]
+        : ['Until cancelled', undefined]
 
   return (
     <div className="flex flex-col gap-8">
       <Part label={<span className={SECTION_TITLE}>Review</span>}>
-        <span className="text-xs text-muted-foreground">When you create it</span>
-        <div className={cn(CONTAINER, 'px-4 py-3')}>
-          <ul className="flex list-disc flex-col gap-1.5 pl-[18px]">
-            {happens.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-          {refusal && <p className="mt-2 text-xs text-destructive">{refusal}</p>}
-        </div>
+        <Kv rows={happens} />
+        {(refusal ?? offerIssue) && (
+          <p className="text-xs text-destructive">{refusal ?? offerIssue}</p>
+        )}
         {overlaps.length > 0 && (
           <Alert variant="warning">
             <AlertDescription className="text-xs">
-              This subscription and {overlaps.map(overlap => overlap.planName).join(', ')} are for
-              the same {state.resourceId ? 'resource' : 'customer'} and share metrics:
-              {state.resourceId ? ' the older one bills them.' : ' both bill the same events.'}
+              Shares metrics with {overlaps.map(overlap => overlap.planName).join(', ')} ·{' '}
+              {state.resourceId ? 'the older one bills them' : 'both bill the same events'}
             </AlertDescription>
           </Alert>
         )}
@@ -264,7 +276,7 @@ export const StepReviewAndCreate = () => {
           </div>
         ) : !invoice ? (
           <p className={cn(CONTAINER, 'px-4 py-6 text-center text-muted-foreground')}>
-            The first invoice can’t be computed as configured. Check the pricing and settings.
+            The first invoice can’t be computed
           </p>
         ) : (
           <div className={cn(CONTAINER, 'overflow-x-auto')}>
@@ -339,7 +351,7 @@ export const StepReviewAndCreate = () => {
         )}
         {prorated && (
           <span className="text-xs text-faint-foreground">
-            Prorated: {prorated.startDate} – {prorated.endDate}.
+            Prorated: {prorated.startDate} – {prorated.endDate}
           </span>
         )}
       </Part>
@@ -441,9 +453,7 @@ export const StepReviewAndCreate = () => {
               'Billing cycle',
               (figures?.length ?? 0) > 1
                 ? 'On the start day'
-                : state.billingDay === 'FIRST'
-                  ? '1st of the month'
-                  : 'Anniversary of the start date',
+                : billingDayLabel(state.billingDayAnchor),
               (figures?.length ?? 0) > 1
                 ? 'fixed while there are phases'
                 : prorated
@@ -453,7 +463,7 @@ export const StepReviewAndCreate = () => {
             [
               'Payment',
               {
-                online: 'Online (card, direct debit)',
+                online: `Online (${onlineMethods})`,
                 bankTransfer: 'Bank transfer',
                 external: 'External',
               }[state.paymentMethodsType],
@@ -500,7 +510,7 @@ export const StepReviewAndCreate = () => {
         <Button
           type="button"
           onClick={handleCreate}
-          disabled={createSubscriptionMutation.isPending}
+          disabled={createSubscriptionMutation.isPending || !!offerIssue}
           variant="primary"
           size="sm"
         >

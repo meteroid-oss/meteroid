@@ -2,6 +2,7 @@ import { Badge } from '@md/ui'
 import { ReactNode, useMemo } from 'react'
 import { Link } from 'react-router'
 
+import { Slot } from '@/edition'
 import { MinimumCommitmentDisplay, productScopeOptions } from '@/features/billing/minimumCommitment'
 import { CustomPropertyValue } from '@/features/customproperties/CustomPropertyValue'
 import { useCustomPropertyRows } from '@/features/customproperties/useCustomPropertyRows'
@@ -213,7 +214,6 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
             value={yesNo(q.chargeAutomatically)}
           />
           {q.invoiceMemo && <Detail label="Invoice memo" value={q.invoiceMemo} />}
-          {q.invoiceThreshold && <Detail label="Invoice threshold" value={q.invoiceThreshold} />}
         </dl>
       </Section>
 
@@ -222,6 +222,7 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
           <Detail label="Questions" value={actions ? yesNo(actions.questions) : 'Yes'} />
           <Detail label="Change requests" value={actions ? yesNo(actions.changeRequests) : 'Yes'} />
           <Detail label="Decline" value={actions ? yesNo(actions.decline) : 'Yes'} />
+          <Slot name="quoteSettings.portal" quote={quote} />
         </dl>
       </Section>
 

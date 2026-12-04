@@ -368,7 +368,22 @@ async fn resolve_plan_change(
             new_plan_version_id,
         )));
     }
-    if target.currency != sub.currency {
+    // A version sells other currencies through its prices, each named checked below. A charge
+    // named without a price, or a move naming no price at all, is in the version's currency.
+    let unpriced = mappings
+        .iter()
+        .any(|mapping| matches!(mapping, ComponentMapping::Added { price_id: None, .. }));
+    let priced = mappings.iter().any(|mapping| {
+        matches!(
+            mapping,
+            ComponentMapping::Matched { .. }
+                | ComponentMapping::Added {
+                    price_id: Some(_),
+                    ..
+                }
+        )
+    });
+    if target.currency != sub.currency && (unpriced || !priced) {
         return Ok(Err(Unresolvable::OtherCurrency {
             subscription: sub.currency.clone(),
             target: target.currency,
@@ -731,6 +746,11 @@ async fn resolve_amendment(
         facts.opens_add_ons.push(row);
         if a.lineage_id.is_none() && !holds(&ctx.held_quantities, &a.fee) {
             facts.seat_seeds.extend(seat_seed(&a.fee, on));
+        }
+        // Seats an edit names hold from its day on, as a change setting them does (R-108).
+        if let (Some(slots), Some(mut seed)) = (a.sets_seats, seat_seed(&a.fee, on)) {
+            seed.slots = i32::try_from(slots).unwrap_or(i32::MAX);
+            facts.set_seats.push(seed);
         }
     }
     Ok(Ok(facts))

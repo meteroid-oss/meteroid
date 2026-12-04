@@ -1,8 +1,7 @@
-//! What a customer may do in the portal, as the edition's module decides it.
+//! What a customer may do with a subscription in the portal, as the edition's module decides it.
 use std::sync::Arc;
 
-use common_domain::ids::TenantId;
-use meteroid_domain::Customer;
+use common_domain::ids::{SubscriptionId, TenantId};
 use meteroid_domain::portal_policy::{PortalAction, PortalPolicy};
 use meteroid_kit::PortalPolicies;
 use tonic::Status;
@@ -15,22 +14,22 @@ impl Policies {
     pub async fn of(
         &self,
         tenant_id: TenantId,
-        customer: &Customer,
+        subscription_id: SubscriptionId,
     ) -> Result<PortalPolicy, Status> {
         match &self.0 {
-            Some(policies) => policies.resolve(tenant_id, customer).await,
+            Some(policies) => policies.resolve(tenant_id, subscription_id).await,
             None => Ok(PortalPolicy::default()),
         }
     }
 
-    /// Refuses `action` unless the customer's policy allows it.
+    /// Refuses `action` unless the subscription's policy allows it.
     pub async fn ensure(
         &self,
         tenant_id: TenantId,
-        customer: &Customer,
+        subscription_id: SubscriptionId,
         action: PortalAction,
     ) -> Result<PortalPolicy, Status> {
-        let policy = self.of(tenant_id, customer).await?;
+        let policy = self.of(tenant_id, subscription_id).await?;
         policy
             .ensure(action)
             .map_err(|refusal| Status::failed_precondition(refusal.message()))?;

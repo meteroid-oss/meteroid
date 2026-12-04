@@ -100,7 +100,7 @@ const startPurchaseErrorMessage = (error: unknown): string => {
       case Code.Unauthenticated:
         return 'We could not verify your request. Please try again.'
       case Code.NotFound:
-        return 'This purchase link is no longer available.'
+        return 'This link is no longer available.'
       case Code.FailedPrecondition:
       case Code.Unavailable:
         return SELLER_UNAVAILABLE
@@ -206,6 +206,23 @@ const ineligibleMessage = (reason: string) =>
 
 /** The level picked per usage-levels charge, by the charge's index in the offer. */
 type PickedLevels = Record<number, bigint>
+
+/** A product line's hosted checkout: what its pricing page card passed (`signupParams`). */
+interface CheckoutChoice {
+  planId: string
+  currency: string
+  option?: string
+}
+
+const checkoutChoice = (params: URLSearchParams): CheckoutChoice | undefined => {
+  const planId = params.get('plan')
+  if (!planId) return undefined
+  return {
+    planId,
+    currency: params.get('currency') ?? '',
+    option: params.get('option') ?? undefined,
+  }
+}
 
 const levelOf = (fee?: SubscriptionFee) =>
   fee?.fee.case === 'capacity'
@@ -378,12 +395,14 @@ const PurchaseForm = ({
   offer,
   token,
   licenseRequest,
+  choice,
   levels,
   onChallengeSpent,
 }: {
   offer: PurchaseOffer
   token: string
   licenseRequest?: string
+  choice?: CheckoutChoice
   levels: PickedLevels
   onChallengeSpent: () => void
 }) => {
@@ -466,6 +485,7 @@ const PurchaseForm = ({
         attemptId,
         attribution,
         licenseRequest,
+        choice,
         couponCode: offer.allowCouponCodes ? blankToUndefined(values.couponCode) : undefined,
         levels: Object.entries(levels).flatMap(([index, included]) => {
           const component = offer.components[Number(index)]
@@ -608,10 +628,11 @@ export const PortalPurchase = () => {
   const { token = '' } = useParams()
   const [searchParams] = useSearchParams()
   const licenseRequest = searchParams.get('license_request') ?? undefined
+  const choice = useMemo(() => checkoutChoice(searchParams), [searchParams])
 
   const offerQuery = useQuery(
     getPurchaseOffer,
-    { token, licenseRequest },
+    { token, licenseRequest, choice },
     { enabled: !!token, retry: false, refetchOnWindowFocus: false }
   )
   const offer = offerQuery.data?.offer
@@ -627,6 +648,8 @@ export const PortalPurchase = () => {
     () =>
       resolveCheckoutTheme({
         brandColor: offer?.sellerBrandColor,
+        themeMode: offer?.themeMode,
+        roundness: offer?.roundness,
         logoUrl: offer?.sellerLogoUrl,
         tradeName: offer?.sellerName,
       }),
@@ -642,7 +665,7 @@ export const PortalPurchase = () => {
       return (
         <CenteredState
           title="This link is no longer available"
-          message="The purchase link is invalid or has been disabled. Please ask the seller for an up-to-date link."
+          message="This link is invalid or has been disabled. Please ask the seller for an up-to-date link."
         />
       )
     }
@@ -692,6 +715,7 @@ export const PortalPurchase = () => {
             offer={offer}
             token={token}
             licenseRequest={licenseRequest}
+            choice={choice}
             levels={levels}
             onChallengeSpent={() => void offerQuery.refetch()}
           />

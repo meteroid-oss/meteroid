@@ -10,6 +10,7 @@ pub mod plan_version_add_ons;
 pub mod plan_version_adjustments;
 pub mod plan_version_options;
 pub mod plans;
+pub mod portal_policies;
 pub mod price_components;
 pub mod prices;
 pub mod product_families;

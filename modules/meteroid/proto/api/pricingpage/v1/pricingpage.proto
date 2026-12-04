@@ -72,7 +72,8 @@ message PricingPage {
   string product_family_name = 2;
   // The currency shown.
   string currency = 3;
-  // The currencies the ladder is sold in, for the visitor to switch between.
+  // The currencies the ladder is sold in, for the visitor to switch between (see
+  // `PricingPageSwitches`).
   repeated string currencies = 5;
   repeated PricingCard cards = 7;
   reserved 4, 6, 8, 9, 10, 11, 12, 13, 14;
@@ -81,10 +82,24 @@ message PricingPage {
   // The alias of the option shown; absent when no plan of the ladder is sold in the currency.
   optional string option = 15;
   // The options some plan of the ladder is sold in, in the currency, for the visitor to switch
-  // between: plans name an option alike by its alias.
+  // between (see `PricingPageSwitches`): plans name an option alike by its alias.
   repeated PageOption options = 16;
   // The plans of the ladder left off the page: not sold in the currency, nor by contacting sales.
   repeated string not_sold_plan_names = 17;
+}
+
+// What a product line's pricing page lets a visitor switch between, in order: the first is shown
+// first. Unset: those its plans sell, an option when two plans sell it.
+message PricingPageSwitches {
+  string product_family_id = 1;
+  // Option aliases, each sold by a priced plan on offer.
+  optional Values options = 2;
+  // Currency codes, each one a priced plan on offer is sold in.
+  optional Values currencies = 3;
+
+  message Values {
+    repeated string values = 1;
+  }
 }
 
 message PageOption {
@@ -120,6 +135,12 @@ message PricingCard {
   // The plan does not sell the option shown: its default is priced instead, read under the
   // price ("Billed monthly", "Annual only").
   optional string option_note = 18;
+  // Where a self-serve card's button leads: the product line's sign-up URL or hosted checkout,
+  // with `plan`, `currency` and `option` (when the plan sells the option shown) appended. A
+  // usage-levels card appends `capacity`, the `included` of the level picked. The visitor's
+  // `utm_*` parameters should be appended too, so the purchase is attributed to its campaign.
+  // Absent for a sales-led card (`contact_url`), or while the product line has no sign-up URL.
+  optional string cta_url = 19;
 }
 
 message CardPrice {
@@ -259,8 +280,25 @@ message GetPricingPageResponse {
   PricingPage page = 1;
 }
 
+message GetPricingPageSwitchesRequest {
+  string product_family_id = 1;
+}
+message GetPricingPageSwitchesResponse {
+  PricingPageSwitches switches = 1;
+}
+
+// Replaces the switches; an empty list is unset.
+message UpdatePricingPageSwitchesRequest {
+  PricingPageSwitches switches = 1;
+}
+message UpdatePricingPageSwitchesResponse {
+  PricingPageSwitches switches = 1;
+}
+
 service PricingPageService {
   rpc GetPlanPricingPage(GetPlanPricingPageRequest) returns (GetPlanPricingPageResponse) {}
   rpc UpdatePlanPricingPage(UpdatePlanPricingPageRequest) returns (UpdatePlanPricingPageResponse) {}
   rpc GetPricingPage(GetPricingPageRequest) returns (GetPricingPageResponse) {}
+  rpc GetPricingPageSwitches(GetPricingPageSwitchesRequest) returns (GetPricingPageSwitchesResponse) {}
+  rpc UpdatePricingPageSwitches(UpdatePricingPageSwitchesRequest) returns (UpdatePricingPageSwitchesResponse) {}
 }

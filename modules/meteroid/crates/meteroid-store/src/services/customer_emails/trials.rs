@@ -204,14 +204,28 @@ impl Services {
                 let offer = self.trial_offer_of(tenant_id, trial.as_ref()).await?;
                 let follow_up = match end {
                     TrialEnd::Cancel => TrialFollowUp::Ends,
-                    TrialEnd::Fallback => TrialFollowUp::Switches {
-                        plan_name: self
-                            .plan_name_of(
-                                tenant_id,
-                                offer.as_ref().and_then(|o| o.fallback_plan_version_id),
-                            )
-                            .await?,
-                    },
+                    TrialEnd::Fallback => {
+                        // The switch as written on the trial's end, else as its offer says.
+                        let offered = offer
+                            .clone()
+                            .map(meteroid_domain::trials::TrialOffer::try_from)
+                            .transpose()?;
+                        let switch = meteroid_domain::trials::recorded_end_action(
+                            end,
+                            trial.as_ref().map_or(*ends_on, |trial| trial.until_date),
+                            &details.pending_events,
+                            offered.as_ref().map(|offer| &offer.end_action),
+                        );
+                        TrialFollowUp::Switches {
+                            plan_name: self
+                                .switch_name_of(
+                                    tenant_id,
+                                    switch.fallback_version(),
+                                    switch.option(),
+                                )
+                                .await?,
+                        }
+                    }
                     TrialEnd::Convert | TrialEnd::Manual => {
                         match self.trial_payment(tenant_id, &details).await? {
                             TrialPayment::Invoiced => TrialFollowUp::Invoiced {
@@ -517,6 +531,7 @@ impl Services {
             meteroid_domain::trials::TrialWithoutCard::parse(
                 &trial.without_card,
                 trial.without_card_plan_version_id,
+                trial.without_card_option.clone(),
             )
         });
         Ok(Some(match recorded.unwrap_or_default() {
@@ -524,13 +539,46 @@ impl Services {
                 TrialWithoutCard::AwaitPayment
             }
             meteroid_domain::trials::TrialWithoutCard::Cancel => TrialWithoutCard::Cancel,
-            meteroid_domain::trials::TrialWithoutCard::Switch { plan_version_id } => {
-                TrialWithoutCard::Switch {
-                    plan_name: self.plan_name_of(tenant_id, Some(plan_version_id)).await?,
-                }
-            }
+            meteroid_domain::trials::TrialWithoutCard::Switch {
+                plan_version_id,
+                option,
+            } => TrialWithoutCard::Switch {
+                plan_name: self
+                    .switch_name_of(tenant_id, Some(plan_version_id), option.as_deref())
+                    .await?,
+            },
             meteroid_domain::trials::TrialWithoutCard::Convert => return Ok(None),
         }))
+    }
+
+    /// The plan a trial switches to as the customer reads it: "Starter · Annual" when it names
+    /// one of the several options the plan shows.
+    async fn switch_name_of(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: Option<PlanVersionId>,
+        option: Option<&str>,
+    ) -> StoreResult<String> {
+        let plan_name = self.plan_name_of(tenant_id, plan_version_id).await?;
+        let (Some(version), Some(alias)) = (plan_version_id, option) else {
+            return Ok(plan_name);
+        };
+        let mut conn = self.store.get_conn().await?;
+        let options = crate::services::subscriptions::currency::plan_options_of(
+            &mut conn,
+            tenant_id,
+            &[version],
+        )
+        .await?
+        .remove(&version)
+        .unwrap_or_default();
+        let shown = options.iter().filter(|option| !option.hidden).count();
+        Ok(
+            match options.iter().find(|o| o.alias.eq_ignore_ascii_case(alias)) {
+                Some(option) if shown > 1 => format!("{plan_name} · {}", option.name),
+                _ => plan_name,
+            },
+        )
     }
 
     async fn plan_name_of(

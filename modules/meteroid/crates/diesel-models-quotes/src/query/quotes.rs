@@ -357,7 +357,8 @@ impl QuoteRow {
         let query = diesel::update(quote)
             .filter(id.eq(param_quote_id))
             .filter(tenant_id.eq(param_tenant_id))
-            .filter(status.eq(QuoteStatusEnum::Pending))
+            // A draft's is written by the API with the quote; a pending one's by its signer too.
+            .filter(status.eq_any([QuoteStatusEnum::Draft, QuoteStatusEnum::Pending]))
             .set((
                 purchase_order.eq(param_purchase_order),
                 updated_at.eq(Some(now)),

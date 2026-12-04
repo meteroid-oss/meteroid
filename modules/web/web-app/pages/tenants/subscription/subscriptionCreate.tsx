@@ -22,8 +22,11 @@ export const SubscriptionCreate = () => {
   const resetState = useResetAtom(createSubscriptionAtom)
   const setStarted = useSetAtom(subscriptionStartedAtom)
   const setFigures = useSetAtom(phaseFiguresAtom)
+  const setState = useSetAtom(createSubscriptionAtom)
 
   useEffect(() => {
+    // The form's default was built when the app loaded, maybe on another day.
+    setState(prev => (prev.startsToday ? { ...prev, startDate: new Date() } : prev))
     return () => {
       resetState()
       setStarted(false)

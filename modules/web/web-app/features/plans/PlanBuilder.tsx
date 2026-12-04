@@ -517,7 +517,7 @@ const usePlanExtras = (): PlanExtra[] => {
     listPurchaseLinks,
     sellsLinks && plan ? { planId: plan.id, includeArchived: false } : skipToken
   ).data?.links
-  const { planName: trialPlanName } = useTrialPlans(plan?.id)
+  const { planName: trialPlanName, optionName: trialOptionName } = useTrialPlans(plan?.id)
   const startOffer = useQuery(getPlanStartOffer, plan ? { planId: plan.id } : skipToken).data
     ?.startOffer
   const startGrants = grantsFromProto(startOffer?.offer?.grants ?? [])
@@ -548,6 +548,7 @@ const usePlanExtras = (): PlanExtra[] => {
                 ? trialChips(toTrialForm(trialTerms), {
                     isFreePlan: free,
                     planName: trialPlanName,
+                    optionName: trialOptionName,
                     ownName: plan.name,
                   }).map(chip => chip.label)
                 : []),

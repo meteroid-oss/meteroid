@@ -1,11 +1,11 @@
-//! What a customer may do in the customer portal: the tenant's access per action, over it the
-//! first audience rule admitting the customer, over both the customer's own override.
+//! What a customer may do in the customer portal. With a subscription: its named policy (its own,
+//! else its plan's, else the built-in matching how the plan is sold) and the subscription's own
+//! changes over it. On the account: the tenant's choices and the customer's own over them.
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
-
-use crate::eligibility::{CustomerFacts, Eligibility, check};
-use crate::json_value_serde;
+use common_domain::ids::PortalPolicyId;
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,6 +17,7 @@ pub enum PortalAccess {
     Hidden,
 }
 
+/// What a customer does with a subscription.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PortalAction {
@@ -26,19 +27,51 @@ pub enum PortalAction {
     SwitchOption,
     AddSeats,
     RemoveSeats,
-    /// Another level of a usage-levels charge.
+    /// Another level of a usage-levels charge; a lower one is a downgrade too.
     ChangeLevels,
     /// Buying an add-on, or more of one.
     BuyAddOns,
     /// Fewer of an add-on, or none.
     RemoveAddOns,
     Cancel,
-    ManagePaymentMethods,
-    EditBillingDetails,
 }
 
-impl PortalAction {
-    pub const ALL: [PortalAction; 11] = [
+/// What a customer does on their account, whatever their subscriptions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountAction {
+    ManagePaymentMethods,
+    EditBillingDetails,
+    /// Buying credit, paid by card.
+    TopUp,
+    /// Credit bought automatically when the balance runs low.
+    AutoTopUp,
+    /// Their own spend limits on usage charges.
+    SpendLimits,
+}
+
+pub trait Action: Copy + Ord + Serialize + FromStr + 'static {
+    const ALL: &'static [Self];
+    /// What the customer does, as a refusal words it.
+    fn wording(self) -> &'static str;
+}
+
+impl FromStr for PortalAction {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        serde_json::from_value(serde_json::Value::String(s.to_string())).map_err(|_| ())
+    }
+}
+
+impl FromStr for AccountAction {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        serde_json::from_value(serde_json::Value::String(s.to_string())).map_err(|_| ())
+    }
+}
+
+impl Action for PortalAction {
+    const ALL: &'static [Self] = &[
         PortalAction::Upgrade,
         PortalAction::Downgrade,
         PortalAction::SwitchOption,
@@ -48,11 +81,8 @@ impl PortalAction {
         PortalAction::BuyAddOns,
         PortalAction::RemoveAddOns,
         PortalAction::Cancel,
-        PortalAction::ManagePaymentMethods,
-        PortalAction::EditBillingDetails,
     ];
 
-    /// What the customer does, as a refusal words it.
     fn wording(self) -> &'static str {
         match self {
             PortalAction::Upgrade => "upgrade your plan",
@@ -64,25 +94,93 @@ impl PortalAction {
             PortalAction::BuyAddOns => "add add-ons",
             PortalAction::RemoveAddOns => "remove add-ons",
             PortalAction::Cancel => "cancel your subscription",
-            PortalAction::ManagePaymentMethods => "change your payment methods",
-            PortalAction::EditBillingDetails => "change your billing details",
         }
     }
 }
 
-/// The access set for some actions; the others take the access set before.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl Action for AccountAction {
+    const ALL: &'static [Self] = &[
+        AccountAction::ManagePaymentMethods,
+        AccountAction::EditBillingDetails,
+        AccountAction::TopUp,
+        AccountAction::AutoTopUp,
+        AccountAction::SpendLimits,
+    ];
+
+    fn wording(self) -> &'static str {
+        match self {
+            AccountAction::ManagePaymentMethods => "change your payment methods",
+            AccountAction::EditBillingDetails => "change your billing details",
+            AccountAction::TopUp => "buy credit",
+            AccountAction::AutoTopUp => "set up automatic top-ups",
+            AccountAction::SpendLimits => "set spend limits",
+        }
+    }
+}
+
+impl AccountAction {
+    /// Before the tenant chooses: payment methods and billing details allowed, credit off.
+    pub fn default_access(self) -> PortalAccess {
+        match self {
+            AccountAction::ManagePaymentMethods | AccountAction::EditBillingDetails => {
+                PortalAccess::Allowed
+            }
+            AccountAction::TopUp | AccountAction::AutoTopUp | AccountAction::SpendLimits => {
+                PortalAccess::Hidden
+            }
+        }
+    }
+}
+
+/// The access set for some actions; the others take the access set before. Stored as JSON keyed
+/// by action; keys of another kind of action are ignored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
-pub struct PortalActions(pub BTreeMap<PortalAction, PortalAccess>);
+pub struct AccessMap<A: Action>(pub BTreeMap<A, PortalAccess>);
 
-json_value_serde!(PortalActions);
+pub type PortalActions = AccessMap<PortalAction>;
+pub type AccountActions = AccessMap<AccountAction>;
 
-impl PortalActions {
-    pub fn get(&self, action: PortalAction) -> Option<PortalAccess> {
+impl<A: Action> Default for AccessMap<A> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
+
+impl<'de, A: Action> Deserialize<'de> for AccessMap<A> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = BTreeMap::<String, PortalAccess>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|(key, access)| Some((A::from_str(&key).ok()?, access)))
+                .collect(),
+        ))
+    }
+}
+
+impl<A: Action> TryFrom<serde_json::Value> for AccessMap<A> {
+    type Error = error_stack::Report<crate::errors::StoreError>;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        serde_json::from_value(value).map_err(|e| {
+            error_stack::Report::new(crate::errors::StoreError::SerdeError(
+                "Failed to deserialize portal actions".to_string(),
+                e,
+            ))
+        })
+    }
+}
+
+impl<A: Action> AccessMap<A> {
+    pub fn all(access: impl Fn(A) -> PortalAccess) -> Self {
+        Self(A::ALL.iter().map(|a| (*a, access(*a))).collect())
+    }
+
+    pub fn get(&self, action: A) -> Option<PortalAccess> {
         self.0.get(&action).copied()
     }
 
-    pub fn set(&mut self, action: PortalAction, access: Option<PortalAccess>) {
+    pub fn set(&mut self, action: A, access: Option<PortalAccess>) {
         match access {
             Some(access) => self.0.insert(action, access),
             None => self.0.remove(&action),
@@ -94,12 +192,16 @@ impl PortalActions {
     }
 
     /// `self` set over `base`.
-    fn over(&self, base: &PortalActions) -> PortalActions {
+    pub fn over(&self, base: &Self) -> Self {
         let mut actions = base.clone();
         actions
             .0
             .extend(self.0.iter().map(|(a, access)| (*a, *access)));
         actions
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap_or_default()
     }
 }
 
@@ -114,30 +216,116 @@ pub enum IncreasePayment {
     Invoice,
 }
 
-/// The customers `audience` admits get `actions` over the tenant's.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PortalRule {
+impl IncreasePayment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IncreasePayment::Checkout => "checkout",
+            IncreasePayment::Invoice => "invoice",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Self {
+        match stored {
+            "invoice" => IncreasePayment::Invoice,
+            _ => IncreasePayment::Checkout,
+        }
+    }
+}
+
+/// The two policies every tenant has; editable, never deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltInPortalPolicy {
+    /// The default of a plan sold self-serve: everything allowed, increases paid at checkout.
+    SelfServe,
+    /// The default of a plan that contacts sales: everything through the team, invoiced.
+    SalesLed,
+}
+
+impl BuiltInPortalPolicy {
+    pub const ALL: [BuiltInPortalPolicy; 2] = [
+        BuiltInPortalPolicy::SelfServe,
+        BuiltInPortalPolicy::SalesLed,
+    ];
+
+    pub fn of_plan(sales_led: bool) -> Self {
+        if sales_led {
+            BuiltInPortalPolicy::SalesLed
+        } else {
+            BuiltInPortalPolicy::SelfServe
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BuiltInPortalPolicy::SelfServe => "Self-serve",
+            BuiltInPortalPolicy::SalesLed => "Sales-led",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BuiltInPortalPolicy::SelfServe => "self_serve",
+            BuiltInPortalPolicy::SalesLed => "sales_led",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        match stored {
+            "self_serve" => Some(BuiltInPortalPolicy::SelfServe),
+            "sales_led" => Some(BuiltInPortalPolicy::SalesLed),
+            _ => None,
+        }
+    }
+
+    /// Its choices until the tenant edits it.
+    pub fn defaults(self) -> PortalPolicy {
+        match self {
+            BuiltInPortalPolicy::SelfServe => PortalPolicy {
+                actions: PortalActions::all(|_| PortalAccess::Allowed),
+                increase_payment: IncreasePayment::Checkout,
+            },
+            BuiltInPortalPolicy::SalesLed => PortalPolicy {
+                actions: PortalActions::all(|_| PortalAccess::AskTeam),
+                increase_payment: IncreasePayment::Invoice,
+            },
+        }
+    }
+}
+
+/// A tenant's named set of choices for subscription actions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedPortalPolicy {
+    pub id: PortalPolicyId,
     pub name: String,
-    pub audience: Eligibility,
-    pub actions: PortalActions,
+    pub built_in: Option<BuiltInPortalPolicy>,
+    /// Every subscription action decided.
+    pub policy: PortalPolicy,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PortalRules(pub Vec<PortalRule>);
-
-json_value_serde!(PortalRules);
-
-/// A tenant's portal policy, as its team sets it.
+/// A subscription's own policy (none: its plan's) and the actions it changes over it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PortalPolicySettings {
-    pub actions: PortalActions,
-    pub increase_payment: IncreasePayment,
-    /// In order: the first that admits the customer applies.
-    pub rules: Vec<PortalRule>,
+pub struct PortalAssignment {
+    pub policy_id: Option<PortalPolicyId>,
+    pub overrides: PortalActions,
 }
 
-/// What a customer may do in the portal, every action decided.
+/// A named policy, with how many plans default to it and how many live subscriptions follow it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortalPolicyUse {
+    pub policy: NamedPortalPolicy,
+    pub plans: u32,
+    pub subscriptions: u32,
+}
+
+/// A subscription's (or quote's) choice, the policy it follows without one, and the outcome.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortalChoice {
+    pub assignment: PortalAssignment,
+    pub default_policy: NamedPortalPolicy,
+    pub effective: PortalPolicy,
+}
+
+/// What a customer may do with a subscription, every action decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortalPolicy {
     actions: PortalActions,
@@ -146,37 +334,24 @@ pub struct PortalPolicy {
 
 impl Default for PortalPolicy {
     fn default() -> Self {
-        Self::resolve(
-            &PortalPolicySettings::default(),
-            &CustomerFacts::default(),
-            &PortalActions::default(),
-        )
+        BuiltInPortalPolicy::SelfServe.defaults()
     }
 }
 
 impl PortalPolicy {
-    pub fn resolve(
-        settings: &PortalPolicySettings,
-        facts: &CustomerFacts,
-        customer_override: &PortalActions,
-    ) -> Self {
-        let allowed = PortalActions(
-            PortalAction::ALL
-                .iter()
-                .map(|a| (*a, PortalAccess::Allowed))
-                .collect(),
-        );
-        let mut actions = settings.actions.over(&allowed);
-        if let Some(rule) = settings
-            .rules
-            .iter()
-            .find(|rule| check(&rule.audience, facts).is_ok())
-        {
-            actions = rule.actions.over(&actions);
-        }
+    /// `actions` over all allowed, so every action is decided.
+    pub fn new(actions: &PortalActions, increase_payment: IncreasePayment) -> Self {
         Self {
-            actions: customer_override.over(&actions),
-            increase_payment: settings.increase_payment,
+            actions: actions.over(&PortalActions::all(|_| PortalAccess::Allowed)),
+            increase_payment,
+        }
+    }
+
+    /// The subscription's `overrides` over this policy.
+    pub fn with_overrides(&self, overrides: &PortalActions) -> Self {
+        Self {
+            actions: overrides.over(&self.actions),
+            increase_payment: self.increase_payment,
         }
     }
 
@@ -194,27 +369,84 @@ impl PortalPolicy {
     }
 
     pub fn ensure(&self, action: PortalAction) -> Result<(), PortalRefusal> {
-        match self.access(action) {
-            PortalAccess::Allowed => Ok(()),
-            access => Err(PortalRefusal { action, access }),
-        }
+        refuse_unless_allowed(action, self.access(action))
     }
 }
 
-/// An action the policy does not let the customer take in the portal.
+/// The tenant's account choices for the portal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PortalAccountSettings {
+    pub actions: AccountActions,
+    /// The merchant's product stops usage at a customer's spend limit, so customers may ask for it.
+    pub spend_limit_stops: bool,
+}
+
+/// What a customer may do on their account, every action decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortalAccount {
+    actions: AccountActions,
+    pub spend_limit_stops: bool,
+}
+
+impl Default for PortalAccount {
+    fn default() -> Self {
+        Self::resolve(
+            &PortalAccountSettings::default(),
+            &AccountActions::default(),
+        )
+    }
+}
+
+impl PortalAccount {
+    pub fn resolve(settings: &PortalAccountSettings, customer_override: &AccountActions) -> Self {
+        let defaults = AccountActions::all(AccountAction::default_access);
+        Self {
+            actions: customer_override.over(&settings.actions.over(&defaults)),
+            spend_limit_stops: settings.spend_limit_stops,
+        }
+    }
+
+    pub fn access(&self, action: AccountAction) -> PortalAccess {
+        self.actions
+            .get(action)
+            .unwrap_or_else(|| action.default_access())
+    }
+
+    pub fn allows(&self, action: AccountAction) -> bool {
+        self.access(action) == PortalAccess::Allowed
+    }
+
+    pub fn actions(&self) -> &AccountActions {
+        &self.actions
+    }
+
+    pub fn ensure(&self, action: AccountAction) -> Result<(), PortalRefusal> {
+        refuse_unless_allowed(action, self.access(action))
+    }
+}
+
+fn refuse_unless_allowed<A: Action>(action: A, access: PortalAccess) -> Result<(), PortalRefusal> {
+    match access {
+        PortalAccess::Allowed => Ok(()),
+        access => Err(PortalRefusal {
+            wording: action.wording(),
+            access,
+        }),
+    }
+}
+
+/// An action the customer may not take in the portal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortalRefusal {
-    pub action: PortalAction,
+    wording: &'static str,
     pub access: PortalAccess,
 }
 
 impl PortalRefusal {
     pub fn message(&self) -> String {
         match self.access {
-            PortalAccess::AskTeam => {
-                format!("Please contact us to {}.", self.action.wording())
-            }
-            _ => format!("You can't {} from the portal.", self.action.wording()),
+            PortalAccess::AskTeam => format!("Please contact us to {}.", self.wording),
+            _ => format!("You can't {} from the portal.", self.wording),
         }
     }
 }
@@ -222,104 +454,68 @@ impl PortalRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eligibility::PropertyMatch;
 
     fn actions(set: &[(PortalAction, PortalAccess)]) -> PortalActions {
-        PortalActions(set.iter().copied().collect())
-    }
-
-    fn enterprise() -> Eligibility {
-        Eligibility {
-            countries: vec![],
-            properties: vec![PropertyMatch {
-                key: "tier".to_string(),
-                values: vec!["enterprise".to_string()],
-            }],
-        }
-    }
-
-    fn facts(tier: Option<&str>) -> CustomerFacts {
-        CustomerFacts {
-            country: Some("FR".to_string()),
-            properties: tier
-                .map(|t| BTreeMap::from([("tier".to_string(), vec![t.to_string()])]))
-                .unwrap_or_default(),
-        }
+        AccessMap(set.iter().copied().collect())
     }
 
     #[test]
-    fn nothing_set_allows_everything_paid_at_checkout() {
+    fn self_serve_allows_everything_paid_at_checkout_and_sales_led_sends_to_the_team() {
         let policy = PortalPolicy::default();
         assert!(PortalAction::ALL.iter().all(|a| policy.allows(*a)));
         assert_eq!(policy.increase_payment, IncreasePayment::Checkout);
+
+        let sales = BuiltInPortalPolicy::SalesLed.defaults();
+        assert!(
+            PortalAction::ALL
+                .iter()
+                .all(|a| sales.access(*a) == PortalAccess::AskTeam)
+        );
+        assert_eq!(sales.increase_payment, IncreasePayment::Invoice);
     }
 
     #[test]
-    fn the_first_admitting_rule_applies_over_the_tenant_and_the_override_over_both() {
-        let settings = PortalPolicySettings {
-            actions: actions(&[
-                (PortalAction::Downgrade, PortalAccess::AskTeam),
-                (PortalAction::RemoveSeats, PortalAccess::Hidden),
-            ]),
-            increase_payment: IncreasePayment::Invoice,
-            rules: vec![
-                PortalRule {
-                    name: "Enterprise".to_string(),
-                    audience: enterprise(),
-                    actions: actions(&[(PortalAction::Cancel, PortalAccess::AskTeam)]),
-                },
-                PortalRule {
-                    name: "Everyone".to_string(),
-                    audience: Eligibility::default(),
-                    actions: actions(&[(PortalAction::Cancel, PortalAccess::Hidden)]),
-                },
-            ],
-        };
-
-        let policy = PortalPolicy::resolve(&settings, &facts(Some("enterprise")), &actions(&[]));
+    fn a_subscription_override_changes_only_its_actions() {
+        let policy = BuiltInPortalPolicy::SalesLed
+            .defaults()
+            .with_overrides(&actions(&[(
+                PortalAction::BuyAddOns,
+                PortalAccess::Allowed,
+            )]));
+        assert!(policy.allows(PortalAction::BuyAddOns));
         assert_eq!(policy.access(PortalAction::Cancel), PortalAccess::AskTeam);
-        assert_eq!(
-            policy.access(PortalAction::Downgrade),
-            PortalAccess::AskTeam
-        );
-        assert_eq!(
-            policy.access(PortalAction::RemoveSeats),
-            PortalAccess::Hidden
-        );
-        assert_eq!(policy.access(PortalAction::Upgrade), PortalAccess::Allowed);
         assert_eq!(policy.increase_payment, IncreasePayment::Invoice);
+    }
 
-        let policy = PortalPolicy::resolve(&settings, &facts(None), &actions(&[]));
-        assert_eq!(policy.access(PortalAction::Cancel), PortalAccess::Hidden);
+    #[test]
+    fn account_credit_is_off_until_turned_on_and_the_customer_override_wins() {
+        let account = PortalAccount::default();
+        assert!(account.allows(AccountAction::ManagePaymentMethods));
+        assert_eq!(account.access(AccountAction::TopUp), PortalAccess::Hidden);
 
-        let policy = PortalPolicy::resolve(
-            &settings,
-            &facts(Some("enterprise")),
-            &actions(&[
-                (PortalAction::Cancel, PortalAccess::Allowed),
-                (PortalAction::Upgrade, PortalAccess::Hidden),
-            ]),
+        let settings = PortalAccountSettings {
+            actions: AccessMap([(AccountAction::TopUp, PortalAccess::Allowed)].into()),
+            spend_limit_stops: false,
+        };
+        let own = AccessMap([(AccountAction::TopUp, PortalAccess::AskTeam)].into());
+        assert!(
+            PortalAccount::resolve(&settings, &AccountActions::default())
+                .allows(AccountAction::TopUp)
         );
-        assert_eq!(policy.access(PortalAction::Cancel), PortalAccess::Allowed);
-        assert_eq!(policy.access(PortalAction::Upgrade), PortalAccess::Hidden);
         assert_eq!(
-            policy.access(PortalAction::Downgrade),
+            PortalAccount::resolve(&settings, &own).access(AccountAction::TopUp),
             PortalAccess::AskTeam
         );
     }
 
     #[test]
     fn a_refusal_sends_to_the_team_or_says_it_is_not_offered() {
-        let policy = PortalPolicy::resolve(
-            &PortalPolicySettings {
-                actions: actions(&[
-                    (PortalAction::Cancel, PortalAccess::AskTeam),
-                    (PortalAction::AddSeats, PortalAccess::Hidden),
-                ]),
-                ..Default::default()
-            },
-            &facts(None),
-            &actions(&[]),
+        let policy = PortalPolicy::new(
+            &actions(&[
+                (PortalAction::Cancel, PortalAccess::AskTeam),
+                (PortalAction::AddSeats, PortalAccess::Hidden),
+            ]),
+            IncreasePayment::Checkout,
         );
         assert_eq!(
             policy.ensure(PortalAction::Cancel).unwrap_err().message(),
@@ -333,18 +529,23 @@ mod tests {
     }
 
     #[test]
-    fn stored_as_action_keyed_json() {
-        let stored = serde_json::to_value(actions(&[(
-            PortalAction::SwitchOption,
-            PortalAccess::AskTeam,
-        )]))
-        .unwrap();
-        assert_eq!(stored, serde_json::json!({ "switch_option": "ask_team" }));
+    fn stored_as_action_keyed_json_ignoring_the_other_kind() {
+        let stored = serde_json::json!({ "switch_option": "ask_team", "top_up": "allowed" });
+        let subscription = PortalActions::try_from(stored.clone()).unwrap();
         assert_eq!(
-            PortalActions::try_from(stored)
-                .unwrap()
-                .get(PortalAction::SwitchOption),
+            subscription.get(PortalAction::SwitchOption),
             Some(PortalAccess::AskTeam)
+        );
+        assert_eq!(subscription.0.len(), 1);
+        let account = AccountActions::try_from(stored).unwrap();
+        assert_eq!(
+            account.get(AccountAction::TopUp),
+            Some(PortalAccess::Allowed)
+        );
+        assert_eq!(account.0.len(), 1);
+        assert_eq!(
+            subscription.to_json(),
+            serde_json::json!({ "switch_option": "ask_team" })
         );
     }
 }

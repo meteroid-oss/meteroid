@@ -50,8 +50,13 @@ message RetentionOffer {
   // offer of a code without a discount.
   optional string offer_id = 11;
   optional string offer_name = 12;
-  // Its coupon or catalog offer is archived: the cancel flow skips it.
+  // Its coupon or catalog offer is archived, or its plan no longer sells its option: the cancel
+  // flow skips it.
   bool unavailable = 13;
+  // A plan change offer's option alias; unset: as a plan change picks it.
+  optional string plan_option = 14;
+  // That option's name on the plan's active version.
+  optional string plan_option_name = 15;
 }
 
 message RetentionReason {

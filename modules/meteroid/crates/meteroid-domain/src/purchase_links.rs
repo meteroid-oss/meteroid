@@ -4,8 +4,8 @@
 
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
-    SubscriptionId, TenantId,
+    CheckoutSessionId, CustomerId, OfferId, PlanId, ProductFamilyId, PurchaseLinkId,
+    PurchaseLinkSessionId, SubscriptionId, TenantId,
 };
 use diesel_models::enums::{CustomerTypeEnum, TaxIdCollectionEnum};
 use diesel_models::purchase_links::{PurchaseLinkRow, PurchaseLinkSessionRow};
@@ -250,23 +250,45 @@ impl PurchaseCodeRefusal {
     }
 }
 
+/// The code a purchase redeems: one the buyer entered, in place of the `own` coupon, taken when
+/// codes are accepted or when it is the own one; else the own coupon.
+pub fn purchase_code<'a>(
+    allow_coupon_codes: bool,
+    own: Option<&'a str>,
+    entered: Option<&'a str>,
+) -> Result<Option<PurchaseCode<'a>>, CodesNotAccepted> {
+    match entered.map(str::trim).filter(|code| !code.is_empty()) {
+        None => Ok(own.map(PurchaseCode::Own)),
+        Some(code)
+            if allow_coupon_codes || own.is_some_and(|own| own.eq_ignore_ascii_case(code)) =>
+        {
+            Ok(Some(PurchaseCode::Entered(code)))
+        }
+        Some(_) => Err(CodesNotAccepted),
+    }
+}
+
 impl PurchaseLink {
-    /// The code a purchase redeems: one the buyer entered, in place of the link's coupon, taken
-    /// from a link accepting codes or when it is the link's own; else the link's coupon.
+    /// [`purchase_code`] with the link's coupon.
     pub fn purchase_code<'a>(
         &'a self,
         entered: Option<&'a str>,
     ) -> Result<Option<PurchaseCode<'a>>, CodesNotAccepted> {
-        let own = self.coupon_code.as_deref();
-        match entered.map(str::trim).filter(|code| !code.is_empty()) {
-            None => Ok(own.map(PurchaseCode::Own)),
-            Some(code)
-                if self.allow_coupon_codes
-                    || own.is_some_and(|own| own.eq_ignore_ascii_case(code)) =>
-            {
-                Ok(Some(PurchaseCode::Entered(code)))
-            }
-            Some(_) => Err(CodesNotAccepted),
+        purchase_code(
+            self.allow_coupon_codes,
+            self.coupon_code.as_deref(),
+            entered,
+        )
+    }
+
+    pub fn checkout_settings(&self) -> CheckoutSettings {
+        CheckoutSettings {
+            allow_coupon_codes: self.allow_coupon_codes,
+            require_billing_address: self.require_billing_address,
+            tax_id_collection: self.tax_id_collection,
+            allowed_buyer_types: self.allowed_buyer_types,
+            success_url: self.success_url.clone(),
+            cancel_url: self.cancel_url.clone(),
         }
     }
 
@@ -286,6 +308,78 @@ pub struct LivePurchaseLink {
     pub link: PurchaseLink,
     pub plan: Plan,
     pub version: PlanVersion,
+}
+
+/// What a visitor picked on a pricing page card, as a product line's hosted checkout URL carries
+/// it (`plan`, `currency`, `option`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutChoice {
+    pub plan_id: PlanId,
+    pub currency: String,
+    /// An option alias; none: the plan's first option sold in the currency, as its card shows.
+    pub option: Option<String>,
+}
+
+/// A product line's hosted checkout selling the plan, option and currency picked, with the line's
+/// checkout settings.
+#[derive(Debug, Clone)]
+pub struct HostedCheckout {
+    pub product_family_id: ProductFamilyId,
+    pub plan: Plan,
+    pub version: PlanVersion,
+    /// The option sold, by alias.
+    pub option: String,
+    pub currency: String,
+    pub settings: CheckoutSettings,
+}
+
+/// What a purchase is started from: a purchase link, or a product line's hosted checkout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurchaseSource {
+    Link(PurchaseLinkId),
+    ProductLine(ProductFamilyId),
+}
+
+impl PurchaseSource {
+    pub fn link_id(self) -> Option<PurchaseLinkId> {
+        match self {
+            PurchaseSource::Link(id) => Some(id),
+            PurchaseSource::ProductLine(_) => None,
+        }
+    }
+
+    pub fn product_family_id(self) -> Option<ProductFamilyId> {
+        match self {
+            PurchaseSource::Link(_) => None,
+            PurchaseSource::ProductLine(id) => Some(id),
+        }
+    }
+}
+
+/// What a purchase asks of the buyer and where its checkout returns them: a purchase link's, or a
+/// product line's hosted checkout's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutSettings {
+    pub allow_coupon_codes: bool,
+    /// When false, only the billing country is required from buyers.
+    pub require_billing_address: bool,
+    pub tax_id_collection: TaxIdCollection,
+    pub allowed_buyer_types: AllowedBuyerTypes,
+    pub success_url: Option<String>,
+    pub cancel_url: Option<String>,
+}
+
+impl Default for CheckoutSettings {
+    fn default() -> Self {
+        CheckoutSettings {
+            allow_coupon_codes: false,
+            require_billing_address: true,
+            tax_id_collection: TaxIdCollection::Optional,
+            allowed_buyer_types: AllowedBuyerTypes::All,
+            success_url: None,
+            cancel_url: None,
+        }
+    }
 }
 
 /// A link offered to licensed software (see `listed`).
@@ -309,7 +403,7 @@ pub struct PurchaseBinding {
 #[derive(Debug, Clone)]
 pub struct PurchaseLinkSessionNew {
     pub tenant_id: TenantId,
-    pub purchase_link_id: PurchaseLinkId,
+    pub source: PurchaseSource,
     pub customer_id: CustomerId,
     pub checkout_session_id: CheckoutSessionId,
     pub attempt_id: String,
@@ -334,7 +428,9 @@ pub struct PurchaseRecordConflict;
 pub struct PurchaseLinkSession {
     pub id: PurchaseLinkSessionId,
     pub tenant_id: TenantId,
-    pub purchase_link_id: PurchaseLinkId,
+    /// Exactly one of the link and the product line is set.
+    pub purchase_link_id: Option<PurchaseLinkId>,
+    pub product_family_id: Option<ProductFamilyId>,
     pub customer_id: CustomerId,
     pub checkout_session_id: Option<CheckoutSessionId>,
     pub attempt_id: String,
@@ -349,6 +445,7 @@ impl From<PurchaseLinkSessionRow> for PurchaseLinkSession {
             id: row.id,
             tenant_id: row.tenant_id,
             purchase_link_id: row.purchase_link_id,
+            product_family_id: row.product_family_id,
             customer_id: row.customer_id,
             checkout_session_id: row.checkout_session_id,
             attempt_id: row.attempt_id,

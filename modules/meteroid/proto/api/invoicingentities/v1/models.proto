@@ -65,14 +65,8 @@ message InvoicingEntity {
   optional string contact_name = 39;
   optional string contact_phone = 40;
   optional string contact_email = 41;
-  // Customers may buy credit with a saved payment method from the portal.
-  bool portal_top_up_enabled = 42;
-  // Customers may configure automatic top-ups from the portal.
-  bool portal_auto_top_up_enabled = 43;
-  // Customers may set and remove their own spend limits from the portal.
-  bool portal_spend_limits_enabled = 44;
-  // Your product stops a customer's usage at a limit set to stop it: the portal offers that action.
-  bool portal_spend_limit_stops = 48;
+  reserved 42, 43, 44, 48;
+  reserved "portal_top_up_enabled", "portal_auto_top_up_enabled", "portal_spend_limits_enabled", "portal_spend_limit_stops";
   // Checkout completes only once the customer has a billing email and a complete billing
   // address (line 1, city, postal code, country).
   bool require_billing_information = 45;
@@ -162,10 +156,8 @@ message InvoicingEntityData {
   optional string contact_name = 35;
   optional string contact_phone = 36;
   optional string contact_email = 37;
-  optional bool portal_top_up_enabled = 38;
-  optional bool portal_auto_top_up_enabled = 39;
-  optional bool portal_spend_limits_enabled = 40;
-  optional bool portal_spend_limit_stops = 44;
+  reserved 38, 39, 40, 44;
+  reserved "portal_top_up_enabled", "portal_auto_top_up_enabled", "portal_spend_limits_enabled", "portal_spend_limit_stops";
   optional bool require_billing_information = 41;
   // Absent = unchanged.
   optional MinChargeAmount min_charge_amount = 42;

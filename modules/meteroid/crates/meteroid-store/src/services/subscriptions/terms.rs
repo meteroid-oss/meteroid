@@ -672,7 +672,8 @@ async fn renewal_from_tx(
 }
 
 /// Writes a converted quote's term on its subscription (ADR-0022 §2): its end the term's months
-/// after the billing start, on the grid's anchor.
+/// after the billing start, on the grid's anchor, a renewing one rolled on its renewals to after
+/// today as at creation. A non-renewing term already over is refused: the signed contract ended.
 pub(in crate::services) async fn write_quote_term_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -684,8 +685,18 @@ pub(in crate::services) async fn write_quote_term_tx(
         .billing_start_date
         .unwrap_or(subscription.start_date);
     let anchor = u32::try_from(subscription.billing_day_anchor).unwrap_or(1);
-    let term_end = months_on_anchor(start, term.term_months, anchor)
+    let today = common_clock::now().date_naive();
+    let mut term_end = months_on_anchor(start, term.term_months, anchor)
         .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
+    while term.auto_renew && term.renewal_months > 0 && term_end <= today {
+        term_end = months_on_anchor(term_end, term.renewal_months, anchor)
+            .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
+    }
+    if term_end <= today {
+        return Err(invalid(format!(
+            "the quote's contract term ended on {term_end}: it cannot convert, cancel the quote"
+        )));
+    }
     set_term_tx(
         services,
         conn,
@@ -722,7 +733,8 @@ pub(in crate::services) async fn write_creation_term_tx(
     let today = common_clock::now().date_naive();
     let mut term_end = months_on_anchor(start, term.term_months, anchor)
         .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
-    while term.auto_renew && term_end <= today {
+    // `QuoteTerm::check` refuses a renewal of 0 months, which would never move the end.
+    while term.auto_renew && term.renewal_months > 0 && term_end <= today {
         term_end = months_on_anchor(term_end, term.renewal_months, anchor)
             .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
     }

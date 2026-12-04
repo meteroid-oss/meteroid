@@ -352,7 +352,6 @@ async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,

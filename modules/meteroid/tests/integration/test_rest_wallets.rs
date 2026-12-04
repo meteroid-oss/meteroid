@@ -5,12 +5,14 @@ use crate::data::ids::{
     CUST_SPOTIFY_ID, CUST_UBER_ID, CUST_UBER_PAYMENT_METHOD_ID, INVOICING_ENTITY_ID, TENANT_ID,
 };
 use crate::data::payment::{run_customer_payment_methods_seed, run_mock_payment_provider_seed};
+use crate::helpers::portal::set_account_actions;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{BaseId, CustomerId, WalletId};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
+use meteroid_domain::portal_policy::AccountAction;
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::wallets::v1 as wallets;
 use meteroid_grpc::meteroid::portal::wallets::v1 as portal;
@@ -94,20 +96,16 @@ impl Fixture {
         }
     }
 
-    async fn set_portal_switches(&self, top_up: bool, auto_top_up: bool) {
-        self.clients
-            .invoicing_entities
-            .clone()
-            .update_invoicing_entity(api::invoicingentities::v1::UpdateInvoicingEntityRequest {
-                id: INVOICING_ENTITY_ID.as_proto(),
-                data: Some(api::invoicingentities::v1::InvoicingEntityData {
-                    portal_top_up_enabled: Some(top_up),
-                    portal_auto_top_up_enabled: Some(auto_top_up),
-                    ..Default::default()
-                }),
-            })
-            .await
-            .unwrap();
+    async fn set_portal_credit(&self, top_up: bool, auto_top_up: bool) {
+        set_account_actions(
+            &self.setup.store,
+            TENANT_ID,
+            &[
+                (AccountAction::TopUp, top_up),
+                (AccountAction::AutoTopUp, auto_top_up),
+            ],
+        )
+        .await;
     }
 }
 
@@ -930,7 +928,7 @@ async fn portal_wallets_are_the_token_customers_own() {
         .expect_err("portal top-ups are off");
     assert_eq!(disabled.code(), tonic::Code::FailedPrecondition);
 
-    fixture.set_portal_switches(true, true).await;
+    fixture.set_portal_credit(true, true).await;
     let quote = client
         .quote_top_up(manage.request(portal::QuoteTopUpRequest {
             wallet_id: uber_wallet.as_proto(),

@@ -3,36 +3,56 @@ import { CSSProperties, ReactNode, useMemo } from 'react'
 
 import { PortalThemeProvider, usePortalConfig } from '@/pages/portal/experience/PortalThemeProvider'
 import {
-  BRAND_PRESETS,
-  type PortalBrandPreset,
+  DEFAULT_THEME,
+  type PortalRoundness,
   type PortalThemeMode,
   colorTokens,
-  hslToHex,
+  radiusTokens,
+  resolveTheme,
 } from '@/pages/portal/experience/theme'
 
-/** How the Storefront previews what customers see: a colour mode and an accent. */
+/** How the Storefront previews what customers see: an invoicing entity's Branding, or a draft of it. */
 export interface PreviewTheme {
   mode: PortalThemeMode
-  /** A key of `PREVIEW_ACCENTS`. */
+  roundness: PortalRoundness
+  /** Hex. */
   accent: string
 }
 
-/**
- * The app's own teal (the info tag's, per mode): the preview's accent until a brand colour is
- * set in Settings. Only the preview defaults to it; the portal keeps its own default.
- */
-export const METEROID_TEAL: PortalBrandPreset = {
-  key: 'meteroid-teal',
-  label: 'Meteroid teal',
-  light: hslToHex('180 75% 27%'),
-  dark: hslToHex('180 65.8% 54.1%'),
+export const DEFAULT_PREVIEW_THEME: PreviewTheme = {
+  mode: DEFAULT_THEME.theme,
+  roundness: DEFAULT_THEME.roundness,
+  accent: DEFAULT_THEME.accent,
 }
 
-/** The accents the preview can show: Meteroid teal, then the portal's presets. */
-export const PREVIEW_ACCENTS: PortalBrandPreset[] = [METEROID_TEAL, ...BRAND_PRESETS]
+/** Branding as an invoicing entity stores it. */
+export interface BrandingValues {
+  brandColor?: string
+  portalThemeMode?: string
+  portalRoundness?: string
+}
 
-export const accentOf = (theme: PreviewTheme): PortalBrandPreset =>
-  PREVIEW_ACCENTS.find(preset => preset.key === theme.accent) ?? METEROID_TEAL
+const asMode = (v?: string): PortalThemeMode | undefined =>
+  v === 'light' || v === 'dark' ? v : undefined
+const asRoundness = (v?: string): PortalRoundness | undefined =>
+  v === 'Sharp' || v === 'Modern' || v === 'Rounded' ? v : undefined
+
+/** What customers of an entity see, as `resolve_portal_branding`: unset values inherit the
+ * default entity's, then the portal's defaults. */
+export const resolvePreviewTheme = (
+  own?: BrandingValues,
+  inherited?: BrandingValues
+): PreviewTheme => {
+  const resolved = resolveTheme(
+    {
+      accent: own?.brandColor ?? inherited?.brandColor,
+      theme: asMode(own?.portalThemeMode ?? inherited?.portalThemeMode),
+      roundness: asRoundness(own?.portalRoundness ?? inherited?.portalRoundness),
+    },
+    ''
+  )
+  return { mode: resolved.theme, roundness: resolved.roundness, accent: resolved.accent }
+}
 
 /**
  * The portal theme for a preview, forced to `theme`: bare (no box or background behind it), and
@@ -50,7 +70,8 @@ export const PreviewScope = ({
   <PortalThemeProvider
     bare
     forceTheme={theme.mode}
-    forceAccent={accentOf(theme)[theme.mode]}
+    forceRoundness={theme.roundness}
+    forceAccent={theme.accent}
     // Previews ignore the URL's overrides: those are the portal's own.
     search=""
     className={className}
@@ -92,13 +113,18 @@ export const hexToChannels = (hex: string): string => {
 
 /**
  * The app's tokens a surface inside the preview reads, from the portal's palette: so the pricing
- * card and the portal's frames, drawn with the app's classes, take the customer's colours. The
- * accent colours the brand fills (the popular card's border, badge and button, an upgrade).
+ * card and the portal's frames, drawn with the app's classes, take the customer's colours and
+ * roundness. The accent colours the brand fills (the popular card's border, badge and button).
  */
-export const portalSurfaceStyle = (accent: string, mode: PortalThemeMode): CSSProperties => {
+export const portalSurfaceStyle = (
+  accent: string,
+  mode: PortalThemeMode,
+  roundness: PortalRoundness = DEFAULT_THEME.roundness
+): CSSProperties => {
   const t = colorTokens(accent, mode)
   const c = (token: string) => hexToChannels(t[token])
   return {
+    '--radius': radiusTokens(roundness)['--mtp-r-card'],
     '--card': c('--mtp-surface'),
     '--card-table': c('--mtp-surface'),
     '--contained': t['--mtp-surface'],
@@ -127,7 +153,7 @@ export const portalSurfaceStyle = (accent: string, mode: PortalThemeMode): CSSPr
 
 /**
  * A surface the customer sees (the pricing cards, the portal's frames), inside a `PreviewScope`:
- * the app's classes in the portal's colours, in the preview's colour mode.
+ * the app's classes in the portal's colours and roundness, in the preview's colour mode.
  */
 export const PortalSurface = ({
   className,
@@ -136,8 +162,11 @@ export const PortalSurface = ({
   className?: string
   children: ReactNode
 }) => {
-  const { accent, theme } = usePortalConfig()
-  const style = useMemo(() => portalSurfaceStyle(accent, theme), [accent, theme])
+  const { accent, theme, roundness } = usePortalConfig()
+  const style = useMemo(
+    () => portalSurfaceStyle(accent, theme, roundness),
+    [accent, theme, roundness]
+  )
   // The mode's class: its other tokens (rings, tooltips) and `dark:` variants follow it.
   return (
     <div className={cn(theme, className)} style={style}>

@@ -115,6 +115,7 @@ id_type!(DataPipelineRunId, "dpr_");
 id_type!(DashboardShareId, "dsh_");
 id_type!(PortalTokenId, "ptok_");
 id_type!(SegmentId, "seg_");
+id_type!(PortalPolicyId, "ppol_");
 id_type!(NotificationChannelId, "chan_");
 id_type!(RoleId, "role_");
 id_type!(SsoConnectionId, "sso_");

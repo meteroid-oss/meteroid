@@ -28,6 +28,7 @@ use meteroid_domain::enums::TenantEnvironmentEnum;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::payment_reminders::{EmailCopy, EmailCopyByLocale};
+use meteroid_domain::portal_policy::{AccountAction, PortalAccount};
 use meteroid_domain::{CreditNote, Customer, Invoice, InvoicingEntity};
 use meteroid_mailer::copy::{self, Vars};
 use meteroid_mailer::l10n::email_l10n;
@@ -230,11 +231,11 @@ fn email_recipients(invoicing_emails: &[String], billing_email: Option<&str>) ->
     recipients
 }
 
-/// A sample notice reads as the entity's portal switches make it read.
-fn sample_wallet_actions(entity: &InvoicingEntity) -> WalletActions {
+/// A sample notice reads as the tenant's portal account choices make it read.
+fn sample_wallet_actions(account: &PortalAccount) -> WalletActions {
     WalletActions {
-        can_top_up: entity.portal_credit_top_up_enabled,
-        can_manage_auto_top_up: entity.portal_auto_top_up_enabled,
+        can_top_up: account.allows(AccountAction::TopUp),
+        can_manage_auto_top_up: account.allows(AccountAction::AutoTopUp),
     }
 }
 
@@ -1281,6 +1282,7 @@ impl Services {
                     then,
                     lines,
                     period_months,
+                    new_period_months,
                     ..
                 },
             ) => Body::PriceChangeNotice {
@@ -1300,6 +1302,7 @@ impl Services {
                     })
                     .collect(),
                 period_months: period_months.unwrap_or(1),
+                new_period_months: *new_period_months,
             },
             (kind, context) => {
                 return Err(Report::new(StoreError::InvalidArgument(format!(
@@ -1415,6 +1418,7 @@ impl Services {
     pub fn build_preview(
         &self,
         entity: &InvoicingEntity,
+        account: &PortalAccount,
         settings: &EmailSettings,
         kind: EmailKind,
         lang: &'static str,
@@ -1543,7 +1547,7 @@ impl Services {
                     threshold_minor: 10_000,
                     currency,
                     credit_unit: None,
-                    actions: sample_wallet_actions(entity),
+                    actions: sample_wallet_actions(account),
                 },
                 vec![],
             ),
@@ -1575,7 +1579,7 @@ impl Services {
                     credit_unit: None,
                     suspended: false,
                     payment_reversed: false,
-                    actions: sample_wallet_actions(entity),
+                    actions: sample_wallet_actions(account),
                 },
                 vec![],
             ),
@@ -1657,6 +1661,7 @@ impl Services {
                         usage: false,
                     }],
                     period_months: 1,
+                    new_period_months: None,
                 },
                 vec![],
             ),
@@ -2144,6 +2149,7 @@ impl ServicesEdge {
     pub fn build_preview(
         &self,
         entity: &InvoicingEntity,
+        account: &PortalAccount,
         settings: &EmailSettings,
         kind: EmailKind,
         lang: &'static str,
@@ -2154,6 +2160,7 @@ impl ServicesEdge {
     ) -> StoreResult<EmailRenderInput> {
         self.services.build_preview(
             entity,
+            account,
             settings,
             kind,
             lang,

@@ -3,11 +3,10 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceId, SubscriptionId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
 use meteroid_domain::prices::Pricing;
-use meteroid_domain::product_family_journeys::ProductFamilyJourney;
 use meteroid_grpc::meteroid::api::subscriptions::v1::SubscriptionFeeBillingPeriod;
 use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
-use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use tonic::Code;
@@ -16,6 +15,7 @@ use super::portal_plan_change::{client, rank, request};
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::portal::subscription_overrides;
 
 pub(crate) fn rate(id: PriceId, cadence: DieselBillingPeriodEnum, rate: Decimal) -> SeedPrice {
     SeedPrice {
@@ -66,18 +66,14 @@ pub(crate) async fn plan(
     version
 }
 
-pub(crate) async fn journey(env: &TestEnv, period_switch: bool) {
-    env.store()
-        .save_product_family_journey(
-            TENANT_ID,
-            ProductFamilyJourney {
-                period_switch,
-                self_serve_downgrade: false,
-                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
-            },
-        )
-        .await
-        .expect("journey");
+/// The subscription's own portal choices: downgrades through the team, other options of its plan
+/// offered only when `switch_option`.
+pub(crate) async fn portal_choices(env: &TestEnv, sub: SubscriptionId, switch_option: bool) {
+    let mut actions = vec![(PortalAction::Downgrade, PortalAccess::AskTeam)];
+    if !switch_option {
+        actions.push((PortalAction::SwitchOption, PortalAccess::Hidden));
+    }
+    subscription_overrides(env.store(), TENANT_ID, sub, &actions).await;
 }
 
 /// A subscription to `version`'s default option.
@@ -163,8 +159,8 @@ async fn the_portal_offers_only_plans_priced_in_the_customers_currency() {
         )],
     )
     .await;
-    journey(&env, false).await;
     let sub = monthly_subscription(&env, pro).await;
+    portal_choices(&env, sub, false).await;
 
     let response = list(&env, sub).await.expect("the plans");
     assert_eq!(
@@ -173,7 +169,7 @@ async fn the_portal_offers_only_plans_priced_in_the_customers_currency() {
         "their option only, never a plan unpriced in their currency"
     );
 
-    journey(&env, true).await;
+    portal_choices(&env, sub, true).await;
     let response = list(&env, sub).await.expect("the plans");
     assert_eq!(
         offered(&response),
@@ -271,8 +267,8 @@ async fn a_plan_of_fees_on_their_own_cadences_is_offered() {
         .await
         .expect("plan");
     rank(&env, scale_id, Some(2)).await;
-    journey(&env, false).await;
     let sub = monthly_subscription(&env, pro).await;
+    portal_choices(&env, sub, false).await;
 
     let response = list(&env, sub).await.expect("the plans");
     let offered_scale = response

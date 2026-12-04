@@ -11,16 +11,23 @@ import {
   TextareaFormField,
   cn,
 } from '@md/ui'
-import { useFormContext, useWatch } from 'react-hook-form'
+import { useController, useFormContext, useWatch } from 'react-hook-form'
 
 import { SettingsGroup, SettingsRow } from '@/features/pricing/lines/Island'
 import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { CollapsibleItem } from '@/features/quotes/editor/CollapsibleItem'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
-import { ACTIVATION_LABELS, PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
+import {
+  ACTIVATION_LABELS,
+  BILLING_DAYS,
+  PAYMENT_SWITCH_LABELS,
+  billingDayLabel,
+} from '@/features/quotes/editor/quoteLabels'
+import { PaymentMethodRows } from '@/features/subscriptions/PaymentMethodRows'
 import { defaultTermsWords } from '@/pages/tenants/subscription/create/BillingConfiguration'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { PaymentChoice } from '@/features/subscriptions/paymentMethods'
 import type { ReactNode } from 'react'
 
 export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], string> = {
@@ -37,14 +44,7 @@ export const SubscriptionCreationRow = () => {
       control={control}
       name="create_subscription_on_acceptance"
       render={({ field }) => (
-        <SettingsRow
-          label="Create the subscription when signed"
-          hint={
-            field.value
-              ? 'Once every signer has signed, the subscription is created.'
-              : 'Off: you create it yourself from the accepted quote.'
-          }
-        >
+        <SettingsRow label="Create the subscription when signed">
           <div className="flex justify-end">
             <Switch
               id="quoteCreateOnAcceptance"
@@ -69,6 +69,8 @@ interface PaymentSectionProps {
   withActivation?: boolean
   /** The quote's payment schedule (one-off charges on milestones), among the payment's rows. */
   paymentSchedule?: ReactNode
+  /** The quote's currency: only bank accounts in it are offered. */
+  currency?: string
 }
 
 /**
@@ -82,12 +84,22 @@ export const PaymentSection = ({
   rules = { endsWithTerm: false, renewsOnStartDay: false },
   withActivation = false,
   paymentSchedule,
+  currency,
 }: PaymentSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
-  const [activationCondition, paymentMethodsType] = useWatch({
+  const [activationCondition, paymentMethodsType, customerId] = useWatch({
     control,
-    name: ['activation_condition', 'payment_methods_type'],
+    name: ['activation_condition', 'payment_methods_type', 'customer_id'],
   })
+  // Edited as fields, so the autosave sees each change.
+  const card = useController({ control, name: 'card_enabled' }).field
+  const directDebit = useController({ control, name: 'direct_debit_enabled' }).field
+  const bankAccount = useController({ control, name: 'bank_account_id' }).field
+  const changePaymentMethods = (patch: Partial<PaymentChoice>) => {
+    if (patch.cardEnabled !== undefined) card.onChange(patch.cardEnabled)
+    if (patch.directDebitEnabled !== undefined) directDebit.onChange(patch.directDebitEnabled)
+    if ('bankAccountId' in patch) bankAccount.onChange(patch.bankAccountId)
+  }
 
   const noProvider = !isLoadingProviders && !hasOnlinePaymentProvider
   const offlinePayment = paymentMethodsType === 'bankTransfer' || paymentMethodsType === 'external'
@@ -101,14 +113,7 @@ export const PaymentSection = ({
     <EditorSection id="quote-payment" title="Billing configuration">
       <div className={cn(CONTAINER, 'px-3.5 py-1')}>
         <SettingsGroup title="Cycle and terms">
-          <SettingsRow
-            label="Billing cycle"
-            hint={
-              rules.renewsOnStartDay
-                ? 'Fixed with a contract term or phases: they change on renewals.'
-                : 'The day each billing period starts.'
-            }
-          >
+          <SettingsRow label="Billing cycle">
             {rules.renewsOnStartDay ? (
               <span className="block pt-1.5">On the start day</span>
             ) : (
@@ -124,20 +129,19 @@ export const PaymentSection = ({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="start">Anniversary of the start date</SelectItem>
-                      <SelectItem value="1">1st of the month</SelectItem>
-                      {field.value && field.value !== 1 && (
-                        <SelectItem value={String(field.value)}>
-                          Day {field.value} of the month
+                      <SelectItem value="start">{billingDayLabel()}</SelectItem>
+                      {BILLING_DAYS.map(day => (
+                        <SelectItem key={day} value={String(day)}>
+                          {billingDayLabel(day)}
                         </SelectItem>
-                      )}
+                      ))}
                     </SelectContent>
                   </Select>
                 )}
               />
             )}
           </SettingsRow>
-          <SettingsRow label="Net terms" hint="Days to pay each invoice; 0 is due on receipt.">
+          <SettingsRow label="Net terms">
             <InputFormField
               name="net_terms"
               control={control}
@@ -152,7 +156,7 @@ export const PaymentSection = ({
             />
           </SettingsRow>
           {withActivation && (
-            <SettingsRow label="Becomes active" hint="When the subscription goes live.">
+            <SettingsRow label="Becomes active">
               <SelectFormField
                 name="activation_condition"
                 placeholder="Select when it becomes active"
@@ -169,14 +173,7 @@ export const PaymentSection = ({
           )}
         </SettingsGroup>
         <SettingsGroup title="Payment">
-          <SettingsRow
-            label="Payment method"
-            hint={
-              activationCondition === 'ON_CHECKOUT'
-                ? 'Online only: the customer pays at checkout.'
-                : 'How the customer pays its invoices.'
-            }
-          >
+          <SettingsRow label="Payment method">
             <SelectFormField
               name="payment_methods_type"
               placeholder="Select payment method type"
@@ -191,15 +188,20 @@ export const PaymentSection = ({
               </SelectItem>
             </SelectFormField>
           </SettingsRow>
+          <PaymentMethodRows
+            customerId={customerId || undefined}
+            currency={currency}
+            value={{
+              paymentMethodsType,
+              cardEnabled: card.value ?? true,
+              directDebitEnabled: directDebit.value ?? true,
+              bankAccountId: bankAccount.value,
+            }}
+            onChange={changePaymentMethods}
+          />
           <SettingsRow
             label={PAYMENT_SWITCH_LABELS.charge_automatically}
-            hint={
-              noProvider
-                ? 'Needs a card or direct debit provider on the invoicing entity.'
-                : offlinePayment
-                  ? 'Not with bank transfer or external payment.'
-                  : 'Charges the payment method when an invoice is finalized.'
-            }
+            hint={noProvider ? 'No card or direct debit provider' : undefined}
           >
             <div className="flex justify-end">
               <GenericFormField
@@ -230,10 +232,7 @@ export const PaymentSection = ({
           </>
         }
       >
-        <SettingsRow
-          label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
-          hint="Off: you review and finalize each draft."
-        >
+        <SettingsRow label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}>
           <div className="flex justify-end">
             <GenericFormField
               control={control}

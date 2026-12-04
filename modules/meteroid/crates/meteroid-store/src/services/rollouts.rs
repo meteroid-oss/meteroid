@@ -18,13 +18,16 @@ use scoped_futures::{ScopedBoxFuture, ScopedFutureExt};
 use crate::Store;
 use crate::repositories::SubscriptionInterface;
 use crate::services::subscriptions::phases::{self, RowFees, list_phases_tx};
-use crate::services::subscriptions::plan_change::{ListedFee, listed_fees_tx};
+use crate::services::subscriptions::plan_change::{
+    ListedFee, fixed_fee_cadence, listed_fees_tx, sells_in_currency,
+};
 use crate::services::subscriptions::terms;
 use crate::services::timeline::project_tx;
 use crate::services::{Services, ServicesEdge};
 use meteroid_domain::StoreResult;
 use meteroid_domain::enums::{BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionStatusEnum};
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::OptionChoice;
 use meteroid_domain::rollouts::{
     Adjustment, ChangeState, ContractCap, LineChange, Outcome, Prepared, PriceBasis, PriceLine,
     Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, any_rise,
@@ -706,6 +709,15 @@ fn months_between(from: NaiveDate, to: NaiveDate) -> u32 {
     u32::try_from(months.max(0)).unwrap_or(0)
 }
 
+fn period_adverb(period: BillingPeriodEnum) -> &'static str {
+    match period {
+        BillingPeriodEnum::Monthly => "monthly",
+        BillingPeriodEnum::Quarterly => "quarterly",
+        BillingPeriodEnum::Semiannual => "every 6 months",
+        BillingPeriodEnum::Annual => "yearly",
+    }
+}
+
 fn cycle_months(period: BillingPeriodEnum) -> u32 {
     match period {
         BillingPeriodEnum::Monthly => 1,
@@ -860,11 +872,20 @@ async fn plan(
     let mut ended_add_ons = Vec::new();
     let mut priced: Vec<PhaseComponent> = Vec::new();
     let mut target_plan = None;
+    let mut billed_every_months = None;
     let mut list_prices: Vec<(common_domain::ids::PriceComponentId, Option<Decimal>)> = Vec::new();
 
     match ask.change {
         RolloutChange::MoveTo { plan_version_id } => {
-            let (target, offered) = match listed_fees_tx(
+            let currency = &context.details.subscription.currency;
+            if !sells_in_currency(conn, &services.store, tenant_id, *plan_version_id, currency)
+                .await?
+            {
+                return Ok(Err(Outcome::LeftOut(format!(
+                    "the new version is not sold in {currency}, and a subscription never changes currency"
+                ))));
+            }
+            let (target, offered, chosen) = match listed_fees_tx(
                 conn,
                 &services.store,
                 tenant_id,
@@ -886,8 +907,36 @@ async fn plan(
                 context.details.subscription.plan_version_id,
             )
             .await
-            .map(|(fees, _)| fees)
+            .map(|(fees, ..)| fees)
             .unwrap_or_default();
+            let moved_to = chosen.as_ref().map(|chosen| chosen.option.alias.clone());
+            let held = fixed_fee_cadence(&components, context.details.subscription.period);
+            if let Some(period) = chosen
+                .as_ref()
+                .and_then(|chosen| chosen.period)
+                .filter(|period| *period != held)
+            {
+                billed_every_months = Some(cycle_months(period));
+                notes.push(format!(
+                    "Bills {} instead of {}: the customer's notice says so.",
+                    period_adverb(period),
+                    period_adverb(held)
+                ));
+            }
+            if let Some(note) = chosen.as_ref().and_then(|chosen| {
+                option_note(
+                    context
+                        .details
+                        .plan_option
+                        .as_ref()
+                        .map(|o| o.name.as_str()),
+                    &chosen.option.name,
+                    &chosen.choice,
+                    currency,
+                )
+            }) {
+                notes.push(note);
+            }
             let target_row =
                 db(PlanRow::get_with_version(conn, *plan_version_id, tenant_id).await)?;
             for fee in &target {
@@ -973,9 +1022,10 @@ async fn plan(
                     "Usage is priced as the target lists it; the amounts leave usage aside.".into(),
                 );
             }
+            // Named, so the move applies in the option it was priced, approved and announced in.
             target_plan = Some(PhasePlan {
                 plan_version_id: *plan_version_id,
-                option: None,
+                option: moved_to,
                 component_params: Vec::new(),
                 name: Some(target_row.plan.name.clone()),
             });
@@ -1211,6 +1261,7 @@ async fn plan(
             renewal_terms,
             currency,
             period_months,
+            billed_every_months,
             before: None,
             after: None,
             after_first_step: None,
@@ -1503,9 +1554,54 @@ fn period_amount(projection: &Projection, from: NaiveDate, months: u32) -> Optio
     .ok()
 }
 
+/// Why a version move changes the subscription's option, when it does: what it held is not sold
+/// in its currency on the new version, so it moves to the option billing on the same period, else
+/// to the new version's first.
+fn option_note(
+    from: Option<&str>,
+    to: &str,
+    choice: &OptionChoice,
+    currency: &str,
+) -> Option<String> {
+    let moves = match from {
+        Some(from) => {
+            format!("Moves from {from} to {to}: the new version does not sell {from} in {currency}")
+        }
+        None => format!("Moves to {to}"),
+    };
+    match choice {
+        OptionChoice::Named | OptionChoice::Kept => None,
+        OptionChoice::SamePeriod => Some(format!("{moves}; {to} bills on the same period.")),
+        OptionChoice::First => Some(format!(
+            "{moves}; no option bills on the same period, {to} is its first in {currency}."
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_says_why_its_option_changes() {
+        let note = |from, choice| option_note(from, "Monthly", &choice, "EUR");
+        assert_eq!(note(Some("Annual"), OptionChoice::Kept), None);
+        assert_eq!(note(Some("Annual"), OptionChoice::Named), None);
+        assert_eq!(
+            note(Some("Quarterly"), OptionChoice::SamePeriod).as_deref(),
+            Some(
+                "Moves from Quarterly to Monthly: the new version does not sell Quarterly in EUR; \
+                 Monthly bills on the same period."
+            )
+        );
+        assert_eq!(
+            note(Some("Quarterly"), OptionChoice::First).as_deref(),
+            Some(
+                "Moves from Quarterly to Monthly: the new version does not sell Quarterly in EUR; \
+                 no option bills on the same period, Monthly is its first in EUR."
+            )
+        );
+    }
 
     fn usage_line(
         component: common_domain::ids::SubscriptionPriceComponentId,
@@ -1564,6 +1660,7 @@ mod tests {
             renewal_terms: None,
             currency: "EUR".into(),
             period_months: 1,
+            billed_every_months: None,
             before: None,
             after: None,
             after_first_step: None,

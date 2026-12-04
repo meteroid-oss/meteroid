@@ -238,6 +238,36 @@ async fn audit_tx(
         .await
 }
 
+/// Replaces a quote's payment schedule once checked; the caller locks the quote, a draft.
+pub(crate) async fn replace_quote_milestones_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    milestones: &[QuoteMilestone],
+) -> StoreResult<()> {
+    check_quote_milestones(milestones, common_clock::now().date_naive())?;
+    let now = common_clock::now().naive_utc();
+    let rows: Vec<QuoteMilestoneRow> = milestones
+        .iter()
+        .enumerate()
+        .map(|(position, milestone)| {
+            let (due, due_date) = milestone.due.columns();
+            QuoteMilestoneRow {
+                id: uuid::Uuid::now_v7(),
+                tenant_id,
+                quote_id,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                label: milestone.label.trim().to_string(),
+                amount_subunit: milestone.amount_subunit,
+                due,
+                due_date,
+                created_at: now,
+            }
+        })
+        .collect();
+    db(QuoteMilestoneRow::replace(conn, tenant_id, quote_id, &rows).await)
+}
+
 impl Services {
     pub(in crate::services) async fn get_quote_milestones(
         &self,
@@ -268,27 +298,7 @@ impl Services {
                             "a quote's payment schedule is set while it is a draft: what was sent is signed as it was",
                         ));
                     }
-                    check_quote_milestones(&milestones, common_clock::now().date_naive())?;
-                    let now = common_clock::now().naive_utc();
-                    let rows: Vec<QuoteMilestoneRow> = milestones
-                        .iter()
-                        .enumerate()
-                        .map(|(position, milestone)| {
-                            let (due, due_date) = milestone.due.columns();
-                            QuoteMilestoneRow {
-                                id: uuid::Uuid::now_v7(),
-                                tenant_id,
-                                quote_id,
-                                position: i32::try_from(position).unwrap_or(i32::MAX),
-                                label: milestone.label.trim().to_string(),
-                                amount_subunit: milestone.amount_subunit,
-                                due,
-                                due_date,
-                                created_at: now,
-                            }
-                        })
-                        .collect();
-                    db(QuoteMilestoneRow::replace(conn, tenant_id, quote_id, &rows).await)?;
+                    replace_quote_milestones_tx(conn, tenant_id, quote_id, &milestones).await?;
                     crate::repositories::quote_signing::refresh_quote_document_tx(
                         conn, tenant_id, quote_id,
                     )

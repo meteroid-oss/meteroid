@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{
-    CouponId, OfferApplicationId, OfferGrantId, OfferId, PlanId, SubscriptionId, TenantId,
+    CouponId, CustomerId, OfferApplicationId, OfferGrantId, OfferId, PlanId, PlanVersionId,
+    SubscriptionId, TenantId,
 };
 use diesel_models::PgConn;
 use scoped_futures::ScopedFutureExt;
@@ -64,6 +65,29 @@ impl ServicesEdge {
             .await,
         )?;
         catalog::offers_of_rows(&mut conn, tenant_id, rows).await
+    }
+
+    /// The name of the start offer of `plan_version_id`'s plan when `customer_id` already had it
+    /// (R-173): a creation asking it by default gets neither it nor its trial.
+    pub async fn start_offer_already_had(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: PlanVersionId,
+        customer_id: CustomerId,
+    ) -> StoreResult<Option<String>> {
+        let mut conn = self.store.get_conn().await?;
+        let plan =
+            crate::services::trials::PlanRef::of_version_tx(&mut conn, tenant_id, plan_version_id)
+                .await?;
+        let Some(id) = plan.trial_offer_id else {
+            return Ok(None);
+        };
+        let offer = catalog::find_tx(&mut conn, tenant_id, id).await?;
+        if offer.archived_at.is_some() {
+            return Ok(None);
+        }
+        let had = resolve::given_tx(&mut conn, tenant_id, customer_id, &offer, &plan).await?;
+        Ok(had.then_some(offer.name))
     }
 
     /// The tenant's offer `id`: a catalog offer, a plan's own or a coupon's.

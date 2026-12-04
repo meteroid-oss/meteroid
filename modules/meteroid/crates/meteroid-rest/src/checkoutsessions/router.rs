@@ -124,7 +124,6 @@ pub async fn create_checkout_session(
         auto_advance_invoices: request.auto_advance_invoices.unwrap_or(true),
         charge_automatically: request.charge_automatically.unwrap_or(true),
         invoice_memo: request.invoice_memo,
-        invoice_threshold: request.invoice_threshold,
         purchase_order: request.purchase_order,
         payment_methods_config: request.payment_methods_config.map(Into::into),
         components,

@@ -398,7 +398,6 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,

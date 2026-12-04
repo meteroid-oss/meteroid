@@ -118,6 +118,10 @@ pub(crate) async fn resolve_tx(
         signed,
     )
     .await?;
+    if let Some(trial) = &trial {
+        crate::services::trials::catalog::switches_sold_in_tx(conn, tenant_id, trial, currency)
+            .await?;
+    }
 
     if let Some(snapshot) = frozen {
         let mut by_id = catalog::grants_by_ids_tx(conn, tenant_id, &snapshot.grant_ids).await?;

@@ -40,6 +40,7 @@ use meteroid_grpc::meteroid::api::quotes::v1::quote_documents_service_client::Qu
 use meteroid_grpc::meteroid::api::quotes::v1::quotes_service_client::QuotesServiceClient;
 use meteroid_grpc::meteroid::api::quotetemplates::v1::quote_templates_service_client::QuoteTemplatesServiceClient;
 use meteroid_grpc::meteroid::api::ratecards::v1::rate_cards_service_client::RateCardsServiceClient;
+use meteroid_grpc::meteroid::api::selfserve::v1::portal_account_service_client::PortalAccountServiceClient;
 use meteroid_grpc::meteroid::api::signals::v1::signals_service_client::SignalsServiceClient;
 use meteroid_grpc::meteroid::api::stats::v1::stats_service_client::StatsServiceClient;
 use meteroid_grpc::meteroid::api::subscriptionphases::v1::subscription_phases_service_client::SubscriptionPhasesServiceClient;
@@ -74,6 +75,7 @@ pub struct AllClients {
     pub invoicing_entities: InvoicingEntitiesServiceClient<TestLayeredClientService>,
     pub list_views: ListViewsServiceClient<TestLayeredClientService>,
     pub payment_reminders: PaymentRemindersServiceClient<TestLayeredClientService>,
+    pub portal_account: PortalAccountServiceClient<TestLayeredClientService>,
     pub plans: PlansServiceClient<TestLayeredClientService>,
     pub price_components: PriceComponentsServiceClient<TestLayeredClientService>,
     pub product_families: ProductFamiliesServiceClient<TestLayeredClientService>,
@@ -130,6 +132,7 @@ impl AllClients {
             invoicing_entities: InvoicingEntitiesServiceClient::new(service.clone()),
             list_views: ListViewsServiceClient::new(service.clone()),
             payment_reminders: PaymentRemindersServiceClient::new(service.clone()),
+            portal_account: PortalAccountServiceClient::new(service.clone()),
             plans: PlansServiceClient::new(service.clone()),
             price_components: PriceComponentsServiceClient::new(service.clone()),
             product_families: ProductFamiliesServiceClient::new(service.clone()),

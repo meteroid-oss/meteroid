@@ -67,6 +67,7 @@ export const useDuplicateQuote = () => {
         const copy = response.quote?.quote
         if (!copy) return
         toast.success(`Draft ${copy.quoteNumber} created`)
+        response.warnings.forEach(warning => toast.warning(warning))
         navigate(`${basePath}/quotes/${copy.id}/edit`)
       } catch (error) {
         toast.error(rpcErrorMessage(error, 'Failed to duplicate the quote'))

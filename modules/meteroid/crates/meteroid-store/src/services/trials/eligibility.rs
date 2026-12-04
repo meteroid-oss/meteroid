@@ -85,7 +85,10 @@ pub(in crate::services) async fn record_trials_tx(
                 )
                 .await?;
             }
-            TrialEndAction::Fallback { plan_version_id } => {
+            TrialEndAction::Fallback {
+                plan_version_id,
+                option,
+            } => {
                 super::ending::write_switch_phase_tx(
                     services,
                     conn,
@@ -94,6 +97,7 @@ pub(in crate::services) async fn record_trials_tx(
                     subscription.id,
                     until,
                     *plan_version_id,
+                    option.clone(),
                 )
                 .await?;
             }

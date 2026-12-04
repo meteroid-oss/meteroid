@@ -522,13 +522,13 @@ impl Halyard {
         start: NaiveDate,
     ) -> CreateSubscription {
         CreateSubscription {
+            portal: None,
             option: None,
             subscription: SubscriptionNew {
                 customer_id: customer,
                 plan_version_id: plan,
                 net_terms: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: start,
                 end_date: None,
                 billing_start_date: None,

@@ -220,7 +220,6 @@ fn quote_new(tenant_id: TenantId, customer_id: CustomerId) -> QuoteNew {
         auto_advance_invoices: true,
         charge_automatically: false,
         invoice_memo: None,
-        invoice_threshold: None,
         create_subscription_on_acceptance: false,
         payment_methods_config: None,
         custom_properties: serde_json::Value::Null,

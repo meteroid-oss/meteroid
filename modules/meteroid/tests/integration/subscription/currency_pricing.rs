@@ -709,8 +709,9 @@ async fn an_option_mixes_cadences() {
     );
 }
 
-/// A plan change keeps the currency and the option's alias: Annual moves to the target's Annual
-/// in USD; a target without that alias takes its default; one not sold in the subscription's
+/// A plan change never changes the currency, and keeps the option's alias when the target sells
+/// it in the subscription's currency: Annual moves to the target's Annual in USD. Else it moves to
+/// the option billing on the same period, else to the first sold; a target not sold in the
 /// currency is refused.
 #[tokio::test]
 async fn a_plan_change_keeps_the_currency_and_the_option() {
@@ -730,6 +731,25 @@ async fn a_plan_change_keeps_the_currency_and_the_option() {
     )
     .await;
     let (eur_only, _) = plan(&env, vec![rate("EUR", Annual, dec!(500))]).await;
+    let (yearly_named, _, _) = two_options(
+        &env,
+        ["Monthly", "Yearly"],
+        Annual,
+        &[("USD", dec!(45), dec!(450))],
+    )
+    .await;
+    // Annual is sold in EUR only; Monthly in USD too.
+    let (annual_in_eur, annual_in_eur_platform, annual_in_eur_options) =
+        monthly_or_annual(&env, &[("EUR", dec!(38), dec!(380))]).await;
+    set_draft(&env, annual_in_eur, true).await;
+    cell(
+        &env,
+        annual_in_eur_platform,
+        &annual_in_eur_options[0],
+        rate("USD", Monthly, dec!(40)),
+    )
+    .await;
+    set_draft(&env, annual_in_eur, false).await;
 
     let yearly = subscribe(&env, CUST_SPOTIFY_ID, from, alias("annual"), None, None)
         .await
@@ -737,7 +757,13 @@ async fn a_plan_change_keeps_the_currency_and_the_option() {
     let err = change(&env, yearly, eur_only)
         .await
         .expect_err("not priced in USD");
-    assert!(refused(&err, "Platform has no price in USD"), "{err:?}");
+    assert!(
+        refused(
+            &err,
+            "The new plan version is not sold in USD, and a subscription never changes currency"
+        ),
+        "{err:?}"
+    );
 
     change(&env, yearly, to)
         .await
@@ -761,6 +787,34 @@ async fn a_plan_change_keeps_the_currency_and_the_option() {
         (dec!(50), SubscriptionFeeBillingPeriod::Monthly)
     );
     assert_eq!(option_of(&env, other).await.as_deref(), Some("monthly"));
+
+    let renamed = subscribe(&env, CUST_SPOTIFY_ID, from, alias("annual"), None, None)
+        .await
+        .expect("yearly in USD");
+    change(&env, renamed, yearly_named)
+        .await
+        .expect("to the option billing yearly");
+    assert_eq!(
+        fee_of(&env, renamed, "Platform").await,
+        (dec!(450), SubscriptionFeeBillingPeriod::Annual)
+    );
+    assert_eq!(option_of(&env, renamed).await.as_deref(), Some("yearly"));
+
+    let unsold_alias = subscribe(&env, CUST_SPOTIFY_ID, from, alias("annual"), None, None)
+        .await
+        .expect("yearly in USD");
+    change(&env, unsold_alias, annual_in_eur)
+        .await
+        .expect("its Annual is not sold in USD: the first sold there");
+    assert_eq!(currency_of(&env, unsold_alias).await, "USD");
+    assert_eq!(
+        fee_of(&env, unsold_alias, "Platform").await,
+        (dec!(40), SubscriptionFeeBillingPeriod::Monthly)
+    );
+    assert_eq!(
+        option_of(&env, unsold_alias).await.as_deref(),
+        Some("monthly")
+    );
 }
 
 /// `component` made a pre-currency charge: one monthly `rate` in its version's currency.

@@ -1,9 +1,12 @@
-//! Purchases started from public purchase links: input checks, a proof of work, rate limits,
-//! then a customer and a SelfServe checkout session. The buyer finishes on the checkout page.
+//! Purchases started from public purchase links, or from a product line's hosted checkout (sold
+//! as a link of the plan and option picked): input checks, a proof of work, rate limits, then a
+//! customer and a SelfServe checkout session. The buyer finishes on the checkout page.
 
 use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
-use common_domain::ids::{AliasOr, BaseId, CheckoutSessionId, CustomerId, ProductId, TenantId};
+use common_domain::ids::{
+    AliasOr, BaseId, CheckoutSessionId, CustomerId, OfferId, ProductId, TenantId,
+};
 use error_stack::Report;
 use license_protocol::protocol::PurchaseRequest;
 use meteroid_domain::checkout_sessions::{
@@ -19,15 +22,16 @@ use meteroid_domain::offers::{Offer, OfferRequest};
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_domain::price_cells::{OptionPricing, currencies, resolve_option};
 use meteroid_domain::purchase_links::{
-    AllowedBuyerTypes, InstanceId, LivePurchaseLink, PurchaseAttemptRestart, PurchaseCode,
-    PurchaseLink, PurchaseLinkSession, PurchaseLinkSessionNew, TaxIdCollection,
+    AllowedBuyerTypes, CheckoutChoice, CheckoutSettings, CodesNotAccepted, HostedCheckout,
+    InstanceId, LivePurchaseLink, PurchaseAttemptRestart, PurchaseCode, PurchaseLinkSession,
+    PurchaseLinkSessionNew, PurchaseSource, TaxIdCollection, purchase_code,
 };
 use meteroid_domain::subscription_components::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents, SubscriptionFee,
 };
 use meteroid_domain::usage_levels::{self, ChosenLevel};
 use meteroid_domain::{
-    Address, CustomerNew, CustomerPatch, CustomerTaxStatus, PriceComponent,
+    Address, CustomerNew, CustomerPatch, CustomerTaxStatus, Plan, PlanVersion, PriceComponent,
     is_complete_billing_information,
 };
 use meteroid_store::Store;
@@ -167,8 +171,90 @@ pub struct OfferComponent {
     pub unit: Option<String>,
 }
 
+/// What a purchase sells and the settings it follows: a purchase link, or a product line's hosted
+/// checkout of the plan, option and currency picked.
+#[derive(Debug, Clone)]
+pub struct Sale {
+    pub source: PurchaseSource,
+    pub tenant_id: TenantId,
+    pub plan: Plan,
+    pub version: PlanVersion,
+    /// The option sold, by alias; none: the plan's default.
+    pub option: Option<String>,
+    /// Fixed by a hosted checkout; none: as a link sells (`sold_option`).
+    pub currency: Option<String>,
+    pub settings: CheckoutSettings,
+    /// A link's own coupon and catalog offer; a hosted checkout has neither.
+    pub coupon_code: Option<String>,
+    pub offer_id: Option<OfferId>,
+}
+
+impl Sale {
+    fn of_link(live: LivePurchaseLink) -> Self {
+        Sale {
+            source: PurchaseSource::Link(live.link.id),
+            tenant_id: live.link.tenant_id,
+            settings: live.link.checkout_settings(),
+            option: live.link.option,
+            currency: None,
+            coupon_code: live.link.coupon_code,
+            offer_id: live.link.offer_id,
+            plan: live.plan,
+            version: live.version,
+        }
+    }
+
+    fn of_hosted_checkout(hosted: HostedCheckout) -> Self {
+        Sale {
+            source: PurchaseSource::ProductLine(hosted.product_family_id),
+            tenant_id: hosted.plan.tenant_id,
+            plan: hosted.plan,
+            version: hosted.version,
+            option: Some(hosted.option),
+            currency: Some(hosted.currency),
+            settings: hosted.settings,
+            coupon_code: None,
+            offer_id: None,
+        }
+    }
+
+    fn purchase_code<'a>(
+        &'a self,
+        entered: Option<&'a str>,
+    ) -> Result<Option<PurchaseCode<'a>>, CodesNotAccepted> {
+        purchase_code(
+            self.settings.allow_coupon_codes,
+            self.coupon_code.as_deref(),
+            entered,
+        )
+    }
+
+    /// As `PurchaseLink::purchase_offer`; a hosted checkout gives the plan's start offer.
+    fn purchase_offer(&self, live: bool) -> OfferRequest {
+        match self.offer_id {
+            Some(id) if live => OfferRequest::Offer(id),
+            _ => OfferRequest::Plan,
+        }
+    }
+
+    /// A product line's attempts are told apart by what they buy: the page keeps one attempt id
+    /// for the whole line, and an open checkout must not be resumed for another plan, option or
+    /// currency.
+    fn attempt_key(&self, attempt_id: &str) -> String {
+        match self.source {
+            PurchaseSource::Link(_) => attempt_id.to_owned(),
+            PurchaseSource::ProductLine(_) => format!(
+                "{attempt_id}/{}/{}/{}",
+                self.plan.id,
+                self.currency.as_deref().unwrap_or_default(),
+                self.option.as_deref().unwrap_or_default()
+            ),
+        }
+    }
+}
+
 pub struct PurchaseOffer {
-    pub link: LivePurchaseLink,
+    pub sale: Sale,
     pub components: Vec<OfferComponent>,
     /// The currency sold in.
     pub currency: String,
@@ -222,47 +308,80 @@ impl PurchaseLinks {
         token: &str,
         license_request: Option<&str>,
     ) -> Result<PurchaseOffer, PurchaseError> {
+        self.offer(token, None, license_request).await
+    }
+
+    /// The offer of a product line's hosted checkout, `token` its checkout token.
+    pub async fn get_hosted_offer(
+        &self,
+        token: &str,
+        choice: &CheckoutChoice,
+        license_request: Option<&str>,
+    ) -> Result<PurchaseOffer, PurchaseError> {
+        self.offer(token, Some(choice), license_request).await
+    }
+
+    /// A purchase link, or with `choice` a product line's hosted checkout.
+    async fn sold_by(
+        &self,
+        token: &str,
+        choice: Option<&CheckoutChoice>,
+    ) -> Result<Sale, PurchaseError> {
+        let sale = match choice {
+            None => self
+                .store
+                .find_live_purchase_link(token)
+                .await?
+                .map(Sale::of_link),
+            Some(choice) => self
+                .store
+                .find_hosted_checkout(token, choice)
+                .await?
+                .map(Sale::of_hosted_checkout),
+        };
+        sale.ok_or(PurchaseError::NotFound)
+    }
+
+    async fn offer(
+        &self,
+        token: &str,
+        choice: Option<&CheckoutChoice>,
+        license_request: Option<&str>,
+    ) -> Result<PurchaseOffer, PurchaseError> {
         let installation_id = license_request
             .filter(|r| !r.is_empty())
             .map(verify_license_request)
             .transpose()?
             .map(|(instance_id, _)| instance_id);
 
-        let link = self
-            .store
-            .find_live_purchase_link(token)
-            .await?
-            .ok_or(PurchaseError::NotFound)?;
+        let sale = self.sold_by(token, choice).await?;
         let components = self
             .store
-            .list_price_components(link.version.id, link.link.tenant_id)
+            .list_price_components(sale.version.id, sale.tenant_id)
             .await?;
         let options = self
             .store
-            .list_plan_options(link.link.tenant_id, link.version.id)
+            .list_plan_options(sale.tenant_id, sale.version.id)
             .await?;
-        let sold = sold_option(&link, &options, &components)?;
+        let sold = sold_option(&sale, &options, &components)?;
         let option_name = (options.len() > 1).then(|| sold.option_name.clone());
 
         let components = self
-            .offer_components(&link, &sold, components)
+            .offer_components(&sale, &sold, components)
             .await
             .unwrap_or_else(|e| {
-                log::warn!(
-                    "Could not resolve the prices of purchase link {}: {e:?}",
-                    link.link.id
-                );
+                log::warn!("Could not resolve the prices of {:?}: {e:?}", sale.source);
                 vec![]
             });
         let currency = sold.pricing.currency.clone();
-        let offer = self.link_offer(&link, &currency).await?;
-        let coupon_code = match link.link.coupon_code.as_deref() {
+        let offer = self.link_offer(&sale, &currency).await?;
+        let coupon_code = match sale.coupon_code.as_deref() {
             Some(code) => self
                 .store
                 .check_coupon_code(
-                    link.link.tenant_id,
+                    sale.tenant_id,
                     code,
-                    link.plan.id,
+                    sale.plan.id,
                     &currency,
                     &CustomerFacts::default(),
                 )
@@ -274,13 +393,13 @@ impl PurchaseLinks {
             None => None,
         };
 
-        let pow_challenge = serde_json::to_string(&self.pow.create_challenge(&link.link.token))
-            .map_err(|e| {
+        let pow_challenge =
+            serde_json::to_string(&self.pow.create_challenge(token)).map_err(|e| {
                 PurchaseError::Internal(Report::new(StoreError::SerdeError("pow".into(), e)))
             })?;
 
         Ok(PurchaseOffer {
-            link,
+            sale,
             components,
             currency,
             option_name,
@@ -295,11 +414,11 @@ impl PurchaseLinks {
     /// parameters, a usage-levels charge on its lowest level and priced at each of the others.
     async fn offer_components(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         sold: &SoldOption,
         mut components: Vec<PriceComponent>,
     ) -> Result<Vec<OfferComponent>, Report<StoreError>> {
-        let tenant_id = link.link.tenant_id;
+        let tenant_id = sale.tenant_id;
         sold.pricing.narrow(&mut components);
         let units = self
             .store
@@ -365,8 +484,25 @@ impl PurchaseLinks {
         Ok(offered)
     }
 
-    /// Starts a purchase, or resumes the one of the same `attempt_id` (see the arms below).
     pub async fn start(&self, input: StartPurchase) -> Result<StartedPurchase, PurchaseError> {
+        self.start_selling(input, None).await
+    }
+
+    /// `start` from a product line's hosted checkout, `input.token` its checkout token.
+    pub async fn start_hosted(
+        &self,
+        input: StartPurchase,
+        choice: &CheckoutChoice,
+    ) -> Result<StartedPurchase, PurchaseError> {
+        self.start_selling(input, Some(choice)).await
+    }
+
+    /// Starts a purchase, or resumes the one of the same `attempt_id` (see the arms below).
+    async fn start_selling(
+        &self,
+        input: StartPurchase,
+        choice: Option<&CheckoutChoice>,
+    ) -> Result<StartedPurchase, PurchaseError> {
         let buyer = validate(&input)?;
         let pow = self
             .pow
@@ -387,42 +523,38 @@ impl PurchaseLinks {
             return Err(PurchaseError::Throttled);
         }
 
-        let link = self
-            .store
-            .find_live_purchase_link(&input.token)
-            .await?
-            .ok_or(PurchaseError::NotFound)?;
-        let tenant_id = link.link.tenant_id;
+        let sale = self.sold_by(&input.token, choice).await?;
+        let tenant_id = sale.tenant_id;
         // Purchase customers are created under the default invoicing entity.
         let requires_billing_information = self
             .store
             .get_invoicing_entity(tenant_id, None)
             .await?
             .require_billing_information;
-        check_link_options(&link.link, &buyer, requires_billing_information)?;
+        check_settings(&sale.settings, &buyer, requires_billing_information)?;
         let components = self
             .store
-            .list_price_components(link.version.id, tenant_id)
+            .list_price_components(sale.version.id, tenant_id)
             .await?;
         let options = self
             .store
-            .list_plan_options(tenant_id, link.version.id)
+            .list_plan_options(tenant_id, sale.version.id)
             .await?;
-        let sold = sold_option(&link, &options, &components)?;
+        let sold = sold_option(&sale, &options, &components)?;
         let levels = purchase_levels(&sold, components, &input.levels)?;
         let facts = CustomerFacts {
             country: Some(input.country.trim().to_ascii_uppercase()),
             ..Default::default()
         };
-        if let Some(rule) = link.plan.eligibility.as_ref() {
+        if let Some(rule) = sale.plan.eligibility.as_ref() {
             eligibility::check(rule, &facts)
                 .map_err(|why| PurchaseError::Ineligible(why.message()))?;
         }
         let coupon_code = self
-            .coupon_code(&link, &sold, &facts, input.coupon_code.as_deref())
+            .coupon_code(&sale, &sold, &facts, input.coupon_code.as_deref())
             .await?;
-        let offer = self.link_offer(&link, &sold.pricing.currency).await?;
-        let offer = link.link.purchase_offer(offer.is_some());
+        let offer = self.link_offer(&sale, &sold.pricing.currency).await?;
+        let offer = sale.purchase_offer(offer.is_some());
 
         let installation = input
             .license_request
@@ -431,22 +563,23 @@ impl PurchaseLinks {
             .map(verify_license_request)
             .transpose()?;
 
+        let attempt_id = sale.attempt_key(&input.attempt_id);
         let attempt = self
             .store
-            .find_purchase_attempt(tenant_id, link.link.id, &input.attempt_id)
+            .find_purchase_attempt(tenant_id, sale.source, &attempt_id)
             .await?;
 
         let Some(attempt) = attempt else {
-            self.check_link_bucket(&link).await?;
+            self.check_link_bucket(&sale).await?;
             return self
                 .start_new(
-                    &link,
+                    &sale,
                     &sold,
                     &buyer,
                     coupon_code.as_deref(),
                     &offer,
                     &levels,
-                    input.attempt_id,
+                    attempt_id,
                     installation,
                     &input.attribution,
                 )
@@ -505,9 +638,9 @@ impl PurchaseLinks {
                         "This purchase can't be retried, please contact the seller".to_string(),
                     ));
                 }
-                self.check_link_bucket(&link).await?;
+                self.check_link_bucket(&sale).await?;
                 self.restart(
-                    &link,
+                    &sale,
                     &sold,
                     &attempt,
                     previous.map(|c| c.id),
@@ -524,16 +657,15 @@ impl PurchaseLinks {
     }
 
     /// The coupon code the purchase redeems, as its coupon spells it: the buyer's, else the
-    /// link's (`PurchaseLink::purchase_code`), skipped once archived.
+    /// link's (`purchase_code`), skipped once archived.
     async fn coupon_code(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         sold: &SoldOption,
         facts: &CustomerFacts,
         entered: Option<&str>,
     ) -> Result<Option<String>, PurchaseError> {
-        let asked = link
-            .link
+        let asked = sale
             .purchase_code(entered)
             .map_err(|refused| PurchaseError::CouponCode(refused.to_string()))?;
         let Some(asked) = asked else {
@@ -550,9 +682,9 @@ impl PurchaseLinks {
         let checked = self
             .store
             .check_coupon_code(
-                link.link.tenant_id,
+                sale.tenant_id,
                 code,
-                link.plan.id,
+                sale.plan.id,
                 &sold.pricing.currency,
                 facts,
             )
@@ -561,8 +693,8 @@ impl PurchaseLinks {
             (Ok(coupon), _) => Ok(Some(coupon.code)),
             (Err(refused), PurchaseCode::Own(_)) if refused.is_archived() => {
                 log::info!(
-                    "Purchase link {} applies an archived coupon: the purchase goes without it",
-                    link.link.id
+                    "{:?} applies an archived coupon: the purchase goes without it",
+                    sale.source
                 );
                 Ok(None)
             }
@@ -574,29 +706,28 @@ impl PurchaseLinks {
     /// given in `currency` (edited since the link was saved) is the seller's to fix.
     async fn link_offer(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         currency: &str,
     ) -> Result<Option<Offer>, PurchaseError> {
         self.store
-            .purchase_link_offer(&link.link, currency)
+            .purchase_offer(sale.tenant_id, sale.offer_id, currency)
             .await?
             .map_err(|why| {
-                log::warn!("Purchase refused: {why}");
+                log::warn!("Purchase refused on {:?}: {why}", sale.source);
                 PurchaseError::Unavailable
             })
     }
 
-    /// Only purchases that open a new checkout count against the link.
-    async fn check_link_bucket(&self, link: &LivePurchaseLink) -> Result<(), PurchaseError> {
-        if self
-            .link_limiter
-            .check(link.link.id.as_base62())
-            .await
-            .is_allowed()
-        {
+    /// Only purchases that open a new checkout count against the link or the product line.
+    async fn check_link_bucket(&self, sale: &Sale) -> Result<(), PurchaseError> {
+        let key = match sale.source {
+            PurchaseSource::Link(id) => id.as_base62(),
+            PurchaseSource::ProductLine(id) => id.as_base62(),
+        };
+        if self.link_limiter.check(key).await.is_allowed() {
             Ok(())
         } else {
-            log::warn!("Purchase throttled (link) on link {}", link.link.id);
+            log::warn!("Purchase throttled on {:?}", sale.source);
             Err(PurchaseError::Throttled)
         }
     }
@@ -604,7 +735,7 @@ impl PurchaseLinks {
     #[allow(clippy::too_many_arguments)]
     async fn start_new(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         sold: &SoldOption,
         buyer: &ValidatedBuyer,
         coupon_code: Option<&str>,
@@ -614,7 +745,7 @@ impl PurchaseLinks {
         installation: Option<(InstanceId, String)>,
         attribution: &std::collections::BTreeMap<String, String>,
     ) -> Result<StartedPurchase, PurchaseError> {
-        let tenant_id = link.link.tenant_id;
+        let tenant_id = sale.tenant_id;
         let customer = self
             .store
             .insert_customer_via(
@@ -626,7 +757,7 @@ impl PurchaseLinks {
             .await
             .map_err(refused_or_internal)?;
         let checkout = match self
-            .create_checkout(link, sold, customer.id, coupon_code, offer, levels)
+            .create_checkout(sale, sold, customer.id, coupon_code, offer, levels)
             .await
         {
             Ok(checkout) => checkout,
@@ -640,7 +771,7 @@ impl PurchaseLinks {
             .store
             .insert_purchase_link_session(PurchaseLinkSessionNew {
                 tenant_id,
-                purchase_link_id: link.link.id,
+                source: sale.source,
                 customer_id: customer.id,
                 checkout_session_id: checkout.id,
                 attempt_id,
@@ -670,7 +801,7 @@ impl PurchaseLinks {
     #[allow(clippy::too_many_arguments)]
     async fn restart(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         sold: &SoldOption,
         attempt: &PurchaseLinkSession,
         previous_checkout: Option<CheckoutSessionId>,
@@ -681,7 +812,7 @@ impl PurchaseLinks {
         installation: Option<(InstanceId, String)>,
         attribution: &std::collections::BTreeMap<String, String>,
     ) -> Result<StartedPurchase, PurchaseError> {
-        let tenant_id = link.link.tenant_id;
+        let tenant_id = sale.tenant_id;
         let reuses_customer = attempt.cleaned_up_at.is_none();
         let customer_id = if reuses_customer {
             self.update_customer(tenant_id, attempt.customer_id, buyer)
@@ -701,7 +832,7 @@ impl PurchaseLinks {
         };
         let created = (!reuses_customer).then_some(customer_id);
         let checkout = match self
-            .create_checkout(link, sold, customer_id, coupon_code, offer, levels)
+            .create_checkout(sale, sold, customer_id, coupon_code, offer, levels)
             .await
         {
             Ok(checkout) => checkout,
@@ -746,7 +877,7 @@ impl PurchaseLinks {
 
     async fn create_checkout(
         &self,
-        link: &LivePurchaseLink,
+        sale: &Sale,
         sold: &SoldOption,
         customer_id: CustomerId,
         coupon_code: Option<&str>,
@@ -756,9 +887,9 @@ impl PurchaseLinks {
         Ok(self
             .store
             .create_checkout_session(CreateCheckoutSession {
-                tenant_id: link.link.tenant_id,
+                tenant_id: sale.tenant_id,
                 customer_id,
-                plan_version_id: link.version.id,
+                plan_version_id: sale.version.id,
                 option: Some(sold.option_alias.clone()),
                 billing_start_date: None,
                 billing_day_anchor: None,
@@ -769,7 +900,6 @@ impl PurchaseLinks {
                 auto_advance_invoices: true,
                 charge_automatically: true,
                 invoice_memo: None,
-                invoice_threshold: None,
                 purchase_order: None,
                 payment_methods_config: None,
                 components: (!levels.is_empty()).then(|| CreateSubscriptionComponents {
@@ -782,14 +912,19 @@ impl PurchaseLinks {
                 coupon_code: coupon_code.map(str::to_owned),
                 coupon_ids: vec![],
                 expires_in_hours: Some(CHECKOUT_EXPIRY_HOURS),
-                metadata: Some(serde_json::json!({
-                    "purchase_link_id": link.link.id.as_base62(),
-                })),
+                metadata: Some(match sale.source {
+                    PurchaseSource::Link(id) => serde_json::json!({
+                        "purchase_link_id": id.as_base62(),
+                    }),
+                    PurchaseSource::ProductLine(id) => serde_json::json!({
+                        "product_family_id": id.as_base62(),
+                    }),
+                }),
                 checkout_type: CheckoutType::SelfServe,
                 subscription_id: None,
                 change_date: None,
-                success_url: link.link.success_url.clone(),
-                cancel_url: link.link.cancel_url.clone(),
+                success_url: sale.settings.success_url.clone(),
+                cancel_url: sale.settings.cancel_url.clone(),
                 resource_id: None,
             })
             .await?)
@@ -976,15 +1111,16 @@ fn validate(input: &StartPurchase) -> Result<ValidatedBuyer, PurchaseError> {
     })
 }
 
-/// What the tenant configured on the link and its invoicing entity, which the page only reflects.
-fn check_link_options(
-    link: &PurchaseLink,
+/// What the tenant configured on the link (or hosted checkout) and its invoicing entity, which the
+/// page only reflects.
+fn check_settings(
+    settings: &CheckoutSettings,
     buyer: &ValidatedBuyer,
     requires_billing_information: bool,
 ) -> Result<(), PurchaseError> {
     let invalid = |msg: &str| Err(PurchaseError::InvalidInput(msg.to_string()));
-    if !link.allowed_buyer_types.allows(buyer.customer_type) {
-        return match link.allowed_buyer_types {
+    if !settings.allowed_buyer_types.allows(buyer.customer_type) {
+        return match settings.allowed_buyer_types {
             AllowedBuyerTypes::IndividualsOnly => {
                 invalid("This plan can only be purchased by individuals")
             }
@@ -993,11 +1129,11 @@ fn check_link_options(
     }
     check_billing_address(
         buyer,
-        link.require_billing_address,
+        settings.require_billing_address,
         requires_billing_information,
     )?;
     match (
-        link.tax_id_collection,
+        settings.tax_id_collection,
         buyer.customer_type,
         &buyer.vat_number,
     ) {
@@ -1041,23 +1177,27 @@ struct SoldOption {
     option_name: String,
 }
 
-/// A link sells its option (else the plan's default) in the plan's currency, else the first one
-/// the option is sold in. An option the plan no longer has is the seller's to fix.
+/// A sale sells its option (else the plan's default) in the currency a hosted checkout fixes
+/// (checked sold), else in the plan's currency, else the first one the option is sold in. An
+/// option the plan no longer has is the seller's to fix.
 fn sold_option(
-    link: &LivePurchaseLink,
+    sale: &Sale,
     options: &[PlanOption],
     components: &[PriceComponent],
 ) -> Result<SoldOption, PurchaseError> {
-    let asked = link.link.option.clone().map(PlanOptionRef::Alias);
+    let asked = sale.option.clone().map(PlanOptionRef::Alias);
     let option = resolve_option(options, asked.as_ref()).map_err(|e| {
-        log::warn!("Purchase link {} sells no option: {e:?}", link.link.id);
+        log::warn!("{:?} sells no option: {e:?}", sale.source);
         PurchaseError::Unavailable
     })?;
     let sells = |currency: &String| OptionPricing::new(option.id, currency).sells(components);
-    let currency = std::iter::once(link.version.currency.clone())
-        .chain(currencies(components))
-        .find(sells)
-        .unwrap_or_else(|| link.version.currency.clone());
+    let currency = match sale.currency.as_deref() {
+        Some(currency) => currency.to_owned(),
+        None => std::iter::once(sale.version.currency.clone())
+            .chain(currencies(components))
+            .find(sells)
+            .unwrap_or_else(|| sale.version.currency.clone()),
+    };
     Ok(SoldOption {
         pricing: OptionPricing::new(option.id, &currency),
         option_alias: option.alias.clone(),

@@ -115,6 +115,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
     }
     // Services of a package beside its main file
     proto_files.push(root.join("proto/api/quotes/v1/documents.proto"));
+    proto_files.push(root.join("proto/api/selfserve/v1/account.proto"));
     // Internal service-to-service protos
     // Imported by no service since the ramp schedules went; its mappings remain.
     proto_files.push(root.join("proto/api/shared/v1/adjustments.proto"));

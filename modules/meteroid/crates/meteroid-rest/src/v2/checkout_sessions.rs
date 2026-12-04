@@ -480,9 +480,10 @@ impl<'a, R: Reader> Names<'a, R> {
                         TrialEndAction::Convert => json!({"type": "convert"}),
                         TrialEndAction::Manual => json!({"type": "decide"}),
                         TrialEndAction::Cancel => json!({"type": "cancel"}),
-                        TrialEndAction::Fallback { plan_version_id } => {
-                            self.switch(plan_version_id).await?
-                        }
+                        TrialEndAction::Fallback {
+                            plan_version_id,
+                            option,
+                        } => self.switch(plan_version_id, option).await?,
                     };
                     trial.insert("at_end".to_owned(), written);
                 }
@@ -491,9 +492,10 @@ impl<'a, R: Reader> Names<'a, R> {
                         TrialWithoutCard::AwaitPayment => json!({"type": "await_payment"}),
                         TrialWithoutCard::Cancel => json!({"type": "cancel"}),
                         TrialWithoutCard::Convert => json!({"type": "convert"}),
-                        TrialWithoutCard::Switch { plan_version_id } => {
-                            self.switch(plan_version_id).await?
-                        }
+                        TrialWithoutCard::Switch {
+                            plan_version_id,
+                            option,
+                        } => self.switch(plan_version_id, option).await?,
                     };
                     trial.insert("missing_payment_method".to_owned(), written);
                 }
@@ -502,10 +504,18 @@ impl<'a, R: Reader> Names<'a, R> {
         }))
     }
 
-    /// A switch to a plan version, as written: the plan by code at its number.
-    async fn switch(&mut self, version_id: PlanVersionId) -> Result<Value, Problem> {
+    /// A switch to a plan version, as written: the plan by code at its number, and its option.
+    async fn switch(
+        &mut self,
+        version_id: PlanVersionId,
+        option: Option<String>,
+    ) -> Result<Value, Problem> {
         let plan = self.plan(version_id, None).await?;
-        Ok(json!({"type": "switch", "plan": plan.code, "version": plan.version}))
+        let mut switch = json!({"type": "switch", "plan": plan.code, "version": plan.version});
+        if let Some(option) = option {
+            switch["option"] = json!(option);
+        }
+        Ok(switch)
     }
 
     /// The session as v2 reads it; none for a checkout that buys no plan (a top-up).
@@ -765,7 +775,7 @@ pub async fn create_checkout_session(
             quantities: &body.quantities,
             levels: &body.levels,
             charges: &body.charges,
-            add_ons: &body.add_ons,
+            add_ons: body.add_ons.iter().map(AddOnPurchase::asked).collect(),
             coupons: &body.coupons,
             redeemed: CodeUse::Checkout {
                 session: None,
@@ -806,7 +816,6 @@ pub async fn create_checkout_session(
             auto_advance_invoices: invoicing.auto_finalize.unwrap_or(true),
             charge_automatically: invoicing.charge_automatically.unwrap_or(true),
             invoice_memo: invoicing.memo,
-            invoice_threshold: None,
             purchase_order: invoicing.purchase_order,
             payment_methods_config: None,
             components: purchase.components,

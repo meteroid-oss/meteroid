@@ -40,9 +40,9 @@ export const SubscriptionTrialSection = ({
   canManage,
   onCancel,
 }: Props) => {
-  const { planName } = useTrialPlans()
+  const { planName, optionName } = useTrialPlans()
   const [dialog, setDialog] = useState<'extend' | 'end'>()
-  const naming = { isFreePlan, planName, ownName: subscription.planName }
+  const naming = { isFreePlan, planName, optionName, ownName: subscription.planName }
   const active = trial.status === TrialConfig_Status.ACTIVE
   const awaitingDecision = trial.status === TrialConfig_Status.AWAITING_DECISION
   const chargedAutomatically = subscription.chargeAutomatically

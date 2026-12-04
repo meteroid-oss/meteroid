@@ -120,7 +120,6 @@ pub struct SubscriptionRowNew {
     pub created_at: NaiveDateTime,
     pub net_terms: i32,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub activated_at: Option<NaiveDateTime>,
     pub currency: String,
     pub mrr_cents: i64,

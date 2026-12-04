@@ -43,6 +43,7 @@ fn switch_at_end(to: common_domain::ids::PlanVersionId) -> TrialAtEnd {
     TrialAtEnd {
         kind: trial_at_end::Kind::Switch as i32,
         plan_version_id: Some(to.as_proto()),
+        option: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn convert() -> TrialAtEnd {
     TrialAtEnd {
         kind: trial_at_end::Kind::Convert as i32,
         plan_version_id: None,
+        option: None,
     }
 }
 
@@ -57,6 +59,7 @@ fn switch_without_card(to: common_domain::ids::PlanVersionId) -> TrialWithoutCar
     TrialWithoutCard {
         kind: trial_without_card::Kind::Switch as i32,
         plan_version_id: Some(to.as_proto()),
+        option: None,
     }
 }
 
@@ -64,6 +67,7 @@ fn await_payment() -> TrialWithoutCard {
     TrialWithoutCard {
         kind: trial_without_card::Kind::AwaitPayment as i32,
         plan_version_id: None,
+        option: None,
     }
 }
 

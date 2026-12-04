@@ -2,25 +2,23 @@ import { skipToken } from '@connectrpc/connect-query'
 import { useMemo } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
-import { hasSlot } from '@/edition'
+import { slotItems } from '@/edition'
 import { useGrantNames } from '@/features/offers/GrantChips'
 import { grantsFromProto } from '@/features/offers/grants'
 import { offerSummary } from '@/features/offers/offers'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
 import { AddTrialButton, TrialCard, daysLabel, trialFrom } from '@/features/pricing/lines/TrialCard'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
-import {
-  getPlanStartOffer,
-  listOffers,
-} from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { TrialAtEnd_Kind } from '@/rpc/api/plans/v1/models_pb'
 
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
 import type { BaseTrial, TrialDraft } from '@/features/pricing/lines/TrialCard'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
+
+const noCatalogOffers = (): DiscountChoices['offers'] => []
 
 const atEndOf = (terms: TrialTerms) =>
   terms.atEnd?.kind === TrialAtEnd_Kind.MANUAL ? ('manual' as const) : ('convert' as const)
@@ -46,25 +44,24 @@ export const useQuoteStart = ({
     control,
     name: ['offer', 'offer_id', 'trial_duration', 'trial_plan_id', 'trial_end_action'],
   })
-  const catalogAvailable =
-    useEntitlement(entitlementCodes.OFFERS) && hasSlot('quoteCreate.offer')
   const planOffer = useQuery(getPlanStartOffer, planId ? { planId } : skipToken).data?.startOffer
     ?.offer
-  const catalogOffers = (
-    useQuery(listOffers, {}, { enabled: catalogAvailable }).data?.offers ?? []
-  ).filter(offer => !offer.archived)
-  const catalogOffer =
-    offerMode === 'catalog' ? catalogOffers.find(offer => offer.id === offerId) : undefined
+  const catalogOffer = useQuery(
+    getOffer,
+    offerMode === 'catalog' && offerId ? { id: offerId } : skipToken
+  ).data?.offer
   const grantNames = useGrantNames(
     useMemo(
       () => [
         ...grantsFromProto(planOffer?.grants ?? []),
-        ...catalogOffers.flatMap(offer => grantsFromProto(offer.grants)),
+        ...grantsFromProto(catalogOffer?.grants ?? []),
       ],
-      [planOffer, catalogOffers]
+      [planOffer, catalogOffer]
     )
   )
   const { featurePlans } = useTrialPlans(planId)
+  // The edition's catalog offers, in the discount menu after the plan's; none without one.
+  const useCatalogChoices = slotItems('quoteCreate.offer')[0]?.useChoices ?? noCatalogOffers
 
   const options = { shouldDirty: true, shouldValidate: true }
   const setTrial = (next: { days?: number; featuresOf?: string; atEnd?: 'convert' | 'manual' }) => {
@@ -136,6 +133,19 @@ export const useQuoteStart = ({
           }
         : undefined
 
+  const catalogChoices = useCatalogChoices({
+    planId,
+    pickedId: offerMode === 'catalog' ? offerId : undefined,
+    onPick: o => {
+      setOffer('catalog', o.id)
+      if (o.trial)
+        setTrial({
+          days: o.trial.durationDays,
+          featuresOf: o.trial.trialPlanId || undefined,
+          atEnd: atEndOf(o.trial),
+        })
+    },
+  })
   const offerChoices: DiscountChoices['offers'] = [
     ...(planOffer && planGrants.length > 0 && offerMode !== 'plan'
       ? [
@@ -147,22 +157,7 @@ export const useQuoteStart = ({
           },
         ]
       : []),
-    ...catalogOffers
-      .filter(o => !(offerMode === 'catalog' && offerId === o.id))
-      .map(o => ({
-        id: o.id,
-        name: o.name,
-        detail: offerSummary(o, grantNames),
-        onPick: () => {
-          setOffer('catalog', o.id)
-          if (o.trial)
-            setTrial({
-              days: o.trial.durationDays,
-              featuresOf: o.trial.trialPlanId || undefined,
-              atEnd: atEndOf(o.trial),
-            })
-        },
-      })),
+    ...catalogChoices,
   ]
 
   return {

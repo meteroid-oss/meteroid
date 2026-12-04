@@ -1,9 +1,52 @@
 import { z } from 'zod'
 
-const recipientSchema = z.object({
-  name: z.string().min(1, 'Recipient name is required'),
-  email: z.string().email('Valid email is required'),
-})
+export interface QuoteRecipient {
+  name: string
+  email: string
+}
+
+// Watched values can hold a row still being added: fields read as empty until set.
+const text = (value: string | undefined) => (value ?? '').trim()
+const isBlank = (r: QuoteRecipient) => text(r?.name) === '' && text(r?.email) === ''
+
+// A row left empty is no recipient: a draft may have none until it is sent.
+const recipientSchema = z
+  .object({ name: z.string(), email: z.string() })
+  .superRefine((r, ctx) => {
+    if (isBlank(r)) return
+    if (text(r.name) === '')
+      ctx.addIssue({ code: 'custom', message: 'Recipient name is required', path: ['name'] })
+    if (!z.string().email().safeParse(text(r.email)).success)
+      ctx.addIssue({ code: 'custom', message: 'Valid email is required', path: ['email'] })
+  })
+
+/** The recipients the quote is sent to: the rows filled in. */
+export const filledRecipients = (recipients: QuoteRecipient[] = []): QuoteRecipient[] =>
+  recipients
+    .filter(r => !isBlank(r))
+    .map(r => ({ name: text(r.name), email: text(r.email) }))
+
+/**
+ * The customer's billing contact as the only recipient, in a single blank row: for a customer
+ * picked in the editor, never for the one a reopened quote or draft was saved with.
+ */
+export const prefilledRecipients = (
+  existing: QuoteRecipient[],
+  customer: { id: string; name: string; billingEmail?: string } | undefined,
+  loadedCustomerId?: string
+): QuoteRecipient[] | undefined =>
+  customer?.billingEmail &&
+  customer.id !== loadedCustomerId &&
+  existing.length === 1 &&
+  isBlank(existing[0])
+    ? [{ name: customer.name, email: customer.billingEmail }]
+    : undefined
+
+export const NO_RECIPIENT = 'Add a recipient to send the quote'
+
+/** Why the quote can't be sent (published) to its recipients; drafts are saved without any. */
+export const sendRecipientsIssue = (recipients?: QuoteRecipient[]): string | undefined =>
+  filledRecipients(recipients).length === 0 ? NO_RECIPIENT : undefined
 
 export const QUOTE_OFFER_MODES = ['none', 'plan', 'catalog'] as const
 
@@ -40,9 +83,13 @@ export const createQuoteSchema = z
       val => (val === '' || val === null ? undefined : val),
       z.number().int('Enter a whole number of days').min(0).optional()
     ),
-    recipients: z.array(recipientSchema).min(1, 'At least one recipient is required'),
+    recipients: z.array(recipientSchema),
     activation_condition: z.enum(['ON_START', 'ON_CHECKOUT', 'MANUAL']).default('ON_START'),
     payment_methods_type: z.enum(['online', 'bankTransfer', 'external']).default('online'),
+    // Online: each method on unless turned off. Bank transfer: unset, the entity's account.
+    card_enabled: z.boolean().default(true),
+    direct_debit_enabled: z.boolean().default(true),
+    bank_account_id: z.string().optional(),
     auto_advance_invoices: z.boolean().default(true),
     charge_automatically: z.boolean().default(true),
     invoice_memo: z.string().optional(),

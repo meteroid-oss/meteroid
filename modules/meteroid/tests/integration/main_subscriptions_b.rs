@@ -41,6 +41,8 @@ mod subscription {
     mod payment_refunds;
     mod payment_settlement_account;
     mod pricing_page;
+    mod pricing_page_checkout;
+    mod quote_conversion;
     mod quote_schedule;
     mod rest_credit_contract;
     mod upcoming_preview;

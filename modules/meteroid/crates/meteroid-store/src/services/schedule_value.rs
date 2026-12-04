@@ -115,6 +115,7 @@ impl ServicesEdge {
                         None => preview_customer_tx(conn, tenant_id, currency).await?,
                     };
                     let create = CreateSubscription {
+                        portal: None,
                         subscription: SubscriptionNew {
                             billing_day_anchor: ask.billing_day_anchor,
                             ..subscription_of(customer_id, ask.plan_version_id, start)
@@ -225,7 +226,6 @@ fn subscription_of(
         plan_version_id,
         net_terms: None,
         invoice_memo: None,
-        invoice_threshold: None,
         start_date: start,
         end_date: None,
         billing_start_date: None,

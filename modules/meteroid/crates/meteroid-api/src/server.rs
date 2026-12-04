@@ -367,7 +367,6 @@ pub async fn start_api_server_with_incoming(
             config.rest_api_external_url.clone(),
             feature_resolver.clone(),
             portal_licenses,
-            portal_policies.clone(),
         ))
         .add_service(api::portal::invoice::service(
             store.clone(),
@@ -390,6 +389,10 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::renewals::service(store.clone()))
         .add_service(api::ratecards::service(store.clone()))
         .add_service(api::pricingpage::service(store.clone()))
+        .add_service(api::portalaccount::service(
+            store.clone(),
+            feature_resolver.clone(),
+        ))
         .add_service(api::resources::types_service(store.clone()))
         .add_service(api::resources::service(store.clone()))
         .add_service(api::portal::wallets::service(
@@ -404,7 +407,6 @@ pub async fn start_api_server_with_incoming(
             object_store.clone(),
             config.jwt_secret.clone(),
             &rate_limiter,
-            portal_policies.clone(),
         ))
         .add_service(api::portal::quotes::service(
             store.clone(),

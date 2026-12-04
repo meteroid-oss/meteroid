@@ -291,7 +291,11 @@ impl ServicesEdge {
         self.store
             .quote_approval_requirement(tenant_id, quote_id)
             .await?;
-        self.store.sync_quote_to_hubspot(tenant_id, quote_id).await
+        // The quote is written: a CRM unreachable never turns that into a failure.
+        if let Err(error) = self.store.sync_quote_to_hubspot(tenant_id, quote_id).await {
+            log::error!("quote {quote_id:?} not synced to HubSpot: {error:?}");
+        }
+        Ok(())
     }
 
     /// What follows a quote's publication: with `revisions` (`cpq`), its value and a

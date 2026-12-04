@@ -224,6 +224,15 @@ impl Services {
 
         let options = plan_options_of(conn, tenant_id, &plan_version_ids).await?;
         let currencies = currencies_of(batch, &customers, &plans, &price_components, &options)?;
+        for (create, sold_in) in batch.iter().zip(&currencies) {
+            crate::repositories::bank_accounts::check_transfer_account_tx(
+                conn,
+                tenant_id,
+                create.subscription.payment_methods_config.as_ref(),
+                &sold_in.currency,
+            )
+            .await?;
+        }
         // Resolved here rather than in the (synchronous) processing step: it needs the
         // invoicing entity and the tax engine, and this is the last async point before the
         // rows are built.
@@ -720,6 +729,13 @@ impl Services {
             })?;
         let option = quoted_option(conn, tenant_id, params).await?;
         let currency = SubscriptionCurrency::with_option(&quoted_currency, option);
+        crate::repositories::bank_accounts::check_transfer_account_tx(
+            conn,
+            tenant_id,
+            params.subscription.payment_methods_config.as_ref(),
+            &currency.currency,
+        )
+        .await?;
 
         // A quote arrives with its components and add-ons already resolved, so the quoted
         // lines are read straight off them. See `resolve_tax_inclusive_rates`.
@@ -1267,8 +1283,8 @@ fn quoted_lines(
     lines
 }
 
-/// The option a quote sold: the one it names, else the first whose cells hold every plan price
-/// it quotes, else the version's default.
+/// The option a quote sold: the one it names, else (none named, or renamed since) the first whose
+/// cells hold every plan price it quotes, else the version's default.
 async fn quoted_option(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -1279,8 +1295,12 @@ async fn quoted_option(
         .await?
         .remove(&version)
         .unwrap_or_default();
-    if let Some(asked) = params.option.as_ref() {
-        return Ok(options.iter().find(|option| asked.matches(option)).cloned());
+    if let Some(named) = params
+        .option
+        .as_ref()
+        .and_then(|asked| options.iter().find(|option| asked.matches(option)))
+    {
+        return Ok(Some(named.clone()));
     }
     let quoted: Vec<(PriceComponentId, PriceId)> = params
         .components

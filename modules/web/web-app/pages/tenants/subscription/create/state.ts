@@ -9,9 +9,10 @@ import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { PhaseFigure } from '@/edition/types'
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { ComponentFeeType } from '@/features/pricing'
-import type { StartOfferMode, TrialMode } from '@/pages/tenants/subscription/create/trial'
+import type { StartOfferMode, TrialEnd, TrialMode } from '@/pages/tenants/subscription/create/trial'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
+import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
 import type {
   PlanPhaseTemplateSchema,
   QuoteTerm,
@@ -123,9 +124,11 @@ export interface CreateSubscriptionState {
 
   // Timing & billing
   startDate: Date
+  /** Starts on the server's today: the browser's date can be another day in UTC. */
+  startsToday: boolean
   endDate?: Date
+  // The day of the month periods start on (1-31); unset: the billing start's anniversary.
   billingDayAnchor?: number
-  billingDay: 'FIRST' | 'SUB_START_DAY'
   /** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
   startOfferMode: StartOfferMode
   startOfferId?: string
@@ -135,14 +138,20 @@ export interface CreateSubscriptionState {
   trialUntil?: Date
   /** A trial of its own: THIS_PLAN or the plan whose features it gives. */
   trialFeaturesOf?: string
+  /** A trial of its own's end; unset: the chosen offer's trial's. */
+  trialEnd?: TrialEnd
 
   // Advanced settings
   activationCondition: ActivationCondition
   paymentMethodsType: PaymentMethodsConfigType
+  // Online: each method on unless turned off (both on: the invoicing entity's, as they change).
+  cardEnabled: boolean
+  directDebitEnabled: boolean
+  // Bank transfer: unset, the invoicing entity's account.
+  bankAccountId?: string
   // Unset unless typed in: the server then applies its default (due on receipt when selling credit).
   netTerms?: number
   invoiceMemo?: string
-  invoiceThreshold?: string
   purchaseOrder?: string
   // The stored resource the subscription is for; unset for the whole customer.
   resourceId?: string
@@ -179,6 +188,9 @@ export interface CreateSubscriptionState {
   // A contract term in place of the plan version's default (Enterprise); unset: the default,
   // without `term`: none.
   term?: { term?: QuoteTerm }
+
+  // Its own portal policy and changes over it (Enterprise); unset: its plan's, as nothing was changed.
+  portal?: MessageInitShape<typeof PortalAssignmentSchema>
 }
 
 export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
@@ -187,21 +199,24 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   option: undefined,
 
   startDate: new Date(),
+  startsToday: true,
   endDate: undefined,
   billingDayAnchor: undefined,
-  billingDay: 'SUB_START_DAY',
   startOfferMode: 'plan',
   startOfferId: undefined,
   trialMode: 'plan',
   trialDuration: undefined,
   trialUntil: undefined,
   trialFeaturesOf: undefined,
+  trialEnd: undefined,
 
   activationCondition: ActivationCondition.ON_START,
   paymentMethodsType: 'online',
+  cardEnabled: true,
+  directDebitEnabled: true,
+  bankAccountId: undefined,
   netTerms: undefined,
   invoiceMemo: undefined,
-  invoiceThreshold: undefined,
   purchaseOrder: undefined,
   resourceId: undefined,
   autoAdvanceInvoices: true,
@@ -223,6 +238,7 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   dropMinimum: false,
   phases: undefined,
   term: undefined,
+  portal: undefined,
 })
 
 /** A resource only belongs to its customer: the URL's goes with the URL's customer, and switching

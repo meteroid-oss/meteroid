@@ -96,11 +96,16 @@ fn offer_of_row(row: TrialOfferRow, grants: Vec<OfferGrant>) -> StoreResult<Offe
             free: row.free,
             trial_plan_id: row.trial_plan_id,
             card_required: row.card_required,
-            end_action: end_action_of(&row.end_action, row.fallback_plan_version_id)
-                .ok_or_else(|| bad("unknown end action"))?,
+            end_action: end_action_of(
+                &row.end_action,
+                row.fallback_plan_version_id,
+                row.fallback_option.clone(),
+            )
+            .ok_or_else(|| bad("unknown end action"))?,
             without_card: TrialWithoutCard::parse(
                 &row.without_card,
                 row.without_card_plan_version_id,
+                row.without_card_option.clone(),
             )
             .ok_or_else(|| bad("unknown end without a card"))?,
         }),
@@ -185,11 +190,31 @@ async fn checked_trial_tx(
         db(PlanRow::find_by_id(conn, plan, tenant_id).await)
             .map_err(|_| invalid(format!("no plan {plan} for the trial to give")))?;
     }
-    if let TrialEndAction::Fallback { plan_version_id } = trial.end_action {
-        crate::services::trials::catalog::published_tx(conn, tenant_id, plan_version_id).await?;
+    if let TrialEndAction::Fallback {
+        plan_version_id,
+        option,
+    } = &trial.end_action
+    {
+        crate::services::trials::catalog::switch_target_tx(
+            conn,
+            tenant_id,
+            *plan_version_id,
+            option.as_deref(),
+        )
+        .await?;
     }
-    if let TrialWithoutCard::Switch { plan_version_id } = trial.without_card {
-        crate::services::trials::catalog::published_tx(conn, tenant_id, plan_version_id).await?;
+    if let TrialWithoutCard::Switch {
+        plan_version_id,
+        option,
+    } = &trial.without_card
+    {
+        crate::services::trials::catalog::switch_target_tx(
+            conn,
+            tenant_id,
+            *plan_version_id,
+            option.as_deref(),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -206,8 +231,10 @@ fn offer_row(
     standalone: bool,
     created_at: chrono::NaiveDateTime,
 ) -> TrialOfferRow {
-    let end_action = trial.map_or(TrialEndAction::Convert, |t| t.end_action);
-    let without_card = trial.map_or(TrialWithoutCard::AwaitPayment, |t| t.without_card);
+    let end_action = trial.map_or(TrialEndAction::Convert, |t| t.end_action.clone());
+    let without_card = trial.map_or(TrialWithoutCard::AwaitPayment, |t| t.without_card.clone());
+    // Aliases match whatever their case: stored as the option editor writes them.
+    let stored = |option: Option<&str>| option.map(|alias| alias.trim().to_ascii_lowercase());
     TrialOfferRow {
         id,
         tenant_id,
@@ -218,10 +245,7 @@ fn offer_row(
         free: trial.is_none_or(|t| t.free),
         trial_plan_id: trial.and_then(|t| t.trial_plan_id),
         end_action: end_action.as_str().to_string(),
-        fallback_plan_version_id: match end_action {
-            TrialEndAction::Fallback { plan_version_id } => Some(plan_version_id),
-            _ => None,
-        },
+        fallback_plan_version_id: end_action.fallback_version(),
         eligibility_scope: eligibility.as_str().to_string(),
         archived_at: None,
         created_at,
@@ -234,6 +258,8 @@ fn offer_row(
             .map(str::trim)
             .filter(|d| !d.is_empty())
             .map(str::to_string),
+        fallback_option: stored(end_action.option()),
+        without_card_option: stored(without_card.option()),
     }
 }
 
@@ -476,7 +502,7 @@ async fn rewrite_tx(
     let description = patch
         .description
         .unwrap_or_else(|| current.description.clone());
-    let trial = patch.trial.unwrap_or(current.trial);
+    let trial = patch.trial.unwrap_or_else(|| current.trial.clone());
     let eligibility = patch.eligibility.unwrap_or(current.eligibility);
     checked_name(&name, description.as_deref())?;
     let grants_given = match &patch.grants {
@@ -515,6 +541,7 @@ async fn rewrite_tx(
         .await)?;
         write_grants_tx(conn, tenant_id, current.id, &name, &grants).await?;
     }
+    crate::services::trials::catalog::offer_switches_sold_tx(conn, tenant_id, current.id).await?;
     find_tx(conn, tenant_id, current.id).await
 }
 
@@ -620,10 +647,12 @@ pub(crate) async fn set_plan_start_offer_tx(
                 }
             }
             let grants_set = matches!(grants, Keep::Set(_));
-            let current_trial = current.as_ref().and_then(|o| o.trial.map(|t| t.terms()));
+            let current_trial = current
+                .as_ref()
+                .and_then(|o| o.trial.as_ref().map(|t| t.terms()));
             let new_trial = match &trial {
-                Keep::Keep => current.as_ref().and_then(|o| o.trial),
-                Keep::Set(terms) => terms.map(|terms| {
+                Keep::Keep => current.as_ref().and_then(|o| o.trial.clone()),
+                Keep::Set(terms) => terms.clone().map(|terms| {
                     OfferTrial::from_terms(crate::services::trials::catalog::normalized(
                         terms,
                         plan_id,
@@ -702,6 +731,9 @@ pub(crate) async fn set_plan_start_offer_tx(
                 }
             }
         }
+    }
+    if let Some(offer) = db(PlanRow::find_by_id(conn, plan_id, tenant_id).await)?.trial_offer_id {
+        crate::services::trials::catalog::offer_switches_sold_tx(conn, tenant_id, offer).await?;
     }
     crate::services::trials::catalog::audit_tx(internal, conn, actor, tenant_id, plan_id).await
 }

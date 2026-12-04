@@ -56,6 +56,8 @@ pub struct SubscriptionTrialRow {
     /// AWAIT_PAYMENT, CANCEL or SWITCH (to `without_card_plan_version_id`), as given at its start.
     pub without_card: String,
     pub without_card_plan_version_id: Option<common_domain::ids::PlanVersionId>,
+    /// The option of `without_card_plan_version_id` switched to, by alias.
+    pub without_card_option: Option<String>,
 }
 
 /// Who settled a subscription's start.

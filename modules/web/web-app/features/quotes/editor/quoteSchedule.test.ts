@@ -47,6 +47,8 @@ const values = (over: Partial<QuoteFormValues> = {}): QuoteFormValues => ({
   recipients: [{ name: 'Ada', email: 'ada@example.com' }],
   activation_condition: 'ON_START',
   payment_methods_type: 'online',
+  card_enabled: true,
+  direct_debit_enabled: true,
   auto_advance_invoices: true,
   charge_automatically: true,
   create_subscription_on_acceptance: true,

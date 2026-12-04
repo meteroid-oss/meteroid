@@ -133,8 +133,6 @@ export interface ConfigurePriceProps {
   initial?: string
   /** The name on the invoice can change. */
   renamable?: boolean
-  /** The price can't change here, why (a quote's add-on); its quantity and discount still can. */
-  fixedPrice?: string
   /** `line`: a quote line's own percent; `price`: kept as a custom price (a subscription). */
   discount?: { mode: 'line'; value: string } | { mode: 'price' }
   quantity?: LineQuantity
@@ -174,7 +172,6 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
     others,
     initial,
     renamable = false,
-    fixedPrice,
     discount,
     quantity,
     adding,
@@ -216,7 +213,7 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
   const listPrice = levelPrice ?? list?.price
   const shownPrice: Price | undefined =
     selected === 'list' ? listPrice : pickable.find(p => p.id === selected)
-  const readOnly = selected !== 'own' || Boolean(fixedPrice)
+  const readOnly = selected !== 'own'
   const shownCharge: StoredCharge | undefined =
     selected === 'own' ? own.start : shownPrice && chargeOfPrice(shownPrice, feeType, structural)
 
@@ -378,19 +375,16 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
     <p className="mt-4 flex items-start gap-2 rounded-md bg-foreground/[0.04] px-3 py-2.5 text-xs text-muted-foreground">
       <Info size={14} className="mt-px shrink-0" />
       <span>
-        {fixedPrice ??
-          (selected === 'list'
-            ? `${list?.label ?? 'The list price'}, used as it is.`
-            : 'A price from the catalog is used as it is.')}{' '}
-        {!fixedPrice && (
-          <button
-            type="button"
-            onClick={startNew}
-            className="font-medium text-foreground underline decoration-dotted underline-offset-4"
-          >
-            Start a new price from it
-          </button>
-        )}
+        {selected === 'list'
+          ? `${list?.label ?? 'The list price'}, used as it is.`
+          : 'A price from the catalog is used as it is.'}{' '}
+        <button
+          type="button"
+          onClick={startNew}
+          className="font-medium text-foreground underline decoration-dotted underline-offset-4"
+        >
+          Start a new price from it
+        </button>
       </span>
     </p>
   ) : undefined
@@ -426,7 +420,7 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
   )
 
   const nameId = useId()
-  const nameEditable = renamable && selected === 'own' && !fixedPrice
+  const nameEditable = renamable && selected === 'own'
   const nameSection = (
     <SidePanelSection title="On the invoice">
       <PanelRows>
@@ -572,21 +566,19 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
               </RailGroup>
             )}
           </div>
-          {!fixedPrice && (
-            <div className="shrink-0 border-t-[0.5px] border-foreground/[0.1] p-3">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                hasIcon
-                className="w-full"
-                onClick={startNew}
-              >
-                <Plus size={14} />
-                New price
-              </Button>
-            </div>
-          )}
+          <div className="shrink-0 border-t-[0.5px] border-foreground/[0.1] p-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              hasIcon
+              className="w-full"
+              onClick={startNew}
+            >
+              <Plus size={14} />
+              New price
+            </Button>
+          </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -598,7 +590,6 @@ export const ConfigurePricePanel = (props: ConfigurePriceProps) => {
                   key={formKey}
                   {...formProps}
                   initial={own.start}
-                  readOnly={Boolean(fixedPrice)}
                   onStateChange={setSnapshot}
                   onSubmit={submitOwn}
                 />

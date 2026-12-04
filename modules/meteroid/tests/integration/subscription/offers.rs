@@ -839,7 +839,7 @@ async fn a_start_offer_with_a_trial_gives_it_and_its_grants(#[future] test_env: 
         ],
     )
     .await;
-    assert_eq!(offer.trial.map(|trial| trial.days), Some(14));
+    assert_eq!(offer.trial.as_ref().map(|trial| trial.days), Some(14));
 
     let sub_id = starter().create(env.services()).await;
     env.get_subscription(sub_id)
@@ -947,7 +947,6 @@ async fn a_checkout_previews_the_start_offer_as_it_bills_it(#[future] test_env: 
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,
@@ -1289,8 +1288,8 @@ async fn an_eligibility_only_change_keeps_the_grants_and_their_ids(#[future] tes
         .expect("a start offer")
         .offer;
     assert_eq!(
-        (changed.id, changed.eligibility, changed.trial),
-        (own.id, TrialEligibility::Plan, own.trial)
+        (changed.id, changed.eligibility, changed.trial.clone()),
+        (own.id, TrialEligibility::Plan, own.trial.clone())
     );
     assert_eq!(grant_ids(&changed), grant_ids(&own), "the same grants");
     assert_eq!(

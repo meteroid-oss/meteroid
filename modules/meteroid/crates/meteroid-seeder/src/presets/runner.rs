@@ -975,7 +975,6 @@ async fn seed_sandbox_data(
                 plan_version_id: plan.version.id,
                 net_terms: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: sub.start_date,
                 end_date: None,
                 payment_methods_config: None,
@@ -1075,6 +1074,7 @@ async fn seed_sandbox_data(
                 })?;
 
             subscriptions_to_create.push(store_domain::CreateSubscription {
+                portal: None,
                 subscription,
                 option: sub
                     .option
@@ -2515,7 +2515,6 @@ async fn seed_quotes(
             auto_advance_invoices: true,
             charge_automatically: false,
             invoice_memo: None,
-            invoice_threshold: None,
             create_subscription_on_acceptance: false,
             payment_methods_config: None,
             custom_properties: serde_json::Value::Null,

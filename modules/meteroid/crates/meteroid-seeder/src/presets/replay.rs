@@ -628,13 +628,13 @@ impl<'r, 'a> Replayer<'r, 'a> {
             } => Some(PaymentMethodsConfig::external()),
         };
         let subscription = CreateSubscription {
+            portal: None,
             option: None,
             subscription: SubscriptionNew {
                 customer_id: self.accounts[index].customer_id,
                 plan_version_id: plan.version.id,
                 net_terms: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: at.date(),
                 end_date: ends.map(|when| clock.resolve(when).date()),
                 billing_start_date: None,

@@ -15,15 +15,17 @@ use meteroid_domain::coupons::{CouponDiscount, CouponNew};
 use meteroid_domain::credit_units::{CreditUnit, CreditUnitNew, CreditUnitPatch};
 use meteroid_domain::enums::BankAccountFormat;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::portal_policy::{AccountAction, PortalAccess};
 use meteroid_domain::products::ProductNew;
 use meteroid_domain::{
-    BankAccountNew, BillableMetric, InvoicingEntity, InvoicingEntityPatch,
-    InvoicingEntityProvidersPatch, Tenant, UsagePricingModel,
+    BankAccountNew, BillableMetric, InvoicingEntity, InvoicingEntityProvidersPatch, Tenant,
+    UsagePricingModel,
 };
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
+use meteroid_store::repositories::portal_policies::PortalPoliciesInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use meteroid_store::{Services, Store};
@@ -184,18 +186,16 @@ pub(super) async fn connect_gateway(
         )
         .await?;
 
+    let mut account = store.portal_account_settings(tenant_id).await?;
+    for action in [
+        AccountAction::TopUp,
+        AccountAction::AutoTopUp,
+        AccountAction::SpendLimits,
+    ] {
+        account.actions.set(action, Some(PortalAccess::Allowed));
+    }
     store
-        .patch_invoicing_entity(
-            Actor::System,
-            InvoicingEntityPatch {
-                id: invoicing_entity.id,
-                portal_credit_top_up_enabled: Some(true),
-                portal_auto_top_up_enabled: Some(true),
-                portal_spend_limits_enabled: Some(true),
-                ..Default::default()
-            },
-            tenant_id,
-        )
+        .save_portal_account_settings(tenant_id, account)
         .await?;
 
     Ok(connector_id)

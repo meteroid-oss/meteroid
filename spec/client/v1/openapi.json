@@ -3819,6 +3819,13 @@
             ],
             "description": "The label of the card's button."
           },
+          "cta_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a self-serve card's button leads: the product family's sign-up URL or Meteroid's\nhosted checkout, with `plan`, `currency` and `option` (when the plan sells the option\nshown) as query parameters. For a card with `price.levels`, append `capacity`, the\n`included` of the level picked. Append the visitor's `utm_*` parameters too, so the\npurchase is attributed to its campaign. Absent on a sales-led card (see `contact_url`), or\nwhile the product family has no sign-up URL."
+          },
           "free": {
             "type": "boolean",
             "description": "Its price is 0 with no other item: nothing to pay."

@@ -62,13 +62,13 @@ async fn test_compute_invoice_basic(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -165,13 +165,13 @@ async fn test_compute_invoice_with_eu_vat(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: french_customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -329,13 +329,13 @@ async fn test_compute_invoice_with_reverse_charge(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: german_customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -434,13 +434,13 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: custom_tax_customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -528,13 +528,13 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id: custom_tax_customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -660,13 +660,13 @@ async fn test_compute_invoice_rounds_vat_once_over_the_invoice(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -1045,13 +1045,13 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),

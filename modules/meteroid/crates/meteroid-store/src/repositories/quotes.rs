@@ -235,6 +235,22 @@ pub trait QuotesInterface {
         actor: Actor,
     ) -> StoreResult<Quote>;
 
+    /// [`Self::insert_quote_with_details`] with its payment schedule and volume agreement, all
+    /// written in one transaction.
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_quote_with_contract(
+        &self,
+        quote: QuoteNew,
+        components: Vec<QuotePriceComponentNew>,
+        add_ons: Vec<QuoteAddOnNew>,
+        coupons: Vec<QuoteCouponNew>,
+        pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        contract: meteroid_domain::quotes::QuoteContractParts,
+        actor: Actor,
+    ) -> StoreResult<Quote>;
+
     /// Replaces a quote's fields, components, add-ons, coupons, minimum override and, when given,
     /// its schedule. Entitlements are left untouched. Draft quotes, and pending ones nobody
     /// signed yet, can be edited; a pending one is checked as when it was sent.
@@ -248,6 +264,24 @@ pub trait QuotesInterface {
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
         minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
         schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        actor: Actor,
+        bump_revision: bool,
+        expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
+    ) -> StoreResult<Quote>;
+
+    /// [`Self::replace_quote`] with its payment schedule and volume agreement, each kept as
+    /// stored when `None`, all written in one transaction.
+    #[allow(clippy::too_many_arguments)]
+    async fn replace_quote_with_contract(
+        &self,
+        quote: QuoteNew,
+        components: Vec<QuotePriceComponentNew>,
+        add_ons: Vec<QuoteAddOnNew>,
+        coupons: Vec<QuoteCouponNew>,
+        pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        contract: meteroid_domain::quotes::QuoteContractParts,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
@@ -876,6 +910,32 @@ impl QuotesInterface for Store {
         schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
         actor: Actor,
     ) -> StoreResult<Quote> {
+        self.insert_quote_with_contract(
+            quote,
+            components,
+            add_ons,
+            coupons,
+            pending_addon_materializations,
+            minimum,
+            schedule,
+            Default::default(),
+            actor,
+        )
+        .await
+    }
+
+    async fn insert_quote_with_contract(
+        &self,
+        quote: QuoteNew,
+        components: Vec<QuotePriceComponentNew>,
+        add_ons: Vec<QuoteAddOnNew>,
+        coupons: Vec<QuoteCouponNew>,
+        pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        contract: meteroid_domain::quotes::QuoteContractParts,
+        actor: Actor,
+    ) -> StoreResult<Quote> {
         meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         if let Some((amount_subunit, scope)) = &minimum {
             validate_quote_minimum(*amount_subunit, scope)?;
@@ -915,7 +975,7 @@ impl QuotesInterface for Store {
                     quote.quote_number = fresh_quote_number_tx(conn, tenant_id).await?;
                 }
                 let quote_row: QuoteRowNew = quote.try_into()?;
-                let created_quote = quote_row
+                let mut created_quote = quote_row
                     .insert(conn)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
@@ -948,6 +1008,19 @@ impl QuotesInterface for Store {
                         conn, tenant_id, quote_id, schedule,
                     )
                     .await?;
+                }
+                let written = write_quote_contract_tx(
+                    conn,
+                    tenant_id,
+                    quote_id,
+                    &created_quote.currency,
+                    created_quote.billing_start_date,
+                    true,
+                    contract,
+                )
+                .await?;
+                if let Some(written) = written {
+                    created_quote = written;
                 }
 
                 // Insert entitlements if any
@@ -993,6 +1066,36 @@ impl QuotesInterface for Store {
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
         minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
         schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        actor: Actor,
+        bump_revision: bool,
+        expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
+    ) -> StoreResult<Quote> {
+        self.replace_quote_with_contract(
+            quote,
+            components,
+            add_ons,
+            coupons,
+            pending_addon_materializations,
+            minimum,
+            schedule,
+            Default::default(),
+            actor,
+            bump_revision,
+            expected_updated_at,
+        )
+        .await
+    }
+
+    async fn replace_quote_with_contract(
+        &self,
+        quote: QuoteNew,
+        components: Vec<QuotePriceComponentNew>,
+        add_ons: Vec<QuoteAddOnNew>,
+        coupons: Vec<QuoteCouponNew>,
+        pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+        contract: meteroid_domain::quotes::QuoteContractParts,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
@@ -1159,6 +1262,19 @@ impl QuotesInterface for Store {
                     conn, tenant_id, quote_id, schedule,
                 )
                 .await?;
+                let written = write_quote_contract_tx(
+                    conn,
+                    tenant_id,
+                    quote_id,
+                    &updated.currency,
+                    updated.billing_start_date,
+                    existing.status == diesel_models::enums::QuoteStatusEnum::Draft,
+                    contract,
+                )
+                .await?;
+                if let Some(written) = written {
+                    updated = written;
+                }
                 if existing.status == diesel_models::enums::QuoteStatusEnum::Pending {
                     schedule_converts_tx(conn, tenant_id, quote_id).await?;
                 }
@@ -1328,10 +1444,13 @@ impl QuotesInterface for Store {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
 
-                // Only allow cancellation of Draft or Pending quotes
+                // An accepted quote without its subscription can be cancelled, so one that cannot
+                // convert is not stranded; under the lock, cancel and convert exclude each other.
                 match quote.status {
                     diesel_models::enums::QuoteStatusEnum::Draft
                     | diesel_models::enums::QuoteStatusEnum::Pending => {}
+                    diesel_models::enums::QuoteStatusEnum::Accepted
+                        if quote.converted_to_subscription_id.is_none() => {}
                     diesel_models::enums::QuoteStatusEnum::Cancelled => {
                         return Err(StoreError::InvalidArgument(
                             "Quote is already cancelled".to_string(),
@@ -1340,7 +1459,7 @@ impl QuotesInterface for Store {
                     }
                     diesel_models::enums::QuoteStatusEnum::Accepted => {
                         return Err(StoreError::InvalidArgument(
-                            "Cannot cancel an accepted quote".to_string(),
+                            "Cannot cancel a quote converted to a subscription".to_string(),
                         )
                         .into());
                     }
@@ -1359,6 +1478,14 @@ impl QuotesInterface for Store {
                 }
 
                 let now = common_clock::now().naive_utc();
+                // Nothing left to convert: its failure goes with it.
+                if quote.status == diesel_models::enums::QuoteStatusEnum::Accepted {
+                    diesel_models::quote_lifecycle::QuoteConversionFailureRow::clear(
+                        conn, tenant_id, quote_id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                }
 
                 let update = QuoteRowUpdate {
                     status: Some(diesel_models::enums::QuoteStatusEnum::Cancelled),
@@ -1880,9 +2007,15 @@ impl Store {
         let now = common_clock::now().naive_utc();
 
         // Its subscription could never be created for a resource sold meanwhile (R-145).
-        let quote = QuoteRow::find_by_id(conn, tenant_id, quote_id)
+        let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
+        if quote.status != diesel_models::enums::QuoteStatusEnum::Pending {
+            return Err(StoreError::InvalidArgument(
+                "Only a pending quote can be accepted".to_string(),
+            )
+            .into());
+        }
         if let Some(resource_id) = quote.resource_id {
             use crate::repositories::subscriptions::usage_attribution as attribution;
             attribution::ensure_resource_for(conn, tenant_id, quote.customer_id, resource_id)
@@ -1926,7 +2059,6 @@ impl Store {
             auto_advance_invoices: None,
             charge_automatically: None,
             invoice_memo: None,
-            invoice_threshold: None,
             create_subscription_on_acceptance: None,
             payment_methods_config: None,
             ..Default::default()
@@ -2085,6 +2217,83 @@ impl Store {
     }
 }
 
+/// The payment schedule and volume agreement given with a quote's write; each `None` is kept.
+/// Only a draft takes a new schedule or agreement: what was sent is signed as it was, so a sent
+/// quote may resend them unchanged. The purchase order, which its signer may give too, is written
+/// on a pending one as well: the quote as it then reads is returned.
+async fn write_quote_contract_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    currency: &str,
+    start: Option<chrono::NaiveDate>,
+    draft: bool,
+    contract: meteroid_domain::quotes::QuoteContractParts,
+) -> StoreResult<Option<QuoteRow>> {
+    if let Some(milestones) = contract.milestones {
+        if draft {
+            crate::services::contract_milestones::replace_quote_milestones_tx(
+                conn,
+                tenant_id,
+                quote_id,
+                &milestones,
+            )
+            .await?;
+        } else {
+            let stored = crate::services::contract_milestones::quote_milestones_tx(
+                conn, tenant_id, quote_id,
+            )
+            .await?;
+            if !meteroid_domain::subscription_phases::same_milestones(&milestones, &stored) {
+                return Err(StoreError::InvalidArgument(
+                    "a quote's payment schedule is set while it is a draft: what was sent is \
+                     signed as it was"
+                        .to_string(),
+                )
+                .into());
+            }
+        }
+    }
+    if let Some(agreement_id) = contract.volume_agreement {
+        if draft {
+            crate::services::quote_volume_agreements::write_quote_agreement_tx(
+                conn,
+                tenant_id,
+                quote_id,
+                currency,
+                start,
+                agreement_id,
+            )
+            .await?;
+        } else {
+            let stored = diesel_models::volume_agreements::VolumeAgreementQuoteRow::find(
+                conn, tenant_id, quote_id,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .map(|agreement| agreement.id);
+            if stored != agreement_id {
+                return Err(StoreError::InvalidArgument(
+                    "a quote's volume agreement is set while it is a draft: what was sent is \
+                     signed as it was"
+                        .to_string(),
+                )
+                .into());
+            }
+        }
+    }
+    let Some(purchase_order) = contract.purchase_order else {
+        return Ok(None);
+    };
+    let purchase_order = purchase_order
+        .map(|order| order.trim().to_string())
+        .filter(|order| !order.is_empty());
+    QuoteRow::set_purchase_order(conn, quote_id, tenant_id, purchase_order)
+        .await
+        .map(Some)
+        .map_err(Into::<Report<StoreError>>::into)
+}
+
 /// The tenant's next quote number no quote of its has: Q-00001, Q-00002, ...
 async fn fresh_quote_number_tx(
     conn: &mut crate::store::PgConn,
@@ -2121,20 +2330,69 @@ async fn freeze_on_publish_tx(
         .map(|_| ())
 }
 
-/// A quote is sent only when its phases and term bill as signed once it converts (R-155,
-/// ADR-0022 §2).
+/// A quote is sent only when someone can sign it, and its phases and term bill as signed once it
+/// converts (R-155, ADR-0022 §2).
 async fn schedule_converts_tx(
     conn: &mut crate::store::PgConn,
     tenant_id: TenantId,
     quote_id: QuoteId,
 ) -> StoreResult<()> {
     let detailed = detailed_quote_tx(conn, tenant_id, quote_id).await?;
+    check_signable(&detailed.quote)?;
+    if detailed.volume_agreement.is_some() {
+        refuse_archived_agreement_tx(conn, tenant_id, quote_id).await?;
+    }
     crate::services::plan_phases::check_quote_schedule(&detailed, &detailed.phases)?;
     crate::services::contract_milestones::check_quote_milestones(
         &detailed.milestones,
         common_clock::now().date_naive(),
     )?;
     crate::services::plan_phases::check_quote_term(&detailed, true)
+}
+
+/// Read under the lock its archive takes, so an agreement is never archived under a sent quote.
+async fn refuse_archived_agreement_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+) -> StoreResult<()> {
+    use diesel_models::volume_agreements::{VolumeAgreementMemberRow, VolumeAgreementQuoteRow};
+    VolumeAgreementMemberRow::lock_tenant_memberships(conn, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let agreement = VolumeAgreementQuoteRow::find(conn, tenant_id, quote_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    match agreement {
+        Some(agreement) if agreement.archived_at.is_some() => {
+            Err(StoreError::InvalidArgument(format!(
+                "The volume agreement {} is archived: choose another one or none",
+                agreement.name
+            ))
+            .into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_signable(quote: &Quote) -> StoreResult<()> {
+    if quote.recipients.is_empty() {
+        return Err(StoreError::InvalidArgument(
+            "A quote needs a recipient to be sent: add one".to_string(),
+        )
+        .into());
+    }
+    // Without a start date it starts the day it is signed: signed after its end, it cannot convert.
+    if quote.billing_start_date.is_none()
+        && let Some(end) = quote.billing_end_date
+        && quote.expires_at.is_none_or(|expires| expires.date() >= end)
+    {
+        return Err(StoreError::InvalidArgument(format!(
+            "A quote without a start date ending on {end} must expire before then: set its expiry or its start date"
+        ))
+        .into());
+    }
+    Ok(())
 }
 
 pub(crate) async fn detailed_quote_tx(
@@ -2241,7 +2499,15 @@ pub(crate) async fn detailed_quote_tx(
             let resolved =
                 resolve_fee_from_maps(row.price_id, shape.as_ref(), &prices_by_id, &units);
 
-            let add_on = if let Some((period, fee)) = resolved {
+            let add_on = if let Some((period, mut fee)) = resolved {
+                // The seats it was quoted with: the price holds none.
+                if let Some(snapshot) = row
+                    .legacy_fee
+                    .as_ref()
+                    .and_then(|v| SubscriptionFee::try_from(v).ok())
+                {
+                    fee.keep_slots_from(&snapshot);
+                }
                 QuoteAddOn {
                     id: row.id,
                     name: row.name,
@@ -2256,6 +2522,7 @@ pub(crate) async fn detailed_quote_tx(
                     sort_order: row.sort_order,
                     discount_percent: row.discount_percent,
                     list_fee: row.list_fee.map(TryInto::try_into).transpose()?,
+                    custom_price: false,
                 }
             } else {
                 row.try_into()?
@@ -2267,6 +2534,18 @@ pub(crate) async fn detailed_quote_tx(
 
     components.sort_by_key(|c| c.sort_order);
     add_ons.sort_by_key(|a| a.sort_order);
+    // A price the add-on does not list is the line's own (a price override made at save).
+    let add_on_ids: Vec<_> = add_ons.iter().map(|a| a.add_on_id).collect();
+    let listed = diesel_models::add_ons::AddOnPriceRow::list_by_add_on_ids(conn, &add_on_ids)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    for add_on in &mut add_ons {
+        add_on.custom_price = add_on.price_id.is_some_and(|price_id| {
+            !listed
+                .get(&add_on.add_on_id)
+                .is_some_and(|prices| prices.contains(&price_id))
+        });
+    }
 
     let signatures = QuoteSignatureRow::list_by_quote_id(conn, quote_id)
         .await
@@ -2351,6 +2630,29 @@ pub(crate) async fn detailed_quote_tx(
     let offer =
         crate::services::quotes::quote_offer_view_tx(conn, tenant_id, &quote_with_customer.quote)
             .await?;
+    // Only a quote still waiting for its subscription has a conversion to retry.
+    let awaiting_conversion = quote_with_customer.quote.status == QuoteStatusEnum::Accepted
+        && quote_with_customer
+            .quote
+            .converted_to_subscription_id
+            .is_none();
+    let conversion_failure = if awaiting_conversion {
+        diesel_models::quote_lifecycle::QuoteConversionFailureRow::list_for(
+            conn,
+            tenant_id,
+            &[quote_id],
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .into_iter()
+        .next()
+        .map(|row| meteroid_domain::quotes::QuoteConversionFailure {
+            error: row.error,
+            failed_at: row.failed_at,
+        })
+    } else {
+        None
+    };
 
     Ok(DetailedQuote {
         quote: quote_with_customer.quote,
@@ -2371,19 +2673,7 @@ pub(crate) async fn detailed_quote_tx(
             .map_err(Into::<Report<StoreError>>::into)?
             .as_ref()
             .map(meteroid_domain::subscription_phases::QuoteTerm::from_row),
-        conversion_failure: diesel_models::quote_lifecycle::QuoteConversionFailureRow::list_for(
-            conn,
-            tenant_id,
-            &[quote_id],
-        )
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?
-        .into_iter()
-        .next()
-        .map(|row| meteroid_domain::quotes::QuoteConversionFailure {
-            error: row.error,
-            failed_at: row.failed_at,
-        }),
+        conversion_failure,
         milestones: crate::services::contract_milestones::quote_milestones_tx(
             conn, tenant_id, quote_id,
         )

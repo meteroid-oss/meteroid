@@ -245,13 +245,13 @@ async fn test_migration_rejects_future_start_date(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: future_date,
                     end_date: None,
                     billing_start_date: None,
@@ -300,13 +300,13 @@ async fn test_migration_rejects_manual_activation(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -355,13 +355,13 @@ async fn test_migration_rejects_on_checkout_activation(#[future] test_env: TestE
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -853,17 +853,25 @@ async fn a_usage_import_bills_its_import_periods_usage_at_renewal() {
 }
 
 /// A paid trial imported while it runs was billed elsewhere for its first period: nothing is
-/// billed before that period ends.
+/// billed before that period ends. Its period is its cycle, Jan 1 to Feb 1, not its 30 days to
+/// Jan 31: the trial's end only changes its status, as for one created live.
 /// Rules: R-094
 #[rstest]
 #[tokio::test]
 async fn a_paid_trial_import_bills_nothing_before_its_period_ends(#[future] test_env: TestEnv) {
     let env = test_env.await;
-    let today = chrono::Utc::now().naive_utc().date();
+    let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+    env.set_now(
+        NaiveDate::from_ymd_opt(2024, 1, 4)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
         .on_start()
-        .start_date(today - chrono::Duration::days(3))
+        .start_date(start)
         .trial_days(30)
         .skip_past_invoices()
         .create(env.services())
@@ -872,4 +880,7 @@ async fn a_paid_trial_import_bills_nothing_before_its_period_ends(#[future] test
         env.process_cycles().await;
     }
     env.get_invoices(sub_id).await.assert().assert_empty();
+    let sub = env.get_subscription(sub_id).await;
+    assert_eq!(sub.current_period_start, start);
+    assert_eq!(sub.current_period_end, NaiveDate::from_ymd_opt(2024, 2, 1));
 }

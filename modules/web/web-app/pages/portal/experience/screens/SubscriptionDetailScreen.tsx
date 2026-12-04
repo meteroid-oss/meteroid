@@ -35,7 +35,12 @@ import {
   subStatusBadge,
   unitMinor,
 } from '../format'
-import { useInvalidatePortal, usePortalAccess, usePortalToken, useSubscription } from '../hooks'
+import {
+  useInvalidatePortal,
+  usePortalToken,
+  useSubscription,
+  useSubscriptionAccess,
+} from '../hooks'
 import {
   Card,
   CenterState,
@@ -102,7 +107,7 @@ export const SubscriptionDetailScreen = ({
 
   const sm = useSubscription(subscriptionId)
   const sub = sm.subscription
-  const cancelAccess = usePortalAccess()('cancel')
+  const cancelAccess = useSubscriptionAccess(sub)('cancel')
 
   if (sm.details.isLoading) {
     return (
@@ -574,7 +579,7 @@ const AddOnsTab = ({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ a: AvailableAddOn; target: number } | null>(null)
   const canEdit = sm.canSelfServe
-  const access = usePortalAccess()
+  const access = useSubscriptionAccess(sm.subscription)
   const buy = access('buyAddOns')
   const remove = access('removeAddOns')
 
@@ -734,7 +739,7 @@ const CommitmentsCard = ({
   const [confirm, setConfirm] = useState<{ c: AdjustableComponent; target: number } | null>(null)
   const [levelOf, setLevelOf] = useState<AdjustableComponent | null>(null)
   const components = sm.adjustableComponents
-  const access = usePortalAccess()
+  const access = useSubscriptionAccess(sm.subscription)
   const addSeats = access('addSeats') === PortalAccess.ALLOWED
   const removeSeats = access('removeSeats') === PortalAccess.ALLOWED
   const changeLevels = access('changeLevels')

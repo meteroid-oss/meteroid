@@ -4,8 +4,10 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::{
-    ensure_credit_pricing_allowed, minimum_commitments_open, minimum_commitments_refused,
+    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed, gates,
+    minimum_commitments_open, minimum_commitments_refused,
 };
+use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use tonic::{Request, Response, Status};
@@ -19,21 +21,21 @@ use meteroid_grpc::meteroid::api::subscriptions::v1::{
     CancelScheduledEventResponse, CancelSlotTransactionRequest, CancelSlotTransactionResponse,
     CancelSubscriptionRequest, CancelSubscriptionResponse, CreateSubscriptionRequest,
     CreateSubscriptionResponse, CreateSubscriptionsRequest, CreateSubscriptionsResponse,
-    GenerateCheckoutTokenRequest, GenerateCheckoutTokenResponse, GetSlotsValueRequest,
-    GetSlotsValueResponse, GetSubscriptionComponentUsageRequest,
-    GetSubscriptionComponentUsageResponse, GetSubscriptionMinimumProgressRequest,
-    GetSubscriptionMinimumProgressResponse, GetSubscriptionReceivablesRequest,
-    GetSubscriptionReceivablesResponse, GetSubscriptionUsageRequest, GetSubscriptionUsageResponse,
-    GetUpcomingInvoiceRequest, GetUpcomingInvoiceResponse, ListCapacityLevelsRequest,
-    ListCapacityLevelsResponse, ListSlotTransactionsRequest, ListSlotTransactionsResponse,
-    ListSubscriptionsRequest, ListSubscriptionsResponse, ListUnattributedUsageRequest,
-    ListUnattributedUsageResponse, MrrChange, PreviewAmendmentRequest, PreviewAmendmentResponse,
-    PreviewCreateSubscriptionRequest, PreviewCreateSubscriptionResponse, PreviewPlanChangeRequest,
-    PreviewPlanChangeResponse, PreviewSlotUpdateRequest, PreviewSlotUpdateResponse,
-    SchedulePlanChangeRequest, SchedulePlanChangeResponse, SubscriptionDetails,
-    SubscriptionMinimumProgress, SubscriptionReceivables, SyncToHubspotRequest,
-    SyncToHubspotResponse, UpdateSlotsRequest, UpdateSlotsResponse, UpdateSubscriptionRequest,
-    UpdateSubscriptionResponse,
+    GenerateCheckoutTokenRequest, GenerateCheckoutTokenResponse, GetPlanChangeOptionRequest,
+    GetPlanChangeOptionResponse, GetSlotsValueRequest, GetSlotsValueResponse,
+    GetSubscriptionComponentUsageRequest, GetSubscriptionComponentUsageResponse,
+    GetSubscriptionMinimumProgressRequest, GetSubscriptionMinimumProgressResponse,
+    GetSubscriptionReceivablesRequest, GetSubscriptionReceivablesResponse,
+    GetSubscriptionUsageRequest, GetSubscriptionUsageResponse, GetUpcomingInvoiceRequest,
+    GetUpcomingInvoiceResponse, ListCapacityLevelsRequest, ListCapacityLevelsResponse,
+    ListSlotTransactionsRequest, ListSlotTransactionsResponse, ListSubscriptionsRequest,
+    ListSubscriptionsResponse, ListUnattributedUsageRequest, ListUnattributedUsageResponse,
+    MrrChange, PreviewAmendmentRequest, PreviewAmendmentResponse, PreviewCreateSubscriptionRequest,
+    PreviewCreateSubscriptionResponse, PreviewPlanChangeRequest, PreviewPlanChangeResponse,
+    PreviewSlotUpdateRequest, PreviewSlotUpdateResponse, SchedulePlanChangeRequest,
+    SchedulePlanChangeResponse, SubscriptionDetails, SubscriptionMinimumProgress,
+    SubscriptionReceivables, SyncToHubspotRequest, SyncToHubspotResponse, UpdateSlotsRequest,
+    UpdateSlotsResponse, UpdateSubscriptionRequest, UpdateSubscriptionResponse,
 };
 
 use crate::subscriptions::error::SubscriptionApiError;
@@ -179,6 +181,37 @@ impl SubscriptionServiceComponents {
         .await
     }
 
+    /// A trial of its own switching to a paid plan, at its end or without a payment method, is
+    /// gated as on a plan's trial (`offers`); switching to a free plan is Core.
+    async fn ensure_trial_switches_allowed(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        creates: &[meteroid_domain::CreateSubscription],
+    ) -> Result<(), Status> {
+        let mut switches_to_paid = false;
+        for create in creates {
+            if self
+                .store
+                .trial_request_switches_to_paid(tenant_id, &create.subscription.trial)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?
+            {
+                switches_to_paid = true;
+                break;
+            }
+        }
+        ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            gates::OFFERS,
+            switches_to_paid,
+            meteroid_app::features::TRIAL_PAID_SWITCH_NOT_IN_PLAN,
+        )
+        .await
+    }
+
     /// A creation's own phases are Enterprise's, as setting phases is (`multiple_phases`).
     async fn ensure_phases_allowed(
         &self,
@@ -285,8 +318,28 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .ok_or(SubscriptionApiError::InvalidArgument(
                 "No subscription provided".to_string(),
             ))?;
+        let portal = inner
+            .portal
+            .map(|portal| meteroid_grpc_mapping::portal_policy::assignment_from_proto(Some(portal)))
+            .transpose()?;
+        if let Some(portal) = &portal {
+            ensure_change_allowed(
+                self.feature_resolver.as_ref(),
+                organization_id,
+                tenant_id,
+                gates::PORTAL_SELF_SERVICE,
+                true,
+                PORTAL_SELF_SERVICE_NOT_IN_PLAN,
+            )
+            .await?;
+            self.store
+                .check_portal_assignment(tenant_id, portal)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+        }
 
-        let subscription = mapping::subscriptions::create_proto_to_domain(subscription)?;
+        let mut subscription = mapping::subscriptions::create_proto_to_domain(subscription)?;
+        subscription.portal = portal;
         self.ensure_starts_allowed(
             organization_id,
             tenant_id,
@@ -300,6 +353,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         )
         .await?;
         self.ensure_offers_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
+        self.ensure_trial_switches_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&subscription),
@@ -362,6 +421,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await?;
         self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
+        self.ensure_trial_switches_allowed(organization_id, tenant_id, &subscriptions)
+            .await?;
         self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_terms_allowed(organization_id, tenant_id, &subscriptions)
@@ -413,6 +474,25 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         .await?;
         self.ensure_offers_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
             .await?;
+        self.ensure_trial_switches_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&create),
+        )
+        .await?;
+
+        let start_offer_already_had = match create.subscription.offer {
+            meteroid_domain::offers::OfferRequest::Plan => self
+                .services
+                .start_offer_already_had(
+                    tenant_id,
+                    create.subscription.plan_version_id,
+                    create.subscription.customer_id,
+                )
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?,
+            _ => None,
+        };
 
         let (content, details) = self
             .services
@@ -456,6 +536,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 .into_iter()
                 .map(|m| m.code)
                 .collect(),
+            start_offer_already_had,
         }))
     }
 
@@ -1016,6 +1097,35 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 }))
             }
         }
+    }
+
+    #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
+    async fn get_plan_change_option(
+        &self,
+        request: Request<GetPlanChangeOptionRequest>,
+    ) -> Result<Response<GetPlanChangeOptionResponse>, Status> {
+        use meteroid_domain::plan_options::OptionChoice;
+        use meteroid_grpc::meteroid::api::subscriptions::v1::get_plan_change_option_response::Reason;
+        let tenant_id = request.tenant()?;
+        let inner = request.into_inner();
+        let chosen = self
+            .services
+            .plan_change_option_choice(
+                tenant_id,
+                SubscriptionId::from_proto(inner.subscription_id)?,
+                PlanVersionId::from_proto(inner.new_plan_version_id)?,
+            )
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
+        let reason = match chosen.as_ref().map(|(_, choice)| *choice) {
+            Some(OptionChoice::SamePeriod) => Reason::SamePeriod,
+            Some(OptionChoice::First) => Reason::First,
+            Some(OptionChoice::Kept | OptionChoice::Named) | None => Reason::Kept,
+        };
+        Ok(Response::new(GetPlanChangeOptionResponse {
+            alias: chosen.map(|(option, _)| option.alias),
+            reason: reason as i32,
+        }))
     }
 
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]

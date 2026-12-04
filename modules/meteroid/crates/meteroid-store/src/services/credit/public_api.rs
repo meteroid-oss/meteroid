@@ -23,6 +23,7 @@ use meteroid_domain::credit::{
 };
 use meteroid_domain::credit_units::CreditUnit;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::portal_policy::AccountAction;
 use std::collections::HashMap;
 
 impl ServicesEdge {
@@ -314,7 +315,7 @@ fn is_refusal(error: &StoreError) -> bool {
 }
 
 impl Services {
-    /// A portal switch offers nothing without a way to pay by card.
+    /// The customer's account choices offer nothing without a way to pay by card.
     pub(crate) async fn portal_credit_capabilities(
         &self,
         tenant_id: TenantId,
@@ -338,9 +339,15 @@ impl Services {
         let can_pay = card_provider_active
             || CustomerPaymentMethodRow::has_chargeable_card(&mut conn, &tenant_id, &customer_id)
                 .await?;
+        let account = crate::repositories::portal_policies::resolve_portal_account_tx(
+            &mut conn,
+            tenant_id,
+            customer_id,
+        )
+        .await?;
         Ok(portal_capabilities(
-            entity.portal_credit_top_up_enabled,
-            entity.portal_auto_top_up_enabled,
+            account.allows(AccountAction::TopUp),
+            account.allows(AccountAction::AutoTopUp),
             can_pay,
         ))
     }

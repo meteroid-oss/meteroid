@@ -66,6 +66,7 @@ impl QuoteAdjustmentRowNew {
             .set((
                 m_dsl::amount_subunit.eq(self.amount_subunit),
                 m_dsl::includes_all_components.eq(self.includes_all_components),
+                m_dsl::pending_extra_product_names.eq(&self.pending_extra_product_names),
             ));
 
         let query = crate::debug_sql(query);

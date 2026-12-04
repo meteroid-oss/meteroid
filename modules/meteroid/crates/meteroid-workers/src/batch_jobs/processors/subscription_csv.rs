@@ -251,13 +251,13 @@ fn map_to_domain(
     use meteroid_domain::SubscriptionNew;
 
     CreateSubscription {
+        portal: None,
         option: None,
         subscription: SubscriptionNew {
             customer_id,
             plan_version_id,
             net_terms: csv.net_terms,
             invoice_memo: None,
-            invoice_threshold: None,
             start_date: csv.start_date,
             end_date: csv.end_date,
             billing_start_date: None,

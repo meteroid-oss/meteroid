@@ -295,9 +295,9 @@ async fn plan_change_ask(
     let fp = published_version(state, tenant_id, plan_id, body.version, "").await?;
     let currency = details.subscription.currency.clone();
     let options = &fp.version.options;
-    // The option named, else the one the store moves the subscription to (the alias it holds,
-    // else the one billing its fixed fees' cadence, else the first sold): named to the store
-    // explicitly, so the change, its levels and `subscription_after` read the same option.
+    // The option named, else the one the store moves the subscription to (see
+    // `plan_change_option`), named to it explicitly: the change, its levels and
+    // `subscription_after` read the same option.
     let read_in = match body.option.as_deref() {
         Some(alias) => Some(option_named(&fp, alias, "/option")?),
         None => {

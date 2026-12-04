@@ -236,8 +236,8 @@ async fn test_start_purchase_creates_a_fresh_customer_and_checkout(#[future] tes
         .get_offer(&link.link.token, None)
         .await
         .expect("offer");
-    assert_eq!(offer.link.plan.name, "LeetCode");
-    assert_eq!(offer.link.version.currency, "EUR");
+    assert_eq!(offer.sale.plan.name, "LeetCode");
+    assert_eq!(offer.sale.version.currency, "EUR");
     assert!(offer.installation_id.is_none());
     assert_eq!(offer.components.len(), 1);
     assert_eq!(
@@ -618,8 +618,8 @@ async fn test_link_buyer_options_are_enforced(#[future] test_env: TestEnv) {
         .unwrap();
     let token = individuals.link.token.as_str();
     let offer = purchases.get_offer(token, None).await.unwrap();
-    assert!(!offer.link.link.require_billing_address);
-    assert_eq!(offer.link.link.tax_id_collection, TaxIdCollection::Off);
+    assert!(!offer.sale.settings.require_billing_address);
+    assert_eq!(offer.sale.settings.tax_id_collection, TaxIdCollection::Off);
     assert!(matches!(
         purchases
             .start(company_purchase(&env, token, "a@acme.com", &attempt()))
@@ -976,7 +976,6 @@ async fn setup_intent(
         object_store: env.setup.object_store.clone(),
         jwt_secret: env.setup.config.jwt_secret.clone(),
         checkout_setup_limiter: RateLimiter::default(),
-        policies: Default::default(),
     };
     let mut request = tonic::Request::new(SetupIntentRequest {
         connection_id: Some(CustomerConnectionId::new().as_proto()),
@@ -1208,7 +1207,6 @@ async fn other_checkout(env: &TestEnv, customer_id: CustomerId) -> CheckoutSessi
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,
@@ -2035,7 +2033,6 @@ async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,

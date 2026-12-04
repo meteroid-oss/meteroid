@@ -439,3 +439,45 @@ pub fn cancellation_from_proto(
         }
     })
 }
+
+pub fn milestone_to_proto(
+    milestone: &meteroid_domain::subscription_phases::QuoteMilestone,
+) -> proto::Milestone {
+    proto::Milestone {
+        label: milestone.label.clone(),
+        amount_subunit: milestone.amount_subunit,
+        due: Some(milestone_due_to_proto(milestone.due)),
+    }
+}
+
+pub fn milestone_due_to_proto(
+    due: meteroid_domain::subscription_phases::MilestoneDue,
+) -> proto::milestone::Due {
+    use meteroid_domain::subscription_phases::MilestoneDue;
+    use proto::milestone::{Due, Event, Signature};
+    match due {
+        MilestoneDue::Signature => Due::OnSignature(Signature {}),
+        MilestoneDue::Date { date } => Due::OnDate(date.to_string()),
+        MilestoneDue::Event => Due::OnEvent(Event {}),
+    }
+}
+
+pub fn milestone_from_proto(
+    milestone: proto::Milestone,
+) -> Result<meteroid_domain::subscription_phases::QuoteMilestone, Status> {
+    use meteroid_domain::subscription_phases::{MilestoneDue, QuoteMilestone};
+    use proto::milestone::Due;
+    Ok(QuoteMilestone {
+        label: milestone.label,
+        amount_subunit: milestone.amount_subunit,
+        due: match milestone.due {
+            Some(Due::OnSignature(_)) => MilestoneDue::Signature,
+            Some(Due::OnDate(value)) => MilestoneDue::Date {
+                date: chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+                    .map_err(|_| Status::invalid_argument(format!("invalid date {value}")))?,
+            },
+            Some(Due::OnEvent(_)) => MilestoneDue::Event,
+            None => return Err(Status::invalid_argument("a milestone's due is required")),
+        },
+    })
+}

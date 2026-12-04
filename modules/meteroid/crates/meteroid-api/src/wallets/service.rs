@@ -580,28 +580,39 @@ impl WalletsService for WalletServiceComponents {
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
         let customer_id = CustomerId::from_proto(&req.customer_id)?;
-        let receipt = self
-            .services
-            .top_up_wallet(
-                TopUpWallet {
-                    tenant_id,
-                    customer_id,
-                    wallet_id: WalletId::from_proto(&req.wallet_id)?,
-                    amount_minor: req.amount,
-                    payment_method_id: CustomerPaymentMethodId::from_proto(&req.payment_method_id)?,
-                    idempotency_key: req.idempotency_key,
-                    expires_at: credit_expiry(
-                        req.expires_at,
-                        req.expires_in_months,
-                        common_clock::now(),
-                    )?,
-                    unit_price: unit_price(req.unit_price.as_deref())?,
-                    expected_unit_price: unit_price(req.expected_unit_price.as_deref())?,
-                },
-                None,
-            )
-            .await
-            .map_err(Into::<WalletApiError>::into)?;
+        let command = TopUpWallet {
+            tenant_id,
+            customer_id,
+            wallet_id: WalletId::from_proto(&req.wallet_id)?,
+            amount_minor: req.amount,
+            payment_method_id: CustomerPaymentMethodId::from_proto(&req.payment_method_id)?,
+            idempotency_key: req.idempotency_key,
+            expires_at: None,
+            unit_price: unit_price(req.unit_price.as_deref())?,
+            expected_unit_price: unit_price(req.expected_unit_price.as_deref())?,
+        };
+        // Months are resolved once per key, so a retry asks the very same expiry.
+        let receipt = match (req.expires_at, req.expires_in_months) {
+            (Some(_), Some(_)) => {
+                return Err(Status::invalid_argument(
+                    "choose absolute or relative credit expiry",
+                ));
+            }
+            (_, Some(months)) => self.services.top_up_wallet_in_months(command, months).await,
+            (expires_at, None) => {
+                let expires_at = expires_at.map(mapping::from_timestamp).transpose()?;
+                self.services
+                    .top_up_wallet(
+                        TopUpWallet {
+                            expires_at,
+                            ..command
+                        },
+                        None,
+                    )
+                    .await
+            }
+        }
+        .map_err(Into::<WalletApiError>::into)?;
         Ok(Response::new(TopUpWalletResponse {
             wallet: Some(
                 self.customer_wallet(tenant_id, customer_id, receipt.wallet_id)

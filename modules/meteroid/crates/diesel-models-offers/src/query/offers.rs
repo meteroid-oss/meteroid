@@ -38,6 +38,8 @@ impl TrialOfferRow {
                 o::card_required.eq(self.card_required),
                 o::without_card.eq(&self.without_card),
                 o::without_card_plan_version_id.eq(self.without_card_plan_version_id),
+                o::fallback_option.eq(&self.fallback_option),
+                o::without_card_option.eq(&self.without_card_option),
                 o::updated_at.eq(self.updated_at),
             ))
             .returning(TrialOfferRow::as_returning())

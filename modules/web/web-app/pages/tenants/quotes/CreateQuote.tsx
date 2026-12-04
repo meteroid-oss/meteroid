@@ -13,6 +13,7 @@ import { Slot, hasSlot } from '@/edition'
 import { scopeOptionsWithPending } from '@/features/billing/minimumCommitment'
 import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
 import { draftsToSpecs } from '@/features/entitlements/rows/grantDraft'
+import { addOnBilledPrice } from '@/features/pricing/lines/addOnPrice'
 import { phaseBaseline } from '@/features/pricing/lines/baseline'
 import { PERIOD_WORDS } from '@/features/pricing/lines/editorStyles'
 import {
@@ -39,7 +40,12 @@ import { PaymentSection, SubscriptionCreationRow } from '@/features/quotes/edito
 import { buildCreateQuote, previewFormValues } from '@/features/quotes/editor/buildCreateQuote'
 import { fromTemplatePayload, toTemplatePayload } from '@/features/quotes/editor/draftPayload'
 import { QUOTE_STEPS, stepOfSection } from '@/features/quotes/editor/editorSections'
-import { createQuoteSchema } from '@/features/quotes/editor/quoteFormSchema'
+import { emptyExtras } from '@/features/quotes/editor/quoteExtras'
+import {
+  createQuoteSchema,
+  prefilledRecipients,
+  sendRecipientsIssue,
+} from '@/features/quotes/editor/quoteFormSchema'
 import { buildPreviewQuote, useQuotePreviewLines } from '@/features/quotes/editor/quotePreview'
 import {
   emptySchedule,
@@ -106,6 +112,7 @@ import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
 import type { PhaseFigure } from '@/edition/types'
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { EditorCrumb } from '@/features/quotes/editor/QuoteEditorHeader'
 import type { RailTab } from '@/features/quotes/editor/QuoteEditorRail'
 import type {
@@ -113,6 +120,7 @@ import type {
   QuoteStep,
   SectionIssue,
 } from '@/features/quotes/editor/editorSections'
+import type { QuoteExtras } from '@/features/quotes/editor/quoteExtras'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { QuoteV2State } from '@/features/quotes/editor/quoteV2'
@@ -167,9 +175,7 @@ export const CreateQuote = ({
     () => seed?.priceComponents ?? emptyPriceComponentsState()
   )
 
-  const [selectedAddOns, setSelectedAddOns] = useState<{ addOnId: string; quantity?: number }[]>(
-    () => seed?.addOns ?? []
-  )
+  const [selectedAddOns, setSelectedAddOns] = useState<AddOnSelection[]>(() => seed?.addOns ?? [])
   const [selectedCoupons, setSelectedCoupons] = useState<{ couponId: string }[]>(
     () => seed?.coupons ?? []
   )
@@ -187,6 +193,12 @@ export const CreateQuote = ({
   )
   // Remounts the schedule's fields when a snapshot replaces what they hold.
   const [scheduleKey, setScheduleKey] = useState(0)
+  // The payment schedule and volume agreement, edited with the quote; an edited quote sends only
+  // what changed from what it loaded.
+  const [extras, setExtras] = useState<QuoteExtras>(() => seed?.extras ?? emptyExtras())
+  const [storedExtras] = useState(() => (isEdit ? extras : undefined))
+  const [paymentScheduleIssue, setPaymentScheduleIssue] = useState<string>()
+  const [termIssue, setTermIssue] = useState<string>()
   const rules = scheduleRules(schedule)
 
   // Collect product ids from in-flight (not-yet-persisted) extra and overridden price components.
@@ -259,6 +271,8 @@ export const CreateQuote = ({
       recipients: [{ name: '', email: '' }],
       activation_condition: 'ON_START',
       payment_methods_type: 'online',
+      card_enabled: true,
+      direct_debit_enabled: true,
       auto_advance_invoices: true,
       charge_automatically: true,
       create_subscription_on_acceptance: true,
@@ -294,19 +308,15 @@ export const CreateQuote = ({
     )
   }
 
+  // A reopened quote or draft keeps the recipients it was saved with, none included.
+  const [loadedCustomerId] = useState(() => seed?.values.customer_id || undefined)
   useEffect(() => {
-    if (customerQuery.data?.customer?.billingEmail) {
-      const existing = methods.getValues('recipients')
-
-      if (existing.length === 1 && existing[0].email === '') {
-        methods.setValue('recipients', [
-          {
-            name: customerQuery.data.customer.name,
-            email: customerQuery.data.customer.billingEmail,
-          },
-        ])
-      }
-    }
+    const recipients = prefilledRecipients(
+      methods.getValues('recipients'),
+      customerQuery.data?.customer,
+      loadedCustomerId
+    )
+    if (recipients) methods.setValue('recipients', recipients)
   }, [customerQuery.data?.customer])
 
   const planQuery = useQuery(
@@ -425,7 +435,10 @@ export const CreateQuote = ({
           effectiveSubscriptionPrices(
             planComponents,
             priceComponentsState.components,
-            selectedAddOns.map(sel => availableAddOns.find(a => a.id === sel.addOnId)?.price),
+            selectedAddOns.map(sel => {
+              const addOn = availableAddOns.find(a => a.id === sel.addOnId)
+              return addOn && addOnBilledPrice(addOn, sel, planCurrency)
+            }),
             planCurrency
           ),
           planNetTerms
@@ -454,6 +467,12 @@ export const CreateQuote = ({
 
   const { getValues, setValue, watch } = methods
 
+  // A quote already sent keeps someone to sign it; a draft is saved without any.
+  const recipientIssue =
+    !isTemplate && status !== QuoteStatus.DRAFT
+      ? sendRecipientsIssue(watch('recipients'))
+      : undefined
+
   const orderedLines = orderLines(
     editorLines(planComponents ?? [], priceComponentsState, selectedAddOns, availableAddOns),
     v2.lineOrder
@@ -477,6 +496,7 @@ export const CreateQuote = ({
     v2,
     resourceId,
     schedule,
+    extras,
   })
 
   const autosave = useQuoteAutosave({
@@ -516,6 +536,7 @@ export const CreateQuote = ({
     v2,
     resourceId,
     schedule,
+    extras,
     touch,
   ])
 
@@ -533,6 +554,7 @@ export const CreateQuote = ({
     setV2Present(v2Presence(snapshot.v2))
     setResourceId(snapshot.resourceId)
     setSchedule(snapshot.schedule)
+    if (snapshot.extras) setExtras(snapshot.extras)
     setScheduleKey(key => key + 1)
   }
 
@@ -562,6 +584,7 @@ export const CreateQuote = ({
       v2: { ...snapshot.v2, templateId: applied.id, hubspotDealId: v2.hubspotDealId },
       resourceId,
       schedule,
+      extras,
     })
   }
 
@@ -611,6 +634,9 @@ export const CreateQuote = ({
     try {
       if (!planCurrency) throw new Error('Currency is required')
       if (hasDiscountError) throw new Error('A line discount is above 0 and at most 100')
+      if (recipientIssue) throw new Error(recipientIssue)
+      if (paymentScheduleIssue) throw new Error(paymentScheduleIssue)
+      if (termIssue) throw new Error(termIssue)
 
       const createQuoteData = buildCreateQuote({
         values: data,
@@ -625,6 +651,8 @@ export const CreateQuote = ({
         entitlements: draftsToSpecs(pendingEntitlements),
         resourceId,
         schedule,
+        extras,
+        storedExtras,
       })
 
       if (editQuoteId) {
@@ -688,6 +716,7 @@ export const CreateQuote = ({
       customer: customerQuery.data?.customer,
       invoicingEntity: invoicingEntityQuery.data?.entity,
       schedule,
+      extras,
     })
 
   const buildTotalsRequest = (values: Partial<QuoteFormValues>) => {
@@ -705,6 +734,8 @@ export const CreateQuote = ({
         orderedLines,
         entitlements: [],
         schedule,
+        extras: isTemplate ? undefined : extras,
+        storedExtras,
       })
     } catch {
       return undefined
@@ -719,7 +750,13 @@ export const CreateQuote = ({
     !priceComponentsQuery.isLoading
   const canSave = templateEditing
     ? templateEditing.canSave && !templateEditing.isSaving
-    : !isSaving && Boolean(customerId) && Boolean(planVersionId) && pricingValid
+    : !isSaving &&
+      Boolean(customerId) &&
+      Boolean(planVersionId) &&
+      pricingValid &&
+      !recipientIssue &&
+      !paymentScheduleIssue &&
+      !termIssue
   const save = templateEditing
     ? () => templateEditing.onSave(toTemplatePayload(getSnapshot()))
     : methods.handleSubmit(onSubmit)
@@ -830,6 +867,16 @@ export const CreateQuote = ({
     ...pricingErrors.map(message => ({ section: 'quote-lines' as const, message })),
     ...(hasDiscountError
       ? [{ section: 'quote-lines' as const, message: 'A line discount is above 0 and at most 100' }]
+      : []),
+    ...(recipientIssue ? [{ section: 'quote-signers' as const, message: recipientIssue }] : []),
+    ...(termIssue ? [{ section: 'quote-terms' as const, message: `Terms: ${termIssue}` }] : []),
+    ...(paymentScheduleIssue
+      ? [
+          {
+            section: 'quote-payment' as const,
+            message: `Payment schedule: ${paymentScheduleIssue}`,
+          },
+        ]
       : []),
   ]
 
@@ -1146,20 +1193,39 @@ export const CreateQuote = ({
                           />
                         )}
 
-                        {!isTemplate && hasSlot('quoteCreate.term') && (
-                          <div className="border-b-[0.5px] border-foreground/13 py-8">
-                            <Slot
-                              key={`term-${scheduleKey}-${schedule?.term?.termMonths ?? 0}`}
-                              name="quoteCreate.term"
-                              quoteId={editQuoteId}
-                              value={schedule ?? emptySchedule()}
-                              onChange={setSchedule}
-                              suggestedMonths={wholeMonthsBetween(startDate, endDate)}
-                              currency={planCurrency}
-                              prefillFrom={isEdit ? undefined : planVersionId}
-                            />
-                          </div>
-                        )}
+                        {/* A fixed fee is read in the currency once: mounted when it is known. */}
+                        {!isTemplate &&
+                          planCurrency &&
+                          (hasSlot('quoteCreate.term') ||
+                            hasSlot('quoteCreate.volumeAgreement')) && (
+                            <div className="border-b-[0.5px] border-foreground/13 py-8">
+                              <Slot
+                                key={[
+                                  'term',
+                                  scheduleKey,
+                                  planCurrency,
+                                  schedule?.term?.termMonths ?? 0,
+                                ].join('-')}
+                                name="quoteCreate.term"
+                                quoteId={editQuoteId}
+                                value={schedule ?? emptySchedule()}
+                                onChange={setSchedule}
+                                onIssue={setTermIssue}
+                                suggestedMonths={wholeMonthsBetween(startDate, endDate)}
+                                currency={planCurrency}
+                                prefillFrom={isEdit ? undefined : planVersionId}
+                              />
+                              <Slot
+                                key={`agreement-${scheduleKey}`}
+                                name="quoteCreate.volumeAgreement"
+                                currency={planCurrency}
+                                value={extras.agreementId}
+                                onChange={agreementId =>
+                                  setExtras(prev => ({ ...prev, agreementId }))
+                                }
+                              />
+                            </div>
+                          )}
 
                         {planVersionId && customerId && !isEdit && hasTypes && (
                           <SubscribedForBlock
@@ -1178,19 +1244,21 @@ export const CreateQuote = ({
                           rules={rules}
                           // A template has no timeline: when it becomes active is asked here.
                           withActivation={isTemplate}
+                          currency={planCurrency}
                           paymentSchedule={
-                            !isTemplate && hasSlot('quoteCreate.phases') ? (
+                            // Its amounts are read in the currency once: mounted when it is known.
+                            !isTemplate &&
+                            planCurrency &&
+                            hasSlot('quoteCreate.paymentSchedule') ? (
                               <Slot
-                                key={`schedule-${scheduleKey}`}
-                                name="quoteCreate.phases"
-                                quoteId={editQuoteId}
-                                planVersionId={planVersionId}
+                                key={`payment-${scheduleKey}-${planCurrency}`}
+                                name="quoteCreate.paymentSchedule"
                                 currency={planCurrency}
-                                customerId={customerId}
-                                option={optionSent}
-                                startDate={startDate ? mapDatev2(startDate) : undefined}
-                                value={schedule ?? emptySchedule()}
-                                onChange={setSchedule}
+                                value={extras.milestones}
+                                onChange={milestones =>
+                                  setExtras(prev => ({ ...prev, milestones }))
+                                }
+                                onIssue={setPaymentScheduleIssue}
                               />
                             ) : undefined
                           }

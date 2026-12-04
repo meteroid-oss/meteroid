@@ -64,6 +64,9 @@ message CreateRetentionOfferRequest {
   optional string plan_id = 5;
   // Required for a catalog offer: a catalog offer without a trial.
   optional string offer_id = 6;
+  // A plan change offer's option alias, one the plan sells; unset: the subscription's own when
+  // sold in its currency, else the one billing on the same period, else the first.
+  optional string plan_option = 7;
 }
 message CreateRetentionOfferResponse { RetentionOffer offer = 1; }
 
@@ -74,6 +77,7 @@ message UpdateRetentionOfferRequest {
   optional string coupon_id = 4;
   optional string plan_id = 5;
   optional string offer_id = 6;
+  optional string plan_option = 7;
 }
 message UpdateRetentionOfferResponse { RetentionOffer offer = 1; }
 

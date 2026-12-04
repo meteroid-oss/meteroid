@@ -35,4 +35,6 @@ message RetentionOffer {
   // A catalog offer, or a coupon offer whose code gives an offer: that offer.
   optional string offer_name = 11;
   optional string offer_id = 12;
+  // The option a plan change offer moves to, when its plan sells several, e.g. "Annual".
+  optional string plan_option_name = 13;
 }

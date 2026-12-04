@@ -760,7 +760,7 @@ impl PlansInterface for Store {
             price_components,
         } = full_plan;
         let version_entitlements = version.entitlements.clone();
-        let trial = version.trial;
+        let trial = version.trial.clone();
         let sold_for = plan.sold_for_resource_type_id;
 
         let product_family_row =
@@ -1910,7 +1910,7 @@ impl PlansInterface for Store {
     ) -> StoreResult<FullPlan> {
         let mut conn = self.get_conn().await?;
         let version_entitlements = version.entitlements.clone();
-        let trial = version.trial;
+        let trial = version.trial.clone();
 
         // Load plan metadata (version-agnostic) to get draft_version_id and product_family_id
         let plan_overview: PlanOverview =

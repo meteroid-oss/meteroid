@@ -194,10 +194,11 @@ async fn test_main() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version.clone().id,
-                    start_date: now.as_proto(),
+                    start_date: Some(now.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer.id.clone(),
                     ..Default::default()

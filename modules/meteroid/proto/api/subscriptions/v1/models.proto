@@ -66,7 +66,6 @@ message Subscription {
   string created_at = 15;
   uint32 net_terms = 17;
   optional string invoice_memo = 18;
-  optional string invoice_threshold = 19;
   optional string activated_at = 20;
   uint64 mrr_cents = 23;
   SubscriptionStatus status = 24;
@@ -109,6 +108,7 @@ message Subscription {
   optional SoldVia sold_via = 51;
   // Its contract term, in list responses; unset without one.
   optional ContractSummary contract = 52;
+  ActivationCondition activation_condition = 53;
 }
 
 message SubscriptionTrialSummary {
@@ -178,6 +178,11 @@ message TrialRequest {
     // Unset: the plan's trial's, unless `own_features`.
     optional string trial_plan_id = 4;
     bool own_features = 5;
+    // What its end does; unset: the chosen offer's trial's, else CONVERT.
+    optional meteroid.api.plans.v1.TrialAtEnd at_end = 6;
+    // A converting end without a payment method; unset: the chosen offer's trial's, else
+    // AWAIT_PAYMENT.
+    optional meteroid.api.plans.v1.TrialWithoutCard missing_payment_method = 7;
   }
   oneof trial {
     bool none = 1;
@@ -186,10 +191,11 @@ message TrialRequest {
   }
 }
 
-// The offer a subscription is created with (R-170).
+// The offer a subscription is created with (R-170); unset: the plan's start offer, left out when
+// the customer already had it.
 message OfferRequest {
   oneof offer {
-    // The plan's start offer.
+    // The plan's start offer, asked explicitly: refused when the customer already had it.
     bool plan = 1;
     bool none = 2;
     // A catalog offer in place of the plan's (Enterprise).
@@ -320,7 +326,6 @@ message CreatedSubscription {
   string created_at = 10;
   uint32 net_terms = 12;
   optional string invoice_memo = 13;
-  optional string invoice_threshold = 14;
   optional string activated_at = 15;
   uint64 mrr_cents = 18;
   string local_id = 19;
@@ -339,12 +344,12 @@ message CreateSubscription {
   string customer_id = 3;
   reserved 5, 32;
   reserved "trial_duration", "trial_offer_id";
-  string start_date = 6;
+  // Unset: the server's today (UTC, or the tenant's test clock), whatever day the browser is on.
+  optional string start_date = 6;
   optional string end_date = 7;
   optional uint32 billing_day_anchor = 8;
   optional uint32 net_terms = 10;
   optional string invoice_memo = 11;
-  optional string invoice_threshold = 12;
   optional string purchase_order = 13;
   CreateSubscriptionComponents components = 14;
   CreateSubscriptionAddOns add_ons = 15;
@@ -422,7 +427,10 @@ message OnlineMethodConfig {
   bool enabled = 1;
 }
 
-message BankTransfer {}
+message BankTransfer {
+  // Unset: the invoicing entity's.
+  optional string bank_account_id = 1;
+}
 
 message External {}
 
@@ -444,6 +452,8 @@ message CreateSubscriptionAddOn {
   message AddOnPriceOverride {
     optional string name = 1;
     meteroid.api.components.v1.PriceEntry price_entry = 2;
+    // The seats or capacity bought, billed at the override's price.
+    optional AddOnParameterization parameters = 3;
   }
 }
 

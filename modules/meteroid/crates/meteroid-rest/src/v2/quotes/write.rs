@@ -15,33 +15,40 @@ use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::subscriptions::create::{
     PurchaseAsked, Terms, check_terms, phases_in, resolve_purchase,
 };
+use crate::v2::subscriptions::model::AddOnBought;
 use crate::v2::subscriptions::resolve::{not_found_at, published_version};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
 use common_domain::actor::Actor;
-use common_domain::ids::{BaseId, CustomerId, ProductId, QuoteId, TenantId};
+use common_domain::ids::{BaseId, CustomerId, ProductId, QuoteId, TenantId, VolumeAgreementId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::{
-    CPQ_NOT_IN_PLAN, FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, ensure_change_allowed, gates,
-    minimum_commitments_open,
+    CPQ_NOT_IN_PLAN, FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN,
+    QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, ensure_change_allowed, gates, minimum_commitments_open,
 };
+use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
 use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::quote_document::{discount_fee, takes_discount};
 use meteroid_domain::quotes::{
-    QuoteCountersigner, QuoteCouponNew, QuoteNew, QuoteSchedule, QuoteSection, RecipientDetails,
+    DetailedQuote, QuoteContractParts, QuoteCountersigner, QuoteCouponNew, QuoteNew,
+    QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd, RecipientDetails,
 };
-use meteroid_domain::subscription_phases::QuoteTerm;
-use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents};
+use meteroid_domain::subscription_phases::same_milestones;
+use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents, SubscriptionFee};
 use meteroid_store::repositories::QuotesInterface;
+use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_signing::{QuoteAcceptanceNew, QuoteSigningInterface};
 use meteroid_store::services::quote_lines::{QuoteLines, QuoteLinesAsked, changes_quotes_full};
 
 const PHASES_NOT_IN_PLAN: &str = "Quote phases are not available for your plan";
 const TERMS_NOT_IN_PLAN: &str = "Contract terms are not available for your plan";
+const FULL_TERMS_NOT_IN_PLAN: &str =
+    "Lock-ins and early-termination fees are not available for your plan";
 
 /// A quote prepared like the dashboard's, nothing written.
 struct Prepared {
@@ -50,6 +57,8 @@ struct Prepared {
     coupons: Vec<QuoteCouponNew>,
     minimum: Option<(i64, CreateMinimumScope)>,
     schedule: QuoteSchedule,
+    contract: QuoteContractParts,
+    purchase_order: Option<String>,
 }
 
 impl Prepared {
@@ -113,13 +122,15 @@ fn signer(name: &str, email: &str, at: &str) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Everything `body` names, resolved and checked at its pointer, as quote `quote_id`.
+/// Everything `body` names, resolved and checked at its pointer, as quote `quote_id`; `stored`
+/// the quote it replaces.
 async fn prepare(
     state: &AppState,
     auth: &AuthorizedAsTenant,
     quote_id: QuoteId,
     body: &CreateQuote,
     number: String,
+    stored: Option<&DetailedQuote>,
 ) -> Result<Prepared, Problem> {
     let tenant_id = auth.tenant_id;
     check_terms(Terms {
@@ -190,7 +201,7 @@ async fn prepare(
             quantities: &body.quantities,
             levels: &body.levels,
             charges: &body.charges,
-            add_ons: &body.add_ons,
+            add_ons: body.add_ons.iter().map(AddOnBought::asked).collect(),
             coupons: &body.coupons,
             // A quote redeems nothing: its subscription does, on conversion.
             redeemed: meteroid_store::services::CodeUse::Preview,
@@ -209,14 +220,10 @@ async fn prepare(
         Some(asked) => phases_in(state, tenant_id, asked, &purchase).await?,
         None => vec![],
     };
-    let term = body.term.as_ref().map(|term| QuoteTerm {
-        term_months: term.term_months,
-        auto_renew: term.auto_renew,
-        renewal_months: term.renewal_months.unwrap_or(term.term_months),
-        notice_days: term.notice_days,
-        uplift_percent: term.uplift_percent,
-        cancellation: Default::default(),
-    });
+    let term = match &body.term {
+        Some(term) => Some(term.to_domain("/term")?),
+        None => None,
+    };
 
     let minimum = match &body.minimum {
         None => None,
@@ -228,24 +235,49 @@ async fn prepare(
                     "A minimum is 0 or more",
                 ));
             }
+            if let Some(sent) = minimum.currency.as_deref()
+                && !sent.trim().eq_ignore_ascii_case(&currency)
+            {
+                return Err(Problem::field(
+                    "/minimum/currency",
+                    "invalid",
+                    format!("A quote's minimum is in its currency, {currency}"),
+                ));
+            }
             let scope = match &minimum.products {
                 None => CreateMinimumScope::AllComponents,
                 Some(products) => {
+                    // A product its conversion makes is named as the line making it reads.
+                    let making: Vec<&str> = stored
+                        .map(|stored| {
+                            stored
+                                .components
+                                .iter()
+                                .filter(|line| makes_its_product(line))
+                                .map(|line| line.name.as_str())
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     let mut product_ids: Vec<ProductId> = Vec::with_capacity(products.len());
+                    let mut extra_product_names = Vec::new();
                     for (index, product) in products.iter().enumerate() {
-                        product_ids.push(
-                            ids::product_id(state, tenant_id, product).await.map_err(
-                                not_found_at(
+                        match ids::product_id(state, tenant_id, product).await {
+                            Ok(id) => product_ids.push(id),
+                            Err(_) if making.contains(&product.as_str()) => {
+                                extra_product_names.push(product.clone());
+                            }
+                            Err(problem) => {
+                                return Err(not_found_at(
                                     format!("/minimum/products/{index}"),
                                     "product",
                                     product,
-                                ),
-                            )?,
-                        );
+                                )(problem));
+                            }
+                        }
                     }
                     CreateMinimumScope::Products {
                         product_ids,
-                        extra_product_names: vec![],
+                        extra_product_names,
                     }
                 }
             };
@@ -253,8 +285,8 @@ async fn prepare(
         }
     };
 
-    let (trial_days, trial_plan_id) = match &body.trial {
-        None => (None, None),
+    let (trial_days, trial_plan_id, trial_end) = match &body.trial {
+        None => (None, None, QuoteTrialEnd::Convert),
         Some(trial) => {
             crate::v2::bounds::trial_days(trial.days, "/trial/days")?;
             let plan = match trial.features_of.as_deref() {
@@ -264,7 +296,7 @@ async fn prepare(
                 ),
                 None => None,
             };
-            (Some(trial.days), plan)
+            (Some(trial.days), plan, QuoteTrialEnd::from(&trial.at_end))
         }
     };
     let trial_days = trial_days.filter(|days| *days > 0);
@@ -328,8 +360,9 @@ async fn prepare(
         )
         .await?;
 
-    let offer = match crate::v2::offers::offer_request(state, auth, body.offer.as_ref(), "").await?
-    {
+    let asked =
+        crate::v2::offers::offer_request(state, auth, body.offer.as_ref(), "/offer").await?;
+    let offer = match asked {
         meteroid_domain::offers::OfferRequest::None => None,
         meteroid_domain::offers::OfferRequest::Offer(id) => {
             Some(meteroid_domain::quotes::QuoteOfferAsk::Offer(id))
@@ -337,6 +370,12 @@ async fn prepare(
         _ => Some(meteroid_domain::quotes::QuoteOfferAsk::Plan),
     };
     let actions = body.customer_actions.unwrap_or_default();
+    let payment_methods: Option<meteroid_domain::PaymentMethodsConfig> =
+        body.payment_methods.clone().flatten().map(Into::into);
+    state
+        .store
+        .check_transfer_account(tenant_id, payment_methods.as_ref(), &currency)
+        .await?;
     let quote = QuoteNew {
         offer,
         id: quote_id,
@@ -350,7 +389,11 @@ async fn prepare(
         // A trial is free (R-153).
         trial_free: trial_days.map(|_| true),
         trial_plan_id: trial_plan_id.filter(|_| trial_days.is_some()),
-        trial_end_action: Default::default(),
+        trial_end_action: if trial_days.is_some() {
+            trial_end
+        } else {
+            QuoteTrialEnd::Convert
+        },
         billing_start_date: body.start_date,
         billing_end_date: body.end_date,
         billing_day_anchor: body.billing_day_anchor.map(i32::from),
@@ -377,9 +420,8 @@ async fn prepare(
         auto_advance_invoices: body.invoicing.auto_finalize.unwrap_or(true),
         charge_automatically: body.invoicing.charge_automatically.unwrap_or(true),
         invoice_memo: text(&body.invoicing.memo),
-        invoice_threshold: None,
         create_subscription_on_acceptance: body.create_subscription_on_acceptance,
-        payment_methods_config: None,
+        payment_methods_config: payment_methods,
         custom_properties: body
             .custom_properties
             .clone()
@@ -426,12 +468,67 @@ async fn prepare(
             coupon_id: *coupon_id,
         })
         .collect();
+    let purchase_order = text(&body.invoicing.purchase_order);
+    let mut contract = contract_in(body, stored.is_some())?;
+    // Written with the quote: on a replace as the body states it, on a create when it gives one.
+    contract.purchase_order = if stored.is_some() {
+        Some(purchase_order.clone())
+    } else {
+        purchase_order.clone().map(Some)
+    };
     Ok(Prepared {
         quote,
         lines,
         coupons,
         minimum,
         schedule: QuoteSchedule { phases, term },
+        contract,
+        purchase_order,
+    })
+}
+
+/// A line whose product its conversion makes: not the plan's, its product not made yet.
+fn makes_its_product(line: &meteroid_domain::quotes::QuotePriceComponent) -> bool {
+    line.price_component_id.is_none() && line.product_id.is_none()
+}
+
+/// The payment schedule and volume agreement `body` states: on a replace, both as written (none
+/// when left out); on a create, nothing written when it states none.
+fn contract_in(body: &CreateQuote, replaces: bool) -> Result<QuoteContractParts, Problem> {
+    crate::v2::bounds::count(
+        body.payment_schedule.len(),
+        crate::v2::bounds::MAX_CHARGES,
+        "/payment_schedule",
+        "milestones",
+    )?;
+    let milestones = body
+        .payment_schedule
+        .iter()
+        .enumerate()
+        .map(|(index, milestone)| milestone.to_domain(&format!("/payment_schedule/{index}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let agreement = match text(&body.volume_agreement) {
+        None => None,
+        Some(raw) => Some(ids::parse_id::<VolumeAgreementId>(&raw).ok_or_else(|| {
+            Problem::field(
+                "/volume_agreement",
+                "not_found",
+                format!("volume agreement {raw} not found: name it by its id (`vag_…`)"),
+            )
+        })?),
+    };
+    Ok(if replaces {
+        QuoteContractParts {
+            milestones: Some(milestones),
+            volume_agreement: Some(agreement),
+            purchase_order: None,
+        }
+    } else {
+        QuoteContractParts {
+            milestones: (!milestones.is_empty()).then_some(milestones),
+            volume_agreement: agreement.map(Some),
+            purchase_order: None,
+        }
     })
 }
 
@@ -453,6 +550,60 @@ async fn gates_on(
             stored,
         ),
         CPQ_NOT_IN_PLAN,
+    )
+    .await?;
+    // A replaced quote may keep the lock-in or fee it has.
+    let full_terms = prepared.schedule.term.as_ref().is_some_and(|term| {
+        !term.cancellation.is_anytime()
+            && stored
+                .and_then(|stored| stored.term.as_ref())
+                .is_none_or(|kept| kept.cancellation != term.cancellation)
+    });
+    gated(
+        state,
+        auth,
+        gates::CONTRACT_TERMS_FULL,
+        full_terms,
+        FULL_TERMS_NOT_IN_PLAN,
+    )
+    .await?;
+    // Keeping or clearing the stored schedule, agreement or order number stays open.
+    let milestones_changed = prepared
+        .contract
+        .milestones
+        .as_ref()
+        .is_some_and(|milestones| {
+            !milestones.is_empty()
+                && stored.is_none_or(|stored| !same_milestones(milestones, &stored.milestones))
+        });
+    gated(
+        state,
+        auth,
+        gates::CONTRACT_TERMS_FULL,
+        milestones_changed,
+        "Payment schedules are not available for your plan",
+    )
+    .await?;
+    let agreement_changed = prepared.contract.volume_agreement.is_some_and(|agreement| {
+        agreement.is_some()
+            && agreement != stored.and_then(|stored| stored.volume_agreement.as_ref().map(|a| a.id))
+    });
+    gated(
+        state,
+        auth,
+        gates::VOLUME_AGREEMENTS,
+        agreement_changed,
+        "Volume agreements are not available for your plan",
+    )
+    .await?;
+    let purchase_order_changed = prepared.purchase_order.is_some()
+        && prepared.purchase_order != stored.and_then(|stored| stored.quote.purchase_order.clone());
+    gated(
+        state,
+        auth,
+        gates::CPQ,
+        purchase_order_changed,
+        QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN,
     )
     .await?;
     let stored_signers = stored.map_or(0, |stored| stored.quote.recipients.len());
@@ -487,6 +638,138 @@ async fn gates_on(
     Ok(())
 }
 
+/// What v2 does not write, kept from the quote `stored` replaced: the dashboard's presentation
+/// and settings, the payment methods unless `payment_methods_sent`, the resource while the
+/// customer stays, and the details of the lines still quoted.
+fn keep_unexpressed(prepared: &mut Prepared, stored: &DetailedQuote, payment_methods_sent: bool) {
+    let kept = &stored.quote;
+    let quote = &mut prepared.quote;
+    quote.valid_until = kept.valid_until;
+    quote.cover_image = kept.cover_image;
+    quote.attachments = kept.attachments.clone();
+    quote.template_id = kept.template_id;
+    quote.display_options = kept.display_options.clone();
+    quote.consent_text = kept.consent_text.clone();
+    if !payment_methods_sent {
+        quote.payment_methods_config = kept.payment_methods_config.clone();
+    }
+    if quote.customer_id == kept.customer_id {
+        quote.resource_id = kept.resource_id;
+    }
+    let precision = u32::from(Currencies::resolve_currency_precision(&quote.currency).unwrap_or(2));
+    keep_line_details(&mut prepared.lines, stored, precision);
+    // v2 names no product a conversion makes: those lines stay as stored.
+    prepared.lines.components.extend(
+        stored
+            .components
+            .iter()
+            .filter(|line| makes_its_product(line))
+            .map(|line| QuotePriceComponentNew {
+                name: line.name.clone(),
+                quote_id: line.quote_id,
+                price_component_id: None,
+                product_id: None,
+                period: line.period,
+                fee: line.fee.clone(),
+                is_override: line.is_override,
+                price_id: line.price_id,
+                example_usage_quantity: line.example_usage_quantity,
+                description: line.description.clone(),
+                sort_order: line.sort_order,
+                discount_percent: line.discount_percent,
+                list_fee: line.list_fee.clone(),
+            }),
+    );
+}
+
+/// Each line matching a stored one (its plan charge, else its name; an add-on by its add-on)
+/// keeps its description, order and usage example, and its discount when it is still priced at
+/// the list price discounted: a price the request changes is billed as asked.
+fn keep_line_details(lines: &mut QuoteLines, stored: &DetailedQuote, precision: u32) {
+    let mut matched = vec![false; stored.components.len()];
+    for line in &mut lines.components {
+        let Some(index) = (0..stored.components.len()).find(|&i| {
+            let kept = &stored.components[i];
+            !matched[i]
+                && match (kept.price_component_id, line.price_component_id) {
+                    (Some(kept), Some(asked)) => kept == asked,
+                    (None, None) => kept.product_id.is_some() && kept.name == line.name,
+                    _ => false,
+                }
+        }) else {
+            continue;
+        };
+        matched[index] = true;
+        let kept = &stored.components[index];
+        line.description = kept.description.clone();
+        line.sort_order = kept.sort_order;
+        line.example_usage_quantity = line.example_usage_quantity.or(kept.example_usage_quantity);
+        if let (Some(percent), Some(list)) = (kept.discount_percent, kept.list_fee.as_ref())
+            && takes_discount(&line.fee)
+            && same_fee(&line.fee, list)
+        {
+            line.list_fee = Some(line.fee.clone());
+            line.fee = discount_fee(&line.fee, percent, precision);
+            line.discount_percent = Some(percent);
+            line.price_id = None;
+            line.is_override = true;
+        }
+    }
+    let mut matched = vec![false; stored.add_ons.len()];
+    for (position, line) in lines.add_ons.iter_mut().enumerate() {
+        let Some(index) = (0..stored.add_ons.len())
+            .find(|&i| !matched[i] && stored.add_ons[i].add_on_id == line.add_on_id)
+        else {
+            continue;
+        };
+        matched[index] = true;
+        let kept = &stored.add_ons[index];
+        line.description = kept.description.clone();
+        line.sort_order = kept.sort_order;
+        if let (Some(percent), Some(list)) = (kept.discount_percent, kept.list_fee.as_ref())
+            && takes_discount(&line.fee)
+            && same_fee(&line.fee, list)
+        {
+            line.list_fee = Some(line.fee.clone());
+            line.fee = discount_fee(&line.fee, percent, precision);
+            line.discount_percent = Some(percent);
+            line.price_id = None;
+            lines
+                .pending_addon_materializations
+                .retain(|pending| pending.component_index != position);
+        }
+    }
+}
+
+/// Whether two fees bill alike, their amounts compared as numbers (`49` is `49.00`).
+fn same_fee(a: &SubscriptionFee, b: &SubscriptionFee) -> bool {
+    fn amounts(value: serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match value {
+            Value::String(text) => match text.parse::<rust_decimal::Decimal>() {
+                Ok(amount) => Value::String(amount.normalize().to_string()),
+                Err(_) => Value::String(text),
+            },
+            Value::Number(number) => match number.to_string().parse::<rust_decimal::Decimal>() {
+                Ok(amount) => Value::String(amount.normalize().to_string()),
+                Err(_) => Value::Number(number),
+            },
+            Value::Array(items) => Value::Array(items.into_iter().map(amounts).collect()),
+            Value::Object(fields) => Value::Object(
+                fields
+                    .into_iter()
+                    .map(|(key, value)| (key, amounts(value)))
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+    match (serde_json::to_value(a), serde_json::to_value(b)) {
+        (Ok(a), Ok(b)) => amounts(a) == amounts(b),
+        _ => false,
+    }
+}
+
 /// What follows a committed write, best-effort.
 async fn after_write(state: &AppState, tenant_id: TenantId, quote_id: QuoteId) {
     if let Err(error) = state.services.after_quote_write(tenant_id, quote_id).await {
@@ -509,6 +792,13 @@ async fn read_back(
     }
 }
 
+fn status_name(status: QuoteStatusEnum) -> String {
+    serde_json::to_value(QuoteStatus::from(status))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
 fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
     match status {
         QuoteStatusEnum::Draft | QuoteStatusEnum::Pending => Ok(()),
@@ -520,13 +810,6 @@ fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
             ),
         )),
     }
-}
-
-fn status_name(status: QuoteStatusEnum) -> String {
-    serde_json::to_value(QuoteStatus::from(status))
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// An optional JSON body: blank reads as `T::default()`.
@@ -551,7 +834,7 @@ fn optional<T: serde::de::DeserializeOwned + Default>(body: &[u8]) -> Result<T, 
     request_body(content = CreateQuote, example = json!(crate::v2::examples::request("create_quote"))),
     responses(
         (status = 201, description = "Created, as a draft", body = Quote),
-        (status = 403, description = "A schedule (phases or a term), advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal) or minimum commitments not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A schedule (phases or a term, a lock-in or an early-termination fee, a payment schedule), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused, at its pointer", body = Problem, content_type = "application/problem+json"),
     ),
@@ -564,12 +847,12 @@ pub async fn create_quote(
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
     let quote_id = QuoteId::new();
-    let prepared = prepare(&state, &auth, quote_id, &body, String::new()).await?;
+    let prepared = prepare(&state, &auth, quote_id, &body, String::new(), None).await?;
     gates_on(&state, &auth, &prepared, None).await?;
     let schedules = prepared.schedules();
     let created = state
         .store
-        .insert_quote_with_details(
+        .insert_quote_with_contract(
             prepared.quote,
             prepared.lines.components,
             prepared.lines.add_ons,
@@ -577,6 +860,7 @@ pub async fn create_quote(
             prepared.lines.pending_addon_materializations,
             prepared.minimum,
             schedules.then_some(prepared.schedule),
+            prepared.contract,
             auth.as_actor(),
         )
         .await?;
@@ -596,8 +880,13 @@ pub async fn create_quote(
 /// Replace a quote
 ///
 /// A draft, or a pending quote nobody signed, written whole again as on create: what the body
-/// leaves out is cleared. Its number is kept unless one is sent. A pending quote is checked as
-/// when it was sent, and with advanced quoting records a revision.
+/// leaves out is cleared, but `payment_methods` (kept unless sent, `null` clears them). Its number
+/// is kept unless one is sent. What the API does not write is kept: the document's presentation
+/// set in the dashboard (template, cover, attachments, display options, consent text), the
+/// descriptions, order, discounts and usage examples of the charges still quoted, the charges
+/// whose product its conversion makes, the invoice threshold and the resource. A pending quote is
+/// checked as when it was sent (its payment schedule and volume agreement as sent), and with
+/// advanced quoting records a revision.
 #[utoipa::path(
     put,
     tag = "Quotes",
@@ -632,20 +921,17 @@ pub async fn update_quote(
         quote_id,
         &body,
         stored.quote.quote_number.clone(),
+        Some(&stored),
     )
     .await?;
     prepared.quote.owner_id = stored.quote.owner_id;
-    // The API sets no cancellation policy: a term written again keeps the stored one.
-    if let (Some(term), Some(stored_term)) = (prepared.schedule.term.as_mut(), stored.term.as_ref())
-    {
-        term.cancellation = stored_term.cancellation;
-    }
+    keep_unexpressed(&mut prepared, &stored, body.payment_methods.is_some());
     gates_on(&state, &auth, &prepared, Some(&stored)).await?;
     let revisions = gate_open(&state, &auth, gates::CPQ).await;
     let actor = auth.as_actor();
     let replaced = state
         .store
-        .replace_quote(
+        .replace_quote_with_contract(
             prepared.quote,
             prepared.lines.components,
             prepared.lines.add_ons,
@@ -653,6 +939,7 @@ pub async fn update_quote(
             prepared.lines.pending_addon_materializations,
             prepared.minimum,
             Some(prepared.schedule),
+            prepared.contract,
             actor.clone(),
             revisions,
             None,
@@ -1071,6 +1358,15 @@ mod tests {
         let read: CancelQuote = optional(br#"{"reason": "lost"}"#).unwrap();
         assert_eq!(read.reason.as_deref(), Some("lost"));
         assert!(optional::<CancelQuote>(br#"{"why": "lost"}"#).is_err());
+    }
+
+    #[test]
+    fn line_fees_compare_as_amounts() {
+        let rate = |rate: &str| SubscriptionFee::Rate {
+            rate: rate.parse().unwrap(),
+        };
+        assert!(same_fee(&rate("49"), &rate("49.00")));
+        assert!(!same_fee(&rate("49"), &rate("44.10")));
     }
 
     #[test]

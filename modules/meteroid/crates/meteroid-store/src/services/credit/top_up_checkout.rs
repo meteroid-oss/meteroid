@@ -248,6 +248,68 @@ impl Services {
         expected_quote: Option<TopUpWalletQuote>,
         return_url: Option<String>,
     ) -> StoreResult<CheckoutSession> {
+        self.create_top_up_checkout_in(
+            tenant_id,
+            customer_id,
+            wallet_id,
+            amount_minor,
+            key,
+            (credit_expires_at, None),
+            unit_price,
+            expected_quote,
+            return_url,
+        )
+        .await
+    }
+
+    /// The credit's expiry of a top-up asking it `months` after its key's first request: the one
+    /// that request resolved, else `months` from now.
+    pub(crate) async fn top_up_expiry_in_months(
+        &self,
+        command: &TopUpWallet,
+        months: u32,
+    ) -> StoreResult<chrono::DateTime<Utc>> {
+        let max = super::purchase::MAX_EXPIRY_MONTHS;
+        if !(1..=max).contains(&months) {
+            return Err(invalid(format!(
+                "credit expires between 1 and {max} months from now"
+            )));
+        }
+        let id = session_id(
+            command.tenant_id,
+            command.customer_id,
+            &command.idempotency_key,
+        );
+        let mut conn = self.store.get_conn().await?;
+        if let Some(existing) =
+            CheckoutSessionRow::find_by_id(&mut conn, command.tenant_id, id).await?
+        {
+            let purchase = CheckoutSession::from(existing).top_up()?;
+            if purchase.expires_in_months == Some(months)
+                && let Some(at) = purchase.expires_at
+            {
+                return Ok(at);
+            }
+        }
+        meteroid_domain::price_components::CreditExpiry::Month(months)
+            .resolve(common_clock::now())
+            .ok_or_else(|| invalid("the credit expiry is out of range"))
+    }
+
+    /// [`Self::create_top_up_checkout`], its expiry resolved from the months it records, if any.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn create_top_up_checkout_in(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        wallet_id: WalletId,
+        amount_minor: i64,
+        key: String,
+        (credit_expires_at, expires_in_months): (Option<chrono::DateTime<Utc>>, Option<u32>),
+        unit_price: Option<rust_decimal::Decimal>,
+        expected_quote: Option<TopUpWalletQuote>,
+        return_url: Option<String>,
+    ) -> StoreResult<CheckoutSession> {
         if key.trim().is_empty() || key.trim().len() > 255 {
             return Err(invalid("a top-up idempotency key is 1 to 255 bytes"));
         }
@@ -284,6 +346,7 @@ impl Services {
             currency: priced.currency.clone(),
             idempotency_key: key.trim().to_owned(),
             expires_at: credit_expires_at,
+            expires_in_months,
             unit_sale: sale.map(|sale| CheckoutUnitSale {
                 price_id: sale.price_id,
                 unit_price: sale.unit_price.normalize().to_string(),
@@ -311,7 +374,6 @@ impl Services {
             auto_advance_invoices: false,
             charge_automatically: false,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,

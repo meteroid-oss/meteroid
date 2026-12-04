@@ -1,4 +1,3 @@
-use crate::portal::policy::Policies;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_server::PortalSharedServiceServer;
 use meteroid_store::{Services, Store};
@@ -16,7 +15,6 @@ pub struct PortalSharedServiceComponents {
     pub jwt_secret: SecretString,
     /// Payment-method setups per checkout session (card testing).
     pub checkout_setup_limiter: RateLimiter,
-    pub policies: Policies,
 }
 
 const SETUP_INTENTS_PER_CHECKOUT: f64 = 10.0;
@@ -28,7 +26,6 @@ pub fn service(
     object_store: Arc<dyn ObjectStoreService>,
     jwt_secret: SecretString,
     rate_limiter: &RateLimiter,
-    policies: Policies,
 ) -> PortalSharedServiceServer<PortalSharedServiceComponents> {
     let checkout_setup_limiter = rate_limiter.with_config(RateLimitConfig {
         capacity: SETUP_INTENTS_PER_CHECKOUT,
@@ -42,7 +39,6 @@ pub fn service(
         object_store,
         jwt_secret,
         checkout_setup_limiter,
-        policies,
     };
     PortalSharedServiceServer::new(inner)
 }

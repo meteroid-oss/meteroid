@@ -19,7 +19,7 @@ use crate::errors::{StoreError, StoreErrorReport};
 use crate::trials::{TrialEligibility, TrialEndAction, TrialOffer, TrialTerms, TrialWithoutCard};
 
 /// An offer's trial: a free period before billing (R-153).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfferTrial {
     pub days: u32,
     /// True but for offers stored billed before trials v2.
@@ -37,8 +37,8 @@ impl OfferTrial {
             free: offer.free,
             trial_plan_id: offer.trial_plan_id,
             card_required: offer.card_required,
-            end_action: offer.end_action,
-            without_card: offer.without_card,
+            end_action: offer.end_action.clone(),
+            without_card: offer.without_card.clone(),
         }
     }
 
@@ -61,8 +61,8 @@ impl OfferTrial {
             free: self.free,
             trial_plan_id: self.trial_plan_id,
             card_required: Some(self.card_required),
-            end_action: Some(self.end_action),
-            without_card: Some(self.without_card),
+            end_action: Some(self.end_action.clone()),
+            without_card: Some(self.without_card.clone()),
         }
     }
 }

@@ -229,13 +229,13 @@ impl Stack {
             label: None,
         };
         CreateSubscription {
+            portal: None,
             option: None,
             subscription: SubscriptionNew {
                 customer_id,
                 plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                 net_terms: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: start,
                 end_date: None,
                 billing_start_date: Some(start),
@@ -1711,7 +1711,8 @@ async fn test_a_subscription_for_a_resource_is_scoped_to_its_customer() {
         .insert_quote_with_details(
             meteroid_domain::quotes::QuoteNew {
                 id: quote_id,
-                status: meteroid_domain::enums::QuoteStatusEnum::Draft,
+                // Sent: only a pending quote is signed.
+                status: meteroid_domain::enums::QuoteStatusEnum::Pending,
                 tenant_id: TENANT_ID,
                 customer_id: CUST_SPOTIFY_ID,
                 plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
@@ -1739,7 +1740,6 @@ async fn test_a_subscription_for_a_resource_is_scoped_to_its_customer() {
                 auto_advance_invoices: true,
                 charge_automatically: false,
                 invoice_memo: None,
-                invoice_threshold: None,
                 create_subscription_on_acceptance: false,
                 payment_methods_config: None,
                 custom_properties: serde_json::Value::Null,
@@ -2792,7 +2792,8 @@ fn quote_for(
 ) -> meteroid_domain::quotes::QuoteNew {
     meteroid_domain::quotes::QuoteNew {
         id: QuoteId::new(),
-        status: meteroid_domain::enums::QuoteStatusEnum::Draft,
+        // Sent: only a pending quote is signed.
+        status: meteroid_domain::enums::QuoteStatusEnum::Pending,
         tenant_id: TENANT_ID,
         customer_id,
         plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
@@ -2820,7 +2821,6 @@ fn quote_for(
         auto_advance_invoices: true,
         charge_automatically: false,
         invoice_memo: None,
-        invoice_threshold: None,
         create_subscription_on_acceptance: false,
         payment_methods_config: None,
         custom_properties: serde_json::Value::Null,
@@ -2862,7 +2862,6 @@ fn self_serve_checkout(
         auto_advance_invoices: true,
         charge_automatically: true,
         invoice_memo: None,
-        invoice_threshold: None,
         purchase_order: None,
         payment_methods_config: None,
         components: bandwidth_request(

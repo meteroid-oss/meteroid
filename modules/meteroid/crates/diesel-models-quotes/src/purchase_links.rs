@@ -1,7 +1,7 @@
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
-    SubscriptionId, TenantId,
+    CheckoutSessionId, CustomerId, OfferId, PlanId, ProductFamilyId, PurchaseLinkId,
+    PurchaseLinkSessionId, SubscriptionId, TenantId,
 };
 use diesel::{Identifiable, Insertable, Queryable, QueryableByName, Selectable};
 
@@ -73,7 +73,9 @@ pub struct PurchaseLinkRowUpdate {
 pub struct PurchaseLinkSessionRow {
     pub id: PurchaseLinkSessionId,
     pub tenant_id: TenantId,
-    pub purchase_link_id: PurchaseLinkId,
+    /// Exactly one of the link and the product line (its hosted checkout) is set.
+    pub purchase_link_id: Option<PurchaseLinkId>,
+    pub product_family_id: Option<ProductFamilyId>,
     pub customer_id: CustomerId,
     pub checkout_session_id: Option<CheckoutSessionId>,
     pub attempt_id: String,
@@ -88,12 +90,20 @@ pub struct PurchaseLinkSessionRow {
 pub struct PurchaseLinkSessionRowNew {
     pub id: PurchaseLinkSessionId,
     pub tenant_id: TenantId,
-    pub purchase_link_id: PurchaseLinkId,
+    pub purchase_link_id: Option<PurchaseLinkId>,
+    pub product_family_id: Option<ProductFamilyId>,
     pub customer_id: CustomerId,
     pub checkout_session_id: Option<CheckoutSessionId>,
     pub attempt_id: String,
     pub license_instance_id: Option<String>,
     pub license_instance_public_key: Option<String>,
+}
+
+/// What a purchase session belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurchaseSessionSource {
+    Link(PurchaseLinkId),
+    ProductFamily(ProductFamilyId),
 }
 
 /// Points an attempt whose checkout closed unpaid at a new checkout.
@@ -120,6 +130,15 @@ pub struct ListedPurchaseLinkRow {
     pub plan_name: String,
     pub plan_description: Option<String>,
     pub token: String,
+}
+
+/// Purchases started from a product line's hosted checkout, and how many completed.
+#[derive(Debug, Clone, QueryableByName)]
+pub struct PurchaseCountsRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub started: i64,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    pub completed: i64,
 }
 
 #[derive(Debug, Clone, QueryableByName)]

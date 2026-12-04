@@ -11,6 +11,8 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 
 // Select items can't carry an empty value.
 export const THIS_PLAN = 'current'
+/** A switch naming no option: the plan change picks it. */
+export const SAME_OPTION = 'same'
 
 export const AT_END = ['convert', 'manual', 'cancel', 'switch'] as const
 export const WITHOUT_CARD = ['await_payment', 'cancel', 'switch', 'convert'] as const
@@ -51,8 +53,11 @@ export const trialTermsShape = {
   card: z.enum(['required', 'optional']),
   atEnd: z.enum(AT_END),
   atEndPlanVersionId: z.string().optional(),
+  /** SAME_OPTION, or the alias of the option switched to. */
+  atEndOption: z.string().optional(),
   withoutCard: z.enum(WITHOUT_CARD),
   withoutCardPlanVersionId: z.string().optional(),
+  withoutCardOption: z.string().optional(),
 }
 
 type TrialTermsValues = {
@@ -86,9 +91,14 @@ export const toTrialForm = (terms?: TrialTerms): TrialTermsForm => ({
   card: (terms?.cardRequired ?? true) ? 'required' : 'optional',
   atEnd: atEndOf(terms?.atEnd?.kind),
   atEndPlanVersionId: terms?.atEnd?.planVersionId,
+  atEndOption: terms?.atEnd?.option ?? SAME_OPTION,
   withoutCard: withoutCardOf(terms?.withoutCard?.kind),
   withoutCardPlanVersionId: terms?.withoutCard?.planVersionId,
+  withoutCardOption: terms?.withoutCard?.option ?? SAME_OPTION,
 })
+
+const namedOption = (option?: string) =>
+  option === undefined || option === SAME_OPTION ? undefined : option
 
 /** A free plan's trial (a reverse trial) asks no card and stays on the plan at its end. */
 export const toTrialTerms = (
@@ -105,10 +115,12 @@ export const toTrialTerms = (
     atEnd: {
       kind: AT_END_KIND[atEnd],
       planVersionId: atEnd === 'switch' ? form.atEndPlanVersionId : undefined,
+      option: atEnd === 'switch' ? namedOption(form.atEndOption) : undefined,
     },
     withoutCard: {
       kind: WITHOUT_CARD_KIND[withoutCard],
       planVersionId: withoutCard === 'switch' ? form.withoutCardPlanVersionId : undefined,
+      option: withoutCard === 'switch' ? namedOption(form.withoutCardOption) : undefined,
     },
   }
 }
@@ -121,14 +133,36 @@ export interface TrialChip {
 /** Names a plan by its id or one of its versions' ids. */
 export type PlanNamer = (id?: string) => string | undefined
 
+/** Names an option of a plan version by its alias. */
+export type OptionNamer = (planVersionId?: string, alias?: string) => string | undefined
+
+/** "Pro", or "Pro · Annual" when the switch names an option. */
+export const switchTargetLabel = (
+  planVersionId: string | undefined,
+  option: string | undefined,
+  planName: PlanNamer,
+  optionName?: OptionNamer
+) => {
+  const plan = planName(planVersionId) ?? 'another plan'
+  const alias = namedOption(option)
+  return alias ? `${plan} · ${optionName?.(planVersionId, alias) ?? alias}` : plan
+}
+
 export const daysLabel = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`
 
 /** The trial at a glance: "14 days", "Card optional", "No card → awaits payment". */
 export const trialChips = (
   form: TrialTermsForm,
-  { isFreePlan, planName, ownName }: { isFreePlan: boolean; planName: PlanNamer; ownName?: string }
+  {
+    isFreePlan,
+    planName,
+    optionName,
+    ownName,
+  }: { isFreePlan: boolean; planName: PlanNamer; optionName?: OptionNamer; ownName?: string }
 ): TrialChip[] => {
   const name = (id?: string) => planName(id) ?? 'another plan'
+  const target = (planVersionId?: string, option?: string) =>
+    switchTargetLabel(planVersionId, option, planName, optionName)
   const chips: TrialChip[] = [{ label: daysLabel(form.days), tone: 'info' }]
   if (form.featuresOf !== THIS_PLAN) {
     chips.push({ label: `${name(form.featuresOf)} features`, tone: 'secondary' })
@@ -149,7 +183,10 @@ export const trialChips = (
       chips.push({ label: 'Cancels at the end', tone: 'secondary' })
       break
     case 'switch':
-      chips.push({ label: `Switches to ${name(form.atEndPlanVersionId)}`, tone: 'secondary' })
+      chips.push({
+        label: `Switches to ${target(form.atEndPlanVersionId, form.atEndOption)}`,
+        tone: 'secondary',
+      })
       break
     case 'convert':
       chips.push({
@@ -160,7 +197,7 @@ export const trialChips = (
               ? 'No card → cancels'
               : form.withoutCard === 'convert'
                 ? 'No card → converts, invoice unpaid'
-                : `No card → switches to ${name(form.withoutCardPlanVersionId)}`,
+                : `No card → switches to ${target(form.withoutCardPlanVersionId, form.withoutCardOption)}`,
         tone: 'warning',
       })
       break

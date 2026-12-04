@@ -2,7 +2,7 @@
 //! option, each plan with the copy it carries.
 use common_domain::actor::Actor;
 use common_domain::ids::{
-    BaseId, EntitlementEntityId, PlanId, PlanVersionId, PriceComponentId, PriceId,
+    BaseId, EntitlementEntityId, PlanId, PlanOptionId, PlanVersionId, PriceComponentId, PriceId,
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_domain::UsagePricingModel;
@@ -16,7 +16,7 @@ use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::pricing_pages::{
     CardExtraKind, Highlight, PageOption, PlanPricingPage, PricingCard, PricingPage,
-    PricingPageRequest,
+    PricingPageRequest, PricingPageSwitches,
 };
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::repositories::{
@@ -163,6 +163,26 @@ async fn price_in(
     cadence: DieselBillingPeriodEnum,
     rate: rust_decimal::Decimal,
 ) -> PriceId {
+    price_in_option(
+        env,
+        default_option_id(version),
+        component,
+        currency,
+        cadence,
+        rate,
+    )
+    .await
+}
+
+/// A price of `component` in `currency`, billed `rate` on `cadence`, in `option`.
+async fn price_in_option(
+    env: &TestEnv,
+    option: PlanOptionId,
+    component: PriceComponentId,
+    currency: &str,
+    cadence: DieselBillingPeriodEnum,
+    rate: rust_decimal::Decimal,
+) -> PriceId {
     use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
     use diesel_models::prices::PriceRowNew;
     let id = PriceId::new();
@@ -186,7 +206,7 @@ async fn price_in(
         &[PlanComponentPriceRowNew {
             plan_component_id: component,
             price_id: id,
-            option_id: default_option_id(version),
+            option_id: option,
         }],
     )
     .await
@@ -996,6 +1016,141 @@ async fn the_switch_lists_the_options_plans_share() {
         "not on the switch"
     );
     assert_eq!(amount(&quarterly, "Solo"), Some(dec!(10)));
+}
+
+fn switches(options: Option<&[&str]>, currencies: Option<&[&str]>) -> PricingPageSwitches {
+    let values = |values: Option<&[&str]>| {
+        values.map(|values| values.iter().map(|v| v.to_string()).collect::<Vec<_>>())
+    };
+    PricingPageSwitches {
+        product_family_id: PRODUCT_FAMILY_ID,
+        options: values(options),
+        currencies: values(currencies),
+    }
+}
+
+fn aliases(page: &PricingPage) -> Vec<&str> {
+    page.options.iter().map(|o| o.alias.as_str()).collect()
+}
+
+/// Switches chosen for the page offer what they name that is sold, in their order, the first
+/// shown by default: Solo's Quarterly too. Only currencies selling a named option are offered.
+/// Values no priced plan on offer sells are refused; an empty list is automatic again.
+#[tokio::test]
+async fn the_switches_chosen_for_the_page() {
+    let env = test_env().await;
+    let (solo, _) = options_plan(
+        &env,
+        "Solo",
+        &[
+            ("Monthly", DieselBillingPeriodEnum::Monthly, dec!(10)),
+            ("Quarterly", DieselBillingPeriodEnum::Quarterly, dec!(27)),
+        ],
+    )
+    .await;
+    let pro = PlanId::new();
+    let (pro_version, pro_platform) = pro_plan(&env, pro).await;
+    price_in_option(
+        &env,
+        option_id(pro_version, "monthly"),
+        pro_platform,
+        "USD",
+        DieselBillingPeriodEnum::Monthly,
+        dec!(22),
+    )
+    .await;
+    ladder(&env, vec![solo, pro]).await;
+    let store = env.store();
+
+    let saved = store
+        .save_pricing_page_switches(
+            TENANT_ID,
+            switches(
+                Some(&[" Quarterly", "annual", "monthly"]),
+                Some(&["usd", "EUR"]),
+            ),
+        )
+        .await
+        .expect("switches");
+    assert_eq!(
+        saved,
+        switches(
+            Some(&["quarterly", "annual", "monthly"]),
+            Some(&["USD", "EUR"])
+        )
+    );
+    assert_eq!(
+        store
+            .get_pricing_page_switches(TENANT_ID, PRODUCT_FAMILY_ID)
+            .await
+            .expect("read back"),
+        saved
+    );
+
+    let by_default = page(&env, None).await;
+    assert_eq!(by_default.currency, "USD", "the first named");
+    assert_eq!(by_default.currencies, vec!["USD", "EUR"]);
+    assert_eq!(
+        aliases(&by_default),
+        ["monthly"],
+        "Pro sells Monthly only in USD"
+    );
+    assert_eq!(by_default.not_sold, vec!["Solo".to_owned()]);
+
+    let in_eur = page_of(
+        &env,
+        PricingPageRequest {
+            currency: Some("EUR".to_string()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(aliases(&in_eur), ["quarterly", "annual", "monthly"]);
+    assert_eq!(in_eur.option.as_deref(), Some("quarterly"));
+    assert_eq!(amount(&in_eur, "Solo"), Some(dec!(27)));
+    assert_eq!(
+        card(&in_eur, "Pro").option_note.as_deref(),
+        Some("Monthly only"),
+        "Pro sells no Quarterly"
+    );
+
+    for refused in [
+        switches(Some(&["weekly"]), None),
+        switches(Some(&["monthly", "MONTHLY"]), None),
+        switches(Some(&["Not an alias!"]), None),
+        switches(None, Some(&["JPY"])),
+        switches(Some(&["quarterly"]), Some(&["USD"])),
+    ] {
+        let error = store
+            .save_pricing_page_switches(TENANT_ID, refused.clone())
+            .await
+            .expect_err("refused");
+        assert!(
+            matches!(error.current_context(), StoreError::InvalidArgument(_)),
+            "{refused:?}: {error:?}"
+        );
+    }
+
+    store
+        .save_pricing_page_switches(TENANT_ID, switches(Some(&["quarterly"]), None))
+        .await
+        .expect("quarterly only");
+    let quarterly = page(&env, None).await;
+    assert_eq!(quarterly.currencies, vec!["EUR"], "USD sells no Quarterly");
+    assert_eq!(aliases(&quarterly), ["quarterly"]);
+
+    let automatic = store
+        .save_pricing_page_switches(TENANT_ID, switches(Some(&[]), None))
+        .await
+        .expect("automatic");
+    assert_eq!(automatic, switches(None, None));
+    let page = page(&env, None).await;
+    assert_eq!(page.currency, "EUR");
+    assert_eq!(
+        aliases(&page),
+        ["monthly"],
+        "the one option both plans sell"
+    );
 }
 
 /// A plan lacking the option shown is priced in its default, with a note: its option's name when

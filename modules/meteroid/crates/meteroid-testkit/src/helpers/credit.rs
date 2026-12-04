@@ -448,7 +448,6 @@ pub async fn pack_subscription(
             created_at: now,
             net_terms: 0,
             invoice_memo: None,
-            invoice_threshold: None,
             activated_at: Some(now),
             currency: currency.to_owned(),
             mrr_cents: 0,

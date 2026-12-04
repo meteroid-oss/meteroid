@@ -6,6 +6,7 @@ package meteroid.api.subscriptions.v1;
 import "api/subscriptions/v1/models.proto";
 import "api/invoices/v1/models.proto";
 import "api/plans/v1/models.proto";
+import "api/selfserve/v1/policy.proto";
 import "api/shared/v1/shared.proto";
 import "api/pricecomponents/v1/models.proto";
 import "api/prices/v1/models.proto";
@@ -21,6 +22,8 @@ message CreateSubscriptionsRequest {
 
 message CreateSubscriptionRequest {
   CreateSubscription subscription = 1;
+  // Its own portal policy and changes over it; unset: its plan's.
+  optional meteroid.api.selfserve.v1.PortalAssignment portal = 2;
 }
 
 message CreateSubscriptionsResponse {
@@ -55,6 +58,9 @@ message PreviewCreateSubscriptionResponse {
   repeated string warnings = 3;
   // With `metric_not_attributed`: the codes of the metrics its resource never bills.
   repeated string metrics_not_attributed = 4;
+  // The plan's start offer, by name, when the creation asks it by default and the customer
+  // already had it: it is left out.
+  optional string start_offer_already_had = 5;
 }
 
 message UnfilteredOverlap {
@@ -263,8 +269,7 @@ message SchedulePlanChangeRequest {
   string new_plan_version_id = 2;
   repeated PlanChangeComponentParameterization parameterized_components = 3;
   PlanChangeApplyMode apply_mode = 4;
-  // The option of the new version, by alias or id; unset: the subscription's own when the new
-  // version has it, else its default.
+  // The option of the new version, by alias or id; unset: see `GetPlanChangeOption`.
   optional string option = 5;
   repeated PlanChangeTargetPrice prices = 6;
 }
@@ -280,10 +285,29 @@ message PreviewPlanChangeRequest {
   string new_plan_version_id = 2;
   repeated PlanChangeComponentParameterization parameterized_components = 3;
   PlanChangeApplyMode apply_mode = 4;
-  // The option of the new version, by alias or id; unset: the subscription's own when the new
-  // version has it, else its default.
+  // The option of the new version, by alias or id; unset: see `GetPlanChangeOption`.
   optional string option = 5;
   repeated PlanChangeTargetPrice prices = 6;
+}
+
+// The option a plan change naming none moves the subscription to, and why. Never in another
+// currency: a version not sold in the subscription's is refused.
+message GetPlanChangeOptionRequest {
+  string subscription_id = 1;
+  string new_plan_version_id = 2;
+}
+message GetPlanChangeOptionResponse {
+  enum Reason {
+    // Its own, by alias.
+    KEPT = 0;
+    // Its own is not sold in its currency there: the one billing on the same period.
+    SAME_PERIOD = 1;
+    // Neither: the first sold in its currency.
+    FIRST = 2;
+  }
+  // Absent for a version without options.
+  optional string alias = 1;
+  Reason reason = 2;
 }
 
 message PreviewPlanChangeResponse {
@@ -700,6 +724,7 @@ service SubscriptionsService {
   rpc UpdateSubscription(UpdateSubscriptionRequest) returns (UpdateSubscriptionResponse);
   rpc SchedulePlanChange(SchedulePlanChangeRequest) returns (SchedulePlanChangeResponse);
   rpc PreviewPlanChange(PreviewPlanChangeRequest) returns (PreviewPlanChangeResponse);
+  rpc GetPlanChangeOption(GetPlanChangeOptionRequest) returns (GetPlanChangeOptionResponse);
   rpc CancelPlanChange(CancelPlanChangeRequest) returns (CancelPlanChangeResponse);
   rpc CancelScheduledEvent(CancelScheduledEventRequest) returns (CancelScheduledEventResponse);
   rpc PreviewAmendment(PreviewAmendmentRequest) returns (PreviewAmendmentResponse);

@@ -2,17 +2,18 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    BaseId, CheckoutSessionId, CustomerId, OfferId, PlanId, PurchaseLinkId, PurchaseLinkSessionId,
-    SubscriptionId, TenantId,
+    BaseId, CheckoutSessionId, CustomerId, OfferId, PlanId, ProductFamilyId, PurchaseLinkId,
+    PurchaseLinkSessionId, SubscriptionId, TenantId,
 };
 use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::coupons::CouponRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::plans::PlanRow;
+use diesel_models::product_family_journeys::ProductFamilyJourneyRow;
 use diesel_models::purchase_links::{
     PurchaseBindingRow, PurchaseLinkRow, PurchaseLinkRowNew, PurchaseLinkRowUpdate,
     PurchaseLinkSessionRestart, PurchaseLinkSessionRow, PurchaseLinkSessionRowNew,
-    PurchasePowSpentRowNew,
+    PurchasePowSpentRowNew, PurchaseSessionSource,
 };
 use diesel_models::query::coupons::CodeMatch;
 use diesel_models::trial_offers::TrialOfferRow;
@@ -26,18 +27,22 @@ use crate::services::offers::resolve::not_givable_in;
 use crate::services::offers::{catalog, codes};
 use crate::store::PgConn;
 use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
 use meteroid_domain::coupons::Coupon;
 use meteroid_domain::eligibility::CustomerFacts;
 use meteroid_domain::enums::{PlanStatusEnum, PlanTypeEnum};
 use meteroid_domain::errors::{OfferRefusal, StoreError};
 use meteroid_domain::offers::Offer;
 use meteroid_domain::plan_options::PlanOptionRef;
-use meteroid_domain::price_cells::{OptionPricing, currencies, priced_options, resolve_option};
+use meteroid_domain::price_cells::{
+    OptionPricing, currencies, priced_options, resolve_option, sold_options,
+};
+use meteroid_domain::product_family_journeys::{GetStarted, ProductFamilyJourney};
 use meteroid_domain::purchase_links::{
-    InstanceId, LivePurchaseLink, PURCHASE_LINK_TOKEN_LENGTH, PurchaseAttemptRestart,
-    PurchaseCodeRefusal, PurchaseLink, PurchaseLinkNew, PurchaseLinkSession,
-    PurchaseLinkSessionNew, PurchaseLinkUpdate, PurchaseLinkWithStats, PurchaseRecordConflict,
-    ensure_one_applied, generate_purchase_link_token,
+    CheckoutChoice, HostedCheckout, InstanceId, LivePurchaseLink, PURCHASE_LINK_TOKEN_LENGTH,
+    PurchaseAttemptRestart, PurchaseCodeRefusal, PurchaseLink, PurchaseLinkNew,
+    PurchaseLinkSession, PurchaseLinkSessionNew, PurchaseLinkUpdate, PurchaseLinkWithStats,
+    PurchaseRecordConflict, PurchaseSource, ensure_one_applied, generate_purchase_link_token,
 };
 pub use meteroid_domain::purchase_links::{ListedPurchaseLink, PurchaseBinding};
 use meteroid_domain::{Plan, PlanVersion, PlanVersionFilter};
@@ -88,12 +93,28 @@ pub trait PurchaseLinksInterface {
     /// active with a published version). `None` otherwise, whatever the reason.
     async fn find_live_purchase_link(&self, token: &str) -> StoreResult<Option<LivePurchaseLink>>;
 
+    /// A product line's hosted checkout, by its checkout token, selling `choice`: a plan of the
+    /// line's self-serve ladder sold self-serve, active and published, in an option and currency
+    /// it sells. `None` otherwise, whatever the reason, as an unknown link.
+    async fn find_hosted_checkout(
+        &self,
+        token: &str,
+        choice: &CheckoutChoice,
+    ) -> StoreResult<Option<HostedCheckout>>;
+
     async fn find_purchase_attempt(
         &self,
         tenant_id: TenantId,
-        purchase_link_id: PurchaseLinkId,
+        source: PurchaseSource,
         attempt_id: &str,
     ) -> StoreResult<Option<PurchaseLinkSession>>;
+
+    /// Purchases started from the product line's hosted checkout, and how many completed.
+    async fn hosted_checkout_counts(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+    ) -> StoreResult<(u32, u32)>;
 
     /// Records a proof-of-work challenge as used; `false` when it already was (a replay).
     async fn spend_pow_challenge(
@@ -138,11 +159,13 @@ pub trait PurchaseLinksInterface {
         facts: &CustomerFacts,
     ) -> StoreResult<Result<Coupon, PurchaseCodeRefusal>>;
 
-    /// The catalog offer `link` gives a purchase in `currency`: `None` without one or once it is
-    /// archived (purchases go without it); `Err` with why when it cannot be given in `currency`.
-    async fn purchase_link_offer(
+    /// The catalog offer `offer_id` (a link's) gives a purchase in `currency`: `None` without one
+    /// or once it is archived (purchases go without it); `Err` with why when it cannot be given in
+    /// `currency`.
+    async fn purchase_offer(
         &self,
-        link: &PurchaseLink,
+        tenant_id: TenantId,
+        offer_id: Option<OfferId>,
         currency: &str,
     ) -> StoreResult<Result<Option<Offer>, String>>;
 
@@ -445,14 +468,108 @@ impl PurchaseLinksInterface for Store {
         }))
     }
 
+    async fn find_hosted_checkout(
+        &self,
+        token: &str,
+        choice: &CheckoutChoice,
+    ) -> StoreResult<Option<HostedCheckout>> {
+        if token.len() != PURCHASE_LINK_TOKEN_LENGTH
+            || !token.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            return Ok(None);
+        }
+        let currency = choice.currency.trim().to_ascii_uppercase();
+        if Currencies::resolve_currency_precision(&currency).is_none() {
+            return Ok(None);
+        }
+
+        let mut conn = self.get_conn().await?;
+        let Some(journey) = ProductFamilyJourneyRow::find_by_checkout_token(&mut conn, token)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+        else {
+            return Ok(None);
+        };
+        let tenant_id = journey.tenant_id;
+        let journey: ProductFamilyJourney = journey.into();
+        if journey.get_started != GetStarted::Checkout {
+            return Ok(None);
+        }
+        let on_ladder = PlanRow::list_ladder(&mut conn, tenant_id, journey.product_family_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .iter()
+            .any(|plan| plan.id == choice.plan_id);
+        if !on_ladder {
+            return Ok(None);
+        }
+        drop(conn);
+
+        let plan = match self
+            .get_plan(choice.plan_id, tenant_id, PlanVersionFilter::Active)
+            .await
+        {
+            Ok(plan) => plan,
+            Err(e) => {
+                log::debug!(
+                    "Hosted checkout of plan {} not buyable: {e:?}",
+                    choice.plan_id
+                );
+                return Ok(None);
+            }
+        };
+        let Some(version) = plan.version.clone() else {
+            return Ok(None);
+        };
+        if plan.plan.pricing_sales_led || ensure_purchasable(&plan.plan, Some(&version)).is_err() {
+            return Ok(None);
+        }
+
+        let mut conn = self.get_conn().await?;
+        let components = self
+            .list_price_components_with_conn(&mut conn, version.id, tenant_id)
+            .await?;
+        let sold = sold_options(&version.options, &components, &currency);
+        // Named, a hidden option is sold as anywhere; else the one its card shows.
+        let option = match choice
+            .option
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+        {
+            Some(alias) => {
+                let asked = PlanOptionRef::Alias(alias.to_owned());
+                sold.into_iter().find(|option| asked.matches(option))
+            }
+            None => sold.into_iter().find(|option| !option.hidden),
+        };
+        let Some(option) = option else {
+            return Ok(None);
+        };
+        let option = option.alias.clone();
+
+        Ok(Some(HostedCheckout {
+            product_family_id: journey.product_family_id,
+            plan: plan.plan,
+            version,
+            option,
+            currency,
+            settings: journey.checkout,
+        }))
+    }
+
     async fn find_purchase_attempt(
         &self,
         tenant_id: TenantId,
-        purchase_link_id: PurchaseLinkId,
+        source: PurchaseSource,
         attempt_id: &str,
     ) -> StoreResult<Option<PurchaseLinkSession>> {
+        let source = match source {
+            PurchaseSource::Link(id) => PurchaseSessionSource::Link(id),
+            PurchaseSource::ProductLine(id) => PurchaseSessionSource::ProductFamily(id),
+        };
         let mut conn = self.get_conn().await?;
-        PurchaseLinkSessionRow::find_by_attempt(&mut conn, tenant_id, purchase_link_id, attempt_id)
+        PurchaseLinkSessionRow::find_by_attempt(&mut conn, tenant_id, source, attempt_id)
             .await
             .map(|row| row.map(Into::into))
             .map_err(Into::<Report<StoreError>>::into)
@@ -492,6 +609,22 @@ impl PurchaseLinksInterface for Store {
             .map_err(Into::<Report<StoreError>>::into)
     }
 
+    async fn hosted_checkout_counts(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+    ) -> StoreResult<(u32, u32)> {
+        let mut conn = self.get_conn().await?;
+        let counts =
+            PurchaseLinkSessionRow::product_family_counts(&mut conn, tenant_id, product_family_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+        Ok((
+            u32::try_from(counts.started).unwrap_or(u32::MAX),
+            u32::try_from(counts.completed).unwrap_or(u32::MAX),
+        ))
+    }
+
     async fn insert_purchase_link_session(
         &self,
         session: PurchaseLinkSessionNew,
@@ -500,7 +633,8 @@ impl PurchaseLinksInterface for Store {
         let inserted = PurchaseLinkSessionRowNew {
             id: PurchaseLinkSessionId::new(),
             tenant_id: session.tenant_id,
-            purchase_link_id: session.purchase_link_id,
+            purchase_link_id: session.source.link_id(),
+            product_family_id: session.source.product_family_id(),
             customer_id: session.customer_id,
             checkout_session_id: Some(session.checkout_session_id),
             attempt_id: session.attempt_id,
@@ -586,24 +720,25 @@ impl PurchaseLinksInterface for Store {
         )
     }
 
-    async fn purchase_link_offer(
+    async fn purchase_offer(
         &self,
-        link: &PurchaseLink,
+        tenant_id: TenantId,
+        offer_id: Option<OfferId>,
         currency: &str,
     ) -> StoreResult<Result<Option<Offer>, String>> {
-        let Some(id) = link.offer_id else {
+        let Some(id) = offer_id else {
             return Ok(Ok(None));
         };
         let mut conn = self.get_conn().await?;
-        let offer = catalog::find_tx(&mut conn, link.tenant_id, id).await?;
+        let offer = catalog::find_tx(&mut conn, tenant_id, id).await?;
         if offer.archived_at.is_some() {
             return Ok(Ok(None));
         }
         let currencies = [currency.to_owned()];
         Ok(match ungivable_currency(&offer, &currencies) {
             Some(currency) => Err(format!(
-                "the offer {} of purchase link {} cannot be given in {currency}",
-                offer.name, link.id
+                "the offer {} cannot be given in {currency}",
+                offer.name
             )),
             None => Ok(Some(offer)),
         })

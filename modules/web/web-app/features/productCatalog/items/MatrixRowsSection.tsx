@@ -13,6 +13,7 @@ import {
   TableRow,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
+import { format } from 'date-fns'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -302,12 +303,12 @@ export const MatrixRowsSection = ({ productId, metricId, currencies }: MatrixRow
   }
 
   // Apply after preview
-  const applyAdd = (effectiveOn: string) => {
+  const applyAdd = (effectiveOn: string | undefined) => {
     applyMutation.mutate({
       productId,
       addRows: selectedCombos.map(c => makeRowAdd(c, buildPricesMap(c))),
       removeRows: [],
-      effectiveOn: toProtoDate(effectiveOn),
+      effectiveOn: effectiveOn ? toProtoDate(effectiveOn) : undefined,
     })
   }
 
@@ -336,12 +337,12 @@ export const MatrixRowsSection = ({ productId, metricId, currencies }: MatrixRow
     })
   }
 
-  const applyRemoveOrphaned = (effectiveOn: string) => {
+  const applyRemoveOrphaned = (effectiveOn: string | undefined) => {
     removeApplyMutation.mutate({
       productId,
       addRows: [],
       removeRows: orphanedRows.map(r => makeDimensionKey(r.combo)),
-      effectiveOn: toProtoDate(effectiveOn),
+      effectiveOn: effectiveOn ? toProtoDate(effectiveOn) : undefined,
     })
   }
 
@@ -576,7 +577,7 @@ export const MatrixRowsSection = ({ productId, metricId, currencies }: MatrixRow
   )
 }
 
-const today = () => new Date().toISOString().split('T')[0]
+const today = () => format(new Date(), 'yyyy-MM-dd')
 
 // A rate change takes over from a day, today or later; subscriptions keep their rates until then.
 const toProtoDate = (value: string) => {
@@ -594,10 +595,11 @@ function PreviewBanner({
   preview: PreviewMatrixUpdateResponse
   label: string
   isBusy: boolean
-  onApply: (effectiveOn: string) => void
+  /** Undefined: from the server's today, whatever day the browser is on. */
+  onApply: (effectiveOn: string | undefined) => void
   onCancel: () => void
 }) {
-  const [effectiveOn, setEffectiveOn] = useState(today)
+  const [effectiveOn, setEffectiveOn] = useState<string>()
   return (
     <div className="rounded-md border border-border bg-muted/50 p-3 flex flex-col gap-2">
       <p className="text-sm font-medium">{label}</p>
@@ -640,9 +642,9 @@ function PreviewBanner({
           id="matrix-effective-on"
           type="date"
           className="h-8 w-40"
-          value={effectiveOn}
+          value={effectiveOn ?? today()}
           min={today()}
-          onChange={e => setEffectiveOn(e.target.value || today())}
+          onChange={e => setEffectiveOn(e.target.value && e.target.value !== today() ? e.target.value : undefined)}
         />
         <Button variant="default" size="sm" disabled={isBusy} onClick={() => onApply(effectiveOn)}>
           {isBusy ? 'Applying...' : 'Apply'}

@@ -144,7 +144,6 @@ pub struct CreatedSubscription {
     pub created_at: NaiveDateTime,
     pub net_terms: i32,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<rust_decimal::Decimal>,
     pub activated_at: Option<NaiveDateTime>,
     pub mrr_cents: i64,
     #[from(~.into())]
@@ -187,7 +186,6 @@ pub struct Subscription {
     pub created_at: NaiveDateTime,
     pub net_terms: u32,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<rust_decimal::Decimal>,
     pub activated_at: Option<NaiveDateTime>,
     pub activation_condition: SubscriptionActivationCondition,
     pub mrr_cents: u64,
@@ -286,7 +284,6 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
             created_at: val.subscription.created_at,
             net_terms: val.subscription.net_terms as u32,
             invoice_memo: val.subscription.invoice_memo,
-            invoice_threshold: val.subscription.invoice_threshold,
             activated_at: val.subscription.activated_at,
             mrr_cents: val.subscription.mrr_cents as u64,
             period,
@@ -343,7 +340,6 @@ pub struct SubscriptionNew {
 
     pub net_terms: Option<u32>, // 0 = due on issue, null = default to plan.net_terms TODO overrides
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<rust_decimal::Decimal>,
 
     // when the subscription associated benefits should run from, trial included. Can be in the past (will be billed accordingly, for any past period)
     pub start_date: NaiveDate, // contract_start_date
@@ -443,7 +439,6 @@ impl SubscriptionNewEnriched<'_> {
             created_at: common_clock::now().naive_utc(),
             net_terms: self.net_terms as i32,
             invoice_memo: sub.invoice_memo.clone(),
-            invoice_threshold: sub.invoice_threshold,
             activated_at: self.activated_at,
             mrr_cents: 0,
             period: self.period.into(),
@@ -506,6 +501,8 @@ pub struct CreateSubscription {
     /// none (R-193).
     pub phases: Option<Vec<crate::trial_offers::PlanPhaseTemplate>>,
     pub term: CreationTerm,
+    /// Its own portal policy and changes over it; none: its plan's.
+    pub portal: Option<crate::portal_policy::PortalAssignment>,
 }
 
 /// The contract term a subscription is created with (ADR-0022 §2).
@@ -566,6 +563,8 @@ pub struct PendingScheduledEvent {
     pub scheduled_date: NaiveDate,
     pub new_plan_name: Option<String>,
     pub new_plan_version_id: Option<PlanVersionId>,
+    /// The option of `new_plan_version_id` it moves to, by alias, when the change records it.
+    pub new_plan_option: Option<String>,
     pub cancel_reason: Option<String>,
     pub customer_initiated: bool,
     pub amendment_summary: Option<AmendmentSummary>,
@@ -682,6 +681,27 @@ impl SubscriptionDetails {
                 .add_ons
                 .iter()
                 .any(|a| a.fee.is_pure_arrears() || a.fee.metric_id().is_some())
+    }
+
+    /// Without a trial, nothing it can ever bill: no priced fee, minimum or scheduled change.
+    pub fn bills_nothing(&self) -> bool {
+        self.trial_config.is_none()
+            && self.minimum.is_none()
+            && !self.price_components.iter().any(|c| c.fee.charges())
+            && !self.add_ons.iter().any(|a| a.fee.charges())
+            && !self
+                .pending_events
+                .iter()
+                .any(|event| event.timeline || event.new_plan_version_id.is_some())
+    }
+
+    /// Its checkout may start it without a payment method: free, or a trial asking no card.
+    pub fn card_optional(&self) -> bool {
+        self.bills_nothing()
+            || self
+                .trial_config
+                .as_ref()
+                .is_some_and(TrialConfig::starts_without_card)
     }
 
     pub fn calculate_cancellable_end_of_period_date(&self, now: NaiveDate) -> Option<NaiveDate> {

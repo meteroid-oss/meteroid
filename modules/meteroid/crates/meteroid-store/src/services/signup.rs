@@ -434,6 +434,7 @@ impl ServicesEdge {
             SubscriptionActivationCondition::OnStart
         };
         let batch = vec![CreateSubscription {
+            portal: None,
             option: offer
                 .option
                 .as_ref()
@@ -443,7 +444,6 @@ impl ServicesEdge {
                 plan_version_id: offer.plan_version_id,
                 net_terms: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: today,
                 end_date: None,
                 billing_start_date: None,

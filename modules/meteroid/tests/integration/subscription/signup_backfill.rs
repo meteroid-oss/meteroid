@@ -55,8 +55,7 @@ async fn signup_plan(env: &TestEnv, fee: Decimal, trial: Option<i32>) -> PlanId 
                 product_family_id: PRODUCT_FAMILY_ID,
                 signup_plan_id: Some(plan),
                 signup_option: None,
-                period_switch: true,
-                self_serve_downgrade: false,
+                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
             },
         )
         .await
@@ -509,8 +508,7 @@ async fn a_plan_including_credit_starts_no_existing_customer() {
                 product_family_id: PRODUCT_FAMILY_ID,
                 signup_plan_id: Some(plan),
                 signup_option: None,
-                period_switch: true,
-                self_serve_downgrade: false,
+                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
             },
         )
         .await
@@ -732,8 +730,7 @@ async fn a_plan_reading_usage_or_with_a_minimum_starts_no_existing_customer() {
                 product_family_id: PRODUCT_FAMILY_ID,
                 signup_plan_id: Some(plan),
                 signup_option: None,
-                period_switch: true,
-                self_serve_downgrade: false,
+                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
             },
         )
         .await

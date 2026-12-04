@@ -5,7 +5,8 @@ use super::model::{
     AddOnRef, AmendmentSummary, AppliedCoupon, AppliedCouponStatus, Cancellation, ChargeOrigin,
     CouponRef, CurrentPeriod, CustomerRef, Dates, Document, DocumentType, Invoicing, Money,
     PendingQuantity, PlanRef, QuantityState, ResourceRef, ScheduledChange, ScheduledChangeType,
-    SubscribedAddOn, Subscription, SubscriptionCharge, SubscriptionStatus, SubscriptionTrial,
+    SubscribedAddOn, Subscription, SubscriptionCharge, SubscriptionPortal, SubscriptionStatus,
+    SubscriptionTrial,
 };
 use crate::AppState;
 use crate::v2::Reader;
@@ -46,8 +47,8 @@ use meteroid_store::repositories::subscription_pages::ListedSubscription;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use meteroid_store::repositories::{
-    CatalogCodesInterface, ManagedQuantitiesInterface, SubscriptionInterface,
-    SubscriptionPagesInterface,
+    CatalogCodesInterface, ManagedQuantitiesInterface, PortalPoliciesInterface,
+    SubscriptionInterface, SubscriptionPagesInterface,
 };
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -458,6 +459,7 @@ pub fn base(
         metrics_not_attributed: Vec::new(),
         checkout_session: None,
         payment_methods: sub.payment_methods_config.clone().map(Into::into),
+        portal: None,
         invoicing: Invoicing {
             net_terms: sub.net_terms,
             purchase_order: sub.purchase_order.clone(),
@@ -636,7 +638,12 @@ pub async fn detailed(
         .store()
         .get_subscription_warnings(tenant_id, details.subscription.id)
         .await?;
+    let portal = state
+        .store()
+        .subscription_portal(tenant_id, details.subscription.id)
+        .await?;
     let mut out = read_whole(state, tenant_id, listed, details, &level_products).await?;
+    out.portal = Some(SubscriptionPortal::of(&portal.assignment));
     out.warnings = warnings.codes;
     out.metrics_not_attributed = warnings
         .metrics_not_attributed

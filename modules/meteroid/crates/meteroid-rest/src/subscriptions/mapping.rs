@@ -233,6 +233,7 @@ pub fn rest_to_domain_create_request(
     sub: SubscriptionCreateRequest,
 ) -> Result<CreateSubscription, RestApiError> {
     let converted = CreateSubscription {
+        portal: None,
         subscription: SubscriptionNew {
             plan_version_id: resolved_plan_version_id,
             customer_id: resolved_customer_id,
@@ -256,7 +257,6 @@ pub fn rest_to_domain_create_request(
             custom_properties: sub.custom_properties.unwrap_or(serde_json::Value::Null),
 
             payment_methods_config: sub.payment_methods_config.map(Into::into),
-            invoice_threshold: None,
             billing_start_date: None,
             external_id: None,
         },
@@ -318,6 +318,7 @@ impl From<CreateSubscriptionAddOn> for domain::CreateSubscriptionAddOn {
                     domain::SubscriptionAddOnCustomization::PriceOverride {
                         name: o.name,
                         price_entry: o.price_entry.into(),
+                        parameters: None,
                     }
                 }
             },

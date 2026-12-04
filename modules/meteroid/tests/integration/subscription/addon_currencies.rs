@@ -542,6 +542,7 @@ async fn an_add_on_at_a_new_price_reads_its_fee_from_it() {
                 customization: SubscriptionAddOnCustomization::PriceOverride {
                     name: None,
                     price_entry: PriceEntry::New(rate("EUR", BillingPeriodEnum::Monthly, dec!(75))),
+                    parameters: None,
                 },
                 quantity: 1,
             }],

@@ -98,6 +98,7 @@ import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_p
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import {
+  ActivationCondition,
   PaymentMethodsConfig,
   PendingScheduledEvent,
   ScheduledEventType,
@@ -683,7 +684,7 @@ export const Subscription = () => {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {!data.activatedAt && (
+                  {!data.activatedAt && data.activationCondition === ActivationCondition.MANUAL && (
                     <DropdownMenuItem
                       onClick={() =>
                         activateSubscriptionMutation.mutate({ subscriptionId: data.id })
@@ -1054,9 +1055,6 @@ export const Subscription = () => {
               value={data.autoAdvanceInvoices ? 'Yes' : 'No'}
             />
             {data.invoiceMemo && <DetailRow label="Invoice memo" value={data.invoiceMemo} />}
-            {data.invoiceThreshold && (
-              <DetailRow label="Invoice threshold" value={data.invoiceThreshold} />
-            )}
             {data.purchaseOrder && <DetailRow label="Purchase order" value={data.purchaseOrder} />}
             {(hasResourceTypes || data.resourceId) && (
               <DetailRow
@@ -1072,6 +1070,7 @@ export const Subscription = () => {
                 plan={planVersionQuery.data?.plan?.plan}
               />
             )}
+            <Slot name="subscriptionDetail.billingRows" {...moduleContext} />
           </DetailSection>
 
           <SidebarSeparator />

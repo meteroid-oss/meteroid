@@ -17,6 +17,8 @@ export interface ChangePlanState {
   targetPlanName?: string
   /** The alias of the target version's option bought; unset when it has none. */
   option?: string
+  /** `option` was picked by hand for the target: the server's choice no longer replaces it. */
+  optionPicked: boolean
   preview?: PreviewPlanChangeResponse
   applyMode: PlanChangeApplyMode
   componentChoices: Record<string, ComponentChoice>
@@ -33,6 +35,7 @@ export const changePlanAtom = atomWithReset<ChangePlanState>({
   targetPlanVersionId: undefined,
   targetPlanName: undefined,
   option: undefined,
+  optionPicked: false,
   preview: undefined,
   applyMode: PlanChangeApplyMode.END_OF_PERIOD,
   componentChoices: {},

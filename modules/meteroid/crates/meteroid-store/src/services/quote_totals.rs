@@ -113,7 +113,7 @@ impl ServicesEdge {
         let (
             customer,
             invoicing_entity,
-            (schedule, feature_names),
+            (schedule, feature_names, milestones),
             offer,
             (coupons, coupon_details),
         ) = {
@@ -153,6 +153,17 @@ impl ServicesEdge {
                     .map(meteroid_domain::subscription_phases::QuoteTerm::from_row),
                 },
             };
+            let milestones = match unsaved.milestones.clone() {
+                Some(milestones) => milestones,
+                None => {
+                    crate::services::contract_milestones::quote_milestones_tx(
+                        &mut conn,
+                        tenant_id,
+                        unsaved.quote.id,
+                    )
+                    .await?
+                }
+            };
             let customer = self
                 .store
                 .find_customer_by_id_with_conn(&mut conn, unsaved.quote.customer_id, tenant_id)
@@ -186,7 +197,7 @@ impl ServicesEdge {
             (
                 customer,
                 invoicing_entity,
-                (schedule, feature_names),
+                (schedule, feature_names, milestones),
                 offer,
                 coupons,
             )
@@ -223,7 +234,7 @@ impl ServicesEdge {
             term: schedule.term,
             conversion_failure: None,
             feature_names,
-            milestones: Vec::new(),
+            milestones,
             offer,
             volume_agreement: None,
         };

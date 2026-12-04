@@ -30,6 +30,7 @@ types:
     - meteroid.api.rollouts.v1.RolloutsService
     - meteroid.api.pricingpage.v1.PricingPageService
     - meteroid.api.selfserve.v1.SelfServeJourneyService
+    - meteroid.api.selfserve.v1.PortalAccountService
     - meteroid.api.events.v1.EventsService
     - meteroid.api.eventinsights.v1.EventInsightsService
     - meteroid.api.features.v1.FeaturesService

@@ -34,6 +34,7 @@ use meteroid_grpc::meteroid::api::quotes::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::QuotesInterface;
+use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_approvals::QuoteApprovalsInterface;
@@ -101,6 +102,8 @@ impl QuotesService for QuoteServiceComponents {
         .await?;
         self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
             .await?;
+        self.ensure_contract_allowed(organization_id, tenant_id, &prepared.contract, None)
+            .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -111,7 +114,7 @@ impl QuotesService for QuoteServiceComponents {
 
         let created_quote = self
             .store
-            .insert_quote_with_details(
+            .insert_quote_with_contract(
                 prepared.quote_new,
                 prepared.components,
                 prepared.add_ons,
@@ -119,6 +122,7 @@ impl QuotesService for QuoteServiceComponents {
                 prepared.pending_addon_materializations,
                 prepared.minimum,
                 prepared.schedule,
+                prepared.contract,
                 actor,
             )
             .await
@@ -370,10 +374,10 @@ impl QuotesService for QuoteServiceComponents {
             .cancel_quote(actor, quote_id, tenant_id, inner.reason)
             .await
             .map_err(Into::<QuoteApiError>::into)?;
-        self.store
-            .sync_quote_to_hubspot(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
+        // Cancelled already: the deal is synced again by the next change.
+        if let Err(error) = self.store.sync_quote_to_hubspot(tenant_id, quote_id).await {
+            log::error!("cancelled quote {quote_id:?} not synced to HubSpot: {error:?}");
+        }
 
         // Get the detailed quote for the response
         let detailed_quote = self
@@ -421,9 +425,38 @@ impl QuotesService for QuoteServiceComponents {
             Some(&copy.schedule),
         )
         .await?;
+        let (mut contract, mut warnings) = self
+            .services
+            .copied_quote_contract(
+                tenant_id,
+                &source,
+                &copy.quote.currency,
+                copy.quote.billing_start_date,
+            )
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        // A copy keeps what the plan still allows, the rest named rather than refused.
+        if contract.milestones.as_ref().is_some_and(|m| !m.is_empty())
+            && !self
+                .gate_open(organization_id, tenant_id, gates::CONTRACT_TERMS_FULL)
+                .await
+        {
+            contract.milestones = Some(vec![]);
+            warnings.push("Payment schedule not copied: not available for your plan".to_string());
+        }
+        if contract
+            .volume_agreement
+            .is_some_and(|agreement| agreement.is_some())
+            && !self
+                .gate_open(organization_id, tenant_id, gates::VOLUME_AGREEMENTS)
+                .await
+        {
+            contract.volume_agreement = Some(None);
+            warnings.push("Volume agreement not copied: not available for your plan".to_string());
+        }
         let created = self
             .store
-            .insert_quote_with_details(
+            .insert_quote_with_contract(
                 copy.quote,
                 copy.components,
                 copy.add_ons,
@@ -431,6 +464,7 @@ impl QuotesService for QuoteServiceComponents {
                 vec![],
                 copy.minimum,
                 Some(copy.schedule),
+                contract,
                 actor,
             )
             .await
@@ -443,6 +477,7 @@ impl QuotesService for QuoteServiceComponents {
             .map_err(Into::<QuoteApiError>::into)?;
         Ok(Response::new(DuplicateQuoteResponse {
             quote: Some(mapping::quotes::detailed_quote_domain_to_proto(&quote)),
+            warnings,
         }))
     }
 
@@ -542,6 +577,13 @@ impl QuotesService for QuoteServiceComponents {
         .await?;
         self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
             .await?;
+        self.ensure_contract_allowed(
+            organization_id,
+            tenant_id,
+            &prepared.contract,
+            Some(&stored),
+        )
+        .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -552,7 +594,7 @@ impl QuotesService for QuoteServiceComponents {
 
         let replaced = self
             .store
-            .replace_quote(
+            .replace_quote_with_contract(
                 prepared.quote_new,
                 prepared.components,
                 prepared.add_ons,
@@ -560,6 +602,7 @@ impl QuotesService for QuoteServiceComponents {
                 prepared.pending_addon_materializations,
                 prepared.minimum,
                 prepared.schedule,
+                prepared.contract,
                 actor.clone(),
                 revisions,
                 expected_updated_at,
@@ -686,6 +729,7 @@ impl QuotesService for QuoteServiceComponents {
                     coupons: prepared.coupons,
                     minimum: prepared.minimum,
                     schedule: prepared.schedule,
+                    milestones: prepared.contract.milestones,
                 },
             )
             .await
@@ -1269,6 +1313,7 @@ struct PreparedQuote {
     pending_addon_materializations: Vec<meteroid_store::services::PendingMaterialization>,
     minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
     schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
+    contract: meteroid_domain::quotes::QuoteContractParts,
     creates_credit_product: bool,
 }
 
@@ -1324,6 +1369,32 @@ impl QuoteServiceComponents {
                 })
             })
             .transpose()?;
+        let contract = meteroid_domain::quotes::QuoteContractParts {
+            milestones: quote
+                .payment_schedule
+                .take()
+                .map(|schedule| {
+                    schedule
+                        .milestones
+                        .into_iter()
+                        .map(meteroid_grpc_mapping::subscriptionphases::milestone_from_proto)
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .transpose()?,
+            volume_agreement: quote
+                .volume_agreement
+                .take()
+                .map(|choice| {
+                    choice
+                        .agreement_id
+                        .filter(|id| !id.is_empty())
+                        .map(|id| common_domain::ids::VolumeAgreementId::from_proto(&id))
+                        .transpose()
+                })
+                .transpose()?,
+            // The editor states no purchase order: the stored one is kept.
+            purchase_order: None,
+        };
         let consent_text = quote.consent_text.take().filter(|c| !c.trim().is_empty());
         let customer_actions = quote.customer_actions.take();
         let customer_id = CustomerId::from_proto(&quote.customer_id)?;
@@ -1422,15 +1493,12 @@ impl QuoteServiceComponents {
             auto_advance_invoices: quote.auto_advance_invoices.unwrap_or(true),
             charge_automatically: quote.charge_automatically.unwrap_or(true),
             invoice_memo: quote.invoice_memo,
-            invoice_threshold: quote
-                .invoice_threshold
-                .and_then(|s| s.parse::<rust_decimal::Decimal>().ok()),
             create_subscription_on_acceptance: quote
                 .create_subscription_on_acceptance
                 .unwrap_or(false),
             payment_methods_config: mapping::quotes::payment_methods_config_to_domain(
                 quote.payment_methods_config,
-            ),
+            )?,
             custom_properties,
             resource_id: common_domain::ids::ResourceId::from_proto_opt(
                 quote.resource_id.as_ref(),
@@ -1482,6 +1550,16 @@ impl QuoteServiceComponents {
                 examples_by_name.insert(name.clone(), qty);
             }
         }
+
+        // A transfer to an account the quote could not convert with is refused while it is edited.
+        self.store
+            .check_transfer_account(
+                tenant_id,
+                quote_new.payment_methods_config.as_ref(),
+                &quote_new.currency,
+            )
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
 
         let lines = self
             .services
@@ -1557,8 +1635,52 @@ impl QuoteServiceComponents {
             pending_addon_materializations,
             minimum,
             schedule,
+            contract,
             creates_credit_product,
         })
+    }
+
+    /// A payment schedule other than the stored one needs `contract_terms_full`, naming another
+    /// volume agreement `volume_agreements`; keeping or clearing them stays open.
+    async fn ensure_contract_allowed(
+        &self,
+        organization_id: common_domain::ids::OrganizationId,
+        tenant_id: common_domain::ids::TenantId,
+        contract: &meteroid_domain::quotes::QuoteContractParts,
+        stored: Option<&meteroid_domain::quotes::DetailedQuote>,
+    ) -> Result<(), Status> {
+        let milestones_changed = contract.milestones.as_ref().is_some_and(|milestones| {
+            !milestones.is_empty()
+                && stored.is_none_or(|stored| {
+                    !meteroid_domain::subscription_phases::same_milestones(
+                        milestones,
+                        &stored.milestones,
+                    )
+                })
+        });
+        ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            gates::CONTRACT_TERMS_FULL,
+            milestones_changed,
+            "Payment schedules are not available for your plan",
+        )
+        .await?;
+        let agreement_changed = contract.volume_agreement.is_some_and(|agreement| {
+            agreement.is_some()
+                && agreement
+                    != stored.and_then(|stored| stored.volume_agreement.as_ref().map(|a| a.id))
+        });
+        ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            gates::VOLUME_AGREEMENTS,
+            agreement_changed,
+            "Volume agreements are not available for your plan",
+        )
+        .await
     }
 
     async fn ensure_schedule_allowed(

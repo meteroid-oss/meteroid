@@ -566,6 +566,8 @@ impl PlanSeed {
                 without_card_plan_version_id: None,
                 standalone: false,
                 description: None,
+                fallback_option: None,
+                without_card_option: None,
             }
             .insert(tx)
             .await?;

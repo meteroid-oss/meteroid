@@ -431,15 +431,15 @@ async fn test_metering_e2e() {
         .subscriptions
         .create_subscription(Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(
                     api::subscriptions::v1::CreateSubscription {
                         option: None,
                         plan_version_id: plan_version_id.clone(),
-                        start_date: period_1_start.date_naive().to_string(),
+                        start_date: Some(period_1_start.date_naive().to_string()),
                         end_date: None,
                         net_terms: None,
                         invoice_memo: None,
-                        invoice_threshold: None,
                         billing_day_anchor: Some(billing_day),
                         customer_id: customer_1.to_string(),
                         trial: None,

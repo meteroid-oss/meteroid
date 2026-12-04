@@ -16,6 +16,7 @@ use meteroid_grpc::meteroid::portal::customer::v1::*;
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::CreditUnitsInterface;
+use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -196,8 +197,12 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             })
             .collect();
 
-        let permissions = meteroid_grpc_mapping::portal_policy::actions_to_proto(
-            self.policies.of(tenant, &customer).await?.actions(),
+        let permissions = meteroid_grpc_mapping::portal_policy::account_actions_to_proto(
+            self.store
+                .resolve_portal_account(tenant, customer.id)
+                .await
+                .map_err(Into::<PortalCustomerApiError>::into)?
+                .actions(),
         );
 
         // Resolve payment methods based on customer's invoicing entity (None defaults to Online mode)

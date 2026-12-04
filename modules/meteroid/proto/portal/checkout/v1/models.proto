@@ -64,6 +64,8 @@ message Checkout {
   optional AfterTrial after_trial = 35;
   // The trial's offer asks no card to start it.
   bool trial_card_optional = 36;
+  // Without a trial, nothing it can ever bill: it starts without a payment method.
+  bool bills_nothing = 37;
 }
 
 // Recurring fees billed from a trial's end, before coupons, usage and tax.

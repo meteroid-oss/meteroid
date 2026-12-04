@@ -22,27 +22,12 @@ impl Services {
         context: &SubscriptionCreationContext,
     ) -> StoreResult<PaymentSetupResult> {
         let (subscription, customer) = (&detailed.subscription, &detailed.customer);
-        let plan = context
-            .plans
-            .iter()
-            .find(|p| p.version_id == subscription.plan_version_id)
-            .ok_or_else(|| {
-                Report::new(StoreError::ValueNotFound(
-                    "No plan found for subscription".to_string(),
-                ))
-            })?;
-
-        // Priced at nothing, a plan is free whatever its type, unless the subscription adds a
-        // charge. A version without components (or a quote, which loads none) has no entry.
-        let plan_components = context
-            .price_components_by_plan_version
-            .get(&subscription.plan_version_id)
-            .map_or(&[][..], Vec::as_slice);
-        let plan_minimum = context
-            .minimums_by_plan_version
-            .contains_key(&subscription.plan_version_id);
-        let free = charges_nothing(plan_components) && !detailed.charges(plan_minimum);
-        if plan.plan_type == PlanTypeEnum::Free || free {
+        if self.bills_nothing(detailed, context)? {
+            if checks_out_nothing(detailed) {
+                return Err(Report::new(StoreError::InvalidArgument(
+                    "A free subscription has nothing to pay at checkout: it starts on its start date or manually".to_string(),
+                )));
+            }
             return Ok(PaymentSetupResult::external());
         }
 
@@ -95,6 +80,32 @@ impl Services {
         }
     }
 
+    /// Priced at nothing, a plan is free whatever its type, unless the subscription adds a
+    /// charge. A version without components (or a quote, which loads none) has no entry.
+    pub(crate) fn bills_nothing(
+        &self,
+        detailed: &DetailedSubscription,
+        context: &SubscriptionCreationContext,
+    ) -> StoreResult<bool> {
+        let version = detailed.subscription.plan_version_id;
+        let plan = context
+            .plans
+            .iter()
+            .find(|p| p.version_id == version)
+            .ok_or_else(|| {
+                Report::new(StoreError::ValueNotFound(
+                    "No plan found for subscription".to_string(),
+                ))
+            })?;
+        let plan_components = context
+            .price_components_by_plan_version
+            .get(&version)
+            .map_or(&[][..], Vec::as_slice);
+        let plan_minimum = context.minimums_by_plan_version.contains_key(&version);
+        Ok(plan.plan_type == PlanTypeEnum::Free
+            || (charges_nothing(plan_components) && !detailed.charges(plan_minimum)))
+    }
+
     fn has_online_capability(
         &self,
         invoicing_entity_providers: &InvoicingEntityProviderSensitive,
@@ -143,4 +154,12 @@ impl Services {
 
         Ok(PaymentSetupResult::external())
     }
+}
+
+/// Started at a checkout of its own, with no trial: a free subscription would wait there for
+/// nothing (a checkout's own subscription skips it).
+pub(crate) fn checks_out_nothing(detailed: &DetailedSubscription) -> bool {
+    detailed.subscription.activation_condition == SubscriptionActivationCondition::OnCheckout
+        && !detailed.subscription.skip_checkout_session
+        && detailed.trial.is_none()
 }

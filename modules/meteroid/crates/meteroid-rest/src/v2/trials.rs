@@ -81,6 +81,9 @@ pub struct TrialSwitchesInput {
     /// A published version's number; the active one when left out.
     #[serde(default)]
     pub version: Option<i32>,
+    /// The option, by alias; left out, the plan change picks it as one naming none.
+    #[serde(default)]
+    pub option: Option<String>,
 }
 
 /// What a trial's end does: `convert` billing starts; `decide` nothing is billed until the trial
@@ -138,6 +141,9 @@ pub struct SwitchWithoutPaymentMethodInput {
     /// A published version's number; the active one when left out.
     #[serde(default)]
     pub version: Option<i32>,
+    /// The option, by alias; left out, the plan change picks it as one naming none.
+    #[serde(default)]
+    pub option: Option<String>,
 }
 
 /// What a converting trial's end does if the subscription is charged automatically and has no
@@ -409,7 +415,9 @@ pub async fn offer_trial_in(
     };
     let end_action = match &patch.at_end {
         Some(at_end) => at_end_in(reader, tenant_id, at_end, &format!("{pointer}/at_end")).await?,
-        None => current.map_or(domain::TrialEndAction::Convert, |trial| trial.end_action),
+        None => current.map_or(domain::TrialEndAction::Convert, |trial| {
+            trial.end_action.clone()
+        }),
     };
     let without_card = match &patch.missing_payment_method {
         Some(input) => {
@@ -422,7 +430,7 @@ pub async fn offer_trial_in(
             .await?
         }
         None => current.map_or(domain::TrialWithoutCard::AwaitPayment, |trial| {
-            trial.without_card
+            trial.without_card.clone()
         }),
     };
     Ok(meteroid_domain::offers::OfferTrial {
@@ -503,6 +511,14 @@ pub async fn plan_in(
     }
 }
 
+/// An option alias as written, as the store keeps it; blank is none. The store checks the plan
+/// switched to has it.
+fn option_in(option: Option<&str>) -> Option<String> {
+    option
+        .map(|alias| alias.trim().to_ascii_lowercase())
+        .filter(|alias| !alias.is_empty())
+}
+
 /// The published version of a plan switched to: `version`'s number, else the active one.
 async fn switch_version_in(
     reader: &impl Reader,
@@ -549,6 +565,7 @@ pub async fn at_end_in(
                 pointer,
             )
             .await?,
+            option: option_in(switch.option.as_deref()),
         },
     })
 }
@@ -562,8 +579,14 @@ pub async fn at_end_out(
         domain::TrialEndAction::Convert => TrialAtEnd::Convert(TrialConverts {}),
         domain::TrialEndAction::Manual => TrialAtEnd::Decide(TrialAwaitsDecision {}),
         domain::TrialEndAction::Cancel => TrialAtEnd::Cancel(TrialCancels {}),
-        domain::TrialEndAction::Fallback { plan_version_id } => TrialAtEnd::Switch(TrialSwitches {
-            plan: version_ref(reader, tenant_id, *plan_version_id).await?,
+        domain::TrialEndAction::Fallback {
+            plan_version_id,
+            option,
+        } => TrialAtEnd::Switch(TrialSwitches {
+            plan: PlanRef {
+                option: option.clone(),
+                ..version_ref(reader, tenant_id, *plan_version_id).await?
+            },
         }),
     })
 }
@@ -587,6 +610,7 @@ pub async fn missing_payment_method_in(
                 pointer,
             )
             .await?,
+            option: option_in(switch.option.as_deref()),
         },
     })
 }
@@ -603,11 +627,15 @@ pub async fn missing_payment_method_out(
         domain::TrialWithoutCard::Cancel => {
             TrialMissingPaymentMethod::Cancel(CancelWithoutPaymentMethod {})
         }
-        domain::TrialWithoutCard::Switch { plan_version_id } => {
-            TrialMissingPaymentMethod::Switch(SwitchWithoutPaymentMethod {
-                plan: version_ref(reader, tenant_id, *plan_version_id).await?,
-            })
-        }
+        domain::TrialWithoutCard::Switch {
+            plan_version_id,
+            option,
+        } => TrialMissingPaymentMethod::Switch(SwitchWithoutPaymentMethod {
+            plan: PlanRef {
+                option: option.clone(),
+                ..version_ref(reader, tenant_id, *plan_version_id).await?
+            },
+        }),
         domain::TrialWithoutCard::Convert => {
             TrialMissingPaymentMethod::Convert(ConvertWithoutPaymentMethod {})
         }
@@ -698,38 +726,18 @@ impl RecordedTrial {
             .map(|offer| offer_ref(offer.id, offer.code.clone(), offer.name.clone()))
     }
 
-    /// Its end action as recorded, the plan of a switch read from its scheduled switch, else its
-    /// offer's.
+    /// Its end action as recorded (see [`domain::recorded_end_action`]).
     pub fn end_action(&self, details: &SubscriptionDetails) -> domain::TrialEndAction {
-        match self.trial.end_action {
-            domain::TrialEnd::Convert => domain::TrialEndAction::Convert,
-            domain::TrialEnd::Manual => domain::TrialEndAction::Manual,
-            domain::TrialEnd::Cancel => domain::TrialEndAction::Cancel,
-            domain::TrialEnd::Fallback => {
-                let scheduled = details
-                    .pending_events
-                    .iter()
-                    .filter(|event| event.scheduled_date == self.trial.until)
-                    .find_map(|event| event.new_plan_version_id);
-                let offered = self
-                    .offer
-                    .as_ref()
-                    .and_then(|offer| match offer.end_action {
-                        domain::TrialEndAction::Fallback { plan_version_id } => {
-                            Some(plan_version_id)
-                        }
-                        _ => None,
-                    });
-                match scheduled.or(offered) {
-                    Some(plan_version_id) => domain::TrialEndAction::Fallback { plan_version_id },
-                    None => domain::TrialEndAction::Convert,
-                }
-            }
-        }
+        domain::recorded_end_action(
+            self.trial.end_action,
+            self.trial.until,
+            &details.pending_events,
+            self.offer.as_ref().map(|offer| &offer.end_action),
+        )
     }
 
     pub fn without_card(&self) -> domain::TrialWithoutCard {
-        self.trial.without_card
+        self.trial.without_card.clone()
     }
 }
 

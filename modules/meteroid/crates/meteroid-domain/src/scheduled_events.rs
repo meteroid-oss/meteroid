@@ -234,6 +234,10 @@ pub struct ResolvedAddOnInsert {
     /// `ResolvedComponentInsert::subscription_component_id`.
     #[serde(default)]
     pub subscription_add_on_id: Option<SubscriptionAddOnId>,
+    /// The seats an edit names for the seat add-on's quantity, which hold from the change on
+    /// (R-108); none when it keeps the seats held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sets_seats: Option<u32>,
 }
 
 json_value_serde!(ScheduledEventData);

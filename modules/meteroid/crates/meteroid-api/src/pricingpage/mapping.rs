@@ -1,10 +1,36 @@
-use common_domain::ids::{FeatureId, PlanId, ProductId};
+use common_domain::ids::{FeatureId, PlanId, ProductFamilyId, ProductId};
 use meteroid_domain::pricing_pages as domain;
 use meteroid_grpc::meteroid::api::pricingpage::v1 as proto;
 use rust_decimal::Decimal;
 use tonic::Status;
 
 use crate::domain_mapping::billing_period;
+
+pub fn switches_to_proto(switches: domain::PricingPageSwitches) -> proto::PricingPageSwitches {
+    let values = |values: Option<Vec<String>>| {
+        values.map(|values| proto::pricing_page_switches::Values { values })
+    };
+    proto::PricingPageSwitches {
+        product_family_id: switches.product_family_id.as_proto(),
+        options: values(switches.options),
+        currencies: values(switches.currencies),
+    }
+}
+
+pub fn switches_from_proto(
+    switches: proto::PricingPageSwitches,
+) -> Result<domain::PricingPageSwitches, Status> {
+    let values = |values: Option<proto::pricing_page_switches::Values>| {
+        values
+            .map(|values| values.values)
+            .filter(|values| !values.is_empty())
+    };
+    Ok(domain::PricingPageSwitches {
+        product_family_id: ProductFamilyId::from_proto(&switches.product_family_id)?,
+        options: values(switches.options),
+        currencies: values(switches.currencies),
+    })
+}
 
 pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPage {
     proto::PlanPricingPage {
@@ -206,6 +232,7 @@ fn card_to_proto(card: domain::PricingCard) -> proto::PricingCard {
         hide_price: card.hide_price,
         contact_url: card.contact_url,
         option_note: card.option_note,
+        cta_url: card.cta_url,
     }
 }
 

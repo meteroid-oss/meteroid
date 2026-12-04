@@ -1,5 +1,3 @@
-import { create } from '@bufbuild/protobuf'
-
 import { serializeCustomProperties } from '@/features/customproperties/CustomPropertiesFields'
 import {
   buildExistingProductRef,
@@ -10,43 +8,12 @@ import {
   toPricingTypeFromFeeType,
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
+import { addOnPurchase } from '@/features/pricing/lines/addOnPurchase'
+import { paymentMethodsConfigOf } from '@/features/subscriptions/paymentMethods'
 import { mapDatev2 } from '@/lib/mapping'
 import { offerRequest, trialRequest } from '@/pages/tenants/subscription/create/trial'
-import {
-  BankTransferSchema,
-  ExternalSchema,
-  OnlinePaymentSchema,
-  PaymentMethodsConfigSchema,
-} from '@/rpc/api/subscriptions/v1/models_pb'
 
-import type {
-  CreateSubscriptionState,
-  PaymentMethodsConfigType,
-} from '@/pages/tenants/subscription/create/state'
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
-
-// Build PaymentMethodsConfig from state (simple: just the type, no overrides)
-const buildProtoPaymentMethodsConfig = (
-  type: PaymentMethodsConfigType
-): PaymentMethodsConfig | undefined => {
-  switch (type) {
-    case 'online':
-      // Online without config = inherit from invoicing entity
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'online', value: create(OnlinePaymentSchema) },
-      })
-    case 'bankTransfer':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'bankTransfer', value: create(BankTransferSchema) },
-      })
-    case 'external':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'external', value: create(ExternalSchema) },
-      })
-    default:
-      return undefined
-  }
-}
+import type { CreateSubscriptionState } from '@/pages/tenants/subscription/create/state'
 
 // Builds the CreateSubscription payload shared by the create call and the server-side
 // preview (Subscription Summary), so the previewed first invoice matches what creation bills.
@@ -56,28 +23,23 @@ export const buildCreateSubscriptionMessage = (
   currency: string,
   option: string | undefined
 ) => {
-  // Map billingDay to billingDayAnchor
-  // 'FIRST' = 1st of month (fixed day), 'SUB_START_DAY' = anniversary (undefined)
-  const billingDayAnchor = state.billingDay === 'FIRST' ? 1 : state.billingDayAnchor
-
   return {
     planVersionId: state.planVersionId,
     customerId: state.customerId,
     option,
-    startDate: mapDatev2(state.startDate),
+    startDate: state.startsToday ? undefined : mapDatev2(state.startDate),
     endDate: state.endDate && mapDatev2(state.endDate),
-    billingDayAnchor,
+    billingDayAnchor: state.billingDayAnchor,
     netTerms: state.netTerms,
     activationCondition: state.activationCondition,
     trial: trialRequest(state),
     offer: offerRequest(state),
     invoiceMemo: state.invoiceMemo,
-    invoiceThreshold: state.invoiceThreshold,
     purchaseOrder: state.purchaseOrder,
     resourceId: state.resourceId,
     autoAdvanceInvoices: state.autoAdvanceInvoices,
     chargeAutomatically: state.chargeAutomatically,
-    paymentMethodsConfig: buildProtoPaymentMethodsConfig(state.paymentMethodsType),
+    paymentMethodsConfig: paymentMethodsConfigOf(state),
     skipPastInvoices: state.skipPastInvoices,
     components: {
       parameterizedComponents: state.components.parameterized.map(c => ({
@@ -118,41 +80,7 @@ export const buildCreateSubscriptionMessage = (
       removeComponents: state.components.removed,
     },
     addOns: {
-      addOns: state.addOns.map(a => ({
-        addOnId: a.addOnId,
-        quantity: a.quantity ?? 1,
-        ...(a.priceOverride
-          ? {
-              customization: {
-                case: 'priceOverride' as const,
-                value: {
-                  name: a.priceOverride.name,
-                  priceEntry: wrapAsNewPriceEntries(
-                    buildPriceInputs(
-                      toPricingTypeFromFeeType(
-                        a.priceOverride.feeType,
-                        a.priceOverride.feeType === 'usage'
-                          ? (a.priceOverride.formData.usageModel as string)
-                          : undefined
-                      ),
-                      a.priceOverride.formData,
-                      currency
-                    )
-                  )[0],
-                },
-              },
-            }
-          : a.parameterization && {
-              customization: {
-                case: 'parameterization' as const,
-                value: {
-                  initialSlotCount: a.parameterization.initialSlotCount,
-                  billingPeriod: a.parameterization.billingPeriod,
-                  committedCapacity: a.parameterization.committedCapacity,
-                },
-              },
-            }),
-      })),
+      addOns: state.addOns.map(a => addOnPurchase(a, currency)),
     },
     coupons: {
       coupons: state.coupons.map(c => ({

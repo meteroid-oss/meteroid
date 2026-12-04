@@ -7,7 +7,7 @@ use meteroid_domain::SubscriptionDetails;
 use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
 use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_domain::trials::{
-    SubscriptionTrial, TrialEnd, TrialEndAction, TrialMove, TrialOffer, TrialOutcome, TrialStatus,
+    SubscriptionTrial, TrialEndAction, TrialMove, TrialOffer, TrialOutcome, TrialStatus,
 };
 use meteroid_grpc::meteroid::api::subscriptions::v1 as proto2;
 use meteroid_grpc::meteroid::api::trials::v1 as proto;
@@ -37,33 +37,18 @@ pub(crate) fn status_to_proto(status: TrialStatus) -> proto2::trial_config::Stat
     }
 }
 
-/// The trial's end action as recorded, the plan of a switch read from its scheduled switch, else
-/// its offer's.
+/// The trial's end action as recorded (see [`meteroid_domain::trials::recorded_end_action`]).
 fn end_action_of(
     trial: &SubscriptionTrial,
     offer: Option<&TrialOffer>,
     details: &SubscriptionDetails,
 ) -> TrialEndAction {
-    match trial.end_action {
-        TrialEnd::Convert => TrialEndAction::Convert,
-        TrialEnd::Manual => TrialEndAction::Manual,
-        TrialEnd::Cancel => TrialEndAction::Cancel,
-        TrialEnd::Fallback => {
-            let scheduled = details
-                .pending_events
-                .iter()
-                .filter(|event| event.scheduled_date == trial.until)
-                .find_map(|event| event.new_plan_version_id);
-            let offered = offer.and_then(|offer| match offer.end_action {
-                TrialEndAction::Fallback { plan_version_id } => Some(plan_version_id),
-                _ => None,
-            });
-            match scheduled.or(offered) {
-                Some(plan_version_id) => TrialEndAction::Fallback { plan_version_id },
-                None => TrialEndAction::Convert,
-            }
-        }
-    }
+    meteroid_domain::trials::recorded_end_action(
+        trial.end_action,
+        trial.until,
+        &details.pending_events,
+        offer.map(|offer| &offer.end_action),
+    )
 }
 
 async fn has_payment_method(
@@ -125,8 +110,8 @@ pub(crate) async fn trial_config(
     let billing_start = if trial.free { trial.until } else { trial.from };
     config.status = status_to_proto(status) as i32;
     config.ended_on = trial.ended_at.map(|at| at.date().as_proto());
-    config.at_end = Some(at_end_to_proto(end_action));
-    config.without_card = Some(without_card_to_proto(trial.without_card));
+    config.at_end = Some(at_end_to_proto(&end_action));
+    config.without_card = Some(without_card_to_proto(&trial.without_card));
     config.has_payment_method =
         has_payment_method(store, tenant_id, details.subscription.id).await?;
     config.first_charge_estimate =
@@ -259,13 +244,13 @@ impl SubscriptionTrialsService for TrialsComponents {
             .map_err(store_status)?;
         let today = preview.effective_date;
         let currency = details.subscription.currency.clone();
-        let invoice = match (preview.outcome, preview.switch_to) {
-            (_, Some(plan_version_id)) => self
+        let invoice = match (preview.outcome, preview.switch_target()) {
+            (_, Some(target)) => self
                 .services
                 .preview_plan_change_in_full(
                     subscription_id,
                     tenant_id,
-                    plan_version_id,
+                    target,
                     Vec::new(),
                     Some(PlanChangeMode::Immediate),
                 )

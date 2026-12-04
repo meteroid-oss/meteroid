@@ -103,7 +103,7 @@ pub use payment::hosted_setup::HostedSetupOutcome;
 pub use payment::manual::{ManualInvoicePayment, ManualInvoicePaymentKind};
 pub use payment::refund::{OfflineRefundCommand, RefundCommand, ReverseManualPaymentCommand};
 pub use payment::webhook_backed_setup::WebhookBackedSetupOutcome;
-pub use quotes::QuoteConversionResult;
+pub use quotes::{QuoteConversion, QuoteConversionResult};
 pub use subscriptions::payment_resolution;
 pub use subscriptions::proration;
 pub use subscriptions::utils::PendingMaterialization;

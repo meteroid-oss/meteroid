@@ -192,7 +192,7 @@ async fn portal_plan_change_is_limited_to_the_offered_plans(#[future] test_env: 
         .await
         .expect("cancel the scheduled change");
 
-    // A sales-led plan (no rank) is managed by the account team, even towards a ranked plan.
+    // A plan not on offer (no rank) is managed by the account team, even towards a ranked plan.
     rank(&env, PLAN_STARTER_ID, None).await;
     assert!(!can_change_plan(&env, sub_id).await);
     let refused = preview(&env, sub_id, PLAN_VERSION_PRO_ID)
@@ -227,8 +227,8 @@ async fn sell_by_sales(env: &TestEnv, plan_id: PlanId, sales_led: bool) {
         .expect("how the plan is sold");
 }
 
-/// A sales-led plan stays on the pricing page but is never offered in the portal: not as an
-/// upgrade, and a subscription to one is managed by the account team.
+/// A sales-led plan stays on the pricing page but is never offered in the portal as an upgrade,
+/// and a subscription to one follows the Sales-led policy.
 #[rstest]
 #[tokio::test]
 async fn portal_never_offers_a_sales_led_plan(#[future] test_env: TestEnv) {
@@ -282,13 +282,19 @@ async fn portal_never_offers_a_sales_led_plan(#[future] test_env: TestEnv) {
         .await
         .expect("a self-serve plan is offered");
 
-    // A customer on a sales-led plan is managed by the account team.
+    // A subscription to a sales-led plan follows the Sales-led policy: a change is shown and
+    // sends the customer to the team.
     sell_by_sales(&env, PLAN_STARTER_ID, true).await;
-    assert!(!can_change_plan(&env, sub_id).await);
-    let refused = preview(&env, sub_id, PLAN_VERSION_PRO_ID)
+    assert!(can_change_plan(&env, sub_id).await);
+    let refused = confirm(&env, sub_id, PLAN_VERSION_PRO_ID)
         .await
-        .expect_err("a sales-led subscription cannot self-serve a plan change");
+        .expect_err("a sales-led subscription asks the team");
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert_eq!(refused.message(), "Please contact us to upgrade your plan.");
+    assert_eq!(
+        env.get_subscription(sub_id).await.plan_version_id,
+        PLAN_VERSION_STARTER_ID
+    );
 }
 
 /// RF-37: two subscriptions to one plan are told apart in the portal by their resources.
@@ -338,7 +344,7 @@ async fn portal_lists_each_subscriptions_resource(#[future] test_env: TestEnv) {
 /// though the customer may switch option.
 #[tokio::test]
 async fn portal_never_offers_a_hidden_option() {
-    use super::currency_portal::{journey, list, monthly_subscription, offered, plan, rate};
+    use super::currency_portal::{list, monthly_subscription, offered, plan, rate};
     use common_domain::ids::{BaseId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use rust_decimal_macros::dec;
@@ -355,7 +361,6 @@ async fn portal_never_offers_a_hidden_option() {
         ],
     )
     .await;
-    journey(&env, true).await;
     diesel_models::plan_version_options::PlanVersionOptionRow::set_hidden(
         &mut env.conn().await,
         TENANT_ID,
@@ -391,7 +396,7 @@ async fn portal_never_offers_a_hidden_option() {
 /// the longer period, so self-serve refuses it while downgrades are arranged by the team.
 #[tokio::test]
 async fn a_cheaper_plan_on_a_longer_period_is_a_downgrade_the_portal_refuses() {
-    use super::currency_portal::{journey, monthly_subscription, plan, rate};
+    use super::currency_portal::{monthly_subscription, plan, portal_choices, rate};
     use common_domain::ids::PriceId;
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use rust_decimal_macros::dec;
@@ -421,8 +426,8 @@ async fn a_cheaper_plan_on_a_longer_period_is_a_downgrade_the_portal_refuses() {
         )],
     )
     .await;
-    journey(&env, true).await;
     let sub = monthly_subscription(&env, pro).await;
+    portal_choices(&env, sub, true).await;
 
     let previewed = preview(&env, sub, starter)
         .await
@@ -437,6 +442,10 @@ async fn a_cheaper_plan_on_a_longer_period_is_a_downgrade_the_portal_refuses() {
         .await
         .expect_err("a downgrade is arranged with the team");
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert_eq!(
+        refused.message(),
+        "Please contact us to downgrade your plan."
+    );
     assert_eq!(env.get_subscription(sub).await.plan_version_id, pro);
 }
 
@@ -455,7 +464,7 @@ async fn credit_notes_of(env: &TestEnv, sub: SubscriptionId) -> i64 {
 /// period's end with no note giving back the year.
 #[tokio::test]
 async fn an_option_switch_is_an_upgrade_to_the_longer_period_and_waits_to_the_shorter() {
-    use super::currency_portal::{journey, plan, rate};
+    use super::currency_portal::{plan, rate};
     use common_domain::ids::PriceId;
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use rust_decimal_macros::dec;
@@ -472,7 +481,6 @@ async fn an_option_switch_is_an_upgrade_to_the_longer_period_and_waits_to_the_sh
         ],
     )
     .await;
-    journey(&env, true).await;
     let switch_to = |sub: SubscriptionId, option: &str| portal::PreviewPlanChangeRequest {
         subscription_id: sub.to_string(),
         new_plan_version_id: pro.to_string(),

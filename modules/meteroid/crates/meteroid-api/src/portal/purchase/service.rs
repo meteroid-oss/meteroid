@@ -1,15 +1,19 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use common_domain::ids::{AddOnId, FeatureId, ProductId, TenantId};
+use std::str::FromStr;
+
+use common_domain::ids::{AddOnId, FeatureId, PlanId, ProductId, TenantId};
 use meteroid_domain::offers::{GrantDefinition, Offer};
-use meteroid_domain::purchase_links::{AllowedBuyerTypes, InstanceId, TaxIdCollection};
+use meteroid_domain::purchase_links::{
+    AllowedBuyerTypes, CheckoutChoice, InstanceId, TaxIdCollection,
+};
 use meteroid_domain::usage_levels::ChosenLevel;
 use meteroid_grpc::meteroid::portal::purchase::v1::purchase_service_server::PurchaseService;
 use meteroid_grpc::meteroid::portal::purchase::v1::{
-    BuyerType, GetPurchaseOfferRequest, GetPurchaseOfferResponse, LinkOffer, OfferComponent,
-    PurchaseOffer, StartPurchaseRequest, StartPurchaseResponse,
-    TaxIdCollection as ServerTaxIdCollection,
+    BuyerType, CheckoutChoice as ServerCheckoutChoice, GetPurchaseOfferRequest,
+    GetPurchaseOfferResponse, LinkOffer, OfferComponent, PurchaseOffer, StartPurchaseRequest,
+    StartPurchaseResponse, TaxIdCollection as ServerTaxIdCollection,
 };
 use meteroid_store::Store;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
@@ -36,12 +40,20 @@ impl PurchaseService for PurchaseServiceComponents {
         request: Request<GetPurchaseOfferRequest>,
     ) -> Result<Response<GetPurchaseOfferResponse>, Status> {
         let req = request.into_inner();
-        let offer = self
-            .purchases
-            .get_offer(&req.token, req.license_request.as_deref())
-            .await?;
+        let offer = match checkout_choice(req.choice)? {
+            None => {
+                self.purchases
+                    .get_offer(&req.token, req.license_request.as_deref())
+                    .await?
+            }
+            Some(choice) => {
+                self.purchases
+                    .get_hosted_offer(&req.token, &choice, req.license_request.as_deref())
+                    .await?
+            }
+        };
 
-        let tenant_id = offer.link.link.tenant_id;
+        let tenant_id = offer.sale.tenant_id;
         let seller = self
             .store
             .get_invoicing_entity(tenant_id, None)
@@ -66,7 +78,7 @@ impl PurchaseService for PurchaseServiceComponents {
             None => None,
         };
 
-        let link = offer.link;
+        let sale = offer.sale;
         // The link's catalog offer replaces the plan's start offer, trial included.
         let (trial_days, trial_free) = match offer.offer.as_ref() {
             Some(given) => (
@@ -76,7 +88,7 @@ impl PurchaseService for PurchaseServiceComponents {
             None => {
                 let trial = self
                     .store
-                    .plan_trial(tenant_id, link.plan.id)
+                    .plan_trial(tenant_id, sale.plan.id)
                     .await
                     .map_err(|e| {
                         log::error!("Purchase offer trial: {e:?}");
@@ -92,12 +104,12 @@ impl PurchaseService for PurchaseServiceComponents {
             Some(given) => Some(link_offer_to_grpc(&self.store, tenant_id, given).await?),
             None => None,
         };
-        let buyer_types = match link.link.allowed_buyer_types {
+        let buyer_types = match sale.settings.allowed_buyer_types {
             AllowedBuyerTypes::All => vec![BuyerType::Company, BuyerType::Individual],
             AllowedBuyerTypes::CompaniesOnly => vec![BuyerType::Company],
             AllowedBuyerTypes::IndividualsOnly => vec![BuyerType::Individual],
         };
-        let tax_id_collection = match link.link.tax_id_collection {
+        let tax_id_collection = match sale.settings.tax_id_collection {
             TaxIdCollection::Off => ServerTaxIdCollection::Off,
             TaxIdCollection::Optional => ServerTaxIdCollection::Optional,
             TaxIdCollection::Required => ServerTaxIdCollection::Required,
@@ -106,9 +118,11 @@ impl PurchaseService for PurchaseServiceComponents {
             offer: Some(PurchaseOffer {
                 seller_name: seller.legal_name,
                 seller_logo_url,
-                seller_brand_color: branding.and_then(|b| b.brand_color),
-                plan_name: link.plan.name,
-                plan_description: link.plan.description,
+                seller_brand_color: branding.as_ref().and_then(|b| b.brand_color.clone()),
+                theme_mode: branding.as_ref().and_then(|b| b.theme_mode.clone()),
+                roundness: branding.and_then(|b| b.roundness),
+                plan_name: sale.plan.name,
+                plan_description: sale.plan.description,
                 currency: offer.currency,
                 trial_days,
                 trial_free,
@@ -131,16 +145,16 @@ impl PurchaseService for PurchaseServiceComponents {
                         }
                     })
                     .collect(),
-                allow_coupon_codes: link.link.allow_coupon_codes,
+                allow_coupon_codes: sale.settings.allow_coupon_codes,
                 pow_challenge: offer.pow_challenge,
                 for_installation: offer.installation_id.is_some(),
                 installation_id: offer.installation_id.map(InstanceId::into_string),
                 buyer_types: buyer_types.into_iter().map(Into::into).collect(),
-                require_billing_address: link.link.require_billing_address
+                require_billing_address: sale.settings.require_billing_address
                     || seller.require_billing_information,
                 require_billing_information: seller.require_billing_information,
                 tax_id_collection: tax_id_collection.into(),
-                tax_inclusive: link.version.tax_inclusive,
+                tax_inclusive: sale.version.tax_inclusive,
                 coupon_code: offer.coupon_code,
                 option_name: offer.option_name,
                 link_offer,
@@ -187,25 +201,27 @@ impl PurchaseService for PurchaseServiceComponents {
             })
             .unwrap_or_default();
 
-        let started = self
-            .purchases
-            .start(StartPurchase {
-                token: req.token,
-                email: req.email,
-                buyer,
-                country: req.country,
-                address,
-                vat_number: req.vat_number,
-                legal_number: req.legal_number,
-                pow_solution: req.pow_solution,
-                attempt_id: req.attempt_id,
-                license_request: req.license_request,
-                client_ip,
-                coupon_code: req.coupon_code,
-                levels,
-                attribution: req.attribution.into_iter().collect(),
-            })
-            .await;
+        let choice = checkout_choice(req.choice)?;
+        let input = StartPurchase {
+            token: req.token,
+            email: req.email,
+            buyer,
+            country: req.country,
+            address,
+            vat_number: req.vat_number,
+            legal_number: req.legal_number,
+            pow_solution: req.pow_solution,
+            attempt_id: req.attempt_id,
+            license_request: req.license_request,
+            client_ip,
+            coupon_code: req.coupon_code,
+            levels,
+            attribution: req.attribution.into_iter().collect(),
+        };
+        let started = match choice {
+            None => self.purchases.start(input).await,
+            Some(choice) => self.purchases.start_hosted(input, &choice).await,
+        };
 
         // What the buyer entered is answered next to it, the page's challenge spent all the same.
         let refused = StartPurchaseResponse::default();
@@ -225,6 +241,20 @@ impl PurchaseService for PurchaseServiceComponents {
             Err(other) => return Err(other.into()),
         }))
     }
+}
+
+/// A hosted checkout's choice; a plan id that reads as none is an unknown link.
+fn checkout_choice(choice: Option<ServerCheckoutChoice>) -> Result<Option<CheckoutChoice>, Status> {
+    let Some(choice) = choice else {
+        return Ok(None);
+    };
+    let plan_id = PlanId::from_str(choice.plan_id.trim())
+        .map_err(|_| Status::from(PurchaseError::NotFound))?;
+    Ok(Some(CheckoutChoice {
+        plan_id,
+        currency: choice.currency,
+        option: choice.option,
+    }))
 }
 
 /// The offer's grants, with the features and add-ons they give named for the buyer.

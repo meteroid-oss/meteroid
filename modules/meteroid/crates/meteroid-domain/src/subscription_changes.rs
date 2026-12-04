@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanTarget {
     pub version: PlanVersionId,
-    /// None: the subscription's option alias when the target version has it, else the default.
+    /// None: chosen as [`crate::plan_options::OptionChoice`] says, in the subscription's currency.
     pub option: Option<crate::plan_options::PlanOptionRef>,
     /// Prices the change sets on the target's charges priced by one amount, over the catalog's
     /// (R-163).

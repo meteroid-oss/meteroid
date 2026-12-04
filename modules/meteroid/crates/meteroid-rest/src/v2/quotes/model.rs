@@ -1,18 +1,27 @@
 //! The quote resources of API v2: what a quote reads as, what creating and replacing one take,
 //! and what sending, cancelling and duplicating one take and answer.
 use crate::v2::charges::{Cadence, Charge};
+use crate::v2::offers::{OfferGrant, OfferRef};
 use crate::v2::phase_terms::{
     PhaseAddOn, PhaseCharge, PhaseMinimum, PhasePlan, PhasePromotion, PhaseSeatFloor,
 };
 use crate::v2::plans::Minimum;
+use crate::v2::problem::Problem;
 use crate::v2::refs::{AddOnRef, CouponRef, CustomerRef, PlanRef, SubscriptionRef};
-use crate::v2::subscriptions::model::{Activation, AddOnPurchase, CreateCharges, CreatePhase};
+use crate::v2::subscriptions::model::{
+    Activation, AddOnBought, AddOnOverride, CreateCharges, CreatePhase, PaymentMethods,
+};
+use crate::v2::trials::{TrialAwaitsDecision, TrialConverts};
 use chrono::NaiveDate;
-use common_domain::ids::QuoteId;
+use common_domain::ids::{QuoteId, VolumeAgreementId};
 use meteroid_domain::enums::{
     QuoteApprovalStatusEnum, QuoteSignatureLevelEnum, QuoteSignerRoleEnum, QuoteStatusEnum,
 };
-use meteroid_domain::quotes::QuoteSectionPlacement;
+use meteroid_domain::quotes::{QuoteSectionPlacement, QuoteTrialEnd};
+use meteroid_domain::subscription_phases::{
+    Cancellation, MilestoneDue as DomainMilestoneDue, QuoteMilestone as DomainMilestone,
+    QuoteTerm as DomainQuoteTerm, TerminationFee as DomainTerminationFee,
+};
 use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -238,6 +247,39 @@ impl Default for CustomerActions {
     }
 }
 
+/// What the quoted trial's end does: `convert`, billing starts; `decide`, nothing is billed
+/// until the trial is ended, extended or the subscription cancelled.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuoteTrialAtEnd {
+    Convert(TrialConverts),
+    Decide(TrialAwaitsDecision),
+}
+
+impl Default for QuoteTrialAtEnd {
+    fn default() -> Self {
+        QuoteTrialAtEnd::Convert(TrialConverts {})
+    }
+}
+
+impl From<QuoteTrialEnd> for QuoteTrialAtEnd {
+    fn from(end: QuoteTrialEnd) -> Self {
+        match end {
+            QuoteTrialEnd::Convert => QuoteTrialAtEnd::Convert(TrialConverts {}),
+            QuoteTrialEnd::Manual => QuoteTrialAtEnd::Decide(TrialAwaitsDecision {}),
+        }
+    }
+}
+
+impl From<&QuoteTrialAtEnd> for QuoteTrialEnd {
+    fn from(at_end: &QuoteTrialAtEnd) -> Self {
+        match at_end {
+            QuoteTrialAtEnd::Convert(_) => QuoteTrialEnd::Convert,
+            QuoteTrialAtEnd::Decide(_) => QuoteTrialEnd::Manual,
+        }
+    }
+}
+
 /// The trial the subscription starts with: `days` free, with the features of `features_of`
 /// (a plan, by code or id) when named.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
@@ -247,6 +289,115 @@ pub struct QuoteTrial {
     pub days: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub features_of: Option<String>,
+    /// What its end does; `convert` when left out.
+    #[serde(default)]
+    pub at_end: QuoteTrialAtEnd,
+}
+
+/// Cancelled at any time, the unused part of the period paid in advance given back.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct CancellableAnytime {}
+
+/// Cancelled only at the end of a term (a lock-in): an earlier cancellation is refused.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct CancellableAtTermEnd {}
+
+/// Cancelled before the term's end with an early-termination fee, the period paid in advance
+/// kept.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CancellableWithFee {
+    pub fee: TerminationFee,
+}
+
+/// A fixed early-termination fee.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FixedTerminationFee {
+    /// In minor units of the subscription's currency, 0 or more.
+    #[schema(minimum = 0)]
+    pub amount: i64,
+}
+
+/// An early-termination fee of a share of the fixed fees left to the term's end.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RemainingTermFee {
+    /// 0 to 100.
+    #[schema(value_type = String, format = "decimal", example = "50")]
+    pub percent: Decimal,
+}
+
+/// The early-termination fee: `fixed`, an amount; `percent_of_remaining`, a percent of the fixed
+/// fees left to the term's end.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TerminationFee {
+    Fixed(FixedTerminationFee),
+    PercentOfRemaining(RemainingTermFee),
+}
+
+/// When the subscription may be cancelled before its term ends: `anytime`; `at_term_end` only
+/// (a lock-in); `with_fee`, earlier with an early-termination fee. A lock-in or a fee is
+/// Enterprise's full contract terms.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TermCancellation {
+    Anytime(CancellableAnytime),
+    AtTermEnd(CancellableAtTermEnd),
+    WithFee(CancellableWithFee),
+}
+
+impl Default for TermCancellation {
+    fn default() -> Self {
+        TermCancellation::Anytime(CancellableAnytime {})
+    }
+}
+
+impl From<Cancellation> for TermCancellation {
+    fn from(cancellation: Cancellation) -> Self {
+        match cancellation {
+            Cancellation::Anytime => TermCancellation::Anytime(CancellableAnytime {}),
+            Cancellation::AtTermEnd => TermCancellation::AtTermEnd(CancellableAtTermEnd {}),
+            Cancellation::WithFee {
+                fee: DomainTerminationFee::Fixed { amount_subunit },
+            } => TermCancellation::WithFee(CancellableWithFee {
+                fee: TerminationFee::Fixed(FixedTerminationFee {
+                    amount: amount_subunit,
+                }),
+            }),
+            Cancellation::WithFee {
+                fee: DomainTerminationFee::Remaining { percent },
+            } => TermCancellation::WithFee(CancellableWithFee {
+                fee: TerminationFee::PercentOfRemaining(RemainingTermFee {
+                    percent: percent.normalize(),
+                }),
+            }),
+        }
+    }
+}
+
+impl From<&TermCancellation> for Cancellation {
+    fn from(cancellation: &TermCancellation) -> Self {
+        match cancellation {
+            TermCancellation::Anytime(_) => Cancellation::Anytime,
+            TermCancellation::AtTermEnd(_) => Cancellation::AtTermEnd,
+            TermCancellation::WithFee(with_fee) => Cancellation::WithFee {
+                fee: match &with_fee.fee {
+                    TerminationFee::Fixed(fixed) => DomainTerminationFee::Fixed {
+                        amount_subunit: fixed.amount,
+                    },
+                    TerminationFee::PercentOfRemaining(remaining) => {
+                        DomainTerminationFee::Remaining {
+                            percent: remaining.percent,
+                        }
+                    }
+                },
+            },
+        }
+    }
 }
 
 /// The contract term the quote signs (Enterprise): its subscription ends `term_months` after its
@@ -269,6 +420,27 @@ pub struct QuoteTerm {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub uplift_percent: Option<Decimal>,
+    /// When it may be cancelled before its term ends; `anytime` when left out.
+    #[serde(default)]
+    pub cancellation: TermCancellation,
+}
+
+impl QuoteTerm {
+    /// The term as the store writes it, its policy checked at `pointer`.
+    pub fn to_domain(&self, pointer: &str) -> Result<DomainQuoteTerm, Problem> {
+        let cancellation = Cancellation::from(&self.cancellation);
+        cancellation.validate().map_err(|message| {
+            Problem::field(format!("{pointer}/cancellation/fee"), "invalid", message)
+        })?;
+        Ok(DomainQuoteTerm {
+            term_months: self.term_months,
+            auto_renew: self.auto_renew,
+            renewal_months: self.renewal_months.unwrap_or(self.term_months),
+            notice_days: self.notice_days,
+            uplift_percent: self.uplift_percent,
+            cancellation,
+        })
+    }
 }
 
 /// A phase of the quote's price schedule, from `offset_months` after the billing start.
@@ -317,6 +489,89 @@ pub struct QuotedAddOn {
     pub add_on: AddOnRef,
     pub name: String,
     pub quantity: i32,
+    /// Its price when the quote sells it at its own, not one of the add-on's, as a write takes
+    /// it; absent at the add-on's price.
+    #[serde(rename = "override", skip_serializing_if = "Option::is_none")]
+    pub price_override: Option<AddOnOverride>,
+}
+
+/// Billed with the subscription's first invoice, at its billing start.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct DueAtSignature {}
+
+/// Billed on `date`.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DueOnDate {
+    pub date: NaiveDate,
+}
+
+/// Billed once its day is set in the dashboard (an event such as a go-live); read as a date
+/// then.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct DueOnEvent {}
+
+/// When a milestone is billed: `signature`, with the first invoice; `date`; `event`, once its
+/// day is set.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum MilestoneDue {
+    Signature(DueAtSignature),
+    Date(DueOnDate),
+    Event(DueOnEvent),
+}
+
+/// A charge of the payment schedule the quote signs, beside its subscription's recurring fees.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentMilestone {
+    /// 1 to 200 characters.
+    pub label: String,
+    /// More than 0, in minor units of the quote's currency.
+    #[schema(minimum = 1)]
+    pub amount: i64,
+    pub due: MilestoneDue,
+}
+
+impl PaymentMilestone {
+    pub fn of(milestone: &DomainMilestone) -> Self {
+        PaymentMilestone {
+            label: milestone.label.clone(),
+            amount: milestone.amount_subunit,
+            due: match milestone.due {
+                DomainMilestoneDue::Signature => MilestoneDue::Signature(DueAtSignature {}),
+                DomainMilestoneDue::Date { date } => MilestoneDue::Date(DueOnDate { date }),
+                DomainMilestoneDue::Event => MilestoneDue::Event(DueOnEvent {}),
+            },
+        }
+    }
+
+    /// The milestone as the store writes it, checked at `pointer`.
+    pub fn to_domain(&self, pointer: &str) -> Result<DomainMilestone, Problem> {
+        let milestone = DomainMilestone {
+            label: self.label.trim().to_owned(),
+            amount_subunit: self.amount,
+            due: match &self.due {
+                MilestoneDue::Signature(_) => DomainMilestoneDue::Signature,
+                MilestoneDue::Date(due) => DomainMilestoneDue::Date { date: due.date },
+                MilestoneDue::Event(_) => DomainMilestoneDue::Event,
+            },
+        };
+        milestone
+            .validate()
+            .map_err(|message| Problem::field(pointer.to_owned(), "invalid", message))?;
+        Ok(milestone)
+    }
+}
+
+/// The volume agreement a quote's subscription joins on conversion.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct VolumeAgreementRef {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: VolumeAgreementId,
+    pub name: String,
 }
 
 /// What the quote bills by cadence, in minor units, before tax.
@@ -374,6 +629,20 @@ pub struct ConversionError {
     pub failed_at: ApiDateTime,
 }
 
+/// What a quote's offer gives its subscription.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct QuoteOfferGrants {
+    /// The offer given; absent when the plan has no start offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<OfferRef>,
+    /// Its grants, in the quote's currency.
+    pub grants: Vec<OfferGrant>,
+    /// When they were frozen, as the quote was sent; absent on a draft, which reads the offer as
+    /// it stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frozen_at: Option<ApiDateTime>,
+}
+
 /// How the subscription it converts to is invoiced.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct QuoteInvoicing {
@@ -409,6 +678,14 @@ pub struct Quote {
     pub activation: Activation,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trial: Option<QuoteTrial>,
+    /// The starting count of each managed quantity its seat charges count, by code:
+    /// `{"users": "12"}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantities: Option<BTreeMap<String, String>>,
+    /// The level of each usage-levels charge, by product code, as the usage it includes:
+    /// `{"api": "10000"}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub levels: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charges: Option<Vec<QuoteCharge>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -422,6 +699,12 @@ pub struct Quote {
     pub phases: Option<Vec<QuotePhase>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<QuoteTerm>,
+    /// Its payment schedule, oldest due first as written; read on a single one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_schedule: Option<Vec<PaymentMilestone>>,
+    /// The volume agreement its subscription joins; read on a single one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_agreement: Option<VolumeAgreementRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub totals: Option<QuoteTotals>,
     pub signers: QuoteSigners,
@@ -430,6 +713,9 @@ pub struct Quote {
     pub approval: QuoteApproval,
     pub customer_actions: CustomerActions,
     pub invoicing: QuoteInvoicing,
+    /// How its subscription's invoices are paid; absent: as its invoicing entity offers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_methods: Option<PaymentMethods>,
     /// Accepted, it converts into its subscription at once.
     pub create_subscription_on_acceptance: bool,
     /// The subscription it converted to.
@@ -437,10 +723,14 @@ pub struct Quote {
     pub subscription: Option<SubscriptionRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversion_error: Option<ConversionError>,
-    /// The offer it gives with its subscription: its plan's start offer, or a catalog offer;
-    /// absent: none. Set on a quote read whole.
+    /// The offer it states, as written: its plan's start offer (`plan`), `none`, or a catalog
+    /// offer. Read on a single one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offer: Option<crate::v2::offers::OfferInput>,
+    /// What its offer gives the subscription: frozen when the quote is sent, else as the offer
+    /// stands. Absent when it states none; read on a single one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer_grants: Option<QuoteOfferGrants>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -504,6 +794,10 @@ pub struct QuoteInvoicingInput {
     /// 0 to 365; the plan's when left out (due on receipt when it sells credit).
     #[serde(default)]
     pub net_terms: Option<u32>,
+    /// The customer's purchase order number, printed on its subscription's invoices (advanced
+    /// quoting); its signer may also give it when signing.
+    #[serde(default)]
+    pub purchase_order: Option<String>,
     #[serde(default)]
     pub memo: Option<String>,
     /// True when left out.
@@ -520,6 +814,9 @@ pub struct QuoteInvoicingInput {
 pub struct QuoteMinimumInput {
     /// In minor units of the quote's currency.
     pub amount: i64,
+    /// Checked when sent: the quote's currency.
+    #[serde(default)]
+    pub currency: Option<String>,
     /// The products whose charges count, by code or id; none: every charge.
     #[serde(default)]
     pub products: Option<Vec<String>>,
@@ -559,19 +856,30 @@ pub struct CreateQuote {
     /// How its charges differ from its plan's.
     #[serde(default)]
     pub charges: CreateCharges,
+    /// Add-ons, each at its catalog price or its own (`override`), 100 at most.
     #[serde(default)]
-    pub add_ons: Vec<AddOnPurchase>,
+    pub add_ons: Vec<AddOnBought>,
     /// Coupon codes, 20 at most.
     #[serde(default)]
     pub coupons: Vec<String>,
+    /// Its own minimum in place of the plan's (Enterprise); the plan's when left out.
     #[serde(default)]
     pub minimum: Option<QuoteMinimumInput>,
     /// Its price schedule (Enterprise), as a subscription's creation names it.
     #[serde(default)]
     pub phases: Option<Vec<CreatePhase>>,
-    /// Its contract term (Enterprise); a quote with a term has no end date.
+    /// Its contract term (Enterprise); a quote with a term has no end date. A lock-in or an
+    /// early-termination fee (`cancellation`) is Enterprise's full contract terms.
     #[serde(default)]
     pub term: Option<QuoteTerm>,
+    /// Its payment schedule (Enterprise's full contract terms): charges billed on their own
+    /// dates beside the subscription's fees. Empty when left out.
+    #[serde(default)]
+    pub payment_schedule: Vec<PaymentMilestone>,
+    /// The volume agreement its subscription joins on conversion, by id (Enterprise); none when
+    /// left out or `null`.
+    #[serde(default)]
+    pub volume_agreement: Option<String>,
     /// The day its subscription starts; the acceptance's when left out.
     #[serde(default)]
     pub start_date: Option<NaiveDate>,
@@ -589,11 +897,18 @@ pub struct CreateQuote {
     pub expires_at: Option<ApiDateTime>,
     #[serde(default)]
     pub signers: QuoteSigners,
-    /// Accepted, it converts into its subscription at once; false when left out.
-    #[serde(default)]
+    /// Accepted, it converts into its subscription at once; true when left out. False: it is
+    /// converted by `POST /quotes/{id}/convert`.
+    #[serde(default = "yes")]
     pub create_subscription_on_acceptance: bool,
     #[serde(default)]
     pub invoicing: QuoteInvoicingInput,
+    /// How its subscription's invoices are paid, as `POST /subscriptions` takes it; as the
+    /// invoicing entity offers when left out on create. A replace keeps the quote's when left
+    /// out, and clears it on `null`.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<PaymentMethods>)]
+    pub payment_methods: Option<Option<PaymentMethods>>,
     /// Markdown before the pricing.
     #[serde(default)]
     pub overview: Option<String>,

@@ -470,13 +470,13 @@ async fn try_subscribe_with(
         .insert_subscription(
             Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: start,
                     end_date: None,
                     billing_start_date: Some(start),

@@ -59,21 +59,101 @@ fn check_open(agreement: &VolumeAgreementRow, currency: &str, day: NaiveDate) ->
     Ok(())
 }
 
+/// Names, or clears, the agreement the subscription of a quote in `currency` starting on `start`
+/// (when it is signed if unset) joins, refused when that agreement no longer takes it; the
+/// caller locks the quote, a draft. The member check rolled back runs when it is sent.
+pub(crate) async fn write_quote_agreement_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    currency: &str,
+    start: Option<NaiveDate>,
+    agreement_id: Option<VolumeAgreementId>,
+) -> StoreResult<()> {
+    let Some(agreement_id) = agreement_id else {
+        return db(VolumeAgreementQuoteRow::delete(conn, tenant_id, quote_id).await);
+    };
+    let agreement = db(VolumeAgreementRow::find(conn, tenant_id, agreement_id).await)?;
+    check_takes_quote(&agreement, currency, start)?;
+    db(VolumeAgreementQuoteRow {
+        quote_id,
+        tenant_id,
+        agreement_id,
+    }
+    .upsert(conn)
+    .await)
+}
+
+/// Refused when the agreement no longer takes the subscription of a quote in `currency` starting
+/// on `start` (when it is signed if unset): ended, archived, in another currency, or ending first.
+pub(crate) fn check_takes_quote(
+    agreement: &VolumeAgreementRow,
+    currency: &str,
+    start: Option<NaiveDate>,
+) -> StoreResult<()> {
+    let today = common_clock::now().date_naive();
+    check_open(agreement, currency, today)?;
+    let from = open_window(agreement, today.max(start.unwrap_or(today)))?.0;
+    if agreement.end_date.is_some_and(|end| end <= from) {
+        return invalid(format!(
+            "The volume agreement {} ends before the quote's subscription starts",
+            agreement.name
+        ));
+    }
+    Ok(())
+}
+
 /// Adds the subscription a quote converted to as a member of the agreement the quote names,
-/// from the agreement's open period.
+/// from the agreement's period its subscription starts in, the open one at the earliest: as
+/// [`ServicesEdge::check_quote_volume_agreement`] checked it.
 pub(in crate::services) async fn join_quote_agreement_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     quote_id: QuoteId,
     subscription_id: SubscriptionId,
+    start_date: NaiveDate,
+    trial_days: Option<i32>,
 ) -> StoreResult<()> {
     let Some(agreement) = db(VolumeAgreementQuoteRow::find(conn, tenant_id, quote_id).await)?
     else {
         return Ok(());
     };
-    join_tx(conn, tenant_id, agreement.id, subscription_id, None)
+    let from = quote_join_from(&agreement, start_date, trial_days)?;
+    join_tx(conn, tenant_id, agreement.id, subscription_id, Some(from))
         .await
         .map(drop)
+}
+
+/// The agreement window a quote's subscription billing from `start` joins from: the one it starts
+/// in, the open one at the earliest; in a trial, the first full window after it (ADR-0021 §1).
+fn quote_join_from(
+    agreement: &VolumeAgreementRow,
+    start: NaiveDate,
+    trial_days: Option<i32>,
+) -> StoreResult<NaiveDate> {
+    let day = common_clock::now().date_naive().max(start);
+    let trial_end = trial_days
+        .filter(|days| *days > 0)
+        .and_then(|days| start.checked_add_days(chrono::Days::new(days.unsigned_abs().into())))
+        .filter(|end| *end > day);
+    let from = match trial_end {
+        Some(trial_end) => {
+            let (window_start, window_end) = open_window(agreement, trial_end)?;
+            if window_start == trial_end {
+                window_start
+            } else {
+                window_end
+            }
+        }
+        None => open_window(agreement, day)?.0,
+    };
+    if agreement.end_date.is_some_and(|end| end <= from) {
+        return invalid(format!(
+            "The volume agreement {} ends before the quote's subscription starts",
+            agreement.name
+        ));
+    }
+    Ok(from)
 }
 
 impl ServicesEdge {
@@ -176,13 +256,11 @@ impl ServicesEdge {
         let today = common_clock::now().date_naive();
         check_open(agreement, &quote.quote.currency, today)?;
         let mut params = build_subscription_from_quote(quote)?;
-        let from = open_window(agreement, today.max(params.subscription.start_date))?.0;
-        if agreement.end_date.is_some_and(|end| end <= from) {
-            return invalid(format!(
-                "The volume agreement {} ends before the quote's subscription starts",
-                agreement.name
-            ));
-        }
+        let start = params
+            .subscription
+            .billing_start_date
+            .unwrap_or(params.subscription.start_date);
+        quote_join_from(agreement, start, None)?;
         // Checked as from its start, whatever activates it.
         params.subscription.activation_condition = SubscriptionActivationCondition::OnStart;
         let mut conn = self.store.get_conn().await?;
@@ -200,7 +278,7 @@ impl ServicesEdge {
                 let processed = std::slice::from_ref(&processed);
                 let metrics = &metrics;
                 async move {
-                    let subscription_id = self
+                    let (subscription_id, trial_days) = self
                         .services
                         .persist_subscriptions_skip_coupon_validation(
                             conn,
@@ -211,20 +289,23 @@ impl ServicesEdge {
                         )
                         .await?
                         .first()
-                        .map(|sub| sub.id)
+                        .map(|sub| (sub.id, sub.trial_duration))
                         .ok_or_else(|| Report::new(StoreError::InsertError))?;
-                    *checked = Some(
-                        crate::services::volume_agreements::check_member(
-                            conn,
-                            tenant_id,
-                            agreement,
-                            metrics,
-                            subscription_id,
-                            from,
-                            agreement.end_date,
-                        )
-                        .await,
-                    );
+                    *checked = Some(match quote_join_from(agreement, start, trial_days) {
+                        Ok(from) => {
+                            crate::services::volume_agreements::check_member(
+                                conn,
+                                tenant_id,
+                                agreement,
+                                metrics,
+                                subscription_id,
+                                from,
+                                agreement.end_date,
+                            )
+                            .await
+                        }
+                        Err(refused) => Err(refused),
+                    });
                     Err::<(), _>(Report::new(StoreError::FailedPrecondition(
                         "a quote's join check is rolled back".into(),
                     )))

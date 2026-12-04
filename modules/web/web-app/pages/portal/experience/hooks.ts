@@ -43,8 +43,12 @@ import {
 import { PortalNavContext } from './context'
 import { PortalBranding, PortalRoundness, PortalThemeMode } from './theme'
 
-import type { PortalActions } from '@/rpc/api/selfserve/v1/policy_pb'
+import type { AccountActions, PortalActions } from '@/rpc/api/selfserve/v1/policy_pb'
 import type { CustomerPortalOverview } from '@/rpc/portal/customer/v1/models_pb'
+import type {
+  AvailablePlan,
+  SubscriptionDetails,
+} from '@/rpc/portal/subscription/v1/subscription_pb'
 import type { DescMethodUnary } from '@bufbuild/protobuf'
 
 const asThemeMode = (v?: string): PortalThemeMode | undefined =>
@@ -121,17 +125,45 @@ export const usePortalOverview = () => {
 
 export const useSelfService = () => usePortalOverview().overview?.selfService ?? false
 
-export type PortalAction = Exclude<keyof PortalActions, '$typeName' | '$unknown'>
+type ActionOf<T> = Exclude<keyof T, '$typeName' | '$unknown'>
+export type SubscriptionAction = ActionOf<PortalActions>
+export type AccountAction = ActionOf<AccountActions>
 
-/** What the customer may do with `action`, as the merchant's portal policy decides. */
-export const usePortalAccess = () => {
+const effectiveAccess = (access: PortalAccess | undefined): PortalAccess =>
+  access === undefined || access === PortalAccess.UNSPECIFIED ? PortalAccess.ALLOWED : access
+
+/** What the customer may do with this subscription, as its portal policy decides. */
+export const useSubscriptionAccess = (subscription: SubscriptionDetails | undefined) => {
+  const permissions = subscription?.permissions
+  return useCallback(
+    (action: SubscriptionAction) => effectiveAccess(permissions?.[action]),
+    [permissions]
+  )
+}
+
+/** What the customer may do with their account (payment methods, billing details, credit). */
+export const useAccountAccess = () => {
   const permissions = usePortalOverview().overview?.permissions
   return useCallback(
-    (action: PortalAction): PortalAccess => {
-      const access = permissions?.[action] ?? PortalAccess.UNSPECIFIED
-      return access === PortalAccess.UNSPECIFIED ? PortalAccess.ALLOWED : access
-    },
+    (action: AccountAction) => effectiveAccess(permissions?.[action]),
     [permissions]
+  )
+}
+
+/** The plans a change may move to: one ranked above the current is an upgrade, below a downgrade. */
+export const plansOffered = (
+  plans: AvailablePlan[],
+  access: (action: SubscriptionAction) => PortalAccess
+) => {
+  const currentRank = plans.find(p => p.isCurrent)?.selfServiceRank
+  return plans.filter(
+    p =>
+      p.isCurrent ||
+      currentRank === undefined ||
+      !(
+        (p.selfServiceRank > currentRank && access('upgrade') === PortalAccess.HIDDEN) ||
+        (p.selfServiceRank < currentRank && access('downgrade') === PortalAccess.HIDDEN)
+      )
   )
 }
 

@@ -33,7 +33,7 @@ fn kept_trial(current: Option<OfferTrial>, trial: OfferTrial) -> OfferTrial {
     };
     let unchanged = OfferTrial {
         free: current.free,
-        ..trial
+        ..trial.clone()
     } == current;
     if unchanged { current } else { trial }
 }
@@ -329,8 +329,8 @@ impl OffersService for OfferServiceComponents {
             .find_offer(tenant_id, id)
             .await
             .map_err(store_status)?;
-        let trial =
-            mapping::trial_from_proto(req.trial)?.map(|trial| kept_trial(current.trial, trial));
+        let trial = mapping::trial_from_proto(req.trial)?
+            .map(|trial| kept_trial(current.trial.clone(), trial));
         let updated = self
             .services
             .update_offer(

@@ -1,4 +1,5 @@
 import { decodeDrafts, encodeDrafts } from '@/features/entitlements/rows/grantDraft'
+import { decodeExtras, encodeExtras } from '@/features/quotes/editor/quoteExtras'
 import { decodeSchedule, encodeSchedule } from '@/features/quotes/editor/quoteSchedule'
 import { emptyQuoteV2State, withLegacyDocument } from '@/features/quotes/editor/quoteV2'
 import { emptyPriceComponentsState } from '@/features/quotes/quoteFormSeed'
@@ -52,6 +53,7 @@ export const encodeSnapshot = (snapshot: QuoteFormSeed): string =>
       ...snapshot,
       pendingEntitlements: encodeDrafts(snapshot.pendingEntitlements),
       schedule: encodeSchedule(snapshot.schedule),
+      extras: encodeExtras(snapshot.extras),
     },
     replacer
   )
@@ -74,6 +76,7 @@ export function decodeSnapshot(payload: string): QuoteFormSeed | undefined {
       v2: { ...v2, sections: withLegacyDocument(v2.sections, overview, terms) },
       resourceId: parsed.resourceId,
       schedule: decodeSchedule(parsed.schedule),
+      extras: decodeExtras(parsed.extras),
     }
   } catch {
     return undefined
@@ -82,7 +85,7 @@ export function decodeSnapshot(payload: string): QuoteFormSeed | undefined {
 
 /**
  * The editor state as a template: nothing specific to one deal (customer, recipients, number,
- * dates, schedule).
+ * dates, schedule, payment schedule, volume agreement).
  */
 export function toTemplatePayload(snapshot: QuoteFormSeed): unknown {
   const {
@@ -102,6 +105,7 @@ export function toTemplatePayload(snapshot: QuoteFormSeed): unknown {
     v2: { ...snapshot.v2, templateId: undefined, hubspotDealId: '' },
     resourceId: undefined,
     schedule: undefined,
+    extras: undefined,
   }
   return JSON.parse(encodeSnapshot(template))
 }

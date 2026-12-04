@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use common_domain::actor::Actor;
-use common_domain::ids::{BaseId, OfferId, PlanId, TenantId};
+use common_domain::ids::{BaseId, OfferId, PlanId, PlanVersionId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::plans::PlanRow;
 use diesel_models::trial_offers::TrialOfferRow;
@@ -14,7 +14,13 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::offers::{Keep, StartOfferChange};
-use meteroid_domain::trials::{PlanTrial, TRIAL_IS_FREE, TrialOffer, TrialTerms};
+use meteroid_domain::plan_options::PlanOption;
+use meteroid_domain::price_cells::{currencies, priced_options, sold_options};
+use meteroid_domain::price_components::PriceComponent;
+use meteroid_domain::trials::{
+    PlanTrial, ResolvedTrial, TRIAL_IS_FREE, TrialEndAction, TrialOffer, TrialTerms,
+    TrialWithoutCard,
+};
 
 pub(crate) async fn find_tx(
     conn: &mut PgConn,
@@ -74,7 +80,7 @@ pub(crate) async fn set_plan_trial_tx(
     plan_id: PlanId,
     terms: Option<TrialTerms>,
 ) -> StoreResult<()> {
-    if terms.is_some_and(|terms| !terms.free) {
+    if terms.as_ref().is_some_and(|terms| !terms.free) {
         return Err(meteroid_domain::errors::TrialRefusal::Billed.report(TRIAL_IS_FREE));
     }
     crate::services::offers::catalog::set_plan_start_offer_tx(
@@ -137,6 +143,180 @@ pub(crate) async fn published_tx(
         return Err(invalid(
             "a trial's end switches to a published plan version",
         ));
+    }
+    Ok(())
+}
+
+/// A trial's switch: to a published plan version, in one of its options when it names one,
+/// priced in some currency when the version is priced at all.
+pub(crate) async fn switch_target_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    option: Option<&str>,
+) -> StoreResult<()> {
+    published_tx(conn, tenant_id, plan_version_id).await?;
+    let Some(alias) = option.map(str::trim) else {
+        return Ok(());
+    };
+    let target = SwitchTarget::read_tx(conn, tenant_id, plan_version_id).await?;
+    // A hidden option is allowed: a switch is applied, never advertised.
+    let Some(option) = target.option(alias) else {
+        return Err(invalid(format!(
+            "the plan a trial switches to has no option \"{alias}\""
+        )));
+    };
+    if !currencies(&target.components).is_empty()
+        && !priced_options(&target.options, &target.components)
+            .iter()
+            .any(|(_, id)| *id == option.id)
+    {
+        return Err(invalid(format!(
+            "{} of {} is priced in no currency",
+            option.name, target.plan_name
+        )));
+    }
+    Ok(())
+}
+
+/// What a switch's version sells, read once to check it in several currencies.
+struct SwitchTarget {
+    plan_name: String,
+    options: Vec<PlanOption>,
+    components: Vec<PriceComponent>,
+}
+
+impl SwitchTarget {
+    async fn read_tx(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        version: PlanVersionId,
+    ) -> StoreResult<Self> {
+        let plan_name = db(PlanRow::get_with_version(conn, version, tenant_id).await)?
+            .plan
+            .name;
+        let options =
+            crate::services::subscriptions::currency::plan_options_of(conn, tenant_id, &[version])
+                .await?
+                .remove(&version)
+                .unwrap_or_default();
+        let components =
+            crate::repositories::price_components::price_components_of(conn, version, tenant_id)
+                .await?;
+        Ok(SwitchTarget {
+            plan_name,
+            options,
+            components,
+        })
+    }
+
+    fn option(&self, alias: &str) -> Option<&PlanOption> {
+        self.options
+            .iter()
+            .find(|option| option.alias.eq_ignore_ascii_case(alias.trim()))
+    }
+
+    /// The option named `alias`, when it is not sold in `currency`.
+    fn unsold_in(&self, alias: &str, currency: &str) -> Option<&PlanOption> {
+        let option = self.option(alias)?;
+        let sold = sold_options(&self.options, &self.components, currency)
+            .iter()
+            .any(|sold| sold.id == option.id);
+        (!sold).then_some(option)
+    }
+}
+
+/// The switches of `end_action` and `without_card` that name an option, by version.
+fn named_switches<'a>(
+    end_action: &'a TrialEndAction,
+    without_card: &'a TrialWithoutCard,
+) -> Vec<(PlanVersionId, &'a str)> {
+    let at_end = end_action.fallback_version().zip(end_action.option());
+    let no_card = without_card.plan_version_id().zip(without_card.option());
+    at_end.into_iter().chain(no_card).collect()
+}
+
+/// The currencies `version` sells some option in.
+async fn sold_currencies_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    version: PlanVersionId,
+) -> StoreResult<Vec<String>> {
+    let options =
+        crate::services::subscriptions::currency::plan_options_of(conn, tenant_id, &[version])
+            .await?
+            .remove(&version)
+            .unwrap_or_default();
+    let components =
+        crate::repositories::price_components::price_components_of(conn, version, tenant_id)
+            .await?;
+    Ok(currencies(&components)
+        .into_iter()
+        .filter(|currency| !sold_options(&options, &components, currency).is_empty())
+        .collect())
+}
+
+/// The offer's trial switches naming an option sold in every currency the plans giving the offer
+/// are sold in: a subscription on one of them switches in its own currency.
+pub(crate) async fn offer_switches_sold_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    offer_id: OfferId,
+) -> StoreResult<()> {
+    let offer = crate::services::offers::catalog::find_tx(conn, tenant_id, offer_id).await?;
+    let Some(trial) = offer.trial.as_ref() else {
+        return Ok(());
+    };
+    let switches = named_switches(&trial.end_action, &trial.without_card);
+    if switches.is_empty() {
+        return Ok(());
+    }
+    let plans = plans_of_tx(conn, tenant_id, &[offer_id])
+        .await?
+        .remove(&offer_id)
+        .unwrap_or_default();
+    for plan_id in plans {
+        let plan = db(PlanRow::find_by_id(conn, plan_id, tenant_id).await)?;
+        let Some(version) = plan
+            .active_version_id
+            .filter(|_| plan.archived_at.is_none())
+        else {
+            continue;
+        };
+        let sold_in = sold_currencies_tx(conn, tenant_id, version).await?;
+        for (switch_version, alias) in &switches {
+            let target = SwitchTarget::read_tx(conn, tenant_id, *switch_version).await?;
+            if let Some(currency) = sold_in
+                .iter()
+                .find(|currency| target.unsold_in(alias, currency).is_some())
+                && let Some(option) = target.option(alias)
+            {
+                return Err(invalid(format!(
+                    "{} of {} is not sold in {currency}, which {} is sold in",
+                    option.name, target.plan_name, plan.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A creation's trial switches naming an option sold in `currency`, the subscription's: it never
+/// changes currency when it switches.
+pub(crate) async fn switches_sold_in_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    trial: &ResolvedTrial,
+    currency: &str,
+) -> StoreResult<()> {
+    for (version, alias) in named_switches(&trial.end_action, &trial.without_card) {
+        let target = SwitchTarget::read_tx(conn, tenant_id, version).await?;
+        if let Some(option) = target.unsold_in(alias, currency) {
+            return Err(invalid(format!(
+                "the trial switches to {} of {}, which is not sold in {currency}",
+                option.name, target.plan_name
+            )));
+        }
     }
     Ok(())
 }

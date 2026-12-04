@@ -330,7 +330,7 @@ const PriceText = ({ price, className }: { price: Reading; className?: string })
   )
 
 /** Always there, faint until the row is hovered or lifted: where a row is picked up. */
-const Grip = () => (
+export const Grip = () => (
   <span
     aria-hidden
     title="Drag to reorder"

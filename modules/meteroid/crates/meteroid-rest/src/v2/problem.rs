@@ -6,8 +6,8 @@ use error_stack::Report;
 use http::{HeaderValue, StatusCode};
 use meteroid_app::errors::RestApiError;
 use meteroid_domain::errors::{
-    EntitlementRefusal, IdempotencyKeyReused, IdempotencyRunCommitted, NotInPlan, OfferRefusal,
-    PaymentDeclined, RateLimited, StateRefusal, StoreError,
+    EntitlementRefusal, FieldRefusal, IdempotencyKeyReused, IdempotencyRunCommitted, NotInPlan,
+    OfferRefusal, PaymentDeclined, RateLimited, StateRefusal, StoreError,
 };
 use meteroid_store::adapters::payment::error::CustomerFacingMessage;
 use meteroid_store::repositories::resources::{ResourceAtFault, ResourceRefusal};
@@ -920,6 +920,17 @@ impl From<Report<StoreError>> for Problem {
                 ProblemCode::PaymentDeclined,
                 reason,
             );
+        }
+        if let Some(refusal) = FieldRefusal::of(&error) {
+            let (pointer, code) = match refusal {
+                FieldRefusal::BankAccountUnknown => {
+                    ("/payment_methods/bank_account", FieldErrorCode::NotFound)
+                }
+                FieldRefusal::BankAccountCurrency => {
+                    ("/payment_methods/bank_account", FieldErrorCode::Invalid)
+                }
+            };
+            return Problem::field(pointer, code.as_str(), message);
         }
         // A refusal the handler does not place is the offer's: `/offer` (ADR-0013 §3).
         if let Some(refusal) = OfferRefusal::of(&error) {

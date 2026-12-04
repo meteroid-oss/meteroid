@@ -145,7 +145,7 @@ const termsOf = ({ trial, startOffer }: Pick<StartOfferProps, 'trial' | 'startOf
 
 const StartOfferView = (props: StartOfferProps) => {
   const { currentPlanId, planName: ownName, planType, startOffer } = props
-  const { planName } = useTrialPlans(currentPlanId)
+  const { planName, optionName } = useTrialPlans(currentPlanId)
   const terms = termsOf(props)
   const grants = grantsFromProto(startOffer?.offer?.grants ?? [])
   const names = useGrantNames(grants)
@@ -158,6 +158,7 @@ const StartOfferView = (props: StartOfferProps) => {
               chips={trialChips(toTrialForm(terms), {
                 isFreePlan: planType === PlanType.FREE,
                 planName,
+                optionName,
                 ownName,
               })}
             />
@@ -194,7 +195,7 @@ const StartOfferForm = (props: StartOfferProps & { onDirtyChange: (dirty: boolea
   const { startOffer, currentPlanId, planName: ownName, planType, currency, onDone } = props
   const refresh = useRefreshPlanTrial()
   const isFreePlan = planType === PlanType.FREE
-  const { planName } = useTrialPlans(currentPlanId)
+  const { planName, optionName } = useTrialPlans(currentPlanId)
   const offers = useGate(entitlementCodes.OFFERS)
   const terms = termsOf(props)
   const offer = startOffer?.offer
@@ -217,7 +218,7 @@ const StartOfferForm = (props: StartOfferProps & { onDirtyChange: (dirty: boolea
   const parsed = startOfferSchema.safeParse(values)
   const chips =
     parsed.success && parsed.data.hasTrial
-      ? trialChips(parsed.data, { isFreePlan, planName, ownName })
+      ? trialChips(parsed.data, { isFreePlan, planName, optionName, ownName })
       : undefined
   // A catalog offer, or one other plans name, is left as it is: saving gives this plan its own.
   const sharedWith = (startOffer?.planIds.length ?? 1) - 1

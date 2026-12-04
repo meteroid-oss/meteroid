@@ -251,7 +251,6 @@ impl Services {
             created_at: common_clock::now().naive_utc(),
             net_terms,
             invoice_memo: session.invoice_memo.clone(),
-            invoice_threshold: session.invoice_threshold,
             activated_at: None,
             activation_condition: SubscriptionActivationCondition::OnCheckout,
             mrr_cents: 0,
@@ -415,6 +414,13 @@ impl Services {
         sold_in.price_components(&mut price_components, |component| {
             replaced(create.price_components.as_ref(), component)
         })?;
+        crate::repositories::bank_accounts::check_transfer_account_tx(
+            conn,
+            tenant_id,
+            sub.payment_methods_config.as_ref(),
+            &sold_in.currency,
+        )
+        .await?;
         let offer_currency = Some(sold_in.currency.clone());
         let plan_option = sold_in.option.clone();
 
@@ -642,7 +648,6 @@ impl Services {
             created_at: common_clock::now().naive_utc(),
             net_terms,
             invoice_memo: sub.invoice_memo.clone(),
-            invoice_threshold: sub.invoice_threshold,
             activated_at: None,
             activation_condition: sub.activation_condition.clone(),
             mrr_cents: 0,

@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package meteroid.api.selfserve.v1;
+
+import "api/selfserve/v1/policy.proto";
+
+message GetPortalAccountRequest {}
+
+message GetPortalAccountResponse {
+  // Every action specified.
+  PortalAccount account = 1;
+}
+
+message SavePortalAccountRequest {
+  PortalAccount account = 1;
+}
+
+message SavePortalAccountResponse {
+  PortalAccount account = 1;
+}
+
+// What every customer may do on their account in the portal: payment methods, billing details,
+// credit. Customers' own overrides are set on the customer.
+service PortalAccountService {
+  rpc GetPortalAccount(GetPortalAccountRequest) returns (GetPortalAccountResponse) {}
+  rpc SavePortalAccount(SavePortalAccountRequest) returns (SavePortalAccountResponse) {}
+}

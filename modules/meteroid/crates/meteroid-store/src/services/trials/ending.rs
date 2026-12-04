@@ -22,7 +22,9 @@ fn midnight(day: NaiveDate) -> NaiveDateTime {
     day.and_time(NaiveTime::MIN)
 }
 
-/// The plan switch a trial's end writes: a phase on `on`, its first renewal (R-150).
+/// The plan switch a trial's end writes: a phase on `on`, its first renewal (R-150), in `option`
+/// when the trial names one, else as a plan change naming none picks it.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::services) async fn write_switch_phase_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -31,6 +33,7 @@ pub(in crate::services) async fn write_switch_phase_tx(
     subscription_id: SubscriptionId,
     on: NaiveDate,
     plan_version_id: PlanVersionId,
+    option: Option<String>,
 ) -> StoreResult<()> {
     let seq =
         crate::services::subscriptions::phases::list_phases_tx(conn, tenant_id, subscription_id)
@@ -49,7 +52,7 @@ pub(in crate::services) async fn write_switch_phase_tx(
             terms: PhaseTerms {
                 plan: Some(PhasePlan {
                     plan_version_id,
-                    option: None,
+                    option,
                     component_params: vec![],
                     name: None,
                 }),
@@ -166,13 +169,19 @@ async fn switch_on_tx(
     conn: &mut PgConn,
     row: &SubscriptionRow,
     on: NaiveDate,
-) -> StoreResult<Option<PlanVersionId>> {
+) -> StoreResult<Option<(PlanVersionId, Option<String>)>> {
     Ok(
         crate::services::subscriptions::phases::list_phases_tx(conn, row.tenant_id, row.id)
             .await?
             .iter()
             .filter(|phase| phase.start_date == on)
-            .find_map(|phase| phase.terms.plan.as_ref().map(|plan| plan.plan_version_id)),
+            .find_map(|phase| {
+                phase
+                    .terms
+                    .plan
+                    .as_ref()
+                    .map(|plan| (plan.plan_version_id, plan.option.clone()))
+            }),
     )
 }
 
@@ -218,8 +227,12 @@ async fn without_card_on_tx(
     }
     // A trial running at the upgrade converts as it did then (B1).
     Ok(Some(
-        TrialWithoutCard::parse(&trial.without_card, trial.without_card_plan_version_id)
-            .unwrap_or_default(),
+        TrialWithoutCard::parse(
+            &trial.without_card,
+            trial.without_card_plan_version_id,
+            trial.without_card_option.clone(),
+        )
+        .unwrap_or_default(),
     )
     .filter(|without_card| *without_card != TrialWithoutCard::Convert))
 }
@@ -233,7 +246,7 @@ pub(in crate::services) async fn preview_end_now_tx(
     trial: &SubscriptionTrialRow,
 ) -> StoreResult<TrialEndPreview> {
     let effective_date = common_clock::now().date_naive().max(trial.from_date);
-    let (outcome, switch_to) = match TrialEnd::parse(&trial.end_action) {
+    let (outcome, switch) = match TrialEnd::parse(&trial.end_action) {
         TrialEnd::Manual => (TrialOutcome::Converted, None),
         TrialEnd::Cancel => (TrialOutcome::Cancelled, None),
         TrialEnd::Fallback => match switch_on_tx(conn, row, trial.until_date).await? {
@@ -245,16 +258,19 @@ pub(in crate::services) async fn preview_end_now_tx(
                 None | Some(TrialWithoutCard::Convert) => (TrialOutcome::Converted, None),
                 Some(TrialWithoutCard::AwaitPayment) => (TrialOutcome::AwaitingPayment, None),
                 Some(TrialWithoutCard::Cancel) => (TrialOutcome::Cancelled, None),
-                Some(TrialWithoutCard::Switch { plan_version_id }) => {
-                    (TrialOutcome::Switched, Some(plan_version_id))
-                }
+                Some(TrialWithoutCard::Switch {
+                    plan_version_id,
+                    option,
+                }) => (TrialOutcome::Switched, Some((plan_version_id, option))),
             }
         }
     };
+    let (switch_to, switch_option) = switch.unzip();
     Ok(TrialEndPreview {
         effective_date,
         outcome,
         switch_to,
+        switch_option: switch_option.flatten(),
     })
 }
 
@@ -286,7 +302,7 @@ async fn at_end_tx(
         return Ok(TrialOutcome::Converted);
     };
     let (tenant_id, subscription_id) = (row.tenant_id, row.id);
-    let written = match without_card {
+    let written = match &without_card {
         TrialWithoutCard::AwaitPayment => return Ok(TrialOutcome::AwaitingPayment),
         TrialWithoutCard::Convert => return Ok(TrialOutcome::Converted),
         TrialWithoutCard::Cancel => services
@@ -306,25 +322,32 @@ async fn at_end_tx(
             })
             .await
             .map(|()| TrialOutcome::Cancelled),
-        TrialWithoutCard::Switch { plan_version_id } => services
-            .store
-            .transaction_with(conn, |conn| {
-                async move {
-                    write_switch_phase_tx(
-                        services,
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        until,
-                        plan_version_id,
-                    )
-                    .await
-                }
-                .scope_boxed()
-            })
-            .await
-            .map(|()| TrialOutcome::Switched),
+        TrialWithoutCard::Switch {
+            plan_version_id,
+            option,
+        } => {
+            let (plan_version_id, option) = (*plan_version_id, option.clone());
+            services
+                .store
+                .transaction_with(conn, |conn| {
+                    async move {
+                        write_switch_phase_tx(
+                            services,
+                            conn,
+                            actor,
+                            tenant_id,
+                            subscription_id,
+                            until,
+                            plan_version_id,
+                            option,
+                        )
+                        .await
+                    }
+                    .scope_boxed()
+                })
+                .await
+                .map(|()| TrialOutcome::Switched)
+        }
     };
     match written {
         Ok(outcome) => Ok(outcome),
@@ -334,19 +357,28 @@ async fn at_end_tx(
                  {} and was left awaiting payment: {error:?}",
                 without_card.as_str()
             );
-            record_failed_end_tx(services, conn, row, without_card).await?;
+            // A refusal the tenant can act on (an option not sold in the subscription's
+            // currency, a version gone) is shown as it is; anything else stays generic.
+            let reason = match error.current_context() {
+                meteroid_domain::errors::StoreError::InvalidArgument(message) => {
+                    Some(message.clone())
+                }
+                _ => None,
+            };
+            record_failed_end_tx(services, conn, row, without_card, reason).await?;
             Ok(TrialOutcome::AwaitingPayment)
         }
     }
 }
 
-/// A trial end action that could not be written, on the subscription's activity: the tenant
-/// reads a generic reason, the error itself is logged.
+/// A trial end action that could not be written, on the subscription's activity: `reason` when
+/// the tenant can act on it, else a generic one; the error itself is logged.
 async fn record_failed_end_tx(
     services: &Services,
     conn: &mut PgConn,
     row: &SubscriptionRow,
     without_card: TrialWithoutCard,
+    reason: Option<String>,
 ) -> StoreResult<()> {
     use crate::repositories::entity_activity::EntityActivityInterface;
     use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
@@ -359,8 +391,9 @@ async fn record_failed_end_tx(
     .with_metadata(serde_json::json!({
         "action": without_card.as_str(),
         "plan_version_id": without_card.plan_version_id().map(|id| id.to_string()),
+        "option": without_card.option(),
         "outcome": TrialOutcome::AwaitingPayment.as_str(),
-        "error": "The change could not be written. Act on the subscription by hand, or contact support if it happens again.",
+        "error": reason.unwrap_or_else(|| "The change could not be written. Act on the subscription by hand, or contact support if it happens again.".to_string()),
     }));
     services
         .store

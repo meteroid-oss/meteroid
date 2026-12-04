@@ -6,10 +6,11 @@ use common_domain::ids::{BaseId, SubscriptionId};
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use diesel_models::run::RunQueryDsl;
+use meteroid_domain::CreationTerm;
 use meteroid_domain::enums::{CreditNoteStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_phases::{
-    Cancellation, LockInOverride, SubscriptionTermInput, TerminationFee,
+    Cancellation, LockInOverride, QuoteTerm, SubscriptionTermInput, TerminationFee,
 };
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
@@ -359,4 +360,46 @@ async fn a_term_reads_in_lists_and_renewals(#[future] test_env: TestEnv) {
             .any(|r| r.subscription_id == termed && r.date == day(5, 1))
     );
     assert!(upcoming.iter().all(|r| r.subscription_id != open));
+}
+
+/// A 1-month term from January 1 renewing every 0 months, asked on June 1 for a subscription
+/// starting January 1, is refused as invalid at its creation, answered without looping on a
+/// renewal that would never move its end past today.
+#[rstest]
+#[tokio::test]
+async fn a_term_renewing_every_zero_months_is_refused_at_creation(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(6, 1, 12));
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.term = CreationTerm::Own(QuoteTerm {
+        term_months: 1,
+        auto_renew: true,
+        renewal_months: 0,
+        notice_days: 0,
+        uplift_percent: None,
+        cancellation: Default::default(),
+    });
+
+    let refused = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        Box::pin(
+            env.services()
+                .insert_subscription(Actor::System, request, TENANT_ID),
+        ),
+    )
+    .await
+    .expect("answered, not looping")
+    .expect_err("a renewal of 0 months");
+    assert!(
+        matches!(
+            refused.current_context(),
+            StoreError::InvalidArgument(m) if m.contains("a term and its renewal last 1 to 120 months")
+        ),
+        "{refused:?}"
+    );
 }

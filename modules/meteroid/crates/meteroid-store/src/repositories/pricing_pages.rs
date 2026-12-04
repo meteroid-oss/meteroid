@@ -18,6 +18,7 @@ use diesel_models::plans::PlanRow;
 use diesel_models::price_components::PriceComponentRow;
 use diesel_models::prices::PriceRow;
 use diesel_models::product_families::ProductFamilyRow;
+use diesel_models::product_family_journeys::PricingPageSwitchesRow;
 use diesel_models::products::ProductRow;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
@@ -26,17 +27,19 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::entitlements::{ConfigValue, ResolvedEntitlement, ResolvedEntitlementValue};
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::plan_options::PlanOption;
-use meteroid_domain::price_cells::{OptionPricing, sold_options};
+use meteroid_domain::plan_options::{PlanOption, valid_alias};
+use meteroid_domain::price_cells::{OptionPricing, currencies, sold_options};
 use meteroid_domain::price_components::{OptionPrice, PriceComponent};
 use meteroid_domain::price_headline::{Catalog, card_period, in_order, narrowed, priced};
 use meteroid_domain::prices::{FeeStructure, extract_legacy_pricing};
 use meteroid_domain::pricing_pages::{
     CardExtra, CardLevel, CardLevels, CardPrice, Highlight, LadderSeller, MAX_COPY_CHARS,
-    MAX_HIDDEN_CHARGES, MAX_HIGHLIGHTS, MAX_ORDERED_CHARGES, PageOption, PlanPricingCharges,
-    PlanPricingPage, PricingCard, PricingCharge, PricingPage, PricingPageRequest,
-    RenderedHighlight, format_quantity, levels_more, money, monthly_equivalent, saving_percent,
+    MAX_HIDDEN_CHARGES, MAX_HIGHLIGHTS, MAX_ORDERED_CHARGES, MAX_PAGE_CURRENCIES, MAX_PAGE_OPTIONS,
+    PageOption, PlanPricingCharges, PlanPricingPage, PricingCard, PricingCharge, PricingPage,
+    PricingPageRequest, PricingPageSwitches, RenderedHighlight, format_quantity, levels_more,
+    money, monthly_equivalent, saving_percent,
 };
+use meteroid_domain::product_family_journeys::with_card_params;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
@@ -93,6 +96,20 @@ pub trait PricingPagesInterface {
         product_family_id: ProductFamilyId,
         request: PricingPageRequest,
     ) -> StoreResult<PricingPage>;
+
+    async fn get_pricing_page_switches(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+    ) -> StoreResult<PricingPageSwitches>;
+
+    /// Each option named is one a priced plan on offer sells, each currency one a priced plan on
+    /// offer is sold in; an empty list is none named.
+    async fn save_pricing_page_switches(
+        &self,
+        tenant_id: TenantId,
+        switches: PricingPageSwitches,
+    ) -> StoreResult<PricingPageSwitches>;
 }
 
 fn invalid(message: impl Into<String>) -> Report<StoreError> {
@@ -272,6 +289,23 @@ impl LadderPlan {
         sold.retain(|option| !option.hidden);
         sold
     }
+
+    /// Whether it has a price in `currency`: a pre-currency charge is priced in its version's.
+    fn priced_in(&self, currency: &str) -> bool {
+        currencies(&self.components)
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(currency))
+            || (self.components.iter().any(|c| c.legacy_pricing.is_some())
+                && self.version.currency.eq_ignore_ascii_case(currency))
+    }
+
+    /// Whether it is priced and shows the option `alias` in some currency.
+    fn sells_alias(&self, alias: &str) -> bool {
+        !self.unpriced()
+            && currencies(&self.components)
+                .iter()
+                .any(|currency| self.sold_in(currency).iter().any(|o| o.alias == alias))
+    }
 }
 
 /// The option a card shows for `alias`, of those its plan `sold`: the one so named, else its
@@ -349,6 +383,142 @@ fn page_options(priced: &[&Vec<&PlanOption>]) -> Vec<PageOption> {
             .flat_map(|sold| sold.iter().copied()),
     );
     if several.is_empty() { all } else { several }
+}
+
+/// The options a visitor switches between: those `named` that a priced plan sells, in their
+/// order, each named as the first plan selling it names it. None of them sold, or none named:
+/// [`page_options`].
+fn switch_options(priced: &[&Vec<&PlanOption>], named: Option<&[String]>) -> Vec<PageOption> {
+    let chosen: Vec<PageOption> = named
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|alias| {
+            priced
+                .iter()
+                .flat_map(|sold| sold.iter())
+                .find(|o| o.alias.eq_ignore_ascii_case(alias))
+                .map(|o| PageOption {
+                    alias: o.alias.clone(),
+                    name: o.name.clone(),
+                })
+        })
+        .collect();
+    if chosen.is_empty() {
+        page_options(priced)
+    } else {
+        chosen
+    }
+}
+
+/// The currencies a visitor switches between, of those `sold` (each with how many plans sell
+/// it), and whether `named` chose them: those it names, in its order; none of them sold, or none
+/// named, every one.
+fn offered_currencies(
+    sold: Vec<(String, usize)>,
+    named: Option<&[String]>,
+) -> (Vec<(String, usize)>, bool) {
+    let chosen: Vec<(String, usize)> = named
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|code| {
+            sold.iter()
+                .find(|(c, _)| c.eq_ignore_ascii_case(code))
+                .cloned()
+        })
+        .collect();
+    if chosen.is_empty() {
+        (sold, false)
+    } else {
+        (chosen, true)
+    }
+}
+
+/// Of the currencies `sold`, those `selling` an option the page's switches name, so a page never
+/// shows an option they leave out. None of them: every one.
+fn currencies_selling(
+    sold: Vec<(String, usize)>,
+    selling: impl Fn(&str) -> bool,
+) -> Vec<(String, usize)> {
+    let kept: Vec<(String, usize)> = sold
+        .iter()
+        .filter(|(currency, _)| selling(currency))
+        .cloned()
+        .collect();
+    if kept.is_empty() { sold } else { kept }
+}
+
+/// Whether a priced plan of `plans` shows one of the options `aliases` in `currency`.
+fn sells_named_in(plans: &[&LadderPlan], aliases: &[String], currency: &str) -> bool {
+    plans.iter().any(|plan| {
+        !plan.unpriced()
+            && plan.sold_in(currency).iter().any(|o| {
+                aliases
+                    .iter()
+                    .any(|alias| o.alias.eq_ignore_ascii_case(alias))
+            })
+    })
+}
+
+/// The aliases a page's switches name, checked against the ladder's `plans`; none for an empty
+/// list.
+fn checked_page_options(
+    aliases: Vec<String>,
+    plans: &[LadderPlan],
+) -> StoreResult<Option<Vec<String>>> {
+    let aliases: Vec<String> = aliases
+        .into_iter()
+        .map(|alias| alias.trim().to_ascii_lowercase())
+        .collect();
+    if aliases.len() > MAX_PAGE_OPTIONS {
+        return Err(invalid(format!(
+            "A pricing page switches between {MAX_PAGE_OPTIONS} options at most"
+        )));
+    }
+    for (at, alias) in aliases.iter().enumerate() {
+        if !valid_alias(alias) {
+            return Err(invalid(format!("\"{alias}\" is not an option alias")));
+        }
+        if aliases[..at].contains(alias) {
+            return Err(invalid(format!("The option {alias} is named twice")));
+        }
+        if !plans.iter().any(|plan| plan.sells_alias(alias)) {
+            return Err(invalid(format!(
+                "No priced plan on offer sells the option {alias}"
+            )));
+        }
+    }
+    Ok(Some(aliases).filter(|aliases| !aliases.is_empty()))
+}
+
+/// The currencies a page's switches name, checked against the ladder's `plans`; none for an
+/// empty list.
+fn checked_page_currencies(
+    codes: Vec<String>,
+    plans: &[LadderPlan],
+) -> StoreResult<Option<Vec<String>>> {
+    let codes: Vec<String> = codes
+        .into_iter()
+        .map(|code| code.trim().to_ascii_uppercase())
+        .collect();
+    if codes.len() > MAX_PAGE_CURRENCIES {
+        return Err(invalid(format!(
+            "A pricing page switches between {MAX_PAGE_CURRENCIES} currencies at most"
+        )));
+    }
+    for (at, code) in codes.iter().enumerate() {
+        if codes[..at].contains(code) {
+            return Err(invalid(format!("The currency {code} is named twice")));
+        }
+        if !plans
+            .iter()
+            .any(|plan| !plan.unpriced() && plan.priced_in(code) && !plan.sold_in(code).is_empty())
+        {
+            return Err(invalid(format!(
+                "No priced plan on offer is sold in {code}"
+            )));
+        }
+    }
+    Ok(Some(codes).filter(|codes| !codes.is_empty()))
 }
 
 /// The card's price in `option`; none when the plan is not sold in it in the currency. Its
@@ -609,15 +779,18 @@ impl Store {
     }
 }
 
-/// The currency shown: the one asked when the ladder is sold in it, else the tenant's when it
-/// is, else the one selling most of it, else the tenant's.
+/// The currency shown, of those `offered`: the one asked when offered; else the first when the
+/// page's switches `named` them; else the tenant's when offered, else the one selling most of
+/// the ladder, else the tenant's.
 fn chosen_currency(
-    sold: &[(String, usize)],
+    offered: &[(String, usize)],
+    named: bool,
     request: &PricingPageRequest,
     tenant_currency: &str,
 ) -> String {
     let sold_in = |currency: &str| {
-        sold.iter()
+        offered
+            .iter()
             .find(|(c, _)| c.eq_ignore_ascii_case(currency.trim()))
             .map(|(c, _)| c.clone())
     };
@@ -625,9 +798,11 @@ fn chosen_currency(
         .currency
         .as_deref()
         .and_then(sold_in)
+        .or_else(|| offered.first().filter(|_| named).map(|(c, _)| c.clone()))
         .or_else(|| sold_in(tenant_currency))
         .or_else(|| {
-            sold.iter()
+            offered
+                .iter()
                 .rev()
                 .max_by_key(|(_, count)| *count)
                 .map(|(c, _)| c.clone())
@@ -819,6 +994,13 @@ impl PricingPagesInterface for Store {
         let mut conn = self.get_conn().await?;
         let family = ProductFamilyRow::find_by_id(&mut conn, product_family_id, tenant_id).await?;
         let tenant = TenantRow::find_by_id(&mut conn, tenant_id).await?;
+        let get_started = crate::repositories::product_family_journeys::journey_tx(
+            &mut conn,
+            tenant_id,
+            product_family_id,
+        )
+        .await?
+        .get_started_url(&self.settings.public_url);
         let mut plans = self
             .ladder_plans(&mut conn, tenant_id, product_family_id)
             .await?;
@@ -854,7 +1036,21 @@ impl PricingPagesInterface for Store {
             })
             .filter(|(_, count)| *count > 0)
             .collect();
-        let currency = chosen_currency(&sold, &request, &tenant.reporting_currency);
+        let switches: PricingPageSwitches =
+            PricingPageSwitchesRow::find(&mut conn, tenant_id, product_family_id)
+                .await?
+                .map_or_else(
+                    || PricingPageSwitches::automatic(product_family_id),
+                    Into::into,
+                );
+        let sold = match switches.options.as_deref() {
+            Some(aliases) => currencies_selling(sold, |currency| {
+                sells_named_in(&priced_plans, aliases, currency)
+            }),
+            None => sold,
+        };
+        let (sold, named) = offered_currencies(sold, switches.currencies.as_deref());
+        let currency = chosen_currency(&sold, named, &request, &tenant.reporting_currency);
         let precision =
             meteroid_domain::constants::Currencies::resolve_currency_precision(&currency);
 
@@ -866,7 +1062,7 @@ impl PricingPagesInterface for Store {
             .filter(|(plan, _)| !plan.unpriced())
             .map(|(_, sold)| sold)
             .collect();
-        let options = page_options(&priced);
+        let options = switch_options(&priced, switches.options.as_deref());
         let shown = request
             .option
             .as_deref()
@@ -966,6 +1162,19 @@ impl PricingPagesInterface for Store {
             let free = price
                 .as_ref()
                 .is_some_and(|p| p.amount.is_zero() && p.extras.is_empty() && !p.partial);
+            // As the editor's preview passes it: the option shown when the plan sells it.
+            let cta_url = get_started
+                .as_deref()
+                .filter(|_| !plan.plan.pricing_sales_led)
+                .and_then(|base| {
+                    let passed = option.filter(|_| shown.is_some() && !fallback);
+                    with_card_params(
+                        base,
+                        plan.plan.id,
+                        &currency,
+                        passed.map(|o| o.alias.as_str()),
+                    )
+                });
             let includes_plan_name = cards.last().map(|card| card.plan_name.clone());
             cards.push(PricingCard {
                 plan_id: plan.plan.id,
@@ -992,6 +1201,7 @@ impl PricingPagesInterface for Store {
                     .clone()
                     .filter(|_| plan.plan.pricing_sales_led),
                 option_note,
+                cta_url,
             });
         }
 
@@ -1005,6 +1215,69 @@ impl PricingPagesInterface for Store {
             cards,
             not_sold,
         })
+    }
+
+    async fn get_pricing_page_switches(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+    ) -> StoreResult<PricingPageSwitches> {
+        let mut conn = self.get_conn().await?;
+        ProductFamilyRow::find_by_id(&mut conn, product_family_id, tenant_id).await?;
+        Ok(
+            PricingPageSwitchesRow::find(&mut conn, tenant_id, product_family_id)
+                .await?
+                .map_or_else(
+                    || PricingPageSwitches::automatic(product_family_id),
+                    Into::into,
+                ),
+        )
+    }
+
+    async fn save_pricing_page_switches(
+        &self,
+        tenant_id: TenantId,
+        switches: PricingPageSwitches,
+    ) -> StoreResult<PricingPageSwitches> {
+        let mut conn = self.get_conn().await?;
+        let product_family_id = switches.product_family_id;
+        ProductFamilyRow::find_by_id(&mut conn, product_family_id, tenant_id).await?;
+        let plans = self
+            .ladder_plans(&mut conn, tenant_id, product_family_id)
+            .await?;
+        let options = switches
+            .options
+            .map(|aliases| checked_page_options(aliases, &plans))
+            .transpose()?
+            .flatten();
+        let currencies = switches
+            .currencies
+            .map(|codes| checked_page_currencies(codes, &plans))
+            .transpose()?
+            .flatten();
+        if let (Some(aliases), Some(codes)) = (&options, &currencies) {
+            let plans: Vec<&LadderPlan> = plans.iter().collect();
+            if let Some(code) = codes
+                .iter()
+                .find(|code| !sells_named_in(&plans, aliases, code))
+            {
+                return Err(invalid(format!(
+                    "None of the page's options is sold in {code}"
+                )));
+            }
+        }
+        let stored = |values: Option<Vec<String>>| {
+            values.map(|values| values.into_iter().map(Some).collect())
+        };
+        Ok(PricingPageSwitchesRow {
+            product_family_id,
+            tenant_id,
+            page_options: stored(options),
+            page_currencies: stored(currencies),
+        }
+        .upsert(&mut conn)
+        .await?
+        .into())
     }
 }
 
@@ -1109,5 +1382,145 @@ impl Store {
         )
         .await?;
         page_of(&row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common_domain::ids::{BaseId, PlanOptionId};
+
+    fn option(alias: &str, name: &str) -> PlanOption {
+        PlanOption {
+            id: PlanOptionId::new(),
+            plan_version_id: PlanVersionId::new(),
+            name: name.to_string(),
+            alias: alias.to_string(),
+            position: 0,
+            hidden: false,
+        }
+    }
+
+    fn aliases(options: &[PageOption]) -> Vec<&str> {
+        options.iter().map(|o| o.alias.as_str()).collect()
+    }
+
+    fn named(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    fn asking(currency: Option<&str>) -> PricingPageRequest {
+        PricingPageRequest {
+            currency: currency.map(str::to_string),
+            option: None,
+            draft: None,
+        }
+    }
+
+    #[test]
+    fn named_options_keep_their_order_and_drop_those_unsold() {
+        let (monthly, annual) = (option("monthly", "Monthly"), option("annual", "Yearly"));
+        let starter = vec![&monthly];
+        let pro = vec![&monthly, &annual];
+        let priced = [&starter, &pro];
+        let chosen = named(&["annual", "quarterly", "monthly"]);
+        let options = switch_options(&priced, Some(chosen.as_slice()));
+        assert_eq!(aliases(&options), ["annual", "monthly"]);
+        assert_eq!(options[0].name, "Yearly");
+    }
+
+    #[test]
+    fn an_option_one_plan_sells_shows_when_named() {
+        let (monthly, annual) = (option("monthly", "Monthly"), option("annual", "Annual"));
+        let starter = vec![&monthly];
+        let pro = vec![&monthly, &annual];
+        let priced = [&starter, &pro];
+        assert_eq!(aliases(&switch_options(&priced, None)), ["monthly"]);
+        let chosen = named(&["monthly", "annual"]);
+        assert_eq!(
+            aliases(&switch_options(&priced, Some(chosen.as_slice()))),
+            ["monthly", "annual"]
+        );
+    }
+
+    #[test]
+    fn options_named_but_none_sold_fall_back_to_those_shared() {
+        let (monthly, annual) = (option("monthly", "Monthly"), option("annual", "Annual"));
+        let starter = vec![&monthly, &annual];
+        let pro = vec![&monthly, &annual];
+        let priced = [&starter, &pro];
+        let chosen = named(&["quarterly"]);
+        assert_eq!(
+            aliases(&switch_options(&priced, Some(chosen.as_slice()))),
+            ["monthly", "annual"]
+        );
+    }
+
+    #[test]
+    fn named_currencies_keep_their_order_and_the_first_is_shown() {
+        let sold = vec![
+            ("BRL".to_string(), 2),
+            ("EUR".to_string(), 3),
+            ("USD".to_string(), 3),
+        ];
+        let chosen = named(&["eur", "USD", "GBP"]);
+        let (offered, by_name) = offered_currencies(sold, Some(chosen.as_slice()));
+        assert!(by_name);
+        assert_eq!(
+            offered.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            ["EUR", "USD"]
+        );
+        assert_eq!(
+            chosen_currency(&offered, by_name, &asking(None), "USD"),
+            "EUR"
+        );
+        assert_eq!(
+            chosen_currency(&offered, by_name, &asking(Some("usd")), "EUR"),
+            "USD"
+        );
+        assert_eq!(
+            chosen_currency(&offered, by_name, &asking(Some("BRL")), "USD"),
+            "EUR"
+        );
+    }
+
+    #[test]
+    fn unnamed_currencies_default_to_the_tenants() {
+        let sold = vec![("EUR".to_string(), 3), ("USD".to_string(), 1)];
+        let (offered, by_name) = offered_currencies(sold, None);
+        assert!(!by_name);
+        assert_eq!(offered.len(), 2);
+        assert_eq!(
+            chosen_currency(&offered, by_name, &asking(None), "USD"),
+            "USD"
+        );
+        assert_eq!(
+            chosen_currency(&offered, by_name, &asking(None), "GBP"),
+            "EUR"
+        );
+    }
+
+    #[test]
+    fn named_options_keep_the_currencies_selling_one() {
+        let sold = vec![
+            ("EUR".to_string(), 2),
+            ("GBP".to_string(), 1),
+            ("USD".to_string(), 2),
+        ];
+        let kept = currencies_selling(sold.clone(), |currency| currency != "GBP");
+        assert_eq!(
+            kept.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            ["EUR", "USD"]
+        );
+        assert_eq!(currencies_selling(sold, |_| false).len(), 3);
+    }
+
+    #[test]
+    fn currencies_named_but_none_sold_offer_every_one() {
+        let sold = vec![("EUR".to_string(), 1), ("USD".to_string(), 1)];
+        let chosen = named(&["GBP"]);
+        let (offered, by_name) = offered_currencies(sold, Some(chosen.as_slice()));
+        assert!(!by_name);
+        assert_eq!(offered.len(), 2);
     }
 }

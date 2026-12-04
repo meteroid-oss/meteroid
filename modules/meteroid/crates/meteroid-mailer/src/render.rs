@@ -266,6 +266,8 @@ pub enum Body {
         lines: Vec<NoticeLine>,
         /// The billing period the amounts are of, in months.
         period_months: u32,
+        /// Set when the change bills on another period: that one, in months.
+        new_period_months: Option<u32>,
     },
     /// A change already noticed that will not happen: the prices stay.
     PriceChangeWithdrawn {
@@ -1442,6 +1444,7 @@ pub fn render(
             then,
             lines,
             period_months,
+            new_period_months,
         } => {
             let when = long_date(lang, &effective_date);
             let price = |amount: Option<rust_decimal::Decimal>| {
@@ -1461,6 +1464,24 @@ pub fn render(
                     )
                 })
                 .collect();
+            // Billing periods are a month, a quarter, a half-year or a year.
+            let every = |months: u32| match months {
+                1 => Some(l10n.price_change_notice_period_month().to_string()),
+                3 => Some(l10n.price_change_notice_period_quarter().to_string()),
+                6 => Some(l10n.price_change_notice_period_half_year().to_string()),
+                12 => Some(l10n.price_change_notice_period_year().to_string()),
+                _ => None,
+            };
+            let billing = new_period_months
+                .filter(|months| *months != period_months)
+                .and_then(|months| Some((every(months)?, every(period_months)?)))
+                .map(|(to, from)| {
+                    row(
+                        l10n.price_change_notice_billing(),
+                        l10n.price_change_notice_billing_change(&to, &from)
+                            .to_string(),
+                    )
+                });
             let later = then.map(|(date, minor)| {
                 row(
                     l10n.price_change_notice_from(long_date(lang, &date)),
@@ -1494,6 +1515,7 @@ pub fn render(
                             ),
                         ])
                         .chain(later)
+                        .chain(billing)
                         .collect(),
                 },
                 note: l10n.price_change_notice_questions().to_string(),
@@ -1971,6 +1993,7 @@ mod tests {
                 usage: false,
             }],
             period_months: 1,
+            new_period_months: None,
         }
     }
 
@@ -2316,6 +2339,42 @@ mod tests {
     }
 
     #[test]
+    fn a_price_change_on_another_billing_period_says_so() {
+        let Body::PriceChangeNotice {
+            plan_name,
+            effective_date,
+            currency,
+            current_monthly_minor,
+            new_monthly_minor,
+            lines,
+            ..
+        } = price_change_notice()
+        else {
+            unreachable!()
+        };
+        let notice = |new_period_months| Body::PriceChangeNotice {
+            plan_name: plan_name.clone(),
+            effective_date,
+            currency: currency.clone(),
+            current_monthly_minor,
+            new_monthly_minor,
+            then: None,
+            lines: lines.clone(),
+            period_months: 12,
+            new_period_months,
+        };
+        let html = |body| {
+            render(&layout("en-US"), Subject::Fixed, body)
+                .unwrap()
+                .body_html
+        };
+        let moved = html(notice(Some(1)));
+        assert!(moved.contains("monthly, instead of yearly"), "{moved}");
+        assert!(!html(notice(Some(12))).contains("instead of"));
+        assert!(!html(notice(None)).contains("instead of"));
+    }
+
+    #[test]
     fn a_price_change_in_two_steps_gives_each_step() {
         let Body::PriceChangeNotice {
             plan_name,
@@ -2349,6 +2408,7 @@ mod tests {
                 },
             ],
             period_months: 1,
+            new_period_months: None,
         };
         let html = render(&layout("en-US"), Subject::Fixed, ramp)
             .unwrap()

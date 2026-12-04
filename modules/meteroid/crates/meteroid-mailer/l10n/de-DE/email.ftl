@@ -262,6 +262,12 @@ price-change-notice-per-unit = { $name } (pro Einheit)
 price-change-notice-today = Heute
 price-change-notice-from = Ab dem { $date }
 price-change-notice-questions = Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen Ihnen gerne weiter.
+price-change-notice-billing = Abrechnung
+price-change-notice-billing-change = { $to } statt { $from }
+price-change-notice-period-month = monatlich
+price-change-notice-period-quarter = vierteljährlich
+price-change-notice-period-half-year = halbjährlich
+price-change-notice-period-year = jährlich
 ## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
 rollout-review-subject = { $count ->
     [one] Eines Ihrer Konten ist in { $rollout } zu prüfen

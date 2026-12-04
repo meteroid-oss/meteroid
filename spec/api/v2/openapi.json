@@ -15873,7 +15873,7 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A schedule (phases or a term), advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal) or minimum commitments not in the plan (`feature_not_available`)"
+            "description": "A schedule (phases or a term, a lock-in or an early-termination fee, a payment schedule), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundWithKey",
@@ -15982,7 +15982,7 @@
           "Quotes"
         ],
         "summary": "Replace a quote",
-        "description": "A draft, or a pending quote nobody signed, written whole again as on create: what the body\nleaves out is cleared. Its number is kept unless one is sent. A pending quote is checked as\nwhen it was sent, and with advanced quoting records a revision.",
+        "description": "A draft, or a pending quote nobody signed, written whole again as on create: what the body\nleaves out is cleared, but `payment_methods` (kept unless sent, `null` clears them). Its number\nis kept unless one is sent. What the API does not write is kept: the document's presentation\nset in the dashboard (template, cover, attachments, display options, consent text), the\ndescriptions, order, discounts and usage examples of the charges still quoted, the charges\nwhose product its conversion makes, the invoice threshold and the resource. A pending quote is\nchecked as when it was sent (its payment schedule and volume agreement as sent), and with\nadvanced quoting records a revision.",
         "operationId": "update_quote",
         "parameters": [
           {
@@ -18251,7 +18251,7 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)"
+            "description": "A catalog offer, phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, a trial switching to a paid plan, or a `portal`, are not included in your plan (`feature_not_available`)"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundWithKey",
@@ -18263,7 +18263,7 @@
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
-            "description": "A field is refused, or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+            "description": "A field is refused (a portal policy not found at `/portal/policy_id`), or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -26011,6 +26011,28 @@
           }
         }
       },
+      "AddOnOverride": {
+        "type": "object",
+        "description": "Another price for an add-on bought: the add-on keeps how it bills its product, and a seat\nadd-on the seats `quantities` sets.",
+        "required": [
+          "price"
+        ],
+        "properties": {
+          "cadence": {
+            "description": "The cadence of the add-on's catalog price in that currency when left out.",
+            "$ref": "#/components/schemas/Cadence"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name on invoices; the add-on's when left out."
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceModel",
+            "description": "Its price, in the subscription's currency and major units."
+          }
+        },
+        "additionalProperties": false
+      },
       "AddOnPurchase": {
         "type": "object",
         "description": "An add-on bought with the subscription, or added by an amendment.",
@@ -27021,6 +27043,61 @@
         },
         "additionalProperties": false
       },
+      "CancellableAnytime": {
+        "type": "object",
+        "description": "Cancelled at any time, the unused part of the period paid in advance given back.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "anytime"
+            ],
+            "description": "`anytime`: names this variant of `TermCancellation`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CancellableAtTermEnd": {
+        "type": "object",
+        "description": "Cancelled only at the end of a term (a lock-in): an earlier cancellation is refused.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "at_term_end"
+            ],
+            "description": "`at_term_end`: names this variant of `TermCancellation`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CancellableWithFee": {
+        "type": "object",
+        "description": "Cancelled before the term's end with an early-termination fee, the period paid in advance\nkept.",
+        "required": [
+          "fee",
+          "type"
+        ],
+        "properties": {
+          "fee": {
+            "$ref": "#/components/schemas/TerminationFee"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "with_fee"
+            ],
+            "description": "`with_fee`: names this variant of `TermCancellation`."
+          }
+        },
+        "additionalProperties": false
+      },
       "Cancellation": {
         "type": "object",
         "description": "A cancellation waiting for its date: revoke it with `POST …/cancel/revoke` (or `DELETE\n…/schedule/{id}`, the same).",
@@ -27214,6 +27291,38 @@
           }
         }
       },
+      "CatalogKey": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogRefInput"
+          }
+        ],
+        "description": "A catalog object named in a write: by its id or its code, or as a response names it\n(`{\"id\": …, \"code\": …}`, read by its id)."
+      },
+      "CatalogRefInput": {
+        "type": "object",
+        "description": "A catalog object as a response names it.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its code, not read: the id names it."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeActor": {
         "type": "object",
         "description": "Who made a change.",
@@ -27285,7 +27394,7 @@
               "string",
               "null"
             ],
-            "description": "The option's alias; the one of the same alias when the plan has it, else the first sold."
+            "description": "The option's alias. Left out: the subscription's own alias when the new version sells it in\nthe subscription's currency, else the option billing on the same period, else the first\nsold there. A subscription never changes currency: a version not sold in it is refused."
           },
           "plan": {
             "type": "string",
@@ -30298,8 +30407,9 @@
           "add_ons": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AddOnPurchase"
-            }
+              "$ref": "#/components/schemas/CreateSubscriptionAddOn"
+            },
+            "description": "Add-ons, each at its catalog price or its own (`override`), 100 at most."
           },
           "billing_day_anchor": {
             "type": [
@@ -30324,7 +30434,7 @@
           },
           "create_subscription_on_acceptance": {
             "type": "boolean",
-            "description": "Accepted, it converts into its subscription at once; false when left out."
+            "description": "Accepted, it converts into its subscription at once; true when left out. False: it is\nconverted by `POST /quotes/{id}/convert`."
           },
           "currency": {
             "type": [
@@ -30409,7 +30519,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Its own minimum in place of the plan's (Enterprise); the plan's when left out."
           },
           "number": {
             "type": [
@@ -30442,6 +30553,24 @@
               "null"
             ],
             "description": "Markdown before the pricing."
+          },
+          "payment_methods": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethods"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its subscription's invoices are paid, as `POST /subscriptions` takes it; as the\ninvoicing entity offers when left out on create. A replace keeps the quote's when left\nout, and clears it on `null`."
+          },
+          "payment_schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMilestone"
+            },
+            "description": "Its payment schedule (Enterprise's full contract terms): charges billed on their own\ndates beside the subscription's fees. Empty when left out."
           },
           "phases": {
             "type": [
@@ -30494,7 +30623,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its contract term (Enterprise); a quote with a term has no end date."
+            "description": "Its contract term (Enterprise); a quote with a term has no end date. A lock-in or an\nearly-termination fee (`cancellation`) is Enterprise's full contract terms."
           },
           "terms": {
             "type": [
@@ -30520,6 +30649,13 @@
             ],
             "format": "int32",
             "description": "A published version's number; the active one when left out."
+          },
+          "volume_agreement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The volume agreement its subscription joins on conversion, by id (Enterprise); none when\nleft out or `null`."
           }
         },
         "additionalProperties": false
@@ -30647,7 +30783,7 @@
           "add_ons": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AddOnPurchase"
+              "$ref": "#/components/schemas/CreateSubscriptionAddOn"
             },
             "description": "Add-ons bought with it, 100 at most.",
             "maxItems": 100
@@ -30735,6 +30871,17 @@
               "type": "string"
             }
           },
+          "minimum": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionMinimumInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its minimum: the plan's when left out, none, or its own (Enterprise)."
+          },
           "offer": {
             "oneOf": [
               {
@@ -30772,11 +30919,22 @@
             "items": {
               "$ref": "#/components/schemas/CreatePhase"
             },
-            "description": "Its phases, in place of its plan version's (Enterprise): the plan's when left out, none\nwhen empty."
+            "description": "Its phases, in place of its plan version's: the plan's when left out, none when empty.\nPhases of its own are Enterprise."
           },
           "plan": {
             "type": "string",
             "description": "The plan, by code or id."
+          },
+          "portal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionPortalInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the customer portal treats it (a plan feature): a portal policy in place of its\nplan's default, and actions set over the policy. Left out, it follows its plan's default."
           },
           "quantities": {
             "type": "object",
@@ -30800,13 +30958,17 @@
             ],
             "description": "A stored resource of the customer to subscribe for, `{\"id\": …}` or\n`{\"type\": …, \"key\": …}`; the whole customer when left out."
           },
+          "skip_past_invoices": {
+            "type": "boolean",
+            "description": "With a past `start_date`: no invoice for the periods before the current one, which it\nstarts in (a subscription moved from another system). False when left out."
+          },
           "start_date": {
             "type": [
               "string",
               "null"
             ],
             "format": "date",
-            "description": "The day it starts; today when left out. A past date bills the periods since."
+            "description": "The day it starts; today when left out. A past date bills the periods since, unless\n`skip_past_invoices`."
           },
           "term": {
             "oneOf": [
@@ -30838,6 +31000,37 @@
             "format": "int32",
             "description": "A published version's number; the active one when left out.",
             "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateSubscriptionAddOn": {
+        "type": "object",
+        "description": "An add-on bought with a new subscription or quote: at its catalog price, or at its own\n(`override`).",
+        "required": [
+          "add_on"
+        ],
+        "properties": {
+          "add_on": {
+            "type": "string",
+            "description": "The add-on, by code or id."
+          },
+          "override": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddOnOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its price for this subscription in place of its catalog price; the catalog price when left\nout."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Instances held, a whole number from 1 to 2147483647; 1 when left out.",
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -31901,6 +32094,40 @@
             "description": "Its first day."
           }
         }
+      },
+      "CustomMinimum": {
+        "type": "object",
+        "description": "A minimum of its own in place of the plan's (Enterprise).",
+        "required": [
+          "amount",
+          "type"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Billed at least each period, in minor units of the subscription's currency.",
+            "minimum": 0
+          },
+          "products": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The products whose charges count, by code or id; every charge when left out."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "custom"
+            ],
+            "description": "`custom`: names this variant of `SubscriptionMinimumInput`."
+          }
+        },
+        "additionalProperties": false
       },
       "CustomPropertyConfig": {
         "type": "object",
@@ -33483,6 +33710,62 @@
           "credit_note",
           "next_invoice"
         ]
+      },
+      "DueAtSignature": {
+        "type": "object",
+        "description": "Billed with the subscription's first invoice, at its billing start.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "signature"
+            ],
+            "description": "`signature`: names this variant of `MilestoneDue`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DueOnDate": {
+        "type": "object",
+        "description": "Billed on `date`.",
+        "required": [
+          "date",
+          "type"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "date"
+            ],
+            "description": "`date`: names this variant of `MilestoneDue`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DueOnEvent": {
+        "type": "object",
+        "description": "Billed once its day is set in the dashboard (an event such as a go-live); read as a date\nthen.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "event"
+            ],
+            "description": "`event`: names this variant of `MilestoneDue`."
+          }
+        },
+        "additionalProperties": false
       },
       "DuplicateQuote": {
         "type": "object",
@@ -35088,6 +35371,30 @@
             "format": "decimal",
             "description": "A whole number of units, 1 or more.",
             "example": "1"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FixedTerminationFee": {
+        "type": "object",
+        "description": "A fixed early-termination fee.",
+        "required": [
+          "amount",
+          "type"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units of the subscription's currency, 0 or more.",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "fixed"
+            ],
+            "description": "`fixed`: names this variant of `TerminationFee`."
           }
         },
         "additionalProperties": false
@@ -37899,6 +38206,28 @@
           }
         }
       },
+      "MilestoneDue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DueAtSignature"
+          },
+          {
+            "$ref": "#/components/schemas/DueOnDate"
+          },
+          {
+            "$ref": "#/components/schemas/DueOnEvent"
+          }
+        ],
+        "description": "When a milestone is billed: `signature`, with the first invoice; `date`; `event`, once its\nday is set.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "date": "#/components/schemas/DueOnDate",
+            "event": "#/components/schemas/DueOnEvent",
+            "signature": "#/components/schemas/DueAtSignature"
+          }
+        }
+      },
       "Minimum": {
         "type": "object",
         "description": "A floor on what a subscription is billed each period.",
@@ -37923,6 +38252,23 @@
               "type": "string"
             },
             "description": "The products whose charges count, by code; none: every charge."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MinimumOfThePlan": {
+        "type": "object",
+        "description": "The plan's minimum.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "plan"
+            ],
+            "description": "`plan`: names this variant of `SubscriptionMinimumInput`."
           }
         },
         "additionalProperties": false
@@ -38017,6 +38363,23 @@
           "draft",
           "finalized"
         ]
+      },
+      "NoMinimum": {
+        "type": "object",
+        "description": "No minimum, the plan's left out.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "none"
+            ],
+            "description": "`none`: names this variant of `SubscriptionMinimumInput`."
+          }
+        },
+        "additionalProperties": false
       },
       "NoOffer": {
         "type": "object",
@@ -39365,6 +39728,31 @@
           }
         }
       },
+      "PaymentMilestone": {
+        "type": "object",
+        "description": "A charge of the payment schedule the quote signs, beside its subscription's recurring fees.",
+        "required": [
+          "label",
+          "amount",
+          "due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "More than 0, in minor units of the quote's currency.",
+            "minimum": 1
+          },
+          "due": {
+            "$ref": "#/components/schemas/MilestoneDue"
+          },
+          "label": {
+            "type": "string",
+            "description": "1 to 200 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "PaymentReinstatedEvent": {
         "type": "object",
         "description": "The payload of `payment.reinstated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `PaymentEventData`.",
@@ -39843,9 +40231,9 @@
           "add_ons": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/CatalogKey"
             },
-            "description": "Only these add-ons' lines, by code or id; the whole invoice when left out."
+            "description": "Only these add-ons' lines, by code or id (or as read); the whole invoice when left out."
           },
           "discount": {
             "$ref": "#/components/schemas/DiscountValue"
@@ -39921,8 +40309,8 @@
             "description": "`set` when left out."
           },
           "feature": {
-            "type": "string",
-            "description": "The feature, by code or id."
+            "$ref": "#/components/schemas/CatalogKey",
+            "description": "The feature, by code or id (or as read)."
           },
           "months": {
             "type": [
@@ -40874,6 +41262,71 @@
         },
         "additionalProperties": false
       },
+      "PortalAccess": {
+        "type": "string",
+        "description": "What a customer may do with a subscription in the customer portal: `allowed`; `ask_team`,\nshown, the customer is sent to your team; `hidden`.",
+        "enum": [
+          "allowed",
+          "ask_team",
+          "hidden"
+        ],
+        "x-extensible-enum": [
+          "allowed",
+          "ask_team",
+          "hidden"
+        ]
+      },
+      "PortalActions": {
+        "type": "object",
+        "description": "What the customer may do with the subscription in the customer portal, by action; an action\nleft out is as the portal policy sets it.",
+        "properties": {
+          "add_seats": {
+            "description": "Adding seats.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "buy_add_ons": {
+            "description": "Buying an add-on, or more of one.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "cancel": {
+            "description": "Cancelling the subscription.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "change_levels": {
+            "description": "Changing the level of a usage-levels charge; a lower level is a downgrade too.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "downgrade": {
+            "description": "Changing to a lower plan.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "remove_add_ons": {
+            "description": "Removing an add-on, or some of it.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "remove_seats": {
+            "description": "Removing seats.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "switch_option": {
+            "description": "Changing to another option of its plan, e.g. monthly to annual.",
+            "$ref": "#/components/schemas/PortalAccess"
+          },
+          "upgrade": {
+            "description": "Changing to a higher plan.",
+            "$ref": "#/components/schemas/PortalAccess"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PortalPolicyId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `ppol_` and base62.",
+        "examples": [
+          "ppol_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
+      },
       "PortalScope": {
         "type": "string",
         "description": "What a portal token may do: `read` the customer's billing state, or `manage` it too.",
@@ -41077,6 +41530,10 @@
           "cta_label": {
             "type": "string",
             "description": "The label of the card's button."
+          },
+          "cta_url": {
+            "type": "string",
+            "description": "Where a self-serve card's button leads: the product family's sign-up URL or Meteroid's\nhosted checkout, with `plan`, `currency` and `option` (when the plan sells the option\nshown) as query parameters. For a card with `price.levels`, append `capacity`, the\n`included` of the level picked. Append the visitor's `utm_*` parameters too, so the\npurchase is attributed to its campaign. Absent on a sales-led card (see `contact_url`), or\nwhile the product family has no sign-up URL."
           },
           "free": {
             "type": "boolean",
@@ -41873,6 +42330,17 @@
           "invoicing": {
             "$ref": "#/components/schemas/QuoteInvoicing"
           },
+          "levels": {
+            "type": "object",
+            "description": "The level of each usage-levels charge, by product code, as the usage it includes:\n`{\"api\": \"10000\"}`.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "minimum": {
             "$ref": "#/components/schemas/Minimum"
           },
@@ -41880,12 +42348,27 @@
             "type": "string"
           },
           "offer": {
-            "description": "The offer it gives with its subscription: its plan's start offer, or a catalog offer;\nabsent: none. Set on a quote read whole.",
+            "description": "The offer it states, as written: its plan's start offer (`plan`), `none`, or a catalog\noffer. Read on a single one.",
             "$ref": "#/components/schemas/SubscriptionOfferInput"
+          },
+          "offer_grants": {
+            "description": "What its offer gives the subscription: frozen when the quote is sent, else as the offer\nstands. Absent when it states none; read on a single one.",
+            "$ref": "#/components/schemas/QuoteOfferGrants"
           },
           "overview": {
             "type": "string",
             "description": "Markdown before the pricing."
+          },
+          "payment_methods": {
+            "description": "How its subscription's invoices are paid; absent: as its invoicing entity offers.",
+            "$ref": "#/components/schemas/PaymentMethods"
+          },
+          "payment_schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMilestone"
+            },
+            "description": "Its payment schedule, oldest due first as written; read on a single one."
           },
           "phases": {
             "type": "array",
@@ -41897,6 +42380,17 @@
           "plan": {
             "$ref": "#/components/schemas/PlanRef",
             "description": "The plan, with the version and option it sells."
+          },
+          "quantities": {
+            "type": "object",
+            "description": "The starting count of each managed quantity its seat charges count, by code:\n`{\"users\": \"12\"}`.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "sections": {
             "type": "array",
@@ -41945,6 +42439,10 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "volume_agreement": {
+            "description": "The volume agreement its subscription joins; read on a single one.",
+            "$ref": "#/components/schemas/VolumeAgreementRef"
           },
           "warnings": {
             "type": "array",
@@ -42371,6 +42869,13 @@
             "format": "int32",
             "description": "0 to 365; the plan's when left out (due on receipt when it sells credit).",
             "minimum": 0
+          },
+          "purchase_order": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer's purchase order number, printed on its subscription's invoices (advanced\nquoting); its signer may also give it when signing."
           }
         },
         "additionalProperties": false
@@ -42416,6 +42921,14 @@
             "format": "int64",
             "description": "In minor units of the quote's currency."
           },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Checked when sent: the quote's currency.",
+            "pattern": "^[A-Z]{3}$"
+          },
           "products": {
             "type": [
               "array",
@@ -42428,6 +42941,31 @@
           }
         },
         "additionalProperties": false
+      },
+      "QuoteOfferGrants": {
+        "type": "object",
+        "description": "What a quote's offer gives its subscription.",
+        "required": [
+          "grants"
+        ],
+        "properties": {
+          "frozen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When they were frozen, as the quote was sent; absent on a draft, which reads the offer as\nit stands."
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferGrant"
+            },
+            "description": "Its grants, in the quote's currency."
+          },
+          "offer": {
+            "description": "The offer given; absent when the plan has no start offer.",
+            "$ref": "#/components/schemas/OfferRef"
+          }
+        }
       },
       "QuotePhase": {
         "type": "object",
@@ -42662,6 +43200,10 @@
             "type": "boolean",
             "description": "True when left out."
           },
+          "cancellation": {
+            "$ref": "#/components/schemas/TermCancellation",
+            "description": "When it may be cancelled before its term ends; `anytime` when left out."
+          },
           "notice_days": {
             "type": "integer",
             "format": "int32",
@@ -42734,6 +43276,10 @@
           "days"
         ],
         "properties": {
+          "at_end": {
+            "$ref": "#/components/schemas/QuoteTrialAtEnd",
+            "description": "What its end does; `convert` when left out."
+          },
           "days": {
             "type": "integer",
             "format": "int32",
@@ -42745,6 +43291,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "QuoteTrialAtEnd": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TrialConverts"
+          },
+          {
+            "$ref": "#/components/schemas/TrialAwaitsDecision"
+          }
+        ],
+        "description": "What the quoted trial's end does: `convert`, billing starts; `decide`, nothing is billed\nuntil the trial is ended, extended or the subscription cancelled.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "convert": "#/components/schemas/TrialConverts",
+            "decide": "#/components/schemas/TrialAwaitsDecision"
+          }
+        }
       },
       "QuotedAddOn": {
         "type": "object",
@@ -42760,6 +43324,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "override": {
+            "description": "Its price when the quote sells it at its own, not one of the add-on's, as a write takes\nit; absent at the add-on's price.",
+            "$ref": "#/components/schemas/AddOnOverride"
           },
           "quantity": {
             "type": "integer",
@@ -43353,6 +43921,30 @@
             "$ref": "#/components/schemas/PaymentEventData"
           }
         }
+      },
+      "RemainingTermFee": {
+        "type": "object",
+        "description": "An early-termination fee of a share of the fixed fees left to the term's end.",
+        "required": [
+          "percent",
+          "type"
+        ],
+        "properties": {
+          "percent": {
+            "type": "string",
+            "format": "decimal",
+            "description": "0 to 100.",
+            "example": "50"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "percent_of_remaining"
+            ],
+            "description": "`percent_of_remaining`: names this variant of `TerminationFee`."
+          }
+        },
+        "additionalProperties": false
       },
       "ReportUsage": {
         "type": "object",
@@ -44335,7 +44927,7 @@
       },
       "Subscription": {
         "type": "object",
-        "description": "A subscription. Lists carry what the subscription itself holds; `quantities`, `levels`,\n`charges`, `add_ons`, `coupons`, `schedule`, `cancellation` and `minimum` are read on a single\none.",
+        "description": "A subscription. Lists carry what the subscription itself holds; `quantities`, `levels`,\n`charges`, `add_ons`, `coupons`, `schedule`, `cancellation`, `minimum` and `portal` are read\non a single one.",
         "required": [
           "id",
           "customer",
@@ -44488,6 +45080,10 @@
           "plan": {
             "$ref": "#/components/schemas/PlanRef",
             "description": "The plan, with the version and option it is on."
+          },
+          "portal": {
+            "description": "How the customer portal treats it: its own portal policy and the actions it sets over the\npolicy it follows. Read on a single one.",
+            "$ref": "#/components/schemas/SubscriptionPortal"
           },
           "quantities": {
             "type": "object",
@@ -45148,6 +45744,28 @@
           }
         }
       },
+      "SubscriptionMinimumInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MinimumOfThePlan"
+          },
+          {
+            "$ref": "#/components/schemas/NoMinimum"
+          },
+          {
+            "$ref": "#/components/schemas/CustomMinimum"
+          }
+        ],
+        "description": "The floor on what a new subscription is billed each period: its plan's (`plan`), none\n(`none`), or its own (`custom`, Enterprise).",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "custom": "#/components/schemas/CustomMinimum",
+            "none": "#/components/schemas/NoMinimum",
+            "plan": "#/components/schemas/MinimumOfThePlan"
+          }
+        }
+      },
       "SubscriptionOfferInput": {
         "oneOf": [
           {
@@ -45169,6 +45787,53 @@
             "plan": "#/components/schemas/OfferOfThePlan"
           }
         }
+      },
+      "SubscriptionPortal": {
+        "type": "object",
+        "description": "How the customer portal treats the subscription: its own portal policy, if any, and the\nactions it sets over the policy it follows.",
+        "required": [
+          "policy_id",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/PortalActions",
+            "description": "The actions it sets over the policy; the others are as the policy sets them."
+          },
+          "policy_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PortalPolicyId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its own portal policy, `ppol_…`; null when it follows its plan's default."
+          }
+        }
+      },
+      "SubscriptionPortalInput": {
+        "type": "object",
+        "description": "How the customer portal treats a new subscription (a plan feature).",
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/PortalActions",
+            "description": "Actions set for this subscription over the policy it follows; an action left out is as\nthe policy sets it."
+          },
+          "policy_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PortalPolicyId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A portal policy of yours, `ppol_…`, in place of its plan's default; the plan's default\nwhen left out."
+          }
+        },
+        "additionalProperties": false
       },
       "SubscriptionPriceComponentId": {
         "type": "string",
@@ -45446,6 +46111,13 @@
           "type"
         ],
         "properties": {
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The option, by alias; left out, the plan change picks it as one naming none."
+          },
           "plan": {
             "type": "string",
             "description": "The plan, by code or id."
@@ -45528,6 +46200,46 @@
         "examples": [
           "ten_7n42DGM5Tflk9n8mt7Fhc7"
         ]
+      },
+      "TermCancellation": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CancellableAnytime"
+          },
+          {
+            "$ref": "#/components/schemas/CancellableAtTermEnd"
+          },
+          {
+            "$ref": "#/components/schemas/CancellableWithFee"
+          }
+        ],
+        "description": "When the subscription may be cancelled before its term ends: `anytime`; `at_term_end` only\n(a lock-in); `with_fee`, earlier with an early-termination fee. A lock-in or a fee is\nEnterprise's full contract terms.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "anytime": "#/components/schemas/CancellableAnytime",
+            "at_term_end": "#/components/schemas/CancellableAtTermEnd",
+            "with_fee": "#/components/schemas/CancellableWithFee"
+          }
+        }
+      },
+      "TerminationFee": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FixedTerminationFee"
+          },
+          {
+            "$ref": "#/components/schemas/RemainingTermFee"
+          }
+        ],
+        "description": "The early-termination fee: `fixed`, an amount; `percent_of_remaining`, a percent of the fixed\nfees left to the term's end.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "fixed": "#/components/schemas/FixedTerminationFee",
+            "percent_of_remaining": "#/components/schemas/RemainingTermFee"
+          }
+        }
       },
       "TextValue": {
         "type": "object",
@@ -45880,7 +46592,7 @@
             "enum": [
               "decide"
             ],
-            "description": "`decide`: names this variant of `TrialAtEnd`."
+            "description": "`decide`: names this variant of `QuoteTrialAtEnd`."
           }
         },
         "additionalProperties": false
@@ -45914,7 +46626,7 @@
             "enum": [
               "convert"
             ],
-            "description": "`convert`: names this variant of `TrialAtEnd`."
+            "description": "`convert`: names this variant of `QuoteTrialAtEnd`."
           }
         },
         "additionalProperties": false
@@ -46156,6 +46868,13 @@
           "type"
         ],
         "properties": {
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The option, by alias; left out, the plan change picks it as one naming none."
+          },
           "plan": {
             "type": "string",
             "description": "The plan, by code or id."
@@ -48075,6 +48794,30 @@
           "active",
           "superseded"
         ]
+      },
+      "VolumeAgreementId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `vag_` and base62.",
+        "examples": [
+          "vag_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
+      },
+      "VolumeAgreementRef": {
+        "type": "object",
+        "description": "The volume agreement a quote's subscription joins on conversion.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/VolumeAgreementId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "VolumeModel": {
         "type": "object",

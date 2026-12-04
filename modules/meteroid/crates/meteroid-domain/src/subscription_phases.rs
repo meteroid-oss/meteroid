@@ -50,7 +50,7 @@ pub struct PhaseTerms {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhasePlan {
     pub plan_version_id: PlanVersionId,
-    /// The option switched to, by alias; none: the subscription's alias, else the default.
+    /// The option switched to, by alias; none: chosen as a plan change naming none chooses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub option: Option<String>,
     #[serde(default)]
@@ -918,6 +918,16 @@ impl MilestoneDue {
             _ => MilestoneDue::Event,
         }
     }
+}
+
+/// Whether `given` states the payment schedule `stored` holds, labels compared as stored.
+pub fn same_milestones(given: &[QuoteMilestone], stored: &[QuoteMilestone]) -> bool {
+    given.len() == stored.len()
+        && given.iter().zip(stored).all(|(given, stored)| {
+            given.label.trim() == stored.label.trim()
+                && given.amount_subunit == stored.amount_subunit
+                && given.due == stored.due
+        })
 }
 
 /// A charge of the signed payment schedule, in the quote's currency.

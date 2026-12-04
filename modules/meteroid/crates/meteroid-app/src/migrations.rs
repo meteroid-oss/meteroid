@@ -109,7 +109,8 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
         ADD COLUMN IF NOT EXISTS outcome TEXT,
         ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP,
         ADD COLUMN IF NOT EXISTS without_card TEXT NOT NULL DEFAULT 'AWAIT_PAYMENT',
-        ADD COLUMN IF NOT EXISTS without_card_plan_version_id UUID;
+        ADD COLUMN IF NOT EXISTS without_card_plan_version_id UUID,
+        ADD COLUMN IF NOT EXISTS without_card_option TEXT;
     ALTER TABLE coupon ADD COLUMN IF NOT EXISTS offer_id UUID;
     ALTER TABLE quote ADD COLUMN IF NOT EXISTS trial_free BOOLEAN,
         ADD COLUMN IF NOT EXISTS trial_plan_id UUID,

@@ -1,14 +1,14 @@
 //! Portal top-ups in money are part of every edition; promotion codes stay portal self-service.
 use meteroid::module::Modules;
 use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
-use meteroid_grpc::meteroid::api;
+use meteroid_grpc::meteroid::api::selfserve::v1 as selfserve;
 use meteroid_grpc::meteroid::portal::wallets::v1 as portal;
 use meteroid_grpc::meteroid::portal::wallets::v1::portal_wallets_service_client::PortalWalletsServiceClient;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use tonic::Code;
 
-use crate::data::ids::{CUST_UBER_ID, CUST_UBER_PAYMENT_METHOD_ID, INVOICING_ENTITY_ID, TENANT_ID};
+use crate::data::ids::{CUST_UBER_ID, CUST_UBER_PAYMENT_METHOD_ID, TENANT_ID};
 use crate::data::payment::{run_customer_payment_methods_seed, run_mock_payment_provider_seed};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
@@ -46,17 +46,19 @@ async fn oss_customers_top_up_a_money_wallet_from_the_portal() {
     );
 
     clients
-        .invoicing_entities
+        .portal_account
         .clone()
-        .update_invoicing_entity(api::invoicingentities::v1::UpdateInvoicingEntityRequest {
-            id: INVOICING_ENTITY_ID.as_proto(),
-            data: Some(api::invoicingentities::v1::InvoicingEntityData {
-                portal_top_up_enabled: Some(true),
-                ..Default::default()
+        .save_portal_account(selfserve::SavePortalAccountRequest {
+            account: Some(selfserve::PortalAccount {
+                actions: Some(selfserve::AccountActions {
+                    top_up: selfserve::PortalAccess::Allowed.into(),
+                    ..Default::default()
+                }),
+                spend_limit_stops: false,
             }),
         })
         .await
-        .expect("the portal top-up switch is open in OSS");
+        .expect("portal top-ups can be turned on in OSS");
 
     let currency = setup
         .store

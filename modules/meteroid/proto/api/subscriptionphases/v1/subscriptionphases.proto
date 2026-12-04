@@ -28,7 +28,7 @@ message PhaseTerms {
 message PhasePlan {
   string plan_version_id = 1;
   repeated PhaseComponentParams component_params = 2;
-  // The option switched to, by alias; unset: the subscription's alias, else the default.
+  // The option switched to, by alias; unset: as `GetPlanChangeOption` chooses it.
   optional string option = 3;
 }
 

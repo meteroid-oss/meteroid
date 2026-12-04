@@ -36,7 +36,7 @@ pub async fn notify_trial_endings(store: &Store, now: DateTime<Utc>) -> StoreRes
                     let end = TrialEnd::parse(&row.end_action);
                     let cancels_without_card = lacks
                         && row.free
-                        && TrialWithoutCard::parse(&row.without_card, None)
+                        && TrialWithoutCard::parse(&row.without_card, None, None)
                             == Some(TrialWithoutCard::Cancel);
                     let billing_starts_on = match end {
                         TrialEnd::Cancel | TrialEnd::Manual => None,

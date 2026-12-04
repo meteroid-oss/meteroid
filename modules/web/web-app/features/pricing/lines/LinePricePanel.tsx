@@ -8,7 +8,11 @@ import { useComponentMetric } from '@/features/plans/pricecomponents/componentRe
 import { ConfigurePricePanel } from '@/features/pricing/configure/ConfigurePricePanel'
 import { chargeOfPrice, lineKindLabel } from '@/features/pricing/configure/priceChoices'
 import { oneAmount } from '@/features/pricing/lines/LinesTable'
-import { addOnOtherPrices, addOnPriceIn } from '@/features/pricing/lines/addOnPrice'
+import {
+  addOnOtherPrices,
+  addOnParameterization,
+  addOnPriceIn,
+} from '@/features/pricing/lines/addOnPrice'
 import { lineKeys } from '@/features/quotes/editor/quoteV2'
 import {
   deriveFeeType,
@@ -98,7 +102,7 @@ const seatsLabel = (unit: string | undefined) => {
 }
 
 /** A seat price's limits, read off its price. */
-const seatLimits = (price: Price | undefined) =>
+const seatLimits = (price: Price | undefined): { min?: number; max?: number } =>
   price?.pricing.case === 'slotPricing'
     ? { min: price.pricing.value.minSlots, max: price.pricing.value.maxSlots }
     : {}
@@ -321,8 +325,6 @@ const AddOnPanel = ({
   const bought = addOnPriceIn(addOn, currency, selection.parameterization?.billingPeriod ?? cadence)
   const key = lineKeys.addOn(addOn.id)
   const usage = feeType === 'usage'
-  // A quote bills an add-on at its catalog price: the request has no price of its own for it.
-  const repriced = subject === 'subscription'
   const maxInstances = addOn.maxInstancesPerSubscription ?? undefined
   const multiple = maxInstances === undefined || maxInstances > 1
   const override = selection.priceOverride
@@ -356,13 +358,11 @@ const AddOnPanel = ({
             }
       }
       list={list && { price: list, label: "The add-on's price" }}
-      others={
-        repriced
-          ? { label: 'Other prices of the add-on', prices: addOnOtherPrices(addOn, currency, list) }
-          : undefined
-      }
-      renamable={repriced}
-      fixedPrice={repriced ? undefined : 'A quote bills an add-on at its catalog price.'}
+      others={{
+        label: 'Other prices of the add-on',
+        prices: addOnOtherPrices(addOn, currency, list),
+      }}
+      renamable
       discount={
         subject === 'quote'
           ? usage
@@ -371,7 +371,17 @@ const AddOnPanel = ({
           : { mode: 'price' }
       }
       quantity={
-        multiple ? { kind: 'count', value: selection.quantity ?? 1, max: maxInstances } : undefined
+        // A seat add-on has one instance billing its seats; others may have several.
+        feeType === 'slot'
+          ? {
+              kind: 'seats',
+              value: selection.parameterization?.initialSlotCount ?? seatLimits(list).min ?? 1,
+              unit: seatsLabel(structural.slotUnitName),
+              ...seatLimits(list),
+            }
+          : multiple
+            ? { kind: 'count', value: selection.quantity ?? 1, max: maxInstances }
+            : undefined
       }
       onReset={
         override
@@ -384,19 +394,25 @@ const AddOnPanel = ({
       onApply={result => {
         const price = result.price
         const patch: Partial<AddOnSelection> = {}
-        if (price.kind === 'list') {
-          patch.priceOverride = undefined
-          patch.parameterization = undefined
-        } else if (price.kind === 'existing') {
-          // Another of the add-on's own prices: bought on its cadence.
-          patch.priceOverride = undefined
-          patch.parameterization = { billingPeriod: price.price.cadence }
-        } else if (price.kind === 'new') {
-          patch.priceOverride = { name: result.name, ...price.charge }
-          patch.parameterization = undefined
-        } else if (override && result.name !== override.name) {
+        const kept = selection.parameterization
+        if (price.kind === 'list' || price.kind === 'existing') patch.priceOverride = undefined
+        else if (price.kind === 'new') patch.priceOverride = { name: result.name, ...price.charge }
+        else if (override && result.name !== override.name)
           patch.priceOverride = { ...override, name: result.name }
-        }
+        // Another of the add-on's own prices is bought on its cadence; the seats go with any price.
+        const parameterization = addOnParameterization(
+          price.kind === 'existing'
+            ? price.price.cadence
+            : price.kind === 'unchanged'
+              ? kept?.billingPeriod
+              : undefined,
+          result.quantity?.kind === 'seats' ? result.quantity.value : kept?.initialSlotCount
+        )
+        if (
+          parameterization?.billingPeriod !== kept?.billingPeriod ||
+          parameterization?.initialSlotCount !== kept?.initialSlotCount
+        )
+          patch.parameterization = parameterization
         if (result.quantity?.kind === 'count') patch.quantity = result.quantity.value
         if (Object.keys(patch).length) update(patch)
         if (result.discount !== undefined) setLineDiscount(details, key, result.discount)

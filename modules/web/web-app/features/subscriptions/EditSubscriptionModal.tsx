@@ -1,4 +1,3 @@
-import { create } from '@bufbuild/protobuf'
 import { ConnectError } from '@connectrpc/connect'
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
@@ -32,26 +31,18 @@ import {
   serializeCustomProperties,
 } from '@/features/customproperties/CustomPropertiesFields'
 import { useResourceTypes } from '@/features/resources/hooks'
+import { PaymentMethodRows } from '@/features/subscriptions/PaymentMethodRows'
 import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
+import { paymentChoiceOf, paymentMethodsPatch } from '@/features/subscriptions/paymentMethods'
 import { useZodForm } from '@/hooks/useZodForm'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
-import {
-  BankTransferSchema,
-  ExternalSchema,
-  OnlinePaymentSchema,
-  PaymentMethodsConfigSchema,
-  Subscription,
-} from '@/rpc/api/subscriptions/v1/models_pb'
+import { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   getSubscriptionDetails,
   listSubscriptions,
   listUnattributedUsage,
   updateSubscription,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
-
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
-
-type PaymentMethodsType = 'online' | 'bankTransfer' | 'external'
 
 const editSubscriptionSchema = z.object({
   chargeAutomatically: z.boolean(),
@@ -60,41 +51,13 @@ const editSubscriptionSchema = z.object({
   invoiceMemo: z.string().max(500).optional(),
   purchaseOrder: z.string().max(100).optional(),
   paymentMethodsType: z.enum(['online', 'bankTransfer', 'external']),
+  cardEnabled: z.boolean(),
+  directDebitEnabled: z.boolean(),
+  bankAccountId: z.string().optional(),
   customProperties: z.record(z.string(), z.unknown()).optional(),
 })
 
 type EditSubscriptionFormValues = z.infer<typeof editSubscriptionSchema>
-
-const getPaymentMethodsTypeFromProto = (config?: PaymentMethodsConfig): PaymentMethodsType => {
-  if (!config) return 'online'
-  switch (config.config.case) {
-    case 'online':
-      return 'online'
-    case 'bankTransfer':
-      return 'bankTransfer'
-    case 'external':
-      return 'external'
-    default:
-      return 'online'
-  }
-}
-
-const buildProtoPaymentMethodsConfig = (type: PaymentMethodsType): PaymentMethodsConfig => {
-  switch (type) {
-    case 'online':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'online', value: create(OnlinePaymentSchema) },
-      })
-    case 'bankTransfer':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'bankTransfer', value: create(BankTransferSchema) },
-      })
-    case 'external':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'external', value: create(ExternalSchema) },
-      })
-  }
-}
 
 interface EditSubscriptionModalProps {
   subscription: Subscription
@@ -121,7 +84,7 @@ export const EditSubscriptionModal = ({
       netTerms: subscription.netTerms,
       invoiceMemo: subscription.invoiceMemo ?? '',
       purchaseOrder: subscription.purchaseOrder ?? '',
-      paymentMethodsType: getPaymentMethodsTypeFromProto(subscription.paymentMethodsConfig),
+      ...paymentChoiceOf(subscription.paymentMethodsConfig),
       customProperties: parseCustomProperties(subscription.customProperties),
     },
     mode: 'onSubmit',
@@ -133,6 +96,12 @@ export const EditSubscriptionModal = ({
     'chargeAutomatically',
   ])
   const [resourceId, setResourceId] = useState(subscription.resourceId)
+  const [cardEnabled, directDebitEnabled, bankAccountId] = methods.watch([
+    'cardEnabled',
+    'directDebitEnabled',
+    'bankAccountId',
+  ])
+  const payment = { paymentMethodsType, cardEnabled, directDebitEnabled, bankAccountId }
 
   // Auto-disable chargeAutomatically when Bank or External payment methods selected
   useEffect(() => {
@@ -182,7 +151,8 @@ export const EditSubscriptionModal = ({
       netTerms: values.netTerms,
       invoiceMemo: values.invoiceMemo || undefined,
       purchaseOrder: values.purchaseOrder || undefined,
-      paymentMethodsConfig: buildProtoPaymentMethodsConfig(values.paymentMethodsType),
+      // Unchanged, left out: what the subscription was given (an account, a method off) stays.
+      paymentMethodsConfig: paymentMethodsPatch(subscription.paymentMethodsConfig, values),
       customProperties: serializeCustomProperties(values.customProperties),
       resource:
         resourceEditable && resourceId !== subscription.resourceId ? { resourceId } : undefined,
@@ -235,6 +205,21 @@ export const EditSubscriptionModal = ({
                 <SelectItem value="bankTransfer">Bank transfer</SelectItem>
                 <SelectItem value="external">External</SelectItem>
               </SelectFormField>
+
+              <PaymentMethodRows
+                customerId={subscription.customerId}
+                currency={subscription.currency}
+                value={payment}
+                onChange={patch => {
+                  const dirty = { shouldDirty: true }
+                  if (patch.cardEnabled !== undefined)
+                    methods.setValue('cardEnabled', patch.cardEnabled, dirty)
+                  if (patch.directDebitEnabled !== undefined)
+                    methods.setValue('directDebitEnabled', patch.directDebitEnabled, dirty)
+                  if ('bankAccountId' in patch)
+                    methods.setValue('bankAccountId', patch.bankAccountId, dirty)
+                }}
+              />
 
               <SwitchFormField
                 name="chargeAutomatically"

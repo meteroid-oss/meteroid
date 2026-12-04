@@ -28,6 +28,7 @@ pub mod offers;
 pub mod organizations;
 pub mod plans;
 pub mod portal;
+pub mod portalaccount;
 pub mod pricecomponents;
 pub mod prices;
 pub mod pricingpage;

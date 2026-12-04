@@ -117,23 +117,25 @@ async fn resolve_tx(
                 db(PlanRow::find_by_id(conn, id, tenant_id).await)
                     .map_err(|_| invalid(format!("no plan {id} for the trial to give")))?;
             }
-            for version in request.switches_to() {
-                catalog::published_tx(conn, tenant_id, version).await?;
+            for (version, option) in request.switches() {
+                catalog::switch_target_tx(conn, tenant_id, version, option).await?;
             }
             Ok(Some(ResolvedTrial {
                 days,
                 free: free.unwrap_or_else(|| plan_trial.as_ref().is_none_or(|offer| offer.free)),
                 trial_plan_id,
                 offer: None,
-                end_action: at_end.unwrap_or_else(|| {
+                end_action: at_end.clone().unwrap_or_else(|| {
                     plan_trial
                         .as_ref()
-                        .map_or(TrialEndAction::Convert, |offer| offer.end_action)
+                        .map_or(TrialEndAction::Convert, |offer| offer.end_action.clone())
                 }),
-                without_card: without_card.unwrap_or_else(|| {
+                without_card: without_card.clone().unwrap_or_else(|| {
                     plan_trial
                         .as_ref()
-                        .map_or(TrialWithoutCard::AwaitPayment, |offer| offer.without_card)
+                        .map_or(TrialWithoutCard::AwaitPayment, |offer| {
+                            offer.without_card.clone()
+                        })
                 }),
                 eligibility: TrialEligibility::None,
             }))
@@ -147,8 +149,8 @@ fn of_offer(offer: &TrialOffer, plan_id: PlanId) -> ResolvedTrial {
         free: offer.free,
         trial_plan_id: offer.trial_plan_id.filter(|id| *id != plan_id),
         offer: Some(offer.id),
-        end_action: offer.end_action,
-        without_card: offer.without_card,
+        end_action: offer.end_action.clone(),
+        without_card: offer.without_card.clone(),
         eligibility: offer.eligibility,
     }
 }

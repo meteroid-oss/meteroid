@@ -1,12 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 
-/**
- * One operation of a dialog under one idempotency key. The expiry is resolved from `frozenAt`
- * once, so every retry under the key sends the very same request.
- */
+/** One operation of a dialog under one idempotency key: every retry sends the same request. */
 export type CreditAttempt = {
   key: string
-  frozenAt: Date
   payload: string
   /** `refused`: the server answered and did nothing; `unknown`: it may have gone through. */
   outcome: 'sent' | 'refused' | 'unknown'
@@ -21,12 +17,11 @@ export type NextAttempt = { attempt: CreditAttempt } | { blocked: true }
 export const nextCreditAttempt = (
   previous: CreditAttempt | undefined,
   payload: string,
-  now: Date,
   newKey: () => string
 ): NextAttempt => {
   if (previous?.payload === payload) return { attempt: { ...previous, outcome: 'sent' } }
   if (!previous || previous.outcome === 'refused') {
-    return { attempt: { key: newKey(), frozenAt: now, payload, outcome: 'sent' } }
+    return { attempt: { key: newKey(), payload, outcome: 'sent' } }
   }
   return { blocked: true }
 }
@@ -49,26 +44,6 @@ export const settleCreditAttempt = (attempt: CreditAttempt, error: unknown): Cre
   ...attempt,
   outcome: REFUSALS.has(ConnectError.from(error).code) ? 'refused' : 'unknown',
 })
-
-/** `months` after `from` in UTC, the day clamped to the target month's last day, as the server
- * resolves a term in months (chrono's `checked_add_months`). */
-export const addMonthsUtc = (from: Date, months: number): Date => {
-  const monthIndex = from.getUTCMonth() + months
-  const year = from.getUTCFullYear() + Math.floor(monthIndex / 12)
-  const month = ((monthIndex % 12) + 12) % 12
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return new Date(
-    Date.UTC(
-      year,
-      month,
-      Math.min(from.getUTCDate(), lastDay),
-      from.getUTCHours(),
-      from.getUTCMinutes(),
-      from.getUTCSeconds(),
-      from.getUTCMilliseconds()
-    )
-  )
-}
 
 /** A request's identity for `nextCreditAttempt`: bigint-safe and key-order stable. */
 export const attemptPayload = (request: Record<string, unknown>): string =>

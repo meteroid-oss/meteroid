@@ -42,7 +42,6 @@ fn session(
         auto_advance_invoices: true,
         charge_automatically: true,
         invoice_memo: None,
-        invoice_threshold: None,
         purchase_order: None,
         payment_methods_config: None,
         components: None,
@@ -163,9 +162,11 @@ async fn a_checkout_session_reads_back_the_trial_it_was_sent(#[future] test_env:
                 None,
                 Some(TrialEndAction::Fallback {
                     plan_version_id: PLAN_VERSION_FREE_ID,
+                    option: None,
                 }),
                 Some(TrialWithoutCard::Switch {
                     plan_version_id: PLAN_VERSION_FREE_ID,
+                    option: None,
                 }),
             ),
         ),
@@ -274,6 +275,60 @@ async fn a_checkout_starts_a_trial_asking_no_card_without_one(#[future] test_env
         .complete_checkout_without_payment_method(TENANT_ID, card.id, "EUR".to_string(), None)
         .await
         .expect_err("the trial asks a card");
+}
+
+/// A free plan's checkout starts it without a card; created by an operator to start at a
+/// checkout, it is refused: there is nothing to pay there.
+#[rstest]
+#[tokio::test]
+async fn a_free_plan_starts_at_checkout_without_a_card(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_mock_payment_provider(false).await;
+    let open = env
+        .store()
+        .create_checkout_session(session(
+            CUST_UBER_ID,
+            PLAN_VERSION_FREE_ID,
+            TrialRequest::None,
+        ))
+        .await
+        .expect("a session");
+    let completed = env
+        .services()
+        .complete_checkout_without_payment_method(TENANT_ID, open.id, "EUR".to_string(), None)
+        .await
+        .expect("started without a card");
+    let CheckoutCompletionResult::Completed {
+        subscription_id,
+        transaction,
+    } = completed
+    else {
+        panic!("completed: {completed:?}");
+    };
+    assert!(transaction.is_none(), "nothing charged");
+    assert_eq!(
+        env.get_subscription(subscription_id).await.status,
+        SubscriptionStatusEnum::Active
+    );
+
+    let refused = env
+        .services()
+        .insert_subscription(
+            Actor::System,
+            subscription()
+                .customer(CUST_SPOTIFY_ID)
+                .plan_version(PLAN_VERSION_FREE_ID)
+                .on_checkout()
+                .no_trial()
+                .request(),
+            TENANT_ID,
+        )
+        .await
+        .expect_err("nothing to pay at checkout");
+    assert!(
+        format!("{refused:?}").contains("nothing to pay at checkout"),
+        "{refused:?}"
+    );
 }
 
 /// A quote deciding at the end converts to a trial whose end waits for an operator.
@@ -475,8 +530,7 @@ async fn a_signup_on_a_trial_asking_a_card_goes_through_checkout(#[future] test_
                 product_family_id: PRODUCT_FAMILY_ID,
                 signup_plan_id: Some(PLAN_STARTER_ID),
                 signup_option: None,
-                period_switch: true,
-                self_serve_downgrade: false,
+                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
             },
         )
         .await

@@ -293,6 +293,35 @@ impl VolumeAgreementQuoteRow {
             .map_err(Into::into)
     }
 
+    /// Numbers of the quotes naming the agreement that can still become a subscription joining
+    /// it: pending, or accepted and not converted yet.
+    pub async fn open_quote_numbers(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        agreement_id: VolumeAgreementId,
+        limit: i64,
+    ) -> DbResult<Vec<String>> {
+        use crate::enums::QuoteStatusEnum;
+        use crate::schema::quote as q;
+
+        vaq::table
+            .inner_join(q::table.on(q::id.eq(vaq::quote_id)))
+            .filter(vaq::tenant_id.eq(tenant_id))
+            .filter(vaq::agreement_id.eq(agreement_id))
+            .filter(q::tenant_id.eq(tenant_id))
+            .filter(
+                q::status.eq(QuoteStatusEnum::Pending).or(q::status
+                    .eq(QuoteStatusEnum::Accepted)
+                    .and(q::converted_to_subscription_id.is_null())),
+            )
+            .order(q::quote_number.asc())
+            .select(q::quote_number)
+            .limit(limit)
+            .load(conn)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn delete(conn: &mut PgConn, tenant_id: TenantId, quote_id: QuoteId) -> DbResult<()> {
         diesel::delete(vaq::table)
             .filter(vaq::tenant_id.eq(tenant_id))

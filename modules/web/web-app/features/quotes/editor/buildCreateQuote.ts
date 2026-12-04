@@ -10,10 +10,14 @@ import {
   toPricingTypeFromFeeType,
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
+import { addOnPurchase } from '@/features/pricing/lines/addOnPurchase'
+import { extrasToProto } from '@/features/quotes/editor/quoteExtras'
+import { filledRecipients } from '@/features/quotes/editor/quoteFormSchema'
 import { scheduleRules, scheduleToProto } from '@/features/quotes/editor/quoteSchedule'
 import { v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
 import { buildQuoteOffer } from '@/features/quotes/quoteFormSeed'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
+import { paymentMethodsConfigOf } from '@/features/subscriptions/paymentMethods'
 import { mapDatev2 } from '@/lib/mapping'
 import {
   CreateQuoteCouponSchema,
@@ -23,17 +27,14 @@ import {
 } from '@/rpc/api/quotes/v1/models_pb'
 import {
   ActivationCondition,
-  BankTransferSchema,
-  CreateSubscriptionAddOnSchema,
   CreateSubscriptionAddOnsSchema,
   CreateSubscriptionComponentsSchema,
   CreateSubscriptionComponents_ComponentOverrideSchema,
   CreateSubscriptionComponents_ExtraComponentSchema,
-  ExternalSchema,
-  OnlinePaymentSchema,
-  PaymentMethodsConfigSchema,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
+import type { QuoteExtras } from '@/features/quotes/editor/quoteExtras'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { EditorLine, QuoteV2State } from '@/features/quotes/editor/quoteV2'
@@ -41,7 +42,6 @@ import type { PriceComponentsState } from '@/features/subscriptions/pricecompone
 import type { EntitlementSpec } from '@/rpc/api/entitlements/v1/models_pb'
 import type { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
 
 const activationConditionFromString = (
   condition: QuoteFormValues['activation_condition']
@@ -56,32 +56,13 @@ const activationConditionFromString = (
   }
 }
 
-const buildPaymentMethodsConfig = (
-  type: QuoteFormValues['payment_methods_type']
-): PaymentMethodsConfig => {
-  switch (type) {
-    case 'bankTransfer':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'bankTransfer', value: create(BankTransferSchema) },
-      })
-    case 'external':
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'external', value: create(ExternalSchema) },
-      })
-    default:
-      return create(PaymentMethodsConfigSchema, {
-        config: { case: 'online', value: create(OnlinePaymentSchema) },
-      })
-  }
-}
-
 export interface QuoteEditorPayload {
   values: QuoteFormValues
   currency: string
   /** The plan option quoted (its alias), as the lines show it. */
   option?: string
   pricing: PriceComponentsState
-  addOns: { addOnId: string; quantity?: number }[]
+  addOns: AddOnSelection[]
   coupons: { couponId: string }[]
   minimumOverride?: MinimumCommitment
   v2: QuoteV2State
@@ -91,6 +72,10 @@ export interface QuoteEditorPayload {
   resourceId?: string
   /** Unset: the stored schedule is kept. */
   schedule?: QuoteScheduleState
+  /** Unset: the stored payment schedule and agreement are kept (a template has none). */
+  extras?: QuoteExtras
+  /** An edited quote's, as loaded: only what changed from them is sent. */
+  storedExtras?: QuoteExtras
 }
 
 /** The `CreateQuote` of the editor state: what Create, Update and the totals preview send. */
@@ -107,6 +92,8 @@ export function buildCreateQuote({
   entitlements,
   resourceId,
   schedule,
+  extras,
+  storedExtras,
 }: QuoteEditorPayload): CreateQuote {
   const { parameterized, overridden, extra, removed, usageExamples } = pricing.components
 
@@ -176,18 +163,22 @@ export function buildCreateQuote({
     internalNotes: data.internal_notes,
     netTerms: data.net_terms,
     activationCondition: activationConditionFromString(data.activation_condition),
-    paymentMethodsConfig: buildPaymentMethodsConfig(data.payment_methods_type),
+    // The whole config, card, direct debit and bank account included: an update replaces it.
+    paymentMethodsConfig: paymentMethodsConfigOf({
+      paymentMethodsType: data.payment_methods_type,
+      cardEnabled: data.card_enabled,
+      directDebitEnabled: data.direct_debit_enabled,
+      bankAccountId: data.bank_account_id,
+    }),
     autoAdvanceInvoices: data.auto_advance_invoices,
     chargeAutomatically: data.charge_automatically,
     invoiceMemo: data.invoice_memo,
     createSubscriptionOnAcceptance: data.create_subscription_on_acceptance,
     customProperties: serializeCustomProperties(data.customProperties),
-    recipients: data.recipients.map(r => ({ name: r.name, email: r.email })),
+    recipients: filledRecipients(data.recipients),
     components,
     addOns: create(CreateSubscriptionAddOnsSchema, {
-      addOns: addOns.map(a =>
-        create(CreateSubscriptionAddOnSchema, { addOnId: a.addOnId, quantity: a.quantity ?? 1 })
-      ),
+      addOns: addOns.map(a => addOnPurchase(a, currency)),
     }),
     coupons: create(CreateQuoteCouponsSchema, {
       coupons: coupons.map(c => create(CreateQuoteCouponSchema, { couponId: c.couponId })),
@@ -206,6 +197,7 @@ export function buildCreateQuote({
       ),
     ...v2ToCreateQuote(v2, orderedLines),
     schedule: scheduleToProto(schedule),
+    ...(extras && extrasToProto(extras, storedExtras)),
   })
 }
 
@@ -237,6 +229,9 @@ export const previewFormValues = (values: Partial<QuoteFormValues>): QuoteFormVa
   recipients: (values.recipients ?? []).filter(r => (r?.email ?? '').trim() !== ''),
   activation_condition: values.activation_condition ?? 'ON_START',
   payment_methods_type: values.payment_methods_type ?? 'online',
+  card_enabled: values.card_enabled ?? true,
+  direct_debit_enabled: values.direct_debit_enabled ?? true,
+  bank_account_id: values.bank_account_id,
   auto_advance_invoices: values.auto_advance_invoices ?? true,
   charge_automatically: values.charge_automatically ?? true,
   create_subscription_on_acceptance: values.create_subscription_on_acceptance ?? true,

@@ -63,10 +63,11 @@ async fn test_subscription_create() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: now.as_proto(),
+                    start_date: Some(now.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -94,10 +95,11 @@ async fn test_subscription_create() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: now.as_proto(),
+                    start_date: Some(now.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -125,10 +127,11 @@ async fn test_subscription_create() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: now.as_proto(),
+                    start_date: Some(now.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -230,10 +233,11 @@ async fn test_subscription_cancel() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: now.as_proto(),
+                    start_date: Some(now.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -307,7 +311,7 @@ async fn test_subscription_cancel() {
 //             api::subscriptions::v1::CreateSubscriptionRequest {
 //                 subscription: Some(api::subscriptions::v1::CreateSubscription {
 //                     plan_version_id: plan_version_id.clone(),
-//                     start_date: start.as_proto(),
+//                     start_date: Some(start.as_proto()),
 //                     billing_day: start.day(),
 //                     customer_id: customer_id.clone(),
 //                     currency: "USD".to_string(),
@@ -464,10 +468,11 @@ async fn test_subscription_create_invoice_seats() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(10),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -575,10 +580,11 @@ async fn test_subscription_create_invoice_rate() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -605,10 +611,11 @@ async fn test_subscription_create_invoice_rate() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -635,10 +642,11 @@ async fn test_subscription_create_invoice_rate() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(1),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -664,10 +672,11 @@ async fn test_subscription_create_invoice_rate() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(30),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {
@@ -805,10 +814,11 @@ async fn test_subscription_create_invoice_usage() {
         .clone()
         .create_subscription(tonic::Request::new(
             api::subscriptions::v1::CreateSubscriptionRequest {
+                portal: None,
                 subscription: Some(api::subscriptions::v1::CreateSubscription {
                     option: None,
                     plan_version_id: plan_version_id.clone(),
-                    start_date: start.as_proto(),
+                    start_date: Some(start.as_proto()),
                     billing_day_anchor: Some(10),
                     customer_id: customer_id.clone(),
                     components: Some(api::subscriptions::v1::CreateSubscriptionComponents {

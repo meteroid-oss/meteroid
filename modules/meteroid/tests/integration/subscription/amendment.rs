@@ -3755,6 +3755,7 @@ async fn a_raise_after_a_lowering_past_the_watermark_bills_what_the_note_took_ba
                                     SubscriptionAddOnCustomization::PriceOverride {
                                         name: None,
                                         price_entry: annual(cents),
+                                        parameters: None,
                                     },
                                 ),
                             }],

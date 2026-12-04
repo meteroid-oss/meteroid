@@ -763,13 +763,13 @@ async fn test_plan_restricted_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID, // Not in allowed list
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -983,13 +983,13 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1053,13 +1053,13 @@ async fn test_disabled_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1118,13 +1118,13 @@ async fn test_archived_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1196,13 +1196,13 @@ async fn test_non_reusable_coupon_same_customer_rejected(#[future] test_env: Tes
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,                   // Same customer
                     plan_version_id: PLAN_VERSION_PAID_TRIAL_ID, // Different plan
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1374,13 +1374,13 @@ async fn test_redemption_limit_reached(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_COMODO_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1446,13 +1446,13 @@ async fn test_currency_mismatch_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
@@ -1652,13 +1652,13 @@ async fn test_multiple_coupons_one_fails_plan_restriction(#[future] test_env: Te
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID, // Not PLAN_PAID_TRIAL_ID!
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,

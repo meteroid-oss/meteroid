@@ -214,7 +214,6 @@ fn self_serve_checkout(
         auto_advance_invoices: true,
         charge_automatically: true,
         invoice_memo: None,
-        invoice_threshold: None,
         purchase_order: None,
         payment_methods_config: None,
         components,

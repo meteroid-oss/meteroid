@@ -195,8 +195,8 @@ message TopUpWalletRequest {
   // customer's currency, as a decimal string) instead of the customer's agreed price or the list
   // price.
   optional string unit_price = 7;
-  // Instead of `expires_at`: months from now (1 to 120), computed in UTC and clamped to the
-  // month's last day.
+  // Instead of `expires_at`: months (1 to 120) from the key's first request, computed in UTC
+  // and clamped to the month's last day; a retry under the key keeps that expiry.
   optional uint32 expires_in_months = 8;
   // Credit unit wallets: the price per credit the operator was shown; a top-up at another one is
   // refused before anything is charged.

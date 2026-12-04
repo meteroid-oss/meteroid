@@ -888,7 +888,6 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
             auto_advance_invoices: true,
             charge_automatically: true,
             invoice_memo: None,
-            invoice_threshold: None,
             purchase_order: None,
             payment_methods_config: None,
             components: None,

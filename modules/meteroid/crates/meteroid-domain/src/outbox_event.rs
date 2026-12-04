@@ -1381,7 +1381,6 @@ pub struct SubscriptionEvent {
     pub created_at: NaiveDateTime,
     pub net_terms: u32,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<rust_decimal::Decimal>,
     pub activated_at: Option<NaiveDateTime>,
     pub mrr_cents: u64,
     pub period: BillingPeriodEnum,
@@ -1647,6 +1646,9 @@ pub struct QuoteConvertedEvent {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
     pub subscription_id: SubscriptionId,
+    /// What of the signed quote the conversion could not keep, as operators read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adjustments: Vec<String>,
 }
 
 impl QuoteConvertedEvent {
@@ -1662,7 +1664,13 @@ impl QuoteConvertedEvent {
             tenant_id,
             customer_id,
             subscription_id,
+            adjustments: vec![],
         }
+    }
+
+    pub fn with_adjustments(mut self, adjustments: Vec<String>) -> Self {
+        self.adjustments = adjustments;
+        self
     }
 }
 

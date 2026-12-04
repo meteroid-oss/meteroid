@@ -498,10 +498,11 @@ async fn test_get_effective_entitlements() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -784,10 +785,11 @@ async fn test_kill_switch_suppresses_feature_resolution() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -916,10 +918,11 @@ async fn test_feature_archive_and_restore_lifecycle() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -1032,10 +1035,11 @@ async fn test_feature_archive_and_restore_lifecycle() {
         async move {
             client
                 .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+                    portal: None,
                     subscription: Some(sub_api::CreateSubscription {
                         option: None,
                         plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                        start_date: now.as_proto(),
+                        start_date: Some(now.as_proto()),
                         billing_day_anchor: Some(1),
                         customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                         charge_automatically: Some(false),
@@ -1251,10 +1255,11 @@ async fn test_subscription_override_beats_plan_grant() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -1384,10 +1389,11 @@ async fn test_feature_baseline_entitlement_lowest_priority() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -1680,10 +1686,11 @@ async fn test_inline_subscription_entitlement_creation() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -1773,10 +1780,11 @@ async fn test_disabled_entitlement_resolved_and_overrideable() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -2099,10 +2107,11 @@ async fn test_resolved_entitlements_for_subscription_includes_chain() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -2487,10 +2496,11 @@ async fn test_batch_create_entitlements_skips_existing() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -2626,10 +2636,11 @@ async fn test_product_grouping_in_effective_entitlements() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_STARTER_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -2961,10 +2972,11 @@ async fn test_plan_version_overrides_addon_entitlement() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -3130,10 +3142,11 @@ async fn test_same_priority_addons_take_permissive_max() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -3469,10 +3482,11 @@ async fn test_customer_force_overrides_subscription() {
         .subscriptions
         .clone()
         .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+            portal: None,
             subscription: Some(sub_api::CreateSubscription {
                 option: None,
                 plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
-                start_date: now.as_proto(),
+                start_date: Some(now.as_proto()),
                 billing_day_anchor: Some(1),
                 customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                 charge_automatically: Some(false),
@@ -3925,10 +3939,11 @@ async fn test_feature_status_contract_for_new_entities() {
         async move {
             client
                 .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
+                    portal: None,
                     subscription: Some(sub_api::CreateSubscription {
                         option: None,
                         plan_version_id: ids::PLAN_VERSION_NOTION_ID.as_proto(),
-                        start_date: chrono::Utc::now().date_naive().as_proto(),
+                        start_date: Some(chrono::Utc::now().date_naive().as_proto()),
                         billing_day_anchor: Some(1),
                         customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                         charge_automatically: Some(false),

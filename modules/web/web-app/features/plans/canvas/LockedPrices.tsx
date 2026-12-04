@@ -8,10 +8,10 @@ import {
   DialogTitle,
   Skeleton,
 } from '@md/ui'
-import { LockIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
+import { DetailSection } from '@/components/layouts/DetailLayout'
 import { CurrencyBar } from '@/features/plans/currencies/CurrencyBar'
 import {
   optionCell,
@@ -65,32 +65,18 @@ export const LockedPrices = () => {
   const invoice = selected && firstInvoiceLine(components, selected.id, currency, contextOf)
 
   return (
-    <section
-      aria-labelledby="locked-prices"
-      className="space-y-3 rounded-lg border border-border bg-card p-4"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="locked-prices" className="flex items-center gap-2 text-sm font-semibold">
-            <LockIcon size={13} className="text-muted-foreground" /> Prices · locked in v
-            {version.version}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Subscriptions on v{version.version} bill these prices. To change one, edit a draft:
-            publishing it leaves them on v{version.version} until you migrate them.
-          </p>
-        </div>
-        {components.length > 0 && options.length * currencies.length > 1 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 shrink-0 text-xs"
-            onClick={() => setViewingAll(true)}
-          >
+    <DetailSection
+      title="Products & pricing"
+      description="What subscribers on this plan pay, per option and currency."
+      actions={
+        components.length > 0 &&
+        options.length * currencies.length > 1 && (
+          <Button variant="secondary" size="sm" onClick={() => setViewingAll(true)}>
             View all
           </Button>
-        )}
-      </div>
+        )
+      }
+    >
       {!list || !selected ? (
         <Skeleton className="h-24 w-full" />
       ) : components.length === 0 ? (
@@ -149,7 +135,7 @@ export const LockedPrices = () => {
           onClose={() => setViewingAll(false)}
         />
       )}
-    </section>
+    </DetailSection>
   )
 }
 
@@ -214,7 +200,7 @@ const AllPricesDialog = ({
   <Dialog open onOpenChange={open => !open && onClose()}>
     <DialogContent className="max-w-[min(64rem,calc(100vw-2rem))]">
       <DialogHeader>
-        <DialogTitle>Prices · locked in v{version}</DialogTitle>
+        <DialogTitle>Prices · v{version}</DialogTitle>
         <DialogDescription>
           Every charge in each {options.length > 1 ? 'option and currency' : 'currency'}.
         </DialogDescription>

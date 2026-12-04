@@ -1,10 +1,13 @@
 import { Slot } from '@/edition'
 import { useQuery } from '@/lib/connectrpc'
-import { listAvailablePlans } from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
+import {
+  getSubscriptionDetails,
+  listAvailablePlans,
+} from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
 
 import { usePortalNav } from '../context'
 import { date, money, nextPayment, pmLabel, subStatusBadge } from '../format'
-import { useCreditOverview, useUsageLimits } from '../hooks'
+import { plansOffered, useCreditOverview, useSubscriptionAccess, useUsageLimits } from '../hooks'
 import { planLimitOf } from '../limits'
 import {
   PAY_AS_YOU_GO,
@@ -161,12 +164,22 @@ export const OverviewScreen = () => {
   const limits = limitsQuery.data?.limits ?? []
   const creditLimits = limitsQuery.data?.creditLimits ?? []
   const planLimit = planLimitOf(limits)
+  const offerUpgrade = !!primary && !!planLimit && (planLimit.reached || planLimit.warning)
   const plans = useQuery(
     listAvailablePlans,
     { subscriptionId: primary?.id ?? '' },
-    { enabled: !!primary && !!planLimit && (planLimit.reached || planLimit.warning) }
+    { enabled: offerUpgrade }
   )
-  const upgradePlans = (plans.data?.plans ?? []).filter(plan => !plan.isCurrent)
+  const primaryDetails = useQuery(
+    getSubscriptionDetails,
+    { subscriptionId: primary?.id ?? '' },
+    { enabled: offerUpgrade }
+  )
+  const primaryAccess = useSubscriptionAccess(primaryDetails.data?.subscription)
+  // Only once its policy is known, so a plan it hides never flashes.
+  const upgradePlans = primaryDetails.data
+    ? plansOffered(plans.data?.plans ?? [], primaryAccess).filter(plan => !plan.isCurrent)
+    : []
 
   const nextInvoice = credit.data?.upcomingInvoices.find(
     invoice => invoice.subscriptionId === primary?.id
@@ -188,8 +201,7 @@ export const OverviewScreen = () => {
     !nextUnavailable &&
     (nextInvoice?.amountDue ?? 0n) === 0n
   const otherLimits = limits.filter(limit => !(showPlanLimit && limit === planLimit))
-  const showUpgrade =
-    !!primary && !!planLimit && (planLimit.reached || planLimit.warning) && upgradePlans.length > 0
+  const showUpgrade = offerUpgrade && upgradePlans.length > 0
   const autoChargePm = payment?.paymentMethod
 
   return (

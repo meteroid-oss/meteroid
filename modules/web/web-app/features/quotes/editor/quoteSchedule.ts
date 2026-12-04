@@ -190,7 +190,8 @@ export const termIssues = (term: QuoteTerm): string[] => {
     issues.push('A term and its renewal last 1 to 120 months')
   if (term.autoRenew && term.noticeDays >= term.termMonths * 28)
     issues.push('The notice is shorter than the term')
-  if (term.upliftPercent !== undefined && !(Number(term.upliftPercent) >= 0))
-    issues.push('The uplift is a percentage')
+  const uplift = term.upliftPercent
+  if (uplift !== undefined && !(/^\d+(\.\d+)?$/.test(uplift) && Number(uplift) <= 100))
+    issues.push('The uplift is 0 to 100%')
   return issues
 }

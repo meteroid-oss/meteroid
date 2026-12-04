@@ -242,13 +242,13 @@ impl SubscriptionBuilder {
         };
 
         CreateSubscription {
+            portal: None,
             option: self.option,
             subscription: SubscriptionNew {
                 customer_id: self.customer_id,
                 plan_version_id: self.plan_version_id,
                 net_terms: self.net_terms,
                 invoice_memo: None,
-                invoice_threshold: None,
                 start_date: self.start_date,
                 end_date: self.end_date,
                 billing_start_date: None,

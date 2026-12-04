@@ -11,6 +11,7 @@ import {
   RadioGroupItem,
   Textarea,
 } from '@md/ui'
+import { addDays, format } from 'date-fns'
 import { AlertTriangle, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -56,6 +57,8 @@ export const CancelSubscriptionModal = ({
   const [reason, setReason] = useState('')
   const [timing, setTiming] = useState<CancellationTiming>('billing_period_end')
   const [specificDate, setSpecificDate] = useState('')
+  // Calendar days, in the user's own: a date's UTC midnight can be before now on its own day.
+  const firstDay = format(addDays(new Date(), 1), 'yyyy-MM-dd')
   const [override, setOverride] = useState<CancelOverride>()
 
   const subscriptionQuery = useQuery(
@@ -120,7 +123,7 @@ export const CancelSubscriptionModal = ({
           }
           break
         case 'specific_date':
-          if (!specificDate || new Date(specificDate) < new Date()) {
+          if (!specificDate || specificDate < firstDay) {
             toast.error('Please select a cancellation date in the future')
             return
           }
@@ -239,7 +242,7 @@ export const CancelSubscriptionModal = ({
                 type="date"
                 value={specificDate}
                 onChange={e => setSpecificDate(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
+                min={firstDay}
               />
             </div>
           )}

@@ -11,7 +11,8 @@ use common_domain::ids::{
 };
 use diesel_models::batch_jobs::BatchJobEntityRowNew;
 use diesel_models::query::product_family_journeys::{
-    count_planless, count_unfinished, is_planless, planless_customer_facts, planless_customer_ids,
+    PlanlessCandidates, count_planless, count_unfinished, is_planless, planless_customer_facts,
+    planless_customer_ids, planless_customers_page,
 };
 use error_stack::Report;
 use meteroid_domain::Address;
@@ -40,6 +41,44 @@ pub struct SignupBackfillPreview {
     pub unfinished: u32,
 }
 
+/// The customers a backfill review lists, as the preview counts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackfillGroup {
+    /// Started: no plan in the product line and none ended there.
+    ToStart,
+    /// Their plan in the product line ended: started only when asked for, unless left off.
+    Ended,
+    /// Never had a plan there and left off, or with an unfinished start there.
+    LeftOff,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftOffReason {
+    /// A subscription pending its activation or a trial's checkout, none active.
+    Unfinished,
+    /// They pay in a currency the plan is not sold in.
+    NotSold,
+    NotEligible,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackfillCustomer {
+    pub id: CustomerId,
+    pub name: String,
+    pub email: Option<String>,
+    /// Upper-case; empty for none yet.
+    pub currency: String,
+    pub left_off: Option<LeftOffReason>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackfillCustomers {
+    pub customers: Vec<BackfillCustomer>,
+    pub has_more: bool,
+}
+
+pub const BACKFILL_CUSTOMERS_MAX: usize = 500;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackfillOutcome {
     Subscribed(SubscriptionId),
@@ -59,7 +98,38 @@ fn offered_in<'a>(plan: &'a SignupPlan, currency: &'a str) -> &'a str {
     }
 }
 
+/// Whether `rule` lets in a customer, on what the backfill reads of them.
+fn eligible(
+    rule: &eligibility::Eligibility,
+    billing_address: Option<&serde_json::Value>,
+    custom_properties: &serde_json::Value,
+) -> bool {
+    let country = billing_address
+        .cloned()
+        .and_then(|address| serde_json::from_value::<Address>(address).ok())
+        .and_then(|address| address.country)
+        .map(|country| country.code.clone());
+    eligibility::check(rule, &CustomerFacts::new(country, custom_properties)).is_ok()
+}
+
 impl ServicesEdge {
+    /// The currencies of the customers with no plan in `product_family_id` that `plan` is sold in.
+    async fn sold_currencies(
+        conn: &mut diesel_models::PgConn,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+        plan: &SignupPlan,
+    ) -> StoreResult<Vec<String>> {
+        Ok(count_planless(conn, tenant_id, product_family_id)
+            .await?
+            .into_iter()
+            .map(|count| count.currency)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|currency| plan.offer(offered_in(plan, currency), &[]).is_ok())
+            .collect())
+    }
+
     async fn free_signup_plan(
         &self,
         tenant_id: TenantId,
@@ -129,14 +199,11 @@ impl ServicesEdge {
             let not_eligible = facts
                 .iter()
                 .filter(|facts| {
-                    let country = facts
-                        .billing_address
-                        .clone()
-                        .and_then(|address| serde_json::from_value::<Address>(address).ok())
-                        .and_then(|address| address.country)
-                        .map(|country| country.code.clone());
-                    eligibility::check(rule, &CustomerFacts::new(country, &facts.custom_properties))
-                        .is_err()
+                    !eligible(
+                        rule,
+                        facts.billing_address.as_ref(),
+                        &facts.custom_properties,
+                    )
                 })
                 .count();
             preview.not_eligible = u32::try_from(not_eligible).unwrap_or(u32::MAX);
@@ -154,14 +221,7 @@ impl ServicesEdge {
     ) -> StoreResult<(PlanVersionId, Vec<CustomerId>)> {
         let plan = self.free_signup_plan(tenant_id, product_family_id).await?;
         let mut conn = self.store.get_conn().await?;
-        let sold: Vec<String> = count_planless(&mut conn, tenant_id, product_family_id)
-            .await?
-            .into_iter()
-            .map(|count| count.currency)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .filter(|currency| plan.offer(offered_in(&plan, currency), &[]).is_ok())
-            .collect();
+        let sold = Self::sold_currencies(&mut conn, tenant_id, product_family_id, &plan).await?;
         let customers = planless_customer_ids(
             &mut conn,
             tenant_id,
@@ -171,6 +231,84 @@ impl ServicesEdge {
         )
         .await?;
         Ok((plan.plan_version_id(), customers))
+    }
+
+    /// The first `limit` customers of `group` by name (at most `BACKFILL_CUSTOMERS_MAX`), each
+    /// left off as the backfill would leave them off.
+    pub async fn signup_backfill_customer_list(
+        &self,
+        tenant_id: TenantId,
+        product_family_id: ProductFamilyId,
+        group: BackfillGroup,
+        limit: usize,
+    ) -> StoreResult<BackfillCustomers> {
+        const BATCH: usize = 200;
+        let limit = limit.clamp(1, BACKFILL_CUSTOMERS_MAX);
+        let plan = self.free_signup_plan(tenant_id, product_family_id).await?;
+        let rule = plan.eligibility.as_ref();
+        let mut conn = self.store.get_conn().await?;
+        let sold = Self::sold_currencies(&mut conn, tenant_id, product_family_id, &plan).await?;
+        let candidates = match group {
+            BackfillGroup::ToStart => PlanlessCandidates::Never,
+            BackfillGroup::Ended => PlanlessCandidates::Ended,
+            // Those in a sold currency are left off only by the rule, read here.
+            BackfillGroup::LeftOff => PlanlessCandidates::LeftOff {
+                all_currencies: rule.is_some(),
+            },
+        };
+        let mut customers = Vec::new();
+        let mut after: Option<(String, CustomerId)> = None;
+        // The rule is checked here, not in SQL: read in batches until the page is full.
+        loop {
+            let rows = planless_customers_page(
+                &mut conn,
+                tenant_id,
+                product_family_id,
+                candidates,
+                &sold,
+                after.as_ref().map(|(name, id)| (name.as_str(), *id)),
+                (BATCH.max(limit + 1)) as i64,
+            )
+            .await?;
+            let exhausted = rows.len() < BATCH.max(limit + 1);
+            after = rows.last().map(|row| (row.name.clone(), row.id));
+            for row in rows {
+                let left_off = if row.unfinished {
+                    Some(LeftOffReason::Unfinished)
+                } else if !sold.contains(&row.currency) {
+                    Some(LeftOffReason::NotSold)
+                } else if rule.is_some_and(|rule| {
+                    !eligible(rule, row.billing_address.as_ref(), &row.custom_properties)
+                }) {
+                    Some(LeftOffReason::NotEligible)
+                } else {
+                    None
+                };
+                let listed = match group {
+                    BackfillGroup::ToStart => left_off.is_none(),
+                    BackfillGroup::Ended => true,
+                    BackfillGroup::LeftOff => left_off.is_some(),
+                };
+                if listed {
+                    customers.push(BackfillCustomer {
+                        id: row.id,
+                        name: row.name,
+                        email: row.billing_email,
+                        currency: row.currency,
+                        left_off,
+                    });
+                }
+            }
+            if exhausted || customers.len() > limit {
+                break;
+            }
+        }
+        let has_more = customers.len() > limit;
+        customers.truncate(limit);
+        Ok(BackfillCustomers {
+            customers,
+            has_more,
+        })
     }
 
     /// Starts `customer_id` on the free sign-up plan of `product_family_id`, `plan_version_id`

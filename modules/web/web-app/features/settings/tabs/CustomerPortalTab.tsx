@@ -2,7 +2,7 @@ import { InlineLink } from '@md/ui'
 import { Link } from 'react-router'
 
 import { hasSlot, Slot } from '@/edition'
-import { PortalCreditSettings } from '@/features/settings/components/PortalCreditSettings'
+import { PortalAccountSettings } from '@/features/settings/components/PortalAccountSettings'
 import { SettingsSection } from '@/features/settings/components/SettingsSection'
 
 /** What customers see and may do in the customer portal, in one place. */
@@ -11,7 +11,7 @@ export const CustomerPortalTab = () => {
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <Slot name="portalSettings.sections" />
-      <PortalCreditSettings divided={modules} />
+      <PortalAccountSettings divided={modules} />
       <SettingsSection
         title="Appearance"
         description={

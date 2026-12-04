@@ -4,13 +4,14 @@
 //! resolves its purchase the same way (`resolve_purchase`).
 use super::changes::require_key;
 use super::model::{
-    Activation, AddOnPurchase, CreateCharges, CreatePhase, CreateSubscription, Subscription,
+    Activation, AddOnBought, AddOnOverride, AddOnPurchase, CreateCharges, CreatePhase,
+    CreateSubscription, Subscription, SubscriptionMinimumInput, SubscriptionPortalInput,
     TrialInput,
 };
 use super::render;
 use super::resolve::{
     cells, count, counts, not_found_at, option_named, override_price, own_charge, plan_charge,
-    plan_stored, published_version, sale, seats, within_seat_bounds,
+    plan_stored, published_version, repath, sale, seats, within_seat_bounds,
 };
 use crate::AppState;
 use crate::v2::bounds;
@@ -24,16 +25,21 @@ use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
+use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::{ensure_credit_pricing_allowed, gates};
+use meteroid_app::features::{
+    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed, gates,
+    minimum_commitments_open,
+};
 use meteroid_domain::entitlement_fold::Tier;
 use meteroid_domain::entitlements::EntitlementSpec;
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::errors::OfferRefusal;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_minimums::CreateMinimumScope;
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::portal_policy::PortalAssignment;
 use meteroid_domain::price_cells::OptionPricing;
 use meteroid_domain::price_components::{PriceEntry, ProductRef};
 use meteroid_domain::prices::{FeeStructure, Pricing};
@@ -51,7 +57,9 @@ use meteroid_domain::{
 };
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
-use meteroid_store::repositories::{CatalogCodesInterface, ManagedQuantitiesInterface};
+use meteroid_store::repositories::{
+    CatalogCodesInterface, ManagedQuantitiesInterface, PortalPoliciesInterface,
+};
 use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -156,10 +164,10 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created; with `activation: on_checkout`, its `checkout_session`", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 403, description = "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A catalog offer, phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, a trial switching to a paid plan, or a `portal`, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused (a portal policy not found at `/portal/policy_id`), or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -182,16 +190,35 @@ pub async fn create_subscription(
         .resolve_tenant(auth.organization_id, tenant_id)
         .await
         .subscription_backdate_days();
-    meteroid_domain::subscription_start::check_start(start_date, None, false, today, backdate_days)
-        .map_err(|message| Problem::field("/start_date", "invalid", message))?;
+    meteroid_domain::subscription_start::check_start(
+        start_date,
+        None,
+        body.skip_past_invoices,
+        today,
+        backdate_days,
+    )
+    .map_err(|message| Problem::field("/start_date", "invalid", message))?;
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
-    if body.phases.is_some() {
+    // `[]` asks no phases, which needs no feature.
+    if body
+        .phases
+        .as_ref()
+        .is_some_and(|phases| !phases.is_empty())
+    {
         phases_allowed(&state, &auth).await?;
     }
-    if matches!(body.term, Some(Some(_))) {
-        terms_allowed(&state, &auth).await?;
-    }
+    let term = match &body.term {
+        None => CreationTerm::Plan,
+        Some(None) => CreationTerm::None,
+        Some(Some(term)) => {
+            let term = term.to_domain("/term")?;
+            terms_allowed(&state, &auth, &term).await?;
+            CreationTerm::Own(term)
+        }
+    };
+    let (minimum_override, drop_minimum) = minimum_in(&state, &auth, body.minimum.as_ref()).await?;
+    let portal = portal_assignment(&state, &auth, body.portal.as_ref()).await?;
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
     let external_id = external_id(&state, &auth, body.external_id.as_deref()).await?;
     let customer = ids::customer(&state, tenant_id, &body.customer)
@@ -226,7 +253,7 @@ pub async fn create_subscription(
             quantities: &body.quantities,
             levels: &body.levels,
             charges: &body.charges,
-            add_ons: &body.add_ons,
+            add_ons: body.add_ons.iter().map(AddOnBought::asked).collect(),
             coupons: &body.coupons,
             redeemed: CodeUse::Create,
         },
@@ -239,12 +266,12 @@ pub async fn create_subscription(
     let invoicing = body.invoicing;
     let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
+        portal,
         subscription: SubscriptionNew {
             customer_id: customer.id,
             plan_version_id: purchase.fp.version.id,
             net_terms: invoicing.net_terms,
             invoice_memo: invoicing.memo,
-            invoice_threshold: None,
             start_date,
             end_date: body.end_date,
             billing_start_date: None,
@@ -258,7 +285,7 @@ pub async fn create_subscription(
             purchase_order: invoicing.purchase_order,
             backdate_invoices: false,
             skip_checkout_session: false,
-            skip_past_invoices: false,
+            skip_past_invoices: body.skip_past_invoices,
             custom_properties: body.custom_properties.unwrap_or(serde_json::Value::Null),
             // Checked under the customer's lock: the customer's own, live, unsold over the term.
             resource_id,
@@ -283,23 +310,10 @@ pub async fn create_subscription(
         }),
         // Written in the subscription's own transaction.
         entitlements,
-        minimum_override: None,
-        drop_minimum: false,
+        minimum_override,
+        drop_minimum,
         phases,
-        term: match body.term {
-            None => CreationTerm::Plan,
-            Some(None) => CreationTerm::None,
-            Some(Some(term)) => {
-                CreationTerm::Own(meteroid_domain::subscription_phases::QuoteTerm {
-                    term_months: term.term_months,
-                    auto_renew: term.auto_renew,
-                    renewal_months: term.renewal_months.unwrap_or(term.term_months),
-                    notice_days: term.notice_days,
-                    uplift_percent: term.uplift_percent,
-                    cancellation: Default::default(),
-                })
-            }
-        },
+        term,
     };
 
     let created = match state
@@ -526,10 +540,37 @@ pub(crate) struct PurchaseAsked<'a> {
     pub quantities: &'a BTreeMap<String, String>,
     pub levels: &'a BTreeMap<String, String>,
     pub charges: &'a CreateCharges,
-    pub add_ons: &'a [AddOnPurchase],
+    pub add_ons: Vec<AddOnAsked<'a>>,
     pub coupons: &'a [String],
     /// How its coupons are checked: as a creation redeems them, or a checkout before payment.
     pub redeemed: CodeUse<'static>,
+}
+
+/// An add-on a purchase names: at its catalog price, or at its own when `price_override`.
+pub(crate) struct AddOnAsked<'a> {
+    pub add_on: &'a str,
+    pub quantity: u32,
+    pub price_override: Option<&'a AddOnOverride>,
+}
+
+impl AddOnBought {
+    pub(crate) fn asked(&self) -> AddOnAsked<'_> {
+        AddOnAsked {
+            add_on: &self.add_on,
+            quantity: self.quantity,
+            price_override: self.price_override.as_ref(),
+        }
+    }
+}
+
+impl AddOnPurchase {
+    pub(crate) fn asked(&self) -> AddOnAsked<'_> {
+        AddOnAsked {
+            add_on: &self.add_on,
+            quantity: self.quantity,
+            price_override: None,
+        }
+    }
 }
 
 /// A purchase resolved before anything is written: the published version bought, the option
@@ -646,19 +687,19 @@ pub(crate) async fn resolve_purchase(
                 format!("An add-on is held {} times at most", i32::MAX),
             )
         })?;
-        let add_on_id = ids::add_on_id(state, tenant_id, &purchase.add_on)
+        let add_on_id = ids::add_on_id(state, tenant_id, purchase.add_on)
             .await
             .map_err(not_found_at(
                 format!("{path}/add_on"),
                 "add-on",
-                &purchase.add_on,
+                purchase.add_on,
             ))?;
         let add_on = state
             .store
             .get_add_on_by_id(tenant_id, add_on_id)
             .await
             .map_err(|error| Problem::at(format!("{path}/add_on"), error))?;
-        add_ons.push((add_on, quantity));
+        add_ons.push((add_on, quantity, purchase.price_override, path));
     }
 
     let mut seat_counts: HashMap<ManagedQuantityId, u32> = HashMap::new();
@@ -675,7 +716,7 @@ pub(crate) async fn resolve_purchase(
             .collect();
         let add_on_seats = add_ons
             .iter()
-            .any(|(add_on, _)| counts(add_on.fee_structure.as_ref(), &quantity));
+            .any(|(add_on, ..)| counts(add_on.fee_structure.as_ref(), &quantity));
         if plan_seats.is_empty() && !add_on_seats {
             return Err(Problem::field(
                 path,
@@ -794,7 +835,7 @@ pub(crate) async fn resolve_purchase(
     .await
     .map_err(Problem::gated)?;
 
-    let add_on_ids: Vec<AddOnId> = add_ons.iter().map(|(add_on, _)| add_on.id).collect();
+    let add_on_ids: Vec<AddOnId> = add_ons.iter().map(|(add_on, ..)| add_on.id).collect();
     let mut coupons: Vec<CouponId> = Vec::with_capacity(asked.coupons.len());
     let mut coupon_codes: Vec<String> = Vec::with_capacity(asked.coupons.len());
     for (index, raw) in asked.coupons.iter().enumerate() {
@@ -844,32 +885,47 @@ pub(crate) async fn resolve_purchase(
         }
     }
 
-    let add_ons: Vec<CreateSubscriptionAddOn> = add_ons
-        .into_iter()
-        .map(|(add_on, quantity)| {
-            let seats = match &add_on.fee_structure {
-                Some(FeeStructure::Slot {
-                    quantity_id: Some(quantity_id),
-                    ..
-                }) => seat_counts.get(quantity_id).copied(),
-                _ => None,
-            };
-            CreateSubscriptionAddOn {
-                add_on_id: add_on.id,
-                customization: match seats {
-                    Some(count) => SubscriptionAddOnCustomization::Parameterization(
-                        SubscriptionAddOnParameterization {
-                            initial_slot_count: Some(count),
-                            billing_period: None,
-                            committed_capacity: None,
-                        },
-                    ),
-                    None => SubscriptionAddOnCustomization::None,
-                },
-                quantity,
-            }
-        })
-        .collect();
+    let period = bought_period(&cells);
+    let mut bought = Vec::with_capacity(add_ons.len());
+    for (add_on, quantity, price_override, path) in add_ons {
+        let seats = match &add_on.fee_structure {
+            Some(FeeStructure::Slot {
+                quantity_id: Some(quantity_id),
+                ..
+            }) => seat_counts.get(quantity_id).copied(),
+            _ => None,
+        };
+        let seated = |count: u32| SubscriptionAddOnParameterization {
+            initial_slot_count: Some(count),
+            billing_period: None,
+            committed_capacity: None,
+        };
+        let customization = match (price_override, seats) {
+            (Some(wanted), seats) => SubscriptionAddOnCustomization::PriceOverride {
+                name: wanted
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+                price_entry: PriceEntry::New(
+                    add_on_override_price(
+                        state, tenant_id, &add_on, wanted, &currency, period, &path,
+                    )
+                    .await?,
+                ),
+                parameters: seats.map(seated),
+            },
+            (None, Some(count)) => SubscriptionAddOnCustomization::Parameterization(seated(count)),
+            (None, None) => SubscriptionAddOnCustomization::None,
+        };
+        bought.push(CreateSubscriptionAddOn {
+            add_on_id: add_on.id,
+            customization,
+            quantity,
+        });
+    }
+    let add_ons = bought;
 
     let changes_components = !(components.parameterized_components.is_empty()
         && components.overridden_components.is_empty()
@@ -885,6 +941,46 @@ pub(crate) async fn resolve_purchase(
         coupons,
         coupon_codes,
     })
+}
+
+/// The price `wanted` of an add-on bought (billed as it bills, in `currency`), at `path`: on the
+/// cadence asked, else its catalog price's in that currency on the subscription's `period`, else
+/// its first in that currency.
+async fn add_on_override_price(
+    state: &AppState,
+    tenant_id: TenantId,
+    add_on: &meteroid_domain::add_ons::AddOn,
+    wanted: &AddOnOverride,
+    currency: &str,
+    period: BillingPeriodEnum,
+    path: &str,
+) -> Result<meteroid_domain::price_components::PriceInput, Problem> {
+    let stored = crate::v2::add_ons::stored(add_on);
+    let in_currency =
+        |price: &&crate::v2::charges::StoredPrice| price.currency.eq_ignore_ascii_case(currency);
+    let cadence = wanted.cadence.unwrap_or_else(|| {
+        stored
+            .prices
+            .iter()
+            .filter(in_currency)
+            .find(|price| price.cadence == period)
+            .or_else(|| stored.prices.iter().find(in_currency))
+            .map(|price| price.cadence)
+            .unwrap_or(period)
+            .into()
+    });
+    let at = format!("{path}/override");
+    override_price(
+        state,
+        tenant_id,
+        &stored,
+        &wanted.price,
+        cadence,
+        currency,
+        &at,
+    )
+    .await
+    .map_err(|problem| repath(problem, &format!("{at}/charge"), &format!("{path}/add_on")))
 }
 
 /// The cadence a subscription buying `cells` bills on, as the store sets it at creation: the
@@ -904,6 +1000,45 @@ pub(crate) fn bought_period(cells: &[meteroid_domain::PriceComponent]) -> Billin
         .unwrap_or(BillingPeriodEnum::Monthly)
 }
 
+/// The portal choice a creation sends, its policy checked to be the tenant's; it needs the
+/// portal self-service feature.
+async fn portal_assignment(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    input: Option<&SubscriptionPortalInput>,
+) -> Result<Option<PortalAssignment>, Problem> {
+    let Some(input) = input else {
+        return Ok(None);
+    };
+    ensure_change_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        auth.tenant_id,
+        gates::PORTAL_SELF_SERVICE,
+        true,
+        PORTAL_SELF_SERVICE_NOT_IN_PLAN,
+    )
+    .await
+    .map_err(Problem::gated)?;
+    let assignment = input.assignment();
+    state
+        .store
+        .check_portal_assignment(auth.tenant_id, &assignment)
+        .await
+        .map_err(|error| {
+            let not_found = matches!(error.current_context(), StoreError::ValueNotFound(_));
+            match assignment.policy_id {
+                Some(policy_id) if not_found => Problem::field(
+                    "/portal/policy_id",
+                    "not_found",
+                    format!("portal policy {policy_id} not found"),
+                ),
+                _ => Problem::from(error),
+            }
+        })?;
+    Ok(Some(assignment))
+}
+
 /// A creation's own phases need the `multiple_phases` feature.
 async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
     if state
@@ -918,20 +1053,82 @@ async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(
     }
 }
 
-/// A creation's own term needs the `contract_terms` feature.
-async fn terms_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
-    if state
+/// A creation's own term needs contract terms; a lock-in or an early-termination fee, full
+/// contract terms.
+async fn terms_allowed(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    term: &meteroid_domain::subscription_phases::QuoteTerm,
+) -> Result<(), Problem> {
+    let resolved = state
         .feature_resolver
-        .resolve(auth.organization_id)
-        .await
-        .is_enabled(gates::CONTRACT_TERMS)
-    {
-        Ok(())
-    } else {
-        Err(Problem::feature_not_available(
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
+        .await;
+    if !resolved.is_enabled(gates::CONTRACT_TERMS) {
+        return Err(Problem::feature_not_available(
             "Contract terms are not available for your plan",
-        ))
+        ));
     }
+    if !term.cancellation.is_anytime() && !resolved.is_enabled(gates::CONTRACT_TERMS_FULL) {
+        return Err(Problem::feature_not_available(
+            "Lock-ins and early-termination fees are not available for your plan",
+        ));
+    }
+    Ok(())
+}
+
+/// The minimum a creation asks: the plan's (`None, false`), none (`None, true`), or its own,
+/// which needs minimum commitments.
+async fn minimum_in(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    asked: Option<&SubscriptionMinimumInput>,
+) -> Result<(Option<(i64, CreateMinimumScope)>, bool), Problem> {
+    let custom = match asked {
+        None | Some(SubscriptionMinimumInput::Plan(_)) => return Ok((None, false)),
+        Some(SubscriptionMinimumInput::None(_)) => return Ok((None, true)),
+        Some(SubscriptionMinimumInput::Custom(custom)) => custom,
+    };
+    if !minimum_commitments_open(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        auth.tenant_id,
+    )
+    .await
+    {
+        return Err(Problem::feature_not_available(
+            "Minimum commitments are not in your plan",
+        ));
+    }
+    if custom.amount < 0 {
+        return Err(Problem::field(
+            "/minimum/amount",
+            "invalid",
+            "A minimum is 0 or more",
+        ));
+    }
+    let scope = match &custom.products {
+        None => CreateMinimumScope::AllComponents,
+        Some(products) => {
+            let mut product_ids: Vec<ProductId> = Vec::with_capacity(products.len());
+            for (index, product) in products.iter().enumerate() {
+                product_ids.push(
+                    ids::product_id(state, auth.tenant_id, product)
+                        .await
+                        .map_err(not_found_at(
+                            format!("/minimum/products/{index}"),
+                            "product",
+                            product,
+                        ))?,
+                );
+            }
+            CreateMinimumScope::Products {
+                product_ids,
+                extra_product_names: vec![],
+            }
+        }
+    };
+    Ok((Some((custom.amount, scope)), false))
 }
 
 /// The phases a creation states at `/phases`, in place of its plan version's. Plan charges are

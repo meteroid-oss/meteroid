@@ -573,11 +573,14 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
           .join(' · '),
       }
     }
-    case 'quote.converted':
+    case 'quote.converted': {
+      const adjusted = Array.isArray(md.adjustments) ? (md.adjustments as string[]) : []
       return {
         icon: <CheckCircle2 className="h-4 w-4 text-success" />,
         title: <>{entityRef(entry, 'Quote', 'Quote')} converted to subscription</>,
+        subtitle: adjusted.length > 0 ? adjusted.join(' · ') : undefined,
       }
+    }
     case 'quote.published':
       return {
         icon: <Send className="h-4 w-4 text-foreground" />,

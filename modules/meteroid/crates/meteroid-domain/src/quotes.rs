@@ -117,7 +117,6 @@ pub struct Quote {
     pub auto_advance_invoices: bool,
     pub charge_automatically: bool,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub create_subscription_on_acceptance: bool,
     #[from(~.map(serde_json::from_value).transpose().map_err(|e| {
         StoreError::SerdeError("Failed to deserialize payment_methods_config".to_string(), e)
@@ -275,7 +274,6 @@ pub struct QuoteNew {
     pub auto_advance_invoices: bool,
     pub charge_automatically: bool,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub create_subscription_on_acceptance: bool,
     #[into(~.map(|c| serde_json::to_value(c)).transpose().map_err(|e| {
     StoreError::SerdeError("Failed to serialize payment_methods_config".to_string(), e)
@@ -476,7 +474,6 @@ impl Quote {
             auto_advance_invoices: new.auto_advance_invoices,
             charge_automatically: new.charge_automatically,
             invoice_memo: new.invoice_memo,
-            invoice_threshold: new.invoice_threshold,
             create_subscription_on_acceptance: new.create_subscription_on_acceptance,
             payment_methods_config: new.payment_methods_config,
             custom_properties: new.custom_properties,
@@ -537,6 +534,15 @@ pub struct QuoteSchedule {
     pub term: Option<crate::subscription_phases::QuoteTerm>,
 }
 
+/// A quote's payment schedule, volume agreement and purchase order, written with it. `None`:
+/// kept as stored on an update, none on a create; `Some(None)` clears the agreement or the order.
+#[derive(Debug, Clone, Default)]
+pub struct QuoteContractParts {
+    pub milestones: Option<Vec<crate::subscription_phases::QuoteMilestone>>,
+    pub volume_agreement: Option<Option<common_domain::ids::VolumeAgreementId>>,
+    pub purchase_order: Option<Option<String>>,
+}
+
 /// The volume agreement a quote's subscription joins on conversion, as its document states it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuoteVolumeAgreement {
@@ -593,6 +599,8 @@ pub struct UnsavedQuote {
     pub minimum: Option<(i64, crate::plan_minimums::CreateMinimumScope)>,
     /// None: the schedule saved with the quote, if any.
     pub schedule: Option<QuoteSchedule>,
+    /// None: the payment schedule saved with the quote, if any.
+    pub milestones: Option<Vec<crate::subscription_phases::QuoteMilestone>>,
 }
 
 #[derive(Debug, Clone)]
@@ -717,7 +725,6 @@ impl DetailedQuote {
             auto_advance_invoices: q.auto_advance_invoices,
             charge_automatically: q.charge_automatically,
             invoice_memo: q.invoice_memo.clone(),
-            invoice_threshold: q.invoice_threshold,
             create_subscription_on_acceptance: q.create_subscription_on_acceptance,
             payment_methods_config: q.payment_methods_config.clone(),
             custom_properties: q.custom_properties.clone(),
@@ -1013,6 +1020,8 @@ pub struct QuoteAddOn {
     pub sort_order: i32,
     pub discount_percent: Option<Decimal>,
     pub list_fee: Option<SubscriptionFee>,
+    /// Sold at a price of its own, not one of the add-on's (read from a stored quote only).
+    pub custom_price: bool,
 }
 
 impl TryFrom<QuoteAddOnRow> for QuoteAddOn {
@@ -1040,6 +1049,7 @@ impl TryFrom<QuoteAddOnRow> for QuoteAddOn {
             sort_order: row.sort_order,
             discount_percent: row.discount_percent,
             list_fee: row.list_fee.map(TryInto::try_into).transpose()?,
+            custom_price: false,
         })
     }
 }
@@ -1060,6 +1070,7 @@ impl QuoteAddOn {
             sort_order: new.sort_order,
             discount_percent: new.discount_percent,
             list_fee: new.list_fee,
+            custom_price: false,
         }
     }
 }

@@ -101,13 +101,13 @@ async fn test_credit_note_partial_credits() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
@@ -529,13 +529,13 @@ async fn test_credit_note_race_condition() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 2, 1).unwrap()),
@@ -710,13 +710,13 @@ async fn test_credit_note_refund_with_applied_credits() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 3, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
@@ -1002,13 +1002,13 @@ async fn test_credit_note_partial_amounts() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 4, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 4, 1).unwrap()),
@@ -1337,13 +1337,13 @@ async fn setup_unpaid_invoice_with_credit(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                portal: None,
                 option: None,
                 subscription: SubscriptionNew {
                     customer_id,
                     plan_version_id,
                     net_terms: None,
                     invoice_memo: None,
-                    invoice_threshold: None,
                     start_date: NaiveDate::from_ymd_opt(2024, 4, 1).unwrap(),
                     end_date: None,
                     billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 4, 1).unwrap()),

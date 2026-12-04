@@ -12,12 +12,13 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::{AuthorizedAsPortalUser, RequestExt};
 use error_stack::ResultExt;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::portal_policy::PortalAction;
+use meteroid_domain::portal_policy::AccountAction;
 use meteroid_domain::{CustomerPatch, CustomerPaymentMethodNew};
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_server::PortalSharedService;
 use meteroid_grpc::meteroid::portal::shared::v1::*;
 use meteroid_store::adapters::payment::initialize_payment_connector;
 use meteroid_store::repositories::InvoiceInterface;
+use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::customer_connection::CustomerConnectionInterface;
@@ -72,7 +73,7 @@ impl PortalSharedServiceComponents {
         &self,
         resource: &AuthorizedAsPortalUser,
         customer_id: CustomerId,
-        action: PortalAction,
+        action: AccountAction,
     ) -> Result<(), Status> {
         if !matches!(
             resource.resource_access,
@@ -80,15 +81,12 @@ impl PortalSharedServiceComponents {
         ) {
             return Ok(());
         }
-        let customer = self
-            .store
-            .find_customer_by_id(customer_id, resource.tenant_id)
+        self.store
+            .resolve_portal_account(resource.tenant_id, customer_id)
             .await
-            .map_err(Into::<PortalSharedApiError>::into)?;
-        self.policies
-            .ensure(resource.tenant_id, &customer, action)
-            .await
-            .map(|_| ())
+            .map_err(Into::<PortalSharedApiError>::into)?
+            .ensure(action)
+            .map_err(|refusal| Status::failed_precondition(refusal.message()))
     }
 
     async fn resolve_customer_for_payment_setup(
@@ -137,7 +135,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
         self.ensure_portal_action(
             &portal_resource,
             customer_id,
-            PortalAction::EditBillingDetails,
+            AccountAction::EditBillingDetails,
         )
         .await?;
 
@@ -331,7 +329,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
             self.ensure_portal_action(
                 &portal_resource,
                 customer_id,
-                PortalAction::ManagePaymentMethods,
+                AccountAction::ManagePaymentMethods,
             )
             .await?;
         }
@@ -429,7 +427,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
         self.ensure_portal_action(
             &portal_resource,
             customer_id,
-            PortalAction::ManagePaymentMethods,
+            AccountAction::ManagePaymentMethods,
         )
         .await?;
 

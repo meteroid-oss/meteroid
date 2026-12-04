@@ -42,28 +42,24 @@ impl crate::Store {
             .await?
             .remove(&plan_id)
             .map(|trial| trial.offer);
-        let at_end = match terms.end_action {
-            Some(TrialEndAction::Fallback { plan_version_id }) => Some(plan_version_id),
-            _ => None,
-        }
-        .filter(|version| {
-            current.as_ref().is_none_or(|offer| {
-                offer.end_action
-                    != TrialEndAction::Fallback {
-                        plan_version_id: *version,
-                    }
-            })
-        });
+        // A switch the plan's offer already makes was allowed when it was written.
+        let at_end = terms
+            .end_action
+            .as_ref()
+            .and_then(TrialEndAction::fallback_version)
+            .filter(|version| {
+                current
+                    .as_ref()
+                    .is_none_or(|offer| offer.end_action.fallback_version() != Some(*version))
+            });
         let without_card = terms
             .without_card
-            .and_then(|without_card| without_card.plan_version_id())
+            .as_ref()
+            .and_then(TrialWithoutCard::plan_version_id)
             .filter(|version| {
-                current.as_ref().is_none_or(|offer| {
-                    offer.without_card
-                        != TrialWithoutCard::Switch {
-                            plan_version_id: *version,
-                        }
-                })
+                current
+                    .as_ref()
+                    .is_none_or(|offer| offer.without_card.plan_version_id() != Some(*version))
             });
         for version in at_end.into_iter().chain(without_card) {
             if !crate::services::lifecycle::derived::plan_is_free_tx(&mut conn, version, tenant_id)

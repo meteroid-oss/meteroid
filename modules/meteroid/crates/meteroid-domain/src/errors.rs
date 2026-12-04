@@ -106,6 +106,29 @@ impl TrialRefusal {
     }
 }
 
+/// A request's field refused for the value it names, attached to its `InvalidArgument` so API v2
+/// answers at the field; v1 and gRPC read the message beneath it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldRefusal {
+    /// `payment_methods.bank_account` names no bank account of the tenant.
+    BankAccountUnknown,
+    /// `payment_methods.bank_account` is in another currency than what it pays.
+    BankAccountCurrency,
+}
+
+impl FieldRefusal {
+    pub fn report(self, message: impl Into<String>) -> error_stack::Report<StoreError> {
+        error_stack::Report::new(StoreError::InvalidArgument(message.into())).attach_opaque(self)
+    }
+
+    pub fn of(error: &error_stack::Report<StoreError>) -> Option<Self> {
+        error
+            .frames()
+            .find_map(|f| f.downcast_ref::<Self>())
+            .copied()
+    }
+}
+
 /// A payment the provider declined, attached to its error so API v2 answers `402
 /// payment_declined` with the customer-safe reason beside it (`CustomerFacingMessage`), never
 /// the provider's; v1 and gRPC read the error beneath it unchanged.

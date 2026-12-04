@@ -92,10 +92,6 @@ pub mod invoicing_entities {
             customer_locale: proto.customer_locale,
             customer_extra_locales: proto.customer_extra_locales.map(|l| l.values),
             brand_color_light: proto.brand_color_light,
-            portal_credit_top_up_enabled: proto.portal_top_up_enabled,
-            portal_auto_top_up_enabled: proto.portal_auto_top_up_enabled,
-            portal_spend_limits_enabled: proto.portal_spend_limits_enabled,
-            portal_spend_limit_stops: proto.portal_spend_limit_stops,
             require_billing_information: proto.require_billing_information,
         })
     }
@@ -178,10 +174,6 @@ pub mod invoicing_entities {
             customer_extra_locales: proto.customer_extra_locales.map(|l| l.values),
             // Empty string clears it (emails derive it from the brand colour again).
             brand_color_light: proto.brand_color_light.map(Some),
-            portal_credit_top_up_enabled: proto.portal_top_up_enabled,
-            portal_auto_top_up_enabled: proto.portal_auto_top_up_enabled,
-            portal_spend_limits_enabled: proto.portal_spend_limits_enabled,
-            portal_spend_limit_stops: proto.portal_spend_limit_stops,
             // Empty string clears them.
             contact_name: proto.contact_name.map(Some),
             contact_phone: proto.contact_phone.map(Some),
@@ -274,10 +266,6 @@ pub mod invoicing_entities {
                 .collect(),
             effective_customer_locale: customer_locales[0].to_string(),
             brand_color_light: domain.brand_color_light,
-            portal_top_up_enabled: domain.portal_credit_top_up_enabled,
-            portal_auto_top_up_enabled: domain.portal_auto_top_up_enabled,
-            portal_spend_limits_enabled: domain.portal_spend_limits_enabled,
-            portal_spend_limit_stops: domain.portal_spend_limit_stops,
             contact_name: domain.contact_name,
             contact_phone: domain.contact_phone,
             contact_email: domain.contact_email,

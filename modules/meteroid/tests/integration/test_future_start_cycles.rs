@@ -547,13 +547,13 @@ async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {
         assert!(error.contains("only a sandbox"), "{error}");
     };
     let subscription = CreateSubscription {
+        portal: None,
         option: None,
         subscription: SubscriptionNew {
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_USAGE_ID,
             net_terms: None,
             invoice_memo: None,
-            invoice_threshold: None,
             start_date: at.date_naive(),
             end_date: None,
             billing_start_date: None,

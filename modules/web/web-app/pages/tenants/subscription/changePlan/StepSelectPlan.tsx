@@ -1,3 +1,4 @@
+import { skipToken } from '@connectrpc/connect-query'
 import { Button, Label } from '@md/ui'
 import { cn } from '@ui/lib'
 import { useAtom } from 'jotai'
@@ -16,18 +17,36 @@ import { useQuery } from '@/lib/connectrpc'
 import { changePlanAtom } from '@/pages/tenants/subscription/changePlan/state'
 import { PlanStatus, PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
-import { PlanChangeApplyMode } from '@/rpc/api/subscriptions/v1/subscriptions_pb'
+import { getPlanChangeOption } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
+import {
+  GetPlanChangeOptionResponse_Reason as Reason,
+  PlanChangeApplyMode,
+} from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 
 import type { PlanOverview } from '@/rpc/api/plans/v1/models_pb'
 
-/** The subscription's own option where the target sells it in its currency, else the first sold. */
-const defaultOptionOf = (plan: PlanOverview, currency: string, current?: string) => {
-  const options = byPosition(plan.options)
-  const sold = options.filter(o =>
+/** The options of `plan` sold in `currency`: a subscription never changes currency. */
+const soldOptionsOf = (plan: PlanOverview, currency: string) =>
+  byPosition(plan.options).filter(o =>
     plan.pricedOptions.some(p => p.optionId === o.id && p.currency === currency)
   )
-  const option = findOption(sold, current) ?? sold[0] ?? options[0]
+
+/** Until the server answers: its own option when sold in its currency, else the first sold. */
+const defaultOptionOf = (plan: PlanOverview, currency: string, current?: string) => {
+  const sold = soldOptionsOf(plan, currency)
+  const option = findOption(sold, current) ?? sold[0]
   return option && optionHandle(option)
+}
+
+const reasonLabel = (reason: Reason, currency: string) => {
+  switch (reason) {
+    case Reason.KEPT:
+      return 'Same as now'
+    case Reason.SAME_PERIOD:
+      return 'Same billing period'
+    case Reason.FIRST:
+      return `First sold in ${currency}`
+  }
 }
 
 export const StepSelectPlan = () => {
@@ -36,6 +55,18 @@ export const StepSelectPlan = () => {
   const [selectedVersionId, setSelectedVersionId] = useState<string | undefined>(
     state.targetPlanVersionId
   )
+  const choiceQuery = useQuery(
+    getPlanChangeOption,
+    selectedVersionId && state.subscriptionId
+      ? { subscriptionId: state.subscriptionId, newPlanVersionId: selectedVersionId }
+      : skipToken
+  )
+  const choice = choiceQuery.data
+  useEffect(() => {
+    if (state.optionPicked || !choice?.alias || choice.alias === state.option) return
+    setState(prev => ({ ...prev, option: choice.alias, preview: undefined, componentChoices: {} }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choice, state.optionPicked])
 
   const plansQuery = useQuery(listPlans, {
     filters: {
@@ -61,6 +92,7 @@ export const StepSelectPlan = () => {
       targetPlanVersionId: versionId,
       targetPlanName: plan.name,
       option: defaultOptionOf(plan, prev.currency, prev.currentOption),
+      optionPicked: false,
       preview: undefined,
       componentChoices: {},
       // A new target may forbid an immediate change: its preview starts at the period's end.
@@ -78,14 +110,30 @@ export const StepSelectPlan = () => {
     if (!target) return
     presetApplied.current = true
     handleSelect(target)
-    nextStep()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, state.currentPlanVersionId, eligiblePlans.length])
+  // A preset moves on once the server's option for it is set (or could not be read).
+  const presetDone = useRef(false)
+  useEffect(() => {
+    if (!presetApplied.current || presetDone.current || choiceQuery.isPending) return
+    if (choice?.alias && choice.alias !== state.option) return
+    presetDone.current = true
+    nextStep()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choiceQuery.isPending, choice, state.option])
 
   const selectedPlan = eligiblePlans.find(plan => plan.activeVersion?.id === selectedVersionId)
   // The added components' prices and cadence are this option's: their choices start over.
   const chooseOption = (handle: string) =>
-    setState(prev => ({ ...prev, option: handle, preview: undefined, componentChoices: {} }))
+    setState(prev => ({
+      ...prev,
+      option: handle,
+      optionPicked: true,
+      preview: undefined,
+      componentChoices: {},
+    }))
+  const soldOptions = selectedPlan ? soldOptionsOf(selectedPlan, state.currency) : []
+  const shownOption = findOption(soldOptions, state.option)
 
   const handleNext = () => {
     if (selectedVersionId) {
@@ -131,15 +179,20 @@ export const StepSelectPlan = () => {
             ))}
           </div>
         )}
-        {selectedPlan && selectedPlan.options.length > 1 && (
-          <div className="mt-4 flex max-w-md items-center gap-3">
+        {soldOptions.length > 1 && (
+          <div className="mt-4 flex max-w-lg items-center gap-3">
             <Label className="text-sm text-muted-foreground">Option</Label>
             <OptionSelect
-              options={selectedPlan.options}
-              value={findOption(selectedPlan.options, state.option)}
+              options={soldOptions}
+              value={shownOption}
               onChange={chooseOption}
               className="w-64"
             />
+            {choice && shownOption && choice.alias === shownOption.alias && (
+              <span className="text-xs text-muted-foreground">
+                {reasonLabel(choice.reason, state.currency)}
+              </span>
+            )}
           </div>
         )}
       </PageSection>

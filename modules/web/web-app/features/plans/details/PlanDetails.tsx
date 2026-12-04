@@ -148,8 +148,8 @@ export const PlanFacts: React.FC<{ plan: Plan; version: PlanVersion }> = ({ plan
 }
 
 /**
- * The line under the plan's name: its ID (shortened, copied whole) and the version shown, with
- * the active version beside a draft.
+ * The line under the plan's name: its ID (shortened, copied whole), its API code, and the version
+ * shown, with the active version beside a draft.
  */
 export const PlanIdentity: React.FC<{
   plan: Plan
@@ -166,6 +166,13 @@ export const PlanIdentity: React.FC<{
         className="max-w-[140px]"
         buttonClassName="h-6 px-2 py-0 text-[11px]"
       />
+      {plan.code && (
+        <LocalId
+          localId={plan.code}
+          className="max-w-[180px]"
+          buttonClassName="h-6 px-2 py-0 text-[11px]"
+        />
+      )}
       <span>
         {version.isDraft ? (
           <>

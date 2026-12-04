@@ -25,7 +25,7 @@ use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
 /// Longest commitment a credit purchase can carry: ten years.
-const MAX_EXPIRY_MONTHS: u32 = 120;
+pub(crate) const MAX_EXPIRY_MONTHS: u32 = 120;
 
 pub(crate) struct CreditPurchase {
     pub expires_at: Option<chrono::DateTime<chrono::Utc>>,

@@ -65,6 +65,9 @@ message TrialAtEnd {
   }
   Kind kind = 1;
   optional string plan_version_id = 2;
+  // SWITCH: the option switched to, by alias; unset, the subscription's own when the plan sells
+  // it in its currency, else the one billing on the same period, else the first sold.
+  optional string option = 3;
 }
 
 // What a converting trial's end does when the subscription is charged automatically and has no
@@ -81,6 +84,8 @@ message TrialWithoutCard {
   }
   Kind kind = 1;
   optional string plan_version_id = 2;
+  // SWITCH: the option switched to, by alias; unset as for `TrialAtEnd`.
+  optional string option = 3;
 }
 
 // Who a trial is given to once.
@@ -247,6 +252,8 @@ message Plan {
   optional meteroid.api.eligibility.v1.Eligibility eligibility = 15;
   // The resource type its subscriptions are for; absent for the customer. A warning, not a block.
   optional string sold_for_resource_type_id = 16;
+  // How the API names it, unique per tenant and immutable.
+  string code = 17;
 }
 
 message PlanOverview {

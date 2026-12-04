@@ -90,7 +90,7 @@ impl SignalServices {
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        new_plan_version_id: PlanVersionId,
+        new_plan_version_id: impl Into<meteroid_domain::subscription_changes::PlanTarget>,
         component_params: &[ComponentParameterization],
         change_date: NaiveDate,
     ) -> StoreResult<PreparedPlanChange> {

@@ -155,7 +155,7 @@ impl Services {
             .iter()
             .find(|phase| Some(phase.change_id) == fallback_change)
             .and_then(|phase| phase.terms.plan.as_ref())
-            .map(|plan| plan.plan_version_id);
+            .map(|plan| (plan.plan_version_id, plan.option.clone()));
         if fallback_change.is_some() {
             if to == TrialMove::Now
                 && phases
@@ -210,7 +210,7 @@ impl Services {
                 .await?;
             }
             TrialEnd::Fallback if to == TrialMove::Now => {
-                if let Some(plan_version_id) = fallback_plan {
+                if let Some((plan_version_id, option)) = fallback_plan {
                     super::ending::write_switch_phase_tx(
                         self,
                         conn,
@@ -219,6 +219,7 @@ impl Services {
                         subscription_id,
                         until,
                         plan_version_id,
+                        option,
                     )
                     .await?;
                 }

@@ -37,6 +37,20 @@ impl From<PlanVersionOptionRow> for PlanOption {
     }
 }
 
+/// Why a plan change moves a subscription to the option it does; never in another currency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionChoice {
+    /// The one the change names.
+    Named,
+    /// Its own, by alias: what it bought carries over.
+    Kept,
+    /// Its own is not sold in its currency on the target: the one billing its fixed fees on the
+    /// same period, so it keeps paying as often.
+    SamePeriod,
+    /// Neither: the target's first sold in its currency, so it moves anyway.
+    First,
+}
+
 /// An option as an integrator names it: by id, or by alias (valid across versions).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanOptionRef {

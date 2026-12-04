@@ -105,6 +105,8 @@ struct PendingAddOnInsert {
     /// Pre-generated id this add-on will be inserted with, for a genuine immediate
     /// add. The add-on analogue of `PendingComponentInsert::subscription_component_id`.
     subscription_add_on_id: Option<SubscriptionAddOnId>,
+    /// The seats an edit or add names for its quantity (`ResolvedAddOnInsert::sets_seats`).
+    sets_seats: Option<u32>,
 }
 
 /// Result of resolving an amendment against the current subscription state.
@@ -1382,6 +1384,62 @@ impl Services {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
 
+        // Seats an edit names hold from its day on: the ledger moves to them, as a seat change
+        // moves it (R-108), so later invoices bill what the adjustment charged. Applied today,
+        // from now: after the seats changed earlier today, which the count named replaces.
+        let now = common_clock::now().naive_utc();
+        let at = if change_date == now.date() {
+            now
+        } else {
+            change_date.and_time(NaiveTime::MIN)
+        };
+        for a in addon_insert {
+            let (Some(slots), Some(quantity)) = (a.sets_seats, a.fee.seat_quantity()) else {
+                continue;
+            };
+            let SubscriptionFee::Slot { unit, .. } = &a.fee else {
+                continue;
+            };
+            let live = SlotTransactionRow::fetch_active_slots(
+                conn,
+                tenant_id,
+                subscription_id,
+                quantity,
+                at,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .unwrap_or(0);
+            let delta = i32::try_from(slots).unwrap_or(i32::MAX) - live;
+            if delta == 0 {
+                continue;
+            }
+            let moved = (
+                subscription_id,
+                SlotTransactionNewInternal {
+                    id: common_domain::ids::SlotTransactionId::new(),
+                    unit: unit.clone(),
+                    quantity_id: Some(quantity),
+                    delta,
+                    prev_active_slots: live,
+                    effective_at: at,
+                    transaction_at: common_clock::now().naive_utc(),
+                },
+            );
+            for mut row in
+                crate::repositories::subscriptions::slots::ledger_rows(conn, tenant_id, [&moved])
+                    .await?
+            {
+                row.removal_waits_for_renewal = false;
+                let row = row
+                    .insert(conn)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                crate::services::facts::pending::carry_into_set_seats_tx(conn, tenant_id, &row)
+                    .await?;
+            }
+        }
+
         let sub_event = diesel_models::subscription_events::SubscriptionEventRow {
             id: uuid::Uuid::now_v7(),
             subscription_id,
@@ -1783,6 +1841,90 @@ async fn cancel_pending_amendments(
         "Cancelled by user",
     )
     .await
+}
+
+/// The seats a customization names: an override's or a parameterization's count.
+fn seats_named_by(
+    customization: &meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization,
+) -> Option<u32> {
+    use meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization as Customization;
+    match customization {
+        Customization::PriceOverride {
+            parameters: Some(parameters),
+            ..
+        }
+        | Customization::Parameterization(parameters) => parameters.initial_slot_count,
+        _ => None,
+    }
+}
+
+/// The seats the subscription holds of the quantity a seat fee counts; none for another fee or a
+/// quantity it holds no seats of yet.
+async fn live_slots(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    fee: &SubscriptionFee,
+) -> StoreResult<Option<u32>> {
+    let SubscriptionFee::Slot {
+        quantity_id: Some(quantity),
+        ..
+    } = fee
+    else {
+        return Ok(None);
+    };
+    let held = SlotTransactionRow::fetch_active_slots(
+        conn,
+        tenant_id,
+        subscription_id,
+        *quantity,
+        common_clock::now().naive_utc(),
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+    Ok(held.and_then(|slots| u32::try_from(slots).ok()))
+}
+
+fn with_slots(mut fee: SubscriptionFee, count: u32) -> SubscriptionFee {
+    if let SubscriptionFee::Slot { initial_slots, .. } = &mut fee {
+        *initial_slots = count;
+    }
+    fee
+}
+
+/// `fee` on the seats the ledger holds of its quantity; as it is when it holds none.
+async fn with_live_slots(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    fee: &SubscriptionFee,
+) -> StoreResult<SubscriptionFee> {
+    Ok(
+        match live_slots(conn, tenant_id, subscription_id, fee).await? {
+            Some(count) => with_slots(fee.clone(), count),
+            None => fee.clone(),
+        },
+    )
+}
+
+/// Whether a charge of the subscription other than the add-on `except` counts `quantity`.
+fn counted_elsewhere(
+    sub_details: &SubscriptionDetails,
+    quantity: common_domain::ids::ManagedQuantityId,
+    except: Option<SubscriptionAddOnId>,
+) -> bool {
+    sub_details
+        .price_components
+        .iter()
+        .map(|component| &component.fee)
+        .chain(
+            sub_details
+                .add_ons
+                .iter()
+                .filter(|other| Some(other.id) != except)
+                .map(|other| &other.fee),
+        )
+        .any(|fee| fee.seat_quantity() == Some(quantity))
 }
 
 /// Patch a Slot fee's `initial_slots` with the live count of its quantity from the
@@ -2239,6 +2381,7 @@ fn previewed_add_on(insert: &PendingAddOnInsert) -> ResolvedAddOnInsert {
         quantity: insert.quantity,
         lineage_id: insert.lineage_id,
         subscription_add_on_id: insert.subscription_add_on_id,
+        sets_seats: insert.sets_seats,
     }
 }
 
@@ -2518,7 +2661,7 @@ async fn resolve_amendment(
             ))));
         }
         crate::services::subscriptions::utils::ensure_seat_add_on_instances(addon, cs_ao.quantity)?;
-        let resolved = resolve_add_on_sold_in(
+        let mut resolved = resolve_add_on_sold_in(
             addon,
             &addon_prices,
             &addon_units,
@@ -2526,6 +2669,24 @@ async fn resolve_amendment(
             &sold_in,
             term,
         )?;
+        // A quantity held binds to its count (R-137): charged and billed on the seats held. Seats
+        // named otherwise move it, refused when another charge counts it (billed unprorated).
+        let mut sets_seats = None;
+        if let (Some(held), Some(quantity)) = (
+            live_slots(conn, tenant_id, subscription_id, &resolved.fee).await?,
+            resolved.fee.seat_quantity(),
+        ) {
+            match seats_named_by(&cs_ao.customization).filter(|named| *named != held) {
+                None => resolved.fee = with_slots(resolved.fee, held),
+                Some(_) if counted_elsewhere(sub_details, quantity, None) => {
+                    return Err(Report::new(StoreError::InvalidArgument(format!(
+                        "{} shares its seats with another charge: change them with a seat change",
+                        resolved.name
+                    ))));
+                }
+                Some(named) => sets_seats = Some(named),
+            }
+        }
 
         // Pre-generate the id so the immediate adjustment invoice can stamp it onto
         // the prorated charge line, letting a later removal credit it.
@@ -2553,6 +2714,7 @@ async fn resolve_amendment(
             // A genuinely new add-on is its own lineage root.
             lineage_id: None,
             subscription_add_on_id: Some(billed_add_on_id),
+            sets_seats,
         });
     }
 
@@ -2589,7 +2751,8 @@ async fn resolve_amendment(
         }
 
         // New fee/period: either re-resolve from a new customization, or keep current.
-        let (new_fee, new_period, new_name, price_entry, price_id, product_id) =
+        let named_seats = e.customization.as_ref().and_then(seats_named_by);
+        let (mut new_fee, new_period, new_name, price_entry, price_id, product_id) =
             if let (Some(addon), Some(cust)) = (addon, &e.customization) {
                 let resolved = resolve_add_on_sold_in(
                     addon,
@@ -2621,6 +2784,33 @@ async fn resolve_amendment(
                 )
             };
 
+        // Credited and charged on the seats held (the ledger), as a repriced component is; seats
+        // the edit names are charged and hold from its day on.
+        let current_fee = with_live_slots(conn, tenant_id, subscription_id, &current.fee).await?;
+        if named_seats.is_none() {
+            new_fee = match live_slots(conn, tenant_id, subscription_id, &new_fee).await? {
+                Some(count) => with_slots(new_fee, count),
+                None => match &current.fee {
+                    SubscriptionFee::Slot { initial_slots, .. } => {
+                        with_slots(new_fee, *initial_slots)
+                    }
+                    _ => new_fee,
+                },
+            };
+        }
+        let sets_seats = named_seats.filter(|_| new_fee.seat_quantity().is_some());
+        if let (Some(slots), Some(quantity)) = (sets_seats, new_fee.seat_quantity()) {
+            let shared = counted_elsewhere(sub_details, quantity, Some(current.id));
+            let held = live_slots(conn, tenant_id, subscription_id, &new_fee).await?;
+            // Another charge counting the quantity would bill the new count unprorated.
+            if shared && held != Some(slots) {
+                return Err(Report::new(StoreError::InvalidArgument(format!(
+                    "{} shares its seats with another charge: change them with a seat change",
+                    current.name
+                ))));
+            }
+        }
+
         // Key the credit to the add-on's lineage root so it stays matched to the
         // originally-billed invoice line across overrides.
         let lineage = current.lineage();
@@ -2628,7 +2818,7 @@ async fn resolve_amendment(
         let billed_add_on_id = SubscriptionAddOnId::new();
         addon_removed.push(RemovedComponent {
             name: current.name.clone(),
-            current_fee: scale_fee(&current.fee, current.quantity),
+            current_fee: scale_fee(&current_fee, current.quantity),
             current_period: current.period,
             net_key: net_key.clone(),
         });
@@ -2659,6 +2849,7 @@ async fn resolve_amendment(
             quantity: new_quantity,
             lineage_id: Some(lineage),
             subscription_add_on_id: Some(billed_add_on_id),
+            sets_seats,
         });
     }
 
@@ -2670,9 +2861,10 @@ async fn resolve_amendment(
                 id
             )))
         })?;
+        let current_fee = with_live_slots(conn, tenant_id, subscription_id, &current.fee).await?;
         addon_removed.push(RemovedComponent {
             name: current.name.clone(),
-            current_fee: scale_fee(&current.fee, current.quantity),
+            current_fee: scale_fee(&current_fee, current.quantity),
             current_period: current.period,
             // Carry the add-on's lineage root so the credit side can be matched to
             // its line on the original invoice across overrides.
@@ -2839,6 +3031,7 @@ async fn materialize_inserts(
             quantity: a.quantity,
             lineage_id: a.lineage_id,
             subscription_add_on_id: a.subscription_add_on_id,
+            sets_seats: a.sets_seats,
         });
     }
 

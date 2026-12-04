@@ -32,6 +32,7 @@ export const entitlementCodes = {
   CUSTOMER_SIGNALS: 'customer_signals',
   ACCOUNT_HIERARCHY: 'account_hierarchy',
   FINANCE_EXPORTS: 'finance_exports',
+  PORTAL_SELF_SERVICE: 'portal_self_service',
 } as const
 
 /**

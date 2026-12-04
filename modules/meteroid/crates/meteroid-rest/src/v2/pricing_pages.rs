@@ -197,6 +197,14 @@ pub struct PricingCard {
     /// The label of the card's button.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cta_label: Option<String>,
+    /// Where a self-serve card's button leads: the product family's sign-up URL or Meteroid's
+    /// hosted checkout, with `plan`, `currency` and `option` (when the plan sells the option
+    /// shown) as query parameters. For a card with `price.levels`, append `capacity`, the
+    /// `included` of the level picked. Append the visitor's `utm_*` parameters too, so the
+    /// purchase is attributed to its campaign. Absent on a sales-led card (see `contact_url`), or
+    /// while the product family has no sign-up URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cta_url: Option<String>,
     /// Its price is 0 with no other item: nothing to pay.
     pub free: bool,
     /// Absent when the plan is not sold in the currency, or its price is hidden.
@@ -324,6 +332,7 @@ fn card(
         tagline: card.tagline,
         popular: card.popular,
         cta_label: card.cta_label,
+        cta_url: card.cta_url,
         free: card.free,
         price: card.price.map(|price| CardPrice {
             amount: price.amount,

@@ -15,14 +15,15 @@ use uuid::uuid;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
 use crate::harness::{TestEnv, subscription, test_env, test_env_with_usage};
+use crate::helpers::portal::plan_policy;
 use common_domain::actor::Actor;
 use common_domain::ids::*;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_domain::enums::InvoiceType;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
 use meteroid_domain::price_components::PriceEntry;
 use meteroid_domain::prices::Pricing;
-use meteroid_domain::product_family_journeys::ProductFamilyJourney;
 use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, EditComponent, LevelChangeOutcome, SubscriptionAmendment,
 };
@@ -35,7 +36,7 @@ use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, UsageData,
 };
-use meteroid_store::repositories::ProductFamilyJourneysInterface;
+use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 
 use super::portal_plan_change::{client, rank, request};
@@ -506,19 +507,6 @@ fn adjustable_levels(response: &portal::ListAdjustableComponentsResponse) -> Vec
         .collect()
 }
 
-async fn journey(env: &TestEnv, self_serve_downgrade: bool) {
-    env.store()
-        .save_product_family_journey(
-            TENANT_ID,
-            ProductFamilyJourney {
-                self_serve_downgrade,
-                ..ProductFamilyJourney::default_for(PRODUCT_FAMILY_ID)
-            },
-        )
-        .await
-        .expect("journey");
-}
-
 async fn sales_led(env: &TestEnv, sales_led: bool) {
     use meteroid_domain::pricing_pages::PlanPricingPage;
     use meteroid_store::repositories::PricingPagesInterface;
@@ -560,8 +548,8 @@ async fn change_level(
         .map(tonic::Response::into_inner)
 }
 
-/// In the portal a customer moves up at once and down at the period's end, only on a self-serve
-/// plan, and down only when their journey lets them.
+/// In the portal a customer moves up at once and down at the period's end, as their portal
+/// policy lets them: a lower level is a downgrade, and a sales-led plan's levels are the team's.
 /// Rules: R-135, X5
 #[rstest]
 #[tokio::test]
@@ -618,20 +606,35 @@ async fn the_portal_changes_level_where_self_serve_allows_it(#[future] test_env:
     );
     assert_eq!(levels_row(&env, sub_id).await.price_id, Some(PRICE_250K_ID));
 
-    // Down is the account team's when the journey keeps downgrades for them.
-    journey(&env, false).await;
+    // Down is the team's when the plan's policy keeps downgrades for them.
+    plan_policy(
+        env.store(),
+        TENANT_ID,
+        PLAN_VOLUME_ID,
+        "Downgrades by the team",
+        &[(PortalAction::Downgrade, PortalAccess::AskTeam)],
+    )
+    .await;
     let refused = change_level(&env, sub_id, PRICE_125K_ID)
         .await
         .expect_err("no self-serve downgrade");
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert_eq!(
+        refused.message(),
+        "Please contact us to downgrade your plan."
+    );
+    env.store()
+        .set_plan_portal_policy(TENANT_ID, PLAN_VOLUME_ID, None)
+        .await
+        .expect("the plan follows how it is sold again");
 
-    // A sales-led plan is managed by the account team: not even up.
-    journey(&env, true).await;
+    // A sales-led plan follows the Sales-led policy: levels are changed by the team.
     sales_led(&env, true).await;
     let refused = change_level(&env, sub_id, PRICE_125K_ID)
         .await
         .expect_err("a sales-led plan");
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert_eq!(refused.message(), "Please contact us to change your level.");
     sales_led(&env, false).await;
 
     let scheduled = change_level(&env, sub_id, PRICE_125K_ID)

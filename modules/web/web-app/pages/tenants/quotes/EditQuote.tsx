@@ -13,14 +13,15 @@ import { CreateQuote } from './CreateQuote'
 export const EditQuote = () => {
   const { quoteId } = useTypedParams<{ quoteId: string }>()
   const basePath = useBasePath()
-  const { quote, planComponents, planOptions, planOptionsReady } = useQuoteFormSource(quoteId)
+  const { quote, planComponents, planOptions, planOptionsReady, addOns, ownPrices } =
+    useQuoteFormSource(quoteId)
 
   const seed = useMemo(
     () =>
-      quote && planComponents && planOptionsReady
-        ? quoteToFormSeed(quote, planComponents, planOptions)
+      quote && planComponents && planOptionsReady && addOns && ownPrices
+        ? quoteToFormSeed(quote, planComponents, planOptions, addOns, ownPrices)
         : undefined,
-    [quote, planComponents, planOptions, planOptionsReady]
+    [quote, planComponents, planOptions, planOptionsReady, addOns, ownPrices]
   )
 
   if (quote && !isQuoteEditable(quote)) {

@@ -319,7 +319,7 @@ pub fn seat_delta(raw: &str, path: &str) -> Result<i32, Problem> {
 
 /// `problem` with the errors at `from…` moved to `to…`: the price a request sends alone, read as
 /// the first price of the charge it is checked in.
-fn repath(mut problem: Problem, from: &str, to: &str) -> Problem {
+pub(crate) fn repath(mut problem: Problem, from: &str, to: &str) -> Problem {
     for error in &mut problem.errors {
         if let Some(rest) = error.path.strip_prefix(from) {
             error.path = format!("{to}{rest}");

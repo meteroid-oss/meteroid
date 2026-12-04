@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package meteroid.api.selfserve.v1;
 
-import "api/eligibility/v1/models.proto";
-
 // What a customer may do with an action of the customer portal.
 enum PortalAccess {
   // Not set here: the access set before applies, allowed when none is.
@@ -14,7 +12,7 @@ enum PortalAccess {
   PORTAL_ACCESS_HIDDEN = 3;
 }
 
-// The access of each action of the customer portal.
+// What a customer may do with a subscription, per action.
 message PortalActions {
   PortalAccess upgrade = 1;
   PortalAccess downgrade = 2;
@@ -22,15 +20,25 @@ message PortalActions {
   PortalAccess switch_option = 3;
   PortalAccess add_seats = 4;
   PortalAccess remove_seats = 5;
-  // Another level of a usage-levels charge.
+  // Another level of a usage-levels charge; a lower one is a downgrade too.
   PortalAccess change_levels = 6;
   // Buying an add-on, or more of one.
   PortalAccess buy_add_ons = 7;
   // Fewer of an add-on, or none.
   PortalAccess remove_add_ons = 8;
   PortalAccess cancel = 9;
-  PortalAccess manage_payment_methods = 10;
-  PortalAccess edit_billing_details = 11;
+}
+
+// What a customer may do on their account, per action.
+message AccountActions {
+  PortalAccess manage_payment_methods = 1;
+  PortalAccess edit_billing_details = 2;
+  // Buying credit, paid by card.
+  PortalAccess top_up = 3;
+  // Credit bought automatically when the balance runs low.
+  PortalAccess auto_top_up = 4;
+  // Their own spend limits on usage charges.
+  PortalAccess spend_limits = 5;
 }
 
 // How an increase made in the portal (an upgrade, an add-on bought) is paid.
@@ -41,16 +49,45 @@ enum IncreasePayment {
   INCREASE_PAYMENT_INVOICE = 1;
 }
 
-// The customers the audience admits get the rule's actions over the tenant's.
-message PortalRule {
-  string name = 1;
-  meteroid.api.eligibility.v1.Eligibility audience = 2;
-  PortalActions actions = 3;
+enum BuiltInPortalPolicy {
+  BUILT_IN_PORTAL_POLICY_NONE = 0;
+  // The default of a plan sold self-serve.
+  BUILT_IN_PORTAL_POLICY_SELF_SERVE = 1;
+  // The default of a plan that contacts sales.
+  BUILT_IN_PORTAL_POLICY_SALES_LED = 2;
 }
 
+// A named set of choices for subscription actions.
 message PortalPolicy {
-  PortalActions actions = 1;
-  IncreasePayment increase_payment = 2;
-  // In order: the first that admits the customer applies.
-  repeated PortalRule rules = 3;
+  string id = 1;
+  string name = 2;
+  BuiltInPortalPolicy built_in = 3;
+  // Every action specified.
+  PortalActions actions = 4;
+  IncreasePayment increase_payment = 5;
+  // Plans defaulting to it, and live subscriptions following it.
+  uint32 plans = 6;
+  uint32 subscriptions = 7;
+}
+
+// A subscription's or quote's own policy (unset: its plan's) and the actions it changes over it.
+message PortalAssignment {
+  optional string portal_policy_id = 1;
+  PortalActions overrides = 2;
+}
+
+// An assignment, the policy followed without one, and what results.
+message PortalChoice {
+  PortalAssignment assignment = 1;
+  PortalPolicy default_policy = 2;
+  // Every action specified.
+  PortalActions effective = 3;
+  IncreasePayment effective_increase_payment = 4;
+}
+
+// The tenant's account choices.
+message PortalAccount {
+  AccountActions actions = 1;
+  // The merchant's product stops usage at a customer's spend limit, so customers may ask for it.
+  bool spend_limit_stops = 2;
 }

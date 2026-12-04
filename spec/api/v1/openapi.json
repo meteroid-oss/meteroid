@@ -15404,7 +15404,8 @@
               "string",
               "null"
             ],
-            "format": "decimal"
+            "format": "decimal",
+            "deprecated": true
           },
           "metadata": {},
           "net_terms": {
@@ -26168,7 +26169,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "deprecated": true
           },
           "mrr_cents": {
             "type": "integer",

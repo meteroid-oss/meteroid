@@ -61,13 +61,13 @@ export const PricingCardView = ({ card, currency, option, footer, size = 'md' }:
         'relative flex h-full flex-col bg-card text-card-foreground',
         sm
           ? cn(
-              'rounded-[10px] border-[0.5px] p-4 text-xs transition-colors',
+              'rounded-[var(--mtp-r-card,10px)] border-[0.5px] p-4 text-xs transition-colors',
               card.popular
                 ? // In a preview's dark mode, the popular card is a brand-tinted surface.
                   'border-brand bg-[hsl(var(--card-spot,var(--card)))]'
                 : 'border-foreground/15 group-hover/card:border-foreground/30'
             )
-          : cn('rounded-xl border p-5', card.popular ? 'border-brand ring-1 ring-brand' : 'border-border')
+          : cn('rounded-[var(--mtp-r-card,0.75rem)] border p-5', card.popular ? 'border-brand ring-1 ring-brand' : 'border-border')
       )}
     >
       {/* Denser beside other content: "Most popular" sits on the frame, as a tag. */}

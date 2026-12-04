@@ -7,6 +7,7 @@ import { useQuery } from '@/lib/connectrpc'
 import { previewCreateSubscription } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
 import { buildCreateSubscriptionMessage } from './request'
+import { startOfferIssue } from './trial'
 import { useSubscriptionSale } from './useSubscriptionSale'
 
 import type { CreateSubscriptionState } from './state'
@@ -21,7 +22,7 @@ export const useCreatePreview = (state: CreateSubscriptionState) => {
   const sale = useSubscriptionSale(state)
   const input = useMemo(
     () =>
-      sale.currency && state.customerId && state.planVersionId
+      sale.currency && state.customerId && state.planVersionId && !startOfferIssue(state)
         ? buildCreateSubscriptionMessage(state, sale.currency, sale.handle)
         : undefined,
     [state, sale.currency, sale.handle]

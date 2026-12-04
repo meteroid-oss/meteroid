@@ -369,6 +369,9 @@ pub struct Proposal {
     pub renewal_terms: Option<PhaseTerms>,
     pub currency: String,
     pub period_months: u32,
+    /// Set when the move bills on another period than `period_months`: that one, in months.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billed_every_months: Option<u32>,
     /// The recurring amount of a period from the date, before and after, coupons taken off,
     /// usage aside; none when the date is past the projection.
     pub before: Option<i64>,
@@ -382,8 +385,54 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    /// The option the move switches to, by alias.
+    fn moved_option(&self) -> Option<&str> {
+        self.renewal_terms
+            .iter()
+            .filter_map(|terms| terms.plan.as_ref())
+            .chain(
+                self.phases
+                    .iter()
+                    .filter_map(|phase| phase.terms.plan.as_ref()),
+            )
+            .find_map(|plan| plan.option.as_deref())
+    }
+
+    /// Without the option its move names: a proposal approved before moves named theirs compares
+    /// to a new one without it.
+    fn without_moved_option(&self) -> Proposal {
+        let mut proposal = self.clone();
+        let plans = proposal
+            .renewal_terms
+            .iter_mut()
+            .filter_map(|terms| terms.plan.as_mut())
+            .chain(
+                proposal
+                    .phases
+                    .iter_mut()
+                    .filter_map(|phase| phase.terms.plan.as_mut()),
+            );
+        for plan in plans {
+            plan.option = None;
+        }
+        proposal
+    }
+
+    /// `self` and `other` as they compare: without the moved option when either lacks it.
+    fn comparable(&self, other: &Proposal) -> (Proposal, Proposal) {
+        if self.moved_option().is_some() && other.moved_option().is_none() {
+            (self.without_moved_option(), other.clone())
+        } else if self.moved_option().is_none() && other.moved_option().is_some() {
+            (self.clone(), other.without_moved_option())
+        } else {
+            (self.clone(), other.clone())
+        }
+    }
+
     /// What decides the write: dates and prices, never the amounts read from them.
     pub fn same_change(&self, other: &Proposal) -> bool {
+        let (this, other) = self.comparable(other);
+        let (this, other) = (&this, &other);
         let written = |p: &Proposal| {
             let prices: Vec<_> = p
                 .lines
@@ -399,14 +448,16 @@ impl Proposal {
             ))
             .unwrap_or_default()
         };
-        self.effective == other.effective
-            && self.ramp_from == other.ramp_from
-            && written(self) == written(other)
+        this.effective == other.effective
+            && this.ramp_from == other.ramp_from
+            && written(this) == written(other)
     }
 
     /// The `approved` change on its dates or later ones: the same prices, phases and track, the
     /// renewal a later write still gives its notice. An approved date only ever comes later.
     pub fn holds_approved(&self, approved: &Proposal) -> bool {
+        let (this, approved) = self.comparable(approved);
+        let (this, approved) = (&this, &approved);
         let undated = |p: &Proposal| {
             let phases: Vec<_> = p.phases.iter().map(|ph| (&ph.label, &ph.terms)).collect();
             let prices: Vec<_> = p
@@ -428,10 +479,10 @@ impl Proposal {
             (None, None) => true,
             _ => false,
         };
-        self.track == approved.track
-            && self.effective >= approved.effective
-            && not_earlier(self.ramp_from, approved.ramp_from)
-            && undated(self) == undated(approved)
+        this.track == approved.track
+            && this.effective >= approved.effective
+            && not_earlier(this.ramp_from, approved.ramp_from)
+            && undated(this) == undated(approved)
     }
 
     /// What differs from `other`, for the operator.
@@ -444,6 +495,11 @@ impl Proposal {
                 "it would now end add-ons: {}",
                 self.ended_add_ons.join(", ")
             );
+        }
+        if let (Some(was), now) = (approved.moved_option(), self.moved_option())
+            && Some(was) != now
+        {
+            return format!("its option changed from {was} to {}", now.unwrap_or("none"));
         }
         if self.effective != approved.effective || self.ramp_from != approved.ramp_from {
             return format!(
@@ -625,6 +681,57 @@ pub fn midpoint(current: Decimal, new: Decimal, precision: u32) -> Decimal {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    fn move_in(option: Option<&str>) -> Proposal {
+        let day = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        Proposal {
+            track: Track::AtRenewal,
+            effective: day,
+            ramp_from: None,
+            notice_on: day,
+            lines: vec![],
+            ended_add_ons: vec![],
+            phases: vec![ProposedPhase {
+                start_date: day,
+                label: "Move to Pro".into(),
+                terms: PhaseTerms {
+                    plan: Some(crate::subscription_phases::PhasePlan {
+                        plan_version_id: common_domain::ids::PlanVersionId::from(uuid::Uuid::nil()),
+                        option: option.map(str::to_string),
+                        component_params: vec![],
+                        name: None,
+                    }),
+                    ..PhaseTerms::default()
+                },
+            }],
+            renewal_terms: None,
+            currency: "EUR".into(),
+            period_months: 1,
+            billed_every_months: None,
+            before: None,
+            after: None,
+            after_first_step: None,
+            notes: vec![],
+            segment: None,
+        }
+    }
+
+    #[test]
+    fn an_approval_holds_the_option_moved_to() {
+        let annual = move_in(Some("annual"));
+        assert!(annual.holds_approved(&move_in(Some("annual"))));
+        assert!(
+            annual.holds_approved(&move_in(None)),
+            "approved before moves named their option"
+        );
+        let monthly = move_in(Some("monthly"));
+        assert!(!monthly.holds_approved(&annual));
+        assert!(!monthly.same_change(&annual));
+        assert_eq!(
+            monthly.difference(&annual),
+            "its option changed from annual to monthly"
+        );
+    }
 
     #[test]
     fn a_subscription_is_sales_led_with_its_reasons() {

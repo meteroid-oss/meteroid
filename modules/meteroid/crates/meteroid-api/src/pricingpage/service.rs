@@ -6,8 +6,9 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::pricing_pages::PricingPageRequest;
 use meteroid_grpc::meteroid::api::pricingpage::v1::{
     GetPlanPricingPageRequest, GetPlanPricingPageResponse, GetPricingPageRequest,
-    GetPricingPageResponse, UpdatePlanPricingPageRequest, UpdatePlanPricingPageResponse,
-    pricing_page_service_server::PricingPageService,
+    GetPricingPageResponse, GetPricingPageSwitchesRequest, GetPricingPageSwitchesResponse,
+    UpdatePlanPricingPageRequest, UpdatePlanPricingPageResponse, UpdatePricingPageSwitchesRequest,
+    UpdatePricingPageSwitchesResponse, pricing_page_service_server::PricingPageService,
 };
 use meteroid_store::repositories::{PricingPagesInterface, ProductFamilyInterface};
 use tonic::{Request, Response, Status};
@@ -110,6 +111,44 @@ impl PricingPageService for PricingPageServiceComponents {
             .map_err(store_status)?;
         Ok(Response::new(GetPricingPageResponse {
             page: Some(mapping::page_to_proto(page)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn get_pricing_page_switches(
+        &self,
+        request: Request<GetPricingPageSwitchesRequest>,
+    ) -> Result<Response<GetPricingPageSwitchesResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let product_family_id =
+            ProductFamilyId::from_proto(&request.into_inner().product_family_id)?;
+        let switches = self
+            .store
+            .get_pricing_page_switches(tenant_id, product_family_id)
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(GetPricingPageSwitchesResponse {
+            switches: Some(mapping::switches_to_proto(switches)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn update_pricing_page_switches(
+        &self,
+        request: Request<UpdatePricingPageSwitchesRequest>,
+    ) -> Result<Response<UpdatePricingPageSwitchesResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let switches = request
+            .into_inner()
+            .switches
+            .ok_or_else(|| Status::invalid_argument("switches is missing"))?;
+        let switches = self
+            .store
+            .save_pricing_page_switches(tenant_id, mapping::switches_from_proto(switches)?)
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(UpdatePricingPageSwitchesResponse {
+            switches: Some(mapping::switches_to_proto(switches)),
         }))
     }
 }

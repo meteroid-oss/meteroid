@@ -206,7 +206,14 @@ const CATALOG: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["product_family_id", "signup_plan_id"],
+        // A new token is made when the copy's hosted checkout is first used.
+        set: &[("checkout_token", "NULL")],
         ..table("product_family_journey", OF_TENANT)
+    },
+    table("named_portal_policy", OF_TENANT),
+    CopiedTable {
+        mapped: &["plan_id", "portal_policy_id"],
+        ..table("plan_portal_policy", OF_TENANT)
     },
     CopiedTable {
         mapped: &["plan_id", "offer_id"],
@@ -334,6 +341,7 @@ pub const NOT_COPIED: &[&str] = &[
     "quote_comment",
     "quote_component",
     "quote_coupon",
+    "quote_portal_access",
     "quote_draft",
     "quote_evidence_event",
     "quote_recipient_engagement",
@@ -353,6 +361,7 @@ pub const NOT_COPIED: &[&str] = &[
     "subscription_activity",
     "subscription_add_on",
     "subscription_phase",
+    "subscription_portal_access",
     "subscription_renewal_notice",
     "subscription_milestone",
     "subscription_term",

@@ -3150,6 +3150,8 @@ async fn create_quote_for(env: &TestEnv, customer: CustomerId) -> QuoteId {
         .quotes
         .create_quote(quotes::CreateQuoteRequest {
             quote: Some(quotes::CreateQuote {
+                payment_schedule: None,
+                volume_agreement: None,
                 offer: None,
                 option: None,
                 plan_version_id: PLAN_VERSION_NOTION_ID.as_proto(),
@@ -3196,7 +3198,6 @@ async fn create_quote_for(env: &TestEnv, customer: CustomerId) -> QuoteId {
                 auto_advance_invoices: None,
                 charge_automatically: None,
                 invoice_memo: None,
-                invoice_threshold: None,
                 create_subscription_on_acceptance: None,
                 add_ons: None,
                 coupons: None,

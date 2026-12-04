@@ -192,6 +192,8 @@ pub mod gates {
     pub const CONTRACT_TERMS_FULL: FeatureCode = FeatureCode::new("contract_terms_full");
     /// Finance › Exports and the billing exports (invoices and credit notes, AR aging, payments).
     pub const FINANCE_EXPORTS: FeatureCode = FeatureCode::new("finance_exports");
+    /// Volume agreements and naming one on a quote (the volume-agreements module).
+    pub const VOLUME_AGREEMENTS: FeatureCode = FeatureCode::new("volume_agreements");
 }
 
 /// Granted to everyone unless a plan or license turns it off. Read with `enabled(&gate)`, never

@@ -145,6 +145,30 @@ pub async fn fixture() -> Fixture {
     fixture_over(setup).await
 }
 
+/// `fixture` on the edition and modules of `modules`.
+pub async fn fixture_with(modules: meteroid::module::Modules) -> Fixture {
+    crate::helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::PLANS,
+        instance,
+        modules,
+    )
+    .await;
+    fixture_over(setup).await
+}
+
+/// `fixture` with every gate open, Enterprise's included.
+pub async fn open_fixture() -> Fixture {
+    fixture_with(meteroid::module::Modules {
+        edition: std::sync::Arc::new(crate::editions::OpenEdition),
+        ..crate::editions::core_test_modules()
+    })
+    .await
+}
+
 /// `fixture`, the edition claiming the usage controls: a credit limit may deny access at zero.
 pub async fn credit_controls_fixture() -> Fixture {
     crate::helpers::init::logging();
@@ -501,6 +525,33 @@ pub async fn seed(f: &Fixture) {
         })
         .await
         .unwrap();
+}
+
+/// `licences`, an add-on of seats counting the managed quantity `licences` at 5.00 each.
+pub async fn seed_seat_add_on(f: &Fixture) {
+    let product = f
+        .post(
+            "/api/v2/products",
+            json!({"code": "licence", "name": "Licence"}),
+        )
+        .await;
+    assert_eq!(product.status, StatusCode::CREATED, "{:#}", product.body);
+    let add_on = f
+        .post(
+            "/api/v2/add-ons",
+            json!({
+                "code": "licences",
+                "name": "Licences",
+                "charge": {
+                    "product": "licence",
+                    "preset": "seats",
+                    "quantity": {"type": "managed", "quantity": "licences"},
+                    "prices": [{"currency": "EUR", "model": {"type": "per_unit", "unit_price": "5"}}]
+                }
+            }),
+        )
+        .await;
+    assert_eq!(add_on.status, StatusCode::CREATED, "{:#}", add_on.body);
 }
 
 /// The `site` resource type, keyed by `site_id`.

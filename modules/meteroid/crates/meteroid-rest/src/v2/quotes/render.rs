@@ -2,28 +2,33 @@
 //! as plans render theirs, its add-ons, coupons, minimum, price schedule and term, signatures
 //! and totals. The webhook worker reads a quote's events through it too.
 use super::model::{
-    ContractValue, ConversionError, CustomerActions, Quote, QuoteCharge, QuoteChargeOrigin,
-    QuoteCountersigner, QuoteInvoicing, QuotePhase, QuoteRecipient, QuoteRecurringTotal,
-    QuoteSection, QuoteSignature, QuoteSigners, QuoteTerm, QuoteTotals, QuoteTrial, QuotedAddOn,
+    ContractValue, ConversionError, CustomerActions, PaymentMilestone, Quote, QuoteCharge,
+    QuoteChargeOrigin, QuoteCountersigner, QuoteInvoicing, QuoteOfferGrants, QuotePhase,
+    QuoteRecipient, QuoteRecurringTotal, QuoteSection, QuoteSignature, QuoteSigners, QuoteTerm,
+    QuoteTotals, QuoteTrial, QuotedAddOn, VolumeAgreementRef,
 };
 use crate::v2::Reader;
 use crate::v2::charges::{StoredCharge, render};
+use crate::v2::offers::{GrantNames, NamedOffer, NoOffer, OfferInput, OfferOfThePlan, offer_refs};
 use crate::v2::phase_terms::{PhasePlan, minimum_out, seats_out, terms_out};
 use crate::v2::plans::Minimum;
 use crate::v2::problem::Problem;
 use crate::v2::references::CatalogNames;
 use crate::v2::refs::{ReferenceIds, Refs};
+use crate::v2::subscriptions::model::AddOnOverride;
 use crate::v2::subscriptions::render::fee_charge;
-use common_domain::ids::{AddOnId, PlanId, PlanVersionId, QuoteId, TenantId};
+use common_domain::ids::{AddOnId, ManagedQuantityId, PlanId, PlanVersionId, QuoteId, TenantId};
 use common_utils::decimals::ToSubunit;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::plan_minimums::MinimumScope;
 use meteroid_domain::quotes::{self as domain, DetailedQuote};
-use meteroid_store::repositories::QuotesInterface;
+use meteroid_domain::{PlanVersionFilter, SubscriptionFee};
+use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
+use meteroid_store::repositories::{ManagedQuantitiesInterface, QuotesInterface};
 use rust_decimal::Decimal;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The plan and version number of each plan version named.
 async fn versions(
@@ -113,6 +118,7 @@ pub fn term_out(term: &meteroid_domain::subscription_phases::QuoteTerm) -> Quote
         renewal_months: Some(term.renewal_months),
         notice_days: term.notice_days,
         uplift_percent: term.uplift_percent,
+        cancellation: term.cancellation.into(),
     }
 }
 
@@ -148,13 +154,18 @@ fn base(
                 features_of: quote
                     .trial_plan_id
                     .map(|plan_id| refs.plan(plan_id, None, None).code),
+                at_end: quote.trial_end_action.into(),
             }),
+        quantities: None,
+        levels: None,
         charges: None,
         add_ons: None,
         coupons: None,
         minimum: None,
         phases: None,
         term: None,
+        payment_schedule: None,
+        volume_agreement: None,
         totals: None,
         signers: QuoteSigners {
             recipients: quote
@@ -191,12 +202,14 @@ fn base(
             auto_finalize: quote.auto_advance_invoices,
             charge_automatically: quote.charge_automatically,
         },
+        payment_methods: quote.payment_methods_config.clone().map(Into::into),
         create_subscription_on_acceptance: quote.create_subscription_on_acceptance,
         subscription: quote
             .converted_to_subscription_id
             .map(|id| refs.subscription(id)),
         conversion_error: None,
         offer: None,
+        offer_grants: None,
         expires_at: quote.expires_at.map(Into::into),
         sent_at: quote.last_sent_at.or(quote.published_at).map(Into::into),
         accepted_at: quote.accepted_at.map(Into::into),
@@ -412,6 +425,198 @@ async fn phases(
         .collect())
 }
 
+/// The price the quote sells its add-on `index` at when it is its own, not one of the add-on's,
+/// as a write takes it: read off its rendered charge (`charges`, after the plan's).
+fn own_price(
+    detailed: &DetailedQuote,
+    charges: Option<&[QuoteCharge]>,
+    index: usize,
+) -> Option<AddOnOverride> {
+    let add_on = detailed.add_ons.get(index)?;
+    if !add_on.custom_price {
+        return None;
+    }
+    let price = charges?
+        .get(detailed.components.len() + index)?
+        .charge
+        .prices
+        .first()?;
+    Some(AddOnOverride {
+        name: Some(add_on.name.clone()),
+        price: price.model.clone(),
+        cadence: Some(price.cadence),
+    })
+}
+
+/// The own price of a discounted add-on `index`, its list price before the discount: a
+/// discounted line bills its own fee, linked to no price.
+async fn discounted_own_price(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    detailed: &DetailedQuote,
+    index: usize,
+) -> Result<Option<AddOnOverride>, Problem> {
+    let Some(add_on) = detailed.add_ons.get(index) else {
+        return Ok(None);
+    };
+    let (Some(_), Some(list), Some(product_id), None) = (
+        add_on.discount_percent,
+        add_on.list_fee.as_ref(),
+        add_on.product_id,
+        add_on.price_id,
+    ) else {
+        return Ok(None);
+    };
+    let period = add_on
+        .period
+        .as_billing_period_opt()
+        .unwrap_or(BillingPeriodEnum::Monthly);
+    let listed = fee_charge(
+        &add_on.name,
+        product_id,
+        list,
+        add_on.period,
+        period,
+        &detailed.quote.currency,
+    );
+    let definition = reader
+        .store()
+        .get_add_on_by_id(tenant_id, add_on.add_on_id)
+        .await?;
+    let catalog = crate::v2::add_ons::stored(&definition);
+    let names = CatalogNames::load(reader, tenant_id, [&listed, &catalog]).await?;
+    let (Ok(listed), Ok(catalog)) = (
+        render(&listed, &[], &names, ""),
+        render(&catalog, &[], &names, ""),
+    ) else {
+        log::warn!(
+            "quote {}: the list price of add-on {} not read",
+            detailed.quote.id,
+            add_on.add_on_id
+        );
+        return Ok(None);
+    };
+    let Some(price) = listed.prices.first() else {
+        return Ok(None);
+    };
+    let at_catalog = catalog.prices.iter().any(|catalog| {
+        catalog.currency.eq_ignore_ascii_case(&price.currency)
+            && catalog.cadence == price.cadence
+            && catalog.model == price.model
+    });
+    Ok((!at_catalog).then(|| AddOnOverride {
+        name: Some(add_on.name.clone()),
+        price: price.model.clone(),
+        cadence: Some(price.cadence),
+    }))
+}
+
+/// What the quote's offer gives: frozen at publish, else as it stands.
+async fn offer_grants(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    view: &domain::QuoteOfferView,
+) -> Result<QuoteOfferGrants, Problem> {
+    let names = GrantNames::load(reader, tenant_id, &view.grants).await?;
+    let offer = match view.offer_id {
+        Some(id) => offer_refs(reader, tenant_id, &[id]).await?.remove(&id),
+        None => None,
+    };
+    Ok(QuoteOfferGrants {
+        offer,
+        grants: view.grants.iter().map(|grant| names.grant(grant)).collect(),
+        frozen_at: view.frozen_at.map(Into::into),
+    })
+}
+
+/// The seats the quote sells, by managed quantity code: each seat charge's and seat add-on's
+/// starting count.
+async fn quantities(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    detailed: &DetailedQuote,
+) -> Result<BTreeMap<String, String>, Problem> {
+    let seats: Vec<(ManagedQuantityId, u32)> = detailed
+        .components
+        .iter()
+        .map(|component| &component.fee)
+        .chain(detailed.add_ons.iter().map(|add_on| &add_on.fee))
+        .filter_map(|fee| match fee {
+            SubscriptionFee::Slot {
+                quantity_id: Some(quantity_id),
+                initial_slots,
+                ..
+            } => Some((*quantity_id, *initial_slots)),
+            _ => None,
+        })
+        .collect();
+    if seats.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let codes: HashMap<ManagedQuantityId, String> = reader
+        .store()
+        .list_managed_quantities(tenant_id)
+        .await?
+        .into_iter()
+        .map(|quantity| (quantity.id, quantity.code))
+        .collect();
+    Ok(seats
+        .into_iter()
+        .map(|(id, count)| {
+            let code = codes.get(&id).cloned().unwrap_or_else(|| id.to_string());
+            (code, count.to_string())
+        })
+        .collect())
+}
+
+/// The level each usage-levels charge of the plan is quoted at, by product code.
+async fn levels(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    detailed: &DetailedQuote,
+    plan_id: PlanId,
+    number: i32,
+    refs: &Refs,
+) -> Result<BTreeMap<String, String>, Problem> {
+    let capacities: Vec<_> = detailed
+        .components
+        .iter()
+        .filter(|component| {
+            component.price_component_id.is_some()
+                && matches!(component.fee, SubscriptionFee::Capacity { .. })
+        })
+        .collect();
+    if capacities.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let fp = meteroid_store::repositories::PlansInterface::get_full_plan(
+        reader.store(),
+        plan_id,
+        tenant_id,
+        PlanVersionFilter::Version(number),
+    )
+    .await?;
+    Ok(capacities
+        .into_iter()
+        .filter_map(|component| {
+            let SubscriptionFee::Capacity { included, .. } = &component.fee else {
+                return None;
+            };
+            let sold = fp
+                .price_components
+                .iter()
+                .find(|plan_component| Some(plan_component.id) == component.price_component_id)?;
+            if meteroid_domain::usage_levels::levels(sold).is_empty() {
+                return None;
+            }
+            Some((
+                refs.product(component.product_id?).code,
+                included.to_string(),
+            ))
+        })
+        .collect())
+}
+
 /// A quote read whole from its details.
 pub async fn whole(
     reader: &impl Reader,
@@ -433,20 +638,29 @@ pub async fn whole(
     {
         ids.products.extend(products.iter().copied());
     }
+    ids.products
+        .extend(detailed.components.iter().filter_map(|c| c.product_id));
     let refs = Refs::load(reader.store(), tenant_id, &ids).await?;
     let mut read = base(quote, &refs, &versions);
     read.charges = charges(reader, tenant_id, detailed, &refs).await?;
-    read.add_ons = Some(
-        detailed
-            .add_ons
-            .iter()
-            .map(|add_on| QuotedAddOn {
-                add_on: refs.add_on(add_on.add_on_id),
-                name: add_on.name.clone(),
-                quantity: add_on.quantity,
-            })
-            .collect(),
-    );
+    read.quantities = Some(quantities(reader, tenant_id, detailed).await?);
+    if let Some((plan_id, number)) = versions.get(&quote.plan_version_id).copied() {
+        read.levels = Some(levels(reader, tenant_id, detailed, plan_id, number, &refs).await?);
+    }
+    let mut add_ons = Vec::with_capacity(detailed.add_ons.len());
+    for (index, add_on) in detailed.add_ons.iter().enumerate() {
+        let price_override = match own_price(detailed, read.charges.as_deref(), index) {
+            Some(price) => Some(price),
+            None => discounted_own_price(reader, tenant_id, detailed, index).await?,
+        };
+        add_ons.push(QuotedAddOn {
+            add_on: refs.add_on(add_on.add_on_id),
+            name: add_on.name.clone(),
+            quantity: add_on.quantity,
+            price_override,
+        });
+    }
+    read.add_ons = Some(add_ons);
     read.coupons = Some(
         detailed
             .coupons
@@ -471,6 +685,21 @@ pub async fn whole(
     });
     read.phases = Some(phases(reader, tenant_id, detailed).await?);
     read.term = detailed.term.as_ref().map(term_out);
+    read.payment_schedule = Some(
+        detailed
+            .milestones
+            .iter()
+            .map(PaymentMilestone::of)
+            .collect(),
+    );
+    read.volume_agreement =
+        detailed
+            .volume_agreement
+            .as_ref()
+            .map(|agreement| VolumeAgreementRef {
+                id: agreement.id,
+                name: agreement.name.clone(),
+            });
     read.signatures = Some(
         detailed
             .signatures
@@ -484,16 +713,17 @@ pub async fn whole(
             })
             .collect(),
     );
-    read.offer = detailed.offer.as_ref().map(|offer| match offer.ask {
-        domain::QuoteOfferAsk::Plan => {
-            crate::v2::offers::OfferInput::Plan(crate::v2::offers::OfferOfThePlan {})
-        }
-        domain::QuoteOfferAsk::Offer(id) => {
-            crate::v2::offers::OfferInput::Offer(crate::v2::offers::NamedOffer {
-                offer: id.to_string(),
-            })
-        }
+    read.offer = Some(match detailed.offer.as_ref().map(|offer| offer.ask) {
+        None => OfferInput::None(NoOffer {}),
+        Some(domain::QuoteOfferAsk::Plan) => OfferInput::Plan(OfferOfThePlan {}),
+        Some(domain::QuoteOfferAsk::Offer(id)) => OfferInput::Offer(NamedOffer {
+            offer: id.to_string(),
+        }),
     });
+    read.offer_grants = match &detailed.offer {
+        Some(view) => Some(offer_grants(reader, tenant_id, view).await?),
+        None => None,
+    };
     read.conversion_error = detailed
         .conversion_failure
         .as_ref()

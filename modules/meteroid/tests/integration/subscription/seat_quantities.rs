@@ -1235,3 +1235,135 @@ async fn usage_of_another_metric_is_another_charge(#[future] test_env: TestEnv) 
     assert_eq!(preview.preview.removed.len(), 1, "compute on bandwidth");
     assert_eq!(preview.preview.added.len(), 1, "compute on database size");
 }
+
+/// The seats the open row of the add-on `add_on_id` states: its own fee's, a catalog price's
+/// default otherwise (billing reads the ledger).
+async fn stored_seats(env: &TestEnv, sub_id: SubscriptionId, add_on_id: AddOnId) -> u32 {
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .expect("details");
+    match details
+        .add_ons
+        .iter()
+        .find(|a| a.add_on_id == add_on_id && a.effective_to.is_none())
+        .map(|a| &a.fee)
+    {
+        Some(meteroid_domain::subscription_components::SubscriptionFee::Slot {
+            initial_slots,
+            ..
+        }) => *initial_slots,
+        other => panic!("a seat add-on, got {other:?}"),
+    }
+}
+
+/// An add-on added to a quantity held bills its count: naming another one would move the seats
+/// the plan's charge also bills, unprorated, so it is refused; naming the count held is not.
+/// Rules: R-137, R-138
+#[rstest]
+#[tokio::test]
+async fn an_added_seat_add_on_names_no_other_count_than_the_one_held(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let support = seat_support(&env, None).await;
+    let sub_id = on_starter(&env).await;
+    change_seats(&env, sub_id, COMP_STARTER_SEATS_ID, 4, day(1, 2)).await;
+    env.set_now(day(1, 16).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    let naming = |seats: u32| {
+        let mut amendment = add(support, 1);
+        amendment.add_on_changes.added[0].customization =
+            SubscriptionAddOnCustomization::Parameterization(
+                meteroid_domain::subscription_add_ons::SubscriptionAddOnParameterization {
+                    initial_slot_count: Some(seats),
+                    billing_period: None,
+                    committed_capacity: None,
+                },
+            );
+        amendment
+    };
+
+    let refused = env
+        .services()
+        .apply_amendment_immediate_at(Actor::System, sub_id, TENANT_ID, naming(8), day(1, 16))
+        .await
+        .expect_err("8 seats of a quantity the plan's seats count");
+    assert!(
+        format!("{refused:?}").contains("change them with a seat change"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        seats_of(&env, sub_id, QUANTITY_SEATS_ID, day(1, 17)).await,
+        5
+    );
+
+    env.services()
+        .apply_amendment_immediate_at(Actor::System, sub_id, TENANT_ID, naming(5), day(1, 16))
+        .await
+        .expect("the 5 seats held");
+    assert_eq!(
+        seats_of(&env, sub_id, QUANTITY_SEATS_ID, day(1, 17)).await,
+        5
+    );
+}
+
+/// Starter bought with 5 seats, its creation's own phase adding "Seat support" at 3.00 a seat of
+/// the same quantity from Mar 1: the add-on's own fee is stored on the 5 seats held, as a phase
+/// set later stores it, and March bills 2900 + 5 × 1000 + 5 × 300 = 9400.
+/// Rules: R-137, R-193
+#[rstest]
+#[tokio::test]
+async fn a_creation_phase_adds_a_seat_add_on_on_the_seats_bought(#[future] test_env: TestEnv) {
+    use meteroid_domain::subscription_components::CreateSubscriptionComponents;
+    use meteroid_domain::subscription_phases::{PhaseAddOn, PhaseTerms};
+    use meteroid_domain::trial_offers::PlanPhaseTemplate;
+    let env = test_env.await;
+    env.set_now(day(1, 1).and_time(NaiveTime::MIN).and_utc());
+    let support = seat_support(&env, None).await;
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.price_components = Some(CreateSubscriptionComponents {
+        parameterized_components: vec![ComponentParameterization {
+            component_id: COMP_STARTER_SEATS_ID,
+            parameters: ComponentParameters {
+                initial_slot_count: Some(5),
+                billing_period: None,
+                committed_capacity: None,
+            },
+        }],
+        overridden_components: vec![],
+        extra_components: vec![],
+        remove_components: vec![],
+    });
+    request.phases = Some(vec![PlanPhaseTemplate {
+        offset_months: 2,
+        label: Some("Support".into()),
+        terms: PhaseTerms {
+            add_ons: vec![PhaseAddOn {
+                add_on_id: support,
+                quantity: 1,
+                price: Some(dec!(3)),
+                price_entry: None,
+                fee: None,
+                list_rate: None,
+                free: false,
+                removed: false,
+                name: None,
+            }],
+            ..PhaseTerms::default()
+        },
+    }]);
+    let sub_id = env
+        .services()
+        .insert_subscription(Actor::System, request, TENANT_ID)
+        .await
+        .expect("created")
+        .id;
+
+    env.run_until(day(3, 2)).await;
+    assert_eq!(stored_seats(&env, sub_id, support).await, 5);
+    assert_eq!(renewal_on(&env, sub_id, day(3, 1)).await.total, 9_400);
+}

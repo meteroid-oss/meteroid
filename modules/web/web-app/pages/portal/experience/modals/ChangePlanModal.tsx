@@ -10,7 +10,12 @@ import { ChangeDirection } from '@/rpc/portal/subscription/v1/subscription_pb'
 import { Contact } from '../Contact'
 import { PeriodToggle } from '../PeriodToggle'
 import { appliedMessage, appliesOn, feeLabel, money, packLineView } from '../format'
-import { usePortalAccess, usePortalOverview, useSubscription } from '../hooks'
+import {
+  plansOffered,
+  usePortalOverview,
+  useSubscription,
+  useSubscriptionAccess,
+} from '../hooks'
 import { planPriceShort } from '../planPrice'
 import { Modal, ModalCloseButton, Mono, PButton, Pill, Spinner } from '../primitives'
 import {
@@ -97,18 +102,8 @@ export const ChangePlanModal = ({
   const levelCharges = offeredLevels.key === selectionKey ? offeredLevels.charges : []
 
   const { overview } = usePortalOverview()
-  const access = usePortalAccess()
-  const currentRank = sm.plans.data?.plans.find(p => p.isCurrent)?.selfServiceRank
-  // A plan ranked above the current one is an upgrade, below a downgrade, as the policy hides them.
-  const plans = (sm.plans.data?.plans ?? []).filter(
-    p =>
-      p.isCurrent ||
-      currentRank === undefined ||
-      !(
-        (p.selfServiceRank > currentRank && access('upgrade') === PortalAccess.HIDDEN) ||
-        (p.selfServiceRank < currentRank && access('downgrade') === PortalAccess.HIDDEN)
-      )
-  )
+  const access = useSubscriptionAccess(sm.subscription)
+  const plans = plansOffered(sm.plans.data?.plans ?? [], access)
   const selfServeDowngrade = sm.plans.data?.selfServeDowngrade ?? false
   const { choices, option, setOption, showToggle } = usePlanOption(
     plans,
@@ -123,7 +118,7 @@ export const ChangePlanModal = ({
     selected?.variant && isPeriodSwitch(selected.plan, selected.variant)
       ? selected.variant
       : undefined
-  // Arranged by the merchant's team: the policy's, or the family's downgrades.
+  // Arranged by the merchant's team, as the subscription's policy says.
   const arrangedBy = !preview
     ? undefined
     : periodSwitch

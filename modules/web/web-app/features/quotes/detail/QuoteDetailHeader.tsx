@@ -38,6 +38,7 @@ import {
 import { QuoteProgress } from '@/features/quotes/detail/QuoteProgress'
 import { fromNow, recurringTotalLabel } from '@/features/quotes/detail/quoteFormat'
 import { QuoteActions } from '@/features/quotes/detail/useQuoteActions'
+import { NO_RECIPIENT } from '@/features/quotes/editor/quoteFormSchema'
 import { isQuoteEditable } from '@/features/quotes/quoteEditable'
 import { useBasePath } from '@/hooks/useBasePath'
 import { parseUtc } from '@/lib/utils/date'
@@ -94,8 +95,10 @@ export const QuoteDetailHeader = ({
   const isPending = status === QuoteStatus.PENDING
   const canEdit = isQuoteEditable(quote)
   const canSend = isDraft || isPending
-  const canCancel = isDraft || isPending
+  const awaitingConversion = status === QuoteStatus.ACCEPTED && !q.convertedToSubscriptionId
+  const canCancel = isDraft || isPending || awaitingConversion
   const emailEnabled = quote.quoteEmailEnabled !== false
+  const hasRecipient = q.recipients.some(r => r.email.trim() !== '')
   const needsApproval =
     isDraft && (approval?.matchedRules.length ?? 0) > 0 && approval?.satisfied !== true
   const ApprovalAction = slotItems('quoteDetail.approvalAction')[0]
@@ -132,6 +135,16 @@ export const QuoteDetailHeader = ({
             <Button size="sm" hasIcon disabled>
               <Send className="h-4 w-4" />
               Send to customer
+            </Button>
+          </Explained>
+        )
+      }
+      if (!hasRecipient) {
+        return (
+          <Explained reason={NO_RECIPIENT}>
+            <Button size="sm" hasIcon disabled>
+              <Send className="h-4 w-4" />
+              {emailEnabled ? 'Send to customer' : 'Publish'}
             </Button>
           </Explained>
         )

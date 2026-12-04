@@ -6,7 +6,6 @@ use common_domain::ids::{
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
 use diesel_models::enums::{CheckoutSessionStatusEnum, CheckoutTypeEnum};
 use o2o::o2o;
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::StoreResult;
@@ -64,7 +63,6 @@ pub struct CheckoutSession {
     pub auto_advance_invoices: bool,
     pub charge_automatically: bool,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub purchase_order: Option<String>,
 
     // Payment configuration
@@ -186,7 +184,6 @@ impl CheckoutSession {
             plan_version_id: self.subscription_plan_version_id()?,
             net_terms: self.net_terms.map(|n| n as u32),
             invoice_memo: self.invoice_memo.clone(),
-            invoice_threshold: self.invoice_threshold,
             start_date,
             end_date: self.end_date,
             billing_start_date: self.billing_start_date,
@@ -226,6 +223,7 @@ impl CheckoutSession {
         };
 
         Ok(CreateSubscription {
+            portal: None,
             subscription: self.to_subscription_new(start_date)?,
             option: self.option_ref(),
             price_components: self.components.clone(),
@@ -312,7 +310,6 @@ impl From<CheckoutSessionRow> for CheckoutSession {
             auto_advance_invoices: row.auto_advance_invoices,
             charge_automatically: row.charge_automatically,
             invoice_memo: row.invoice_memo,
-            invoice_threshold: row.invoice_threshold,
             purchase_order: row.purchase_order,
             payment_methods_config,
             components,
@@ -359,7 +356,6 @@ pub struct CreateCheckoutSession {
     pub auto_advance_invoices: bool,
     pub charge_automatically: bool,
     pub invoice_memo: Option<String>,
-    pub invoice_threshold: Option<Decimal>,
     pub purchase_order: Option<String>,
 
     // Payment configuration
@@ -442,7 +438,6 @@ impl CreateCheckoutSession {
             auto_advance_invoices: self.auto_advance_invoices,
             charge_automatically: self.charge_automatically,
             invoice_memo: self.invoice_memo,
-            invoice_threshold: self.invoice_threshold,
             purchase_order: self.purchase_order,
             payment_methods_config,
             components,
@@ -524,12 +519,16 @@ enum StoredFeaturesOf {
     },
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum StoredTrialEnd {
     Convert,
     Cancel,
-    Fallback { plan_version: PlanVersionId },
+    Fallback {
+        plan_version: PlanVersionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<String>,
+    },
     Manual,
 }
 
@@ -539,8 +538,12 @@ impl From<crate::trials::TrialEndAction> for StoredTrialEnd {
         match action {
             TrialEndAction::Convert => StoredTrialEnd::Convert,
             TrialEndAction::Cancel => StoredTrialEnd::Cancel,
-            TrialEndAction::Fallback { plan_version_id } => StoredTrialEnd::Fallback {
+            TrialEndAction::Fallback {
+                plan_version_id,
+                option,
+            } => StoredTrialEnd::Fallback {
                 plan_version: plan_version_id,
+                option,
             },
             TrialEndAction::Manual => StoredTrialEnd::Manual,
         }
@@ -553,20 +556,28 @@ impl From<StoredTrialEnd> for crate::trials::TrialEndAction {
         match stored {
             StoredTrialEnd::Convert => TrialEndAction::Convert,
             StoredTrialEnd::Cancel => TrialEndAction::Cancel,
-            StoredTrialEnd::Fallback { plan_version } => TrialEndAction::Fallback {
+            StoredTrialEnd::Fallback {
+                plan_version,
+                option,
+            } => TrialEndAction::Fallback {
                 plan_version_id: plan_version,
+                option,
             },
             StoredTrialEnd::Manual => TrialEndAction::Manual,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum StoredWithoutCard {
     AwaitPayment,
     Cancel,
-    Switch { plan_version: PlanVersionId },
+    Switch {
+        plan_version: PlanVersionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<String>,
+    },
     Convert,
 }
 
@@ -576,8 +587,12 @@ impl From<crate::trials::TrialWithoutCard> for StoredWithoutCard {
         match without_card {
             TrialWithoutCard::AwaitPayment => StoredWithoutCard::AwaitPayment,
             TrialWithoutCard::Cancel => StoredWithoutCard::Cancel,
-            TrialWithoutCard::Switch { plan_version_id } => StoredWithoutCard::Switch {
+            TrialWithoutCard::Switch {
+                plan_version_id,
+                option,
+            } => StoredWithoutCard::Switch {
                 plan_version: plan_version_id,
+                option,
             },
             TrialWithoutCard::Convert => StoredWithoutCard::Convert,
         }
@@ -590,8 +605,12 @@ impl From<StoredWithoutCard> for crate::trials::TrialWithoutCard {
         match stored {
             StoredWithoutCard::AwaitPayment => TrialWithoutCard::AwaitPayment,
             StoredWithoutCard::Cancel => TrialWithoutCard::Cancel,
-            StoredWithoutCard::Switch { plan_version } => TrialWithoutCard::Switch {
+            StoredWithoutCard::Switch {
+                plan_version,
+                option,
+            } => TrialWithoutCard::Switch {
                 plan_version_id: plan_version,
+                option,
             },
             StoredWithoutCard::Convert => TrialWithoutCard::Convert,
         }
@@ -626,8 +645,8 @@ impl StoredTrial {
                         Some(Some(plan)) => StoredFeaturesOf::Plan { plan: *plan },
                     },
                     manual: false,
-                    at_end: at_end.map(StoredTrialEnd::from),
-                    without_card: without_card.map(StoredWithoutCard::from),
+                    at_end: at_end.clone().map(StoredTrialEnd::from),
+                    without_card: without_card.clone().map(StoredWithoutCard::from),
                 }
             }
         })
@@ -738,6 +757,10 @@ pub struct TopUpCheckout {
     /// Absolute expiry of the purchased credit, chosen before the hosted page is opened.
     #[serde(default)]
     pub expires_at: Option<chrono::DateTime<Utc>>,
+    /// The months `expires_at` was resolved from, when asked relative: a retry asking them again
+    /// reuses it, so it is the very same request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_months: Option<u32>,
     /// A credit unit wallet: the price the page shows, pinned so paying charges exactly it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_sale: Option<CheckoutUnitSale>,
@@ -850,9 +873,11 @@ mod tests {
             (
                 Some(TrialEndAction::Fallback {
                     plan_version_id: version,
+                    option: Some("annual".to_string()),
                 }),
                 Some(TrialWithoutCard::Switch {
                     plan_version_id: version,
+                    option: None,
                 }),
             ),
             (Some(TrialEndAction::Convert), None),

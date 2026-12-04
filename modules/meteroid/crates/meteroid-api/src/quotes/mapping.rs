@@ -68,13 +68,13 @@ pub mod quotes {
                     },
                 )),
             },
-            PaymentMethodsConfig::BankTransfer { account_id: _ } => {
-                sub_proto::PaymentMethodsConfig {
-                    config: Some(sub_proto::payment_methods_config::Config::BankTransfer(
-                        sub_proto::BankTransfer {},
-                    )),
-                }
-            }
+            PaymentMethodsConfig::BankTransfer { account_id } => sub_proto::PaymentMethodsConfig {
+                config: Some(sub_proto::payment_methods_config::Config::BankTransfer(
+                    sub_proto::BankTransfer {
+                        bank_account_id: account_id.map(|id| id.as_proto()),
+                    },
+                )),
+            },
             PaymentMethodsConfig::External => sub_proto::PaymentMethodsConfig {
                 config: Some(sub_proto::payment_methods_config::Config::External(
                     sub_proto::External {},
@@ -199,7 +199,6 @@ pub mod quotes {
             auto_advance_invoices: quote.auto_advance_invoices,
             charge_automatically: quote.charge_automatically,
             invoice_memo: quote.invoice_memo.clone(),
-            invoice_threshold: quote.invoice_threshold.map(|d| d.to_string()),
             create_subscription_on_acceptance: quote.create_subscription_on_acceptance,
             payment_methods_config: payment_methods_config_to_proto(
                 quote.payment_methods_config.clone(),
@@ -644,6 +643,8 @@ pub mod quotes {
                     add_on.period.as_billing_period_opt().unwrap_or_default(),
                 )
             }),
+            price_id: add_on.price_id.map(|id| id.as_proto()),
+            custom_price: add_on.custom_price,
         }
     }
 
@@ -903,10 +904,13 @@ pub mod quotes {
 
     pub fn payment_methods_config_to_domain(
         config: Option<sub_proto::PaymentMethodsConfig>,
-    ) -> Option<PaymentMethodsConfig> {
+    ) -> Result<Option<PaymentMethodsConfig>, tonic::Status> {
         use meteroid_domain::subscriptions::{OnlineMethodConfig, OnlineMethodsConfig};
 
-        config.map(|proto_config| match proto_config.config {
+        let Some(proto_config) = config else {
+            return Ok(None);
+        };
+        Ok(Some(match proto_config.config {
             None => PaymentMethodsConfig::Online { config: None },
             Some(sub_proto::payment_methods_config::Config::Online(online)) => {
                 let config = online.config.map(|cfg| OnlineMethodsConfig {
@@ -917,12 +921,16 @@ pub mod quotes {
                 });
                 PaymentMethodsConfig::Online { config }
             }
-            Some(sub_proto::payment_methods_config::Config::BankTransfer(_)) => {
-                PaymentMethodsConfig::BankTransfer { account_id: None }
+            Some(sub_proto::payment_methods_config::Config::BankTransfer(transfer)) => {
+                PaymentMethodsConfig::BankTransfer {
+                    account_id: common_domain::ids::BankAccountId::from_proto_opt(
+                        transfer.bank_account_id,
+                    )?,
+                }
             }
             Some(sub_proto::payment_methods_config::Config::External(_)) => {
                 PaymentMethodsConfig::External
             }
-        })
+        }))
     }
 }

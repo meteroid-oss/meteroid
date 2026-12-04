@@ -144,14 +144,6 @@ pub struct InvoicingEntity {
     pub customer_extra_locales: Vec<String>,
     /// Brand colour for white backgrounds (emails); `None` derives it from `brand_color`.
     pub brand_color_light: Option<String>,
-    /// Customers may buy credit with a saved payment method from the portal.
-    pub portal_credit_top_up_enabled: bool,
-    /// Customers may configure automatic top-ups from the portal.
-    pub portal_auto_top_up_enabled: bool,
-    /// Customers may set and remove their own spend limits from the portal.
-    pub portal_spend_limits_enabled: bool,
-    /// The tenant's product stops a customer's usage at a limit set to stop it.
-    pub portal_spend_limit_stops: bool,
     /// BT-41 / BT-42 / BT-43 — who a buyer contacts about an invoice. XRechnung requires
     /// all three; the email is also the seller's electronic address there.
     pub contact_name: Option<String>,
@@ -244,10 +236,6 @@ pub struct InvoicingEntityNew {
     pub customer_locale: Option<String>,
     pub customer_extra_locales: Option<Vec<String>>,
     pub brand_color_light: Option<String>,
-    pub portal_credit_top_up_enabled: Option<bool>,
-    pub portal_auto_top_up_enabled: Option<bool>,
-    pub portal_spend_limits_enabled: Option<bool>,
-    pub portal_spend_limit_stops: Option<bool>,
     pub require_billing_information: Option<bool>,
 }
 
@@ -306,10 +294,6 @@ pub struct InvoicingEntityPatch {
     pub customer_extra_locales: Option<Vec<String>>,
     /// Outer `None` leaves it untouched; `Some(None)` (or blank) clears it. Hex-validated on save.
     pub brand_color_light: Option<Option<String>>,
-    pub portal_credit_top_up_enabled: Option<bool>,
-    pub portal_auto_top_up_enabled: Option<bool>,
-    pub portal_spend_limits_enabled: Option<bool>,
-    pub portal_spend_limit_stops: Option<bool>,
     #[map(~.map(blank_to_none))]
     pub contact_name: Option<Option<String>>,
     #[map(~.map(blank_to_none))]

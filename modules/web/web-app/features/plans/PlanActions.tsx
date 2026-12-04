@@ -328,7 +328,11 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
       </div>
       <ConfirmationModal
         visible={isPublishOpen}
-        header={`Publish${number ? ` v${number}` : ' this version'}`}
+        header={
+          live
+            ? `Publish${number ? ` v${number}` : ' this version'}`
+            : `Publish ${planWithVersion.plan?.name ?? 'this plan'}`
+        }
         buttonLabel={migrating ? 'Publish and plan the migration' : 'Publish'}
         onSelectCancel={() => setPublishOpen(false)}
         onSelectConfirm={() => {
@@ -338,7 +342,9 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
       >
         <Modal.Content>
           <p className="py-4 text-sm text-muted-foreground">
-            New subscriptions get{number ? ` v${number}` : ' this version'} and its prices.
+            {live
+              ? `New subscriptions get${number ? ` v${number}` : ' this version'} and its prices.`
+              : 'The plan becomes active and customers can subscribe to it. Later changes go into a new version.'}
             {live && subscriptions > 0
               ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
               : ''}

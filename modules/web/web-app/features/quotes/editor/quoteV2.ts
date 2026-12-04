@@ -206,7 +206,7 @@ export interface EditorLine {
 export function editorLines(
   planComponents: PriceComponent[],
   pricing: PriceComponentsState,
-  addOns: { addOnId: string }[],
+  addOns: { addOnId: string; priceOverride?: { name: string } }[],
   availableAddOns: { id: string; name: string }[]
 ): EditorLine[] {
   const { removed, overridden, extra } = pricing.components
@@ -220,7 +220,8 @@ export function editorLines(
     ...extra.map(e => ({ key: lineKeys.extra(e.name), name: e.name })),
     ...addOns.map(a => ({
       key: lineKeys.addOn(a.addOnId),
-      name: availableAddOns.find(x => x.id === a.addOnId)?.name ?? 'Add-on',
+      name:
+        a.priceOverride?.name || (availableAddOns.find(x => x.id === a.addOnId)?.name ?? 'Add-on'),
     })),
   ]
 }
