@@ -1537,6 +1537,7 @@ name = "common-logging"
 version = "0.1.0"
 dependencies = [
  "common-config",
+ "error-stack",
  "init-tracing-opentelemetry",
  "log",
  "opentelemetry",

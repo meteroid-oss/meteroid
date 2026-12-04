@@ -9,6 +9,7 @@ edition.workspace = true
 
 [dependencies]
 common-config.workspace = true
+error-stack.workspace = true
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 opentelemetry = { workspace = true }
