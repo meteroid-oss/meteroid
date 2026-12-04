@@ -1,11 +1,12 @@
 //! `migrations::run` brings databases migrated by the legacy public repository, by this repository
 //! before the bridge, and fresh ones to the same schema, and does nothing on a second run.
+use diesel::Connection;
 use diesel::migration::{Migration, MigrationSource};
 use diesel::pg::Pg;
-use diesel::{Connection, PgConnection};
 use diesel_migrations::{FileBasedMigrations, MigrationHarness};
 use meteroid::migrations;
 use meteroid_store::store::{PgConfig, PgPool, diesel_make_pg_pool};
+use meteroid_testkit::BlockingPgConnection;
 use meteroid_testkit::release::{catalog, client, migrate, postgres};
 use std::collections::{BTreeSet, HashMap};
 use tokio_postgres::Client;
@@ -79,7 +80,7 @@ fn public_history() -> impl Iterator<Item = &'static str> {
 async fn migrate_public_history(url: &str, until: Option<&'static str>) -> usize {
     let url = url.to_owned();
     tokio::task::spawn_blocking(move || {
-        let mut conn = PgConnection::establish(&url).expect("connect");
+        let mut conn = BlockingPgConnection::establish(&url).expect("connect");
         conn.run_pending_migrations(PublicHistory { until })
             .expect("public history migrates")
             .len()

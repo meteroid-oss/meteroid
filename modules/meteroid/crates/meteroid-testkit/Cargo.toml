@@ -21,7 +21,7 @@ common-clock = { workspace = true, features = ["test-clock"] }
 common-domain = { workspace = true, features = ["utoipa", "tonic"] }
 common-grpc = { workspace = true, features = ["server"] }
 common-logging = { workspace = true }
-diesel = { workspace = true, features = ["postgres"] }
+diesel = { workspace = true, features = ["postgres_backend"] }
 diesel-async = { workspace = true, features = ["postgres", "migrations"] }
 diesel_migrations = { workspace = true, features = ["postgres"] }
 diesel-models.workspace = true

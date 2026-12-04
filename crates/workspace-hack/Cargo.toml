@@ -39,7 +39,7 @@ ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 deadpool-runtime = { version = "0.3", default-features = false, features = ["tokio_1"] }
 der = { version = "0.8", default-features = false, features = ["derive", "flagset", "oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["serde"] }
-diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres", "serde_json", "uuid"] }
+diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres_backend", "serde_json", "uuid"] }
 diesel-async = { version = "0.9", features = ["deadpool", "migrations", "postgres"] }
 diesel_migrations = { version = "2", features = ["postgres"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "std"] }
@@ -186,7 +186,7 @@ ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 deadpool-runtime = { version = "0.3", default-features = false, features = ["tokio_1"] }
 der = { version = "0.8", default-features = false, features = ["derive", "flagset", "oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["serde"] }
-diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres", "serde_json", "uuid"] }
+diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres_backend", "serde_json", "uuid"] }
 diesel-async = { version = "0.9", features = ["deadpool", "migrations", "postgres"] }
 diesel_derives = { version = "2", features = ["64-column-tables", "chrono", "numeric", "postgres", "with-deprecated"] }
 diesel_migrations = { version = "2", features = ["postgres"] }

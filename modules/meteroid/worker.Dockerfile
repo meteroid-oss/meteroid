@@ -78,7 +78,7 @@ ENV METEROID_TELEMETRY=on \
     METEROID_DEPLOYMENT=docker
 RUN apt-get update && \
     apt-get upgrade -y && \
-    apt-get install --no-install-recommends -y ca-certificates libssl3 libpq5 && \
+    apt-get install --no-install-recommends -y ca-certificates libssl3 && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/bin/meteroid-worker /usr/local/bin/meteroid-worker
 # The binary's former names, for deployments that run one explicitly. Removed in 2.1.

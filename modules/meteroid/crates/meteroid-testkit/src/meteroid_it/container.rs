@@ -93,10 +93,16 @@ impl Exemption {
 }
 
 impl TestDatabase {
-    fn drop_database(&self) -> Result<(), Box<dyn std::error::Error>> {
+    // Dropped from async tests: the blocking connection must not run on a runtime thread.
+    fn drop_database(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        std::thread::scope(|scope| scope.spawn(|| self.drop_database_blocking()).join())
+            .map_err(|_| "dropping the test database panicked")?
+    }
+
+    fn drop_database_blocking(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         use diesel::{Connection, RunQueryDsl, sql_query};
 
-        let mut conn = diesel::PgConnection::establish(&self.base_url)?;
+        let mut conn = crate::BlockingPgConnection::establish(&self.base_url)?;
         // DROP ... WITH (FORCE) rechecks the sessions it terminates every 100ms; the test's pool
         // still holds some, so they are closed and waited for here first.
         sql_query(format!(
@@ -194,7 +200,7 @@ fn wait_for_postgres(url: &str) {
     use diesel::Connection;
 
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while let Err(error) = diesel::PgConnection::establish(url) {
+    while let Err(error) = crate::BlockingPgConnection::establish(url) {
         assert!(
             std::time::Instant::now() < deadline,
             "The test Postgres is not ready: {error}"

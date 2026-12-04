@@ -13,3 +13,7 @@ pub mod metering_it;
 pub mod meteroid_it;
 pub mod release;
 pub mod revenue;
+
+/// Diesel's blocking connection API over the async driver, so tests need no libpq.
+pub type BlockingPgConnection =
+    diesel_async::async_connection_wrapper::AsyncConnectionWrapper<diesel_async::AsyncPgConnection>;

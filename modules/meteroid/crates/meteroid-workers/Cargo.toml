@@ -44,7 +44,7 @@ csv = "1.3"
 meteroid-store.workspace = true
 meteroid-domain.workspace = true
 diesel-models.workspace = true
-diesel = { workspace = true, features = ["postgres"] }
+diesel = { workspace = true, features = ["postgres_backend"] }
 diesel-async = { workspace = true, features = ["postgres"] }
 scoped-futures.workspace = true
 meteroid-invoicing.workspace = true

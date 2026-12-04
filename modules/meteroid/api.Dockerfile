@@ -91,7 +91,7 @@ ENV METEROID_TELEMETRY=on \
     METEROID_DEPLOYMENT=docker
 RUN apt-get update && \
     apt-get upgrade -y && \
-    apt-get install --no-install-recommends -y ca-certificates libssl3 libpq5 && \
+    apt-get install --no-install-recommends -y ca-certificates libssl3 && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/bin/meteroid-api /usr/local/bin/meteroid-api
 COPY --from=builder /bin/grpc_health_probe /bin/grpc_health_probe

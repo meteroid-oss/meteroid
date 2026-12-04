@@ -23,7 +23,7 @@ distributed-lock = { workspace = true }
 egress-http = { workspace = true }
 rate-limiter = { workspace = true, features = ["tonic", "axum"] }
 meteroid-grpc = { path = "crates/meteroid-grpc", features = ["server"] }
-diesel = { workspace = true, features = ["postgres"] }
+diesel = { workspace = true, features = ["postgres_backend"] }
 diesel-async = { workspace = true, features = ["postgres", "migrations"] }
 scoped-futures.workspace = true
 diesel_migrations = { workspace = true, features = ["postgres"] }

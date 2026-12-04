@@ -1,10 +1,11 @@
 //! Databases for the release's migration tests: a Postgres of their own, migrated to any version
 //! and compared by catalog, and a database at main's schema with changes pending as scheduled
 //! events, as main leaves them.
+use crate::BlockingPgConnection;
 use chrono::{Datelike, Months, NaiveDate};
+use diesel::Connection;
 use diesel::migration::{Migration, MigrationSource};
 use diesel::pg::Pg;
-use diesel::{Connection, PgConnection};
 use diesel_migrations::{FileBasedMigrations, MigrationHarness};
 use testcontainers::core::WaitFor;
 use testcontainers::core::wait::LogWaitStrategy;
@@ -96,7 +97,7 @@ fn sorted_migrations() -> Vec<Box<dyn Migration<Pg>>> {
 pub async fn migrate(url: &str, from: &str, until: Option<&str>) -> Result<(), String> {
     let (url, from, until) = (url.to_owned(), from.to_owned(), until.map(str::to_owned));
     tokio::task::spawn_blocking(move || {
-        let mut conn = PgConnection::establish(&url).map_err(|e| e.to_string())?;
+        let mut conn = BlockingPgConnection::establish(&url).map_err(|e| e.to_string())?;
         conn.applied_migrations().map_err(|e| e.to_string())?;
         for migration in sorted_migrations() {
             let version = migration.name().version().to_string();
@@ -122,7 +123,7 @@ pub async fn migrate(url: &str, from: &str, until: Option<&str>) -> Result<(), S
 pub async fn revert_last(url: &str) -> Result<String, String> {
     let url = url.to_owned();
     tokio::task::spawn_blocking(move || {
-        let mut conn = PgConnection::establish(&url).map_err(|e| e.to_string())?;
+        let mut conn = BlockingPgConnection::establish(&url).map_err(|e| e.to_string())?;
         conn.revert_last_migration(migrations())
             .map(|version| version.to_string())
             .map_err(|e| e.to_string())

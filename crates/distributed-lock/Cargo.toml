@@ -9,7 +9,7 @@ license.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true
 log = { workspace = true }
-diesel = { workspace = true, optional = true, features = ["postgres"] }
+diesel = { workspace = true, optional = true, features = ["postgres_backend"] }
 diesel-async = { workspace = true, optional = true, features = ["postgres"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

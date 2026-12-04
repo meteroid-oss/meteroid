@@ -2,10 +2,11 @@
 //! lands exactly once in a customer credit grant. The shipped balance tables stay as they were but
 //! frozen against the previous release's writers. Rolling back sets the scalar to the live credit and
 //! the upgrade stays repeatable.
+use diesel::Connection;
 use diesel::migration::{Migration, MigrationSource};
 use diesel::pg::Pg;
-use diesel::{Connection, PgConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
+use meteroid_testkit::BlockingPgConnection;
 use testcontainers::core::WaitFor;
 use testcontainers::core::wait::LogWaitStrategy;
 use testcontainers::runners::AsyncRunner;
@@ -64,7 +65,7 @@ fn sorted_migrations() -> Vec<Box<dyn Migration<Pg>>> {
 async fn migrate(url: &str, from: &str, until: Option<&str>) -> Result<(), String> {
     let (url, from, until) = (url.to_owned(), from.to_owned(), until.map(str::to_owned));
     tokio::task::spawn_blocking(move || {
-        let mut conn = PgConnection::establish(&url).map_err(|e| e.to_string())?;
+        let mut conn = BlockingPgConnection::establish(&url).map_err(|e| e.to_string())?;
         conn.applied_migrations().map_err(|e| e.to_string())?;
         for migration in sorted_migrations() {
             let version = migration.name().version().to_string();
@@ -90,7 +91,7 @@ async fn migrate(url: &str, from: &str, until: Option<&str>) -> Result<(), Strin
 async fn revert_through(url: &str, version: &str) -> Result<(), String> {
     let (url, version) = (url.to_owned(), version.to_owned());
     tokio::task::spawn_blocking(move || {
-        let mut conn = PgConnection::establish(&url).map_err(|e| e.to_string())?;
+        let mut conn = BlockingPgConnection::establish(&url).map_err(|e| e.to_string())?;
         loop {
             let reverted = conn
                 .revert_last_migration(MIGRATIONS)
