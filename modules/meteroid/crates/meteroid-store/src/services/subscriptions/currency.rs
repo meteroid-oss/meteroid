@@ -234,6 +234,8 @@ impl SubscriptionCurrency {
                 .find(|c| pricing(option, c).sells(components));
             return match (currency, customer_currency) {
                 (Some(currency), _) => Ok(Self::of(currency, Some(option))),
+                // A plan's only option is its default one, never shown: name the plan.
+                (None, Some(held)) if options.len() == 1 => Err(not_sold(held)),
                 (None, Some(held)) => Err(invalid(format!(
                     "The customer is billed in {held}: {} is not sold in {held}",
                     option.name
@@ -486,6 +488,27 @@ mod tests {
         };
         assert!(refused("EUR", Some("annual")).contains("Annual is not sold in EUR"));
         assert!(refused("CHF", None).contains("the plan is not sold in CHF"));
+
+        let standard = option("Standard", 0);
+        let seat = charge(
+            "Seat",
+            vec![(&standard, price("USD", BillingPeriodEnum::Monthly, 10))],
+        );
+        let only_option = SubscriptionCurrency::for_new_subscription(
+            Some("EUR"),
+            "USD",
+            &[standard],
+            &[seat],
+            Some(&PlanOptionRef::Alias("standard".to_owned())),
+            &[],
+        )
+        .map(|sold| sold.currency)
+        .unwrap_err()
+        .to_string();
+        assert!(
+            only_option.contains("the plan is not sold in EUR"),
+            "a plan's only option is not named: {only_option}"
+        );
 
         let legacy = PriceComponent {
             prices: vec![],

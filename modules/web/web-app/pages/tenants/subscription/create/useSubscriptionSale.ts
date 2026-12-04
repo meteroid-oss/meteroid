@@ -11,6 +11,7 @@ import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersServi
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 
+import type { UnsoldIn } from '@/features/subscriptions/pricecomponents/planOption'
 import type { PlanOption } from '@/rpc/api/plans/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 
@@ -24,6 +25,8 @@ export interface SubscriptionSale {
   currency?: string
   /** The plan's charges as bought in the option, in the currency. */
   components?: PriceComponent[]
+  /** Set when the customer's currency is one the plan is not sold in: it can't be subscribed. */
+  unsold?: UnsoldIn
 }
 
 /** The option and currency the new subscription is sold in, and its charges' prices there. */
@@ -70,6 +73,7 @@ export const useSubscriptionSale = ({
       handle: sale.option && optionHandle(sale.option),
       currency: sale.currency,
       components: inOption(raw, sale.option, sale.currency),
+      unsold: sale.unsold,
     }
   }, [version, raw, customerCurrency, option])
 }

@@ -32,40 +32,67 @@ export const chosenOption = <O extends Option>(
   handle: string | undefined
 ): O | undefined => findOption(options, handle) ?? defaultOption(options, components, currency)
 
+/** The customer's currency, which the plan (or the option asked) has no price in. */
+export interface UnsoldIn {
+  currency: string
+  /** The option asked, when it is the one not sold there and the plan has several. */
+  option?: string
+}
+
 /**
  * The option and currency a new subscription is sold in, as the server resolves them: the option
- * asked, else the first sold; in the customer's currency when sold there, else the plan's.
+ * asked, else the first sold. A customer with a currency buys in it, so `unsold` is set when the
+ * plan has no price there. A customer without one buys in the plan's currency, else the first
+ * the option is sold in.
  */
 export function newSubscriptionSale<O extends Option>(
   options: O[],
   components: PriceComponent[],
-  { customerCurrency, planCurrency, handle }: {
+  {
+    customerCurrency,
+    planCurrency,
+    handle,
+  }: {
     customerCurrency?: string
     planCurrency: string
     handle?: string
   }
-): { option?: O; currency: string } {
+): { option?: O; currency: string; unsold?: UnsoldIn } {
   const ordered = byPosition(options)
   const named = findOption(ordered, handle)
+  const held = customerCurrency?.trim().toUpperCase() || undefined
+  // A plan priced in no currency of its own (legacy or extra charges only) keeps the plan's.
   if (!ordered.length || components.every(c => c.prices.length === 0)) {
-    return { option: named ?? ordered[0], currency: planCurrency }
+    const unsold =
+      held && held !== planCurrency.trim().toUpperCase() ? { currency: held } : undefined
+    return { option: named ?? ordered[0], currency: planCurrency, unsold }
   }
-  const candidates = [
-    ...new Set(
-      [customerCurrency, planCurrency, ...pricedCurrencies(components)]
-        .filter((c): c is string => Boolean(c?.trim()))
-        .map(c => c.trim().toUpperCase())
-    ),
-  ]
+  const candidates = held
+    ? [held]
+    : [
+        ...new Set(
+          [planCurrency, ...pricedCurrencies(components)]
+            .filter(c => Boolean(c?.trim()))
+            .map(c => c.trim().toUpperCase())
+        ),
+      ]
   if (named) {
     const currency = candidates.find(c => soldOptions([named], components, c).length > 0)
-    return { option: named, currency: currency ?? planCurrency }
+    if (currency) return { option: named, currency }
+    // A plan's only option is its default one, never shown: the plan is named instead.
+    const option = ordered.length > 1 ? named.name : undefined
+    const unsold = held ? { currency: held, option } : undefined
+    return { option: named, currency: planCurrency, unsold }
   }
   for (const currency of candidates) {
     const [first] = soldOptions(ordered, components, currency)
     if (first) return { option: first, currency }
   }
-  return { option: ordered[0], currency: planCurrency }
+  return {
+    option: ordered[0],
+    currency: planCurrency,
+    unsold: held ? { currency: held } : undefined,
+  }
 }
 
 /**

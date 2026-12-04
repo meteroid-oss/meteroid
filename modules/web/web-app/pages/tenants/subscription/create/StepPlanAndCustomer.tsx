@@ -1,5 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { Button, Form, GenericFormField, Label } from '@ui/components'
+import { Alert, AlertDescription, Button, Form, GenericFormField, Label } from '@ui/components'
 import { addDays, format, isToday } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
 import { Gift, Ticket } from 'lucide-react'
@@ -449,7 +449,9 @@ export const StepPlanAndCustomer = () => {
     nextStep()
   }
 
-  const ready = Boolean(planVersionId && customerId && sale.currency && saleComponents)
+  const ready = Boolean(
+    planVersionId && customerId && sale.currency && saleComponents && !sale.unsold
+  )
   const hasPhases = (figures?.length ?? 0) > 1
   const trialDays = trial.hasTrial ? trial.days : 0
   // The phases module sets the schedule, its span included; a free plan has no phases.
@@ -526,6 +528,15 @@ export const StepPlanAndCustomer = () => {
                 className="w-full"
               />
             </div>
+          )}
+          {sale.unsold && plan && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {sale.unsold.option
+                  ? `This customer pays in ${sale.unsold.currency}, and the ${sale.unsold.option} option has no ${sale.unsold.currency} prices. Pick another option, or add ${sale.unsold.currency} prices to ${plan.name}.`
+                  : `This customer pays in ${sale.unsold.currency}, and ${plan.name} has no ${sale.unsold.currency} prices. Add them to the plan, or pick another plan.`}
+              </AlertDescription>
+            </Alert>
           )}
           {asksSubscribedFor && plan && customerId && (
             <div className="space-y-1">
@@ -655,7 +666,11 @@ export const StepPlanAndCustomer = () => {
           variant="primary"
           size="sm"
           disabled={
-            !planVersionId || !customerId || !isValid || (asksSubscribedFor && awaitingResource)
+            !planVersionId ||
+            !customerId ||
+            !!sale.unsold ||
+            !isValid ||
+            (asksSubscribedFor && awaitingResource)
           }
           title={!isValid ? validationErrors.join(', ') : undefined}
         >
