@@ -3893,6 +3893,7 @@ diesel::table! {
         version -> Int4,
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
+        customer_id -> Nullable<Uuid>,
     }
 }
 
@@ -5910,6 +5911,7 @@ diesel::joinable!(quote_component -> product (product_id));
 diesel::joinable!(quote_component -> quote (quote_id));
 diesel::joinable!(quote_coupon -> coupon (coupon_id));
 diesel::joinable!(quote_coupon -> quote (quote_id));
+diesel::joinable!(quote_draft -> customer (customer_id));
 diesel::joinable!(quote_draft -> quote (quote_id));
 diesel::joinable!(quote_draft -> tenant (tenant_id));
 diesel::joinable!(quote_evidence_event -> quote (quote_id));

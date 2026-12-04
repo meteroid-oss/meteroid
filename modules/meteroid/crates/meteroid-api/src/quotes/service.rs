@@ -10,7 +10,9 @@ use meteroid_app::features::{
     gates, minimum_commitments_open, minimum_commitments_refused,
 };
 use meteroid_domain::customer_emails::EmailKind;
-use meteroid_domain::quote_drafts::{QuoteDraftSave, QuoteDraftSaveOutcome};
+use meteroid_domain::quote_drafts::{
+    QuoteDraftDeleteOutcome, QuoteDraftSave, QuoteDraftSaveOutcome,
+};
 use meteroid_domain::quotes::QuotePriceComponentNew;
 use meteroid_domain::quotes::{QuoteAddOnNew, QuoteCouponNew, UnsavedQuote};
 use meteroid_grpc::meteroid::api::quotes::v1::{
@@ -888,6 +890,11 @@ impl QuotesService for QuoteServiceComponents {
                         .as_deref()
                         .map(QuoteId::from_proto)
                         .transpose()?,
+                    customer_id: inner
+                        .customer_id
+                        .as_deref()
+                        .map(CustomerId::from_proto)
+                        .transpose()?,
                     expected_version: inner.expected_version,
                     label: inner.label.filter(|l| !l.trim().is_empty()),
                     payload,
@@ -926,7 +933,16 @@ impl QuotesService for QuoteServiceComponents {
                     .get_quote_draft_by_quote(tenant_id, QuoteId::from_proto(&id)?)
                     .await
             }
-            None => return Err(Status::invalid_argument("id or quote_id is required")),
+            Some(Target::CustomerId(id)) => {
+                self.store
+                    .get_quote_draft_by_customer(tenant_id, CustomerId::from_proto(&id)?)
+                    .await
+            }
+            None => {
+                return Err(Status::invalid_argument(
+                    "id, quote_id or customer_id is required",
+                ));
+            }
         }
         .map_err(Into::<QuoteApiError>::into)?;
         Ok(Response::new(GetQuoteDraftResponse {
@@ -940,13 +956,21 @@ impl QuotesService for QuoteServiceComponents {
         request: Request<ListQuoteDraftsRequest>,
     ) -> Result<Response<ListQuoteDraftsResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let inner = request.into_inner();
+        let pagination = inner.pagination;
+        let search = inner.search.filter(|s| !s.trim().is_empty());
         let drafts = self
             .store
-            .list_unsaved_quote_drafts(tenant_id)
+            .list_unsaved_quote_drafts(tenant_id, search, pagination.into_domain())
             .await
             .map_err(Into::<QuoteApiError>::into)?;
         Ok(Response::new(ListQuoteDraftsResponse {
-            drafts: drafts.iter().map(mapping::quotes::draft_to_proto).collect(),
+            drafts: drafts
+                .items
+                .iter()
+                .map(mapping::quotes::draft_summary_to_proto)
+                .collect(),
+            pagination_meta: pagination.into_response(drafts.total_pages, drafts.total_results),
         }))
     }
 
@@ -956,12 +980,16 @@ impl QuotesService for QuoteServiceComponents {
         request: Request<DeleteQuoteDraftRequest>,
     ) -> Result<Response<DeleteQuoteDraftResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let id = QuoteDraftId::from_proto(&request.into_inner().id)?;
-        self.store
-            .delete_quote_draft(tenant_id, id)
+        let inner = request.into_inner();
+        let id = QuoteDraftId::from_proto(&inner.id)?;
+        let outcome = self
+            .store
+            .delete_quote_draft(tenant_id, id, inner.expected_version)
             .await
             .map_err(Into::<QuoteApiError>::into)?;
-        Ok(Response::new(DeleteQuoteDraftResponse {}))
+        Ok(Response::new(DeleteQuoteDraftResponse {
+            changed: outcome == QuoteDraftDeleteOutcome::Changed,
+        }))
     }
 
     #[tracing::instrument(skip_all)]

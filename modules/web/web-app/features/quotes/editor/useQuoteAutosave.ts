@@ -32,7 +32,9 @@ export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'local' | 'conflict'
 export interface RestoreOffer {
   snapshot: QuoteFormSeed
   savedAt: Date
-  source: 'server' | 'device'
+  source: 'server' | 'device' | 'customer'
+  /** The customer's draft, which the editor follows once resumed. */
+  draft?: QuoteDraft
 }
 
 interface UseQuoteAutosaveOptions {
@@ -40,9 +42,12 @@ interface UseQuoteAutosaveOptions {
   quoteId?: string
   /** The server draft a new quote was resumed from. */
   initialDraft?: QuoteDraft
+  /** A new quote's customer: its server draft starts once set, one per customer. */
+  customerId?: string
   getSnapshot: () => QuoteFormSeed
   getLabel: () => string
-  onDraftCreated?: (draftId: string) => void
+  /** The server draft this new quote saves to changed. */
+  onDraftChanged?: (draftId: string) => void
   /** Saves nothing and offers nothing, e.g. while editing a template. */
   disabled?: boolean
 }
@@ -70,9 +75,10 @@ function pickOffer(
 export function useQuoteAutosave({
   quoteId,
   initialDraft,
+  customerId,
   getSnapshot,
   getLabel,
-  onDraftCreated,
+  onDraftChanged,
   disabled = false,
 }: UseQuoteAutosaveOptions) {
   const scope = useLocalDraftScope()
@@ -80,8 +86,8 @@ export function useQuoteAutosave({
   const { mutateAsync: save } = useMutation(saveQuoteDraft)
   const { mutateAsync: remove } = useMutation(deleteQuoteDraft)
 
-  const callbacks = useRef({ getSnapshot, getLabel, onDraftCreated })
-  callbacks.current = { getSnapshot, getLabel, onDraftCreated }
+  const callbacks = useRef({ getSnapshot, getLabel, onDraftChanged, customerId })
+  callbacks.current = { getSnapshot, getLabel, onDraftChanged, customerId }
 
   const draft = useRef<{ id?: string; version?: number }>({
     id: initialDraft?.id,
@@ -95,6 +101,8 @@ export function useQuoteAutosave({
   const done = useRef(disabled)
   const failed = useRef(false)
   const pendingConflict = useRef<QuoteDraft | undefined>(undefined)
+  // The customer whose existing draft was looked for and set aside, if any.
+  const checkedCustomer = useRef(initialDraft?.customerId)
 
   const [status, setStatus] = useState<AutosaveStatus>('idle')
   const [conflict, setConflict] = useState<QuoteDraft>()
@@ -142,6 +150,8 @@ export function useQuoteAutosave({
     const savedAt = Date.now()
     writeLocalDraft(localKey(), { payload, savedAt, synced: false })
     if (pendingConflict.current) return
+    const customer = callbacks.current.customerId || undefined
+    if (!quoteId && (customer ? checkedCustomer.current !== customer : !draft.current.id)) return
 
     const run = async () => {
       setStatus('saving')
@@ -150,6 +160,7 @@ export function useQuoteAutosave({
           id: draft.current.id,
           quoteId,
           expectedVersion: draft.current.version,
+          customerId: quoteId ? undefined : customer,
           label: callbacks.current.getLabel(),
           payload,
           payloadVersion: DRAFT_PAYLOAD_VERSION,
@@ -162,12 +173,12 @@ export function useQuoteAutosave({
           return
         }
         if (!response.draft) return
-        const created = !draft.current.id
+        const started = response.draft.id !== draft.current.id
         draft.current = { id: response.draft.id, version: response.draft.version }
         lastPayload.current = payload
-        if (created && !quoteId && !done.current) {
+        if (started && !quoteId && !done.current) {
           removeLocalDraft(localDraftKey(scope, 'new'))
-          callbacks.current.onDraftCreated?.(response.draft.id)
+          callbacks.current.onDraftChanged?.(response.draft.id)
           void invalidateList()
         }
         writeLocalDraft(localKey(), { payload, savedAt, synced: true })
@@ -212,6 +223,30 @@ export function useQuoteAutosave({
     setOffer(pickOffer(server, readLocalDraft(localKey()), true))
   }, [quoteId, existingQuery.isPending, existingQuery.data, localKey])
 
+  const customerDraftQuery = useQuery(
+    getQuoteDraft,
+    !quoteId && !disabled && customerId
+      ? { target: { case: 'customerId', value: customerId } }
+      : skipToken,
+    { staleTime: 0, refetchOnWindowFocus: false }
+  )
+
+  useEffect(() => {
+    if (quoteId || disabled) return
+    setOffer(o => (o?.draft && o.draft.customerId !== customerId ? undefined : o))
+    if (!customerId || checkedCustomer.current === customerId || customerDraftQuery.isFetching) {
+      return
+    }
+    const server = customerDraftQuery.data?.draft
+    const snapshot = server && server.id !== draft.current.id && decodeSnapshot(server.payload)
+    if (server && snapshot) {
+      setOffer({ snapshot, savedAt: parseUtc(server.updatedAt), source: 'customer', draft: server })
+      return
+    }
+    checkedCustomer.current = customerId
+    void flush()
+  }, [quoteId, disabled, customerId, customerDraftQuery.isFetching, customerDraftQuery.data, flush])
+
   useEffect(() => {
     if (quoteId || disabled) return
     setOffer(pickOffer(initialDraft, readLocalDraft(localKey()), false))
@@ -238,6 +273,9 @@ export function useQuoteAutosave({
   }, [flush, mirrorLocally])
 
   const resolveConflict = (draftToFollow: QuoteDraft) => {
+    if (!quoteId && draftToFollow.id !== draft.current.id) {
+      callbacks.current.onDraftChanged?.(draftToFollow.id)
+    }
     draft.current = { id: draftToFollow.id, version: draftToFollow.version }
     pendingConflict.current = undefined
     lastPayload.current = undefined
@@ -260,14 +298,38 @@ export function useQuoteAutosave({
     return decodeSnapshot(theirs.payload)
   }
 
+  /** Follows the customer's draft; the one this editor saved to, if any, stays as it was. */
+  const adopt = (customersDraft: QuoteDraft) => {
+    draft.current = { id: customersDraft.id, version: customersDraft.version }
+    lastPayload.current = customersDraft.payload
+    checkedCustomer.current = customersDraft.customerId
+    callbacks.current.onDraftChanged?.(customersDraft.id)
+  }
+
   const acceptOffer = (): QuoteFormSeed | undefined => {
     const snapshot = offer?.snapshot
+    if (offer?.draft) adopt(offer.draft)
     setOffer(undefined)
     return snapshot
   }
 
   const discardOffer = async () => {
     setOffer(undefined)
+    if (offer?.draft) {
+      const response = await remove({
+        id: offer.draft.id,
+        expectedVersion: offer.draft.version,
+      }).catch(() => undefined)
+      void invalidateList()
+      if (response?.changed) {
+        // Edited since it was offered: offered again, as it is now.
+        void customerDraftQuery.refetch()
+        return
+      }
+      checkedCustomer.current = offer.draft.customerId
+      void flush()
+      return
+    }
     removeLocalDraft(localKey())
     if (quoteId && draft.current.id) {
       const id = draft.current.id

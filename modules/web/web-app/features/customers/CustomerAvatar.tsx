@@ -4,7 +4,7 @@ import { cn } from '@md/ui'
 export const customerInitials = (name: string) =>
   name
     .split(/\s+/)
-    .filter(Boolean)
+    .filter(word => /^[\p{L}\p{N}]/u.test(word))
     .slice(0, 2)
     .map(word => word[0]?.toUpperCase())
     .join('')

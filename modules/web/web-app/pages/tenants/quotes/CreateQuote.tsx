@@ -502,10 +502,11 @@ export const CreateQuote = ({
   const autosave = useQuoteAutosave({
     quoteId: editQuoteId,
     initialDraft,
+    customerId,
     getSnapshot,
     getLabel: () =>
       [customerQuery.data?.customer?.name, getValues('quote_number')].filter(Boolean).join(' · '),
-    onDraftCreated: id =>
+    onDraftChanged: id =>
       setSearchParams(
         params => {
           params.set('draft', id)

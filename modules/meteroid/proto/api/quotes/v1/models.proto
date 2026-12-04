@@ -617,6 +617,19 @@ message QuoteDraft {
   int32 version = 8;
   string created_at = 9;
   string updated_at = 10;
+  // Set on the draft of a quote not created yet.
+  optional string customer_id = 11;
+}
+
+// A draft without its payload, loaded when resumed.
+message QuoteDraftSummary {
+  string id = 1;
+  optional string customer_id = 2;
+  optional string label = 3;
+  optional string updated_by = 4;
+  string updated_at = 5;
+  optional string customer_name = 6;
+  int32 version = 7;
 }
 
 message QuoteRevision {

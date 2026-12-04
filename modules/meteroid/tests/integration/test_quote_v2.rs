@@ -1,7 +1,9 @@
 //! Quotes v2 in core: drafts, line discounts, revisions, the signing flow and its evidence,
 //! countersignatures, approvals. Gates are open here (`core_test_modules`); refusals are tested
 //! in the cpq module.
-use crate::data::ids::{COMP_NOTION_SEATS_ID, CUST_SPOTIFY_ID, PLAN_VERSION_NOTION_ID, TENANT_ID};
+use crate::data::ids::{
+    COMP_NOTION_SEATS_ID, CUST_SPOTIFY_ID, CUST_UBER_ID, PLAN_VERSION_NOTION_ID, TENANT_ID,
+};
 use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
@@ -184,6 +186,7 @@ async fn a_draft_keeps_the_latest_save_and_refuses_a_stale_one() {
             label: Some("Spotify renewal".to_owned()),
             payload: payload.to_owned(),
             payload_version: 1,
+            customer_id: None,
         }
     };
 
@@ -214,7 +217,10 @@ async fn a_draft_keeps_the_latest_save_and_refuses_a_stale_one() {
     assert_eq!(stale.draft.as_ref().unwrap().payload, r#"{"step":2}"#);
 
     let listed = quotes
-        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {})
+        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {
+            pagination: None,
+            search: None,
+        })
         .await
         .unwrap()
         .into_inner()
@@ -228,16 +234,140 @@ async fn a_draft_keeps_the_latest_save_and_refuses_a_stale_one() {
     assert_eq!(refused.code(), Code::InvalidArgument);
 
     quotes
-        .delete_quote_draft(api::quotes::v1::DeleteQuoteDraftRequest { id: draft.id })
+        .delete_quote_draft(api::quotes::v1::DeleteQuoteDraftRequest {
+            id: draft.id,
+            expected_version: None,
+        })
         .await
         .unwrap();
     let listed = quotes
-        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {})
+        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {
+            pagination: None,
+            search: None,
+        })
         .await
         .unwrap()
         .into_inner()
         .drafts;
     assert!(listed.is_empty());
+}
+
+#[tokio::test]
+async fn a_customer_keeps_one_unsaved_draft() {
+    let env = env().await;
+    let mut quotes = env.clients.quotes.clone();
+    let save = |id: Option<String>, expected: Option<i32>, customer: &str, payload: &str| {
+        api::quotes::v1::SaveQuoteDraftRequest {
+            id,
+            quote_id: None,
+            expected_version: expected,
+            label: None,
+            payload: payload.to_owned(),
+            payload_version: 1,
+            customer_id: Some(customer.to_owned()),
+        }
+    };
+    let spotify = CUST_SPOTIFY_ID.as_proto();
+    let uber = CUST_UBER_ID.as_proto();
+
+    let spotify_draft = quotes
+        .save_quote_draft(save(None, None, &spotify, r#"{"for":"spotify"}"#))
+        .await
+        .unwrap()
+        .into_inner()
+        .draft
+        .unwrap();
+    assert_eq!(spotify_draft.customer_id.as_deref(), Some(spotify.as_str()));
+
+    // A second editor starting a quote for the same customer gets the draft back, unchanged.
+    let second = quotes
+        .save_quote_draft(save(None, None, &spotify, r#"{"for":"other tab"}"#))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(second.conflict);
+    assert_eq!(second.draft.unwrap().id, spotify_draft.id);
+
+    let found = quotes
+        .get_quote_draft(api::quotes::v1::GetQuoteDraftRequest {
+            target: Some(
+                api::quotes::v1::get_quote_draft_request::Target::CustomerId(spotify.clone()),
+            ),
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .draft
+        .unwrap();
+    assert_eq!(found.payload, r#"{"for":"spotify"}"#);
+
+    // Moving another draft onto Spotify returns Spotify's instead of writing.
+    let uber_draft = quotes
+        .save_quote_draft(save(None, None, &uber, r#"{"for":"uber"}"#))
+        .await
+        .unwrap()
+        .into_inner()
+        .draft
+        .unwrap();
+    let moved = quotes
+        .save_quote_draft(save(Some(uber_draft.id.clone()), Some(1), &spotify, "{}"))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(moved.conflict);
+    assert_eq!(moved.draft.unwrap().id, spotify_draft.id);
+
+    let listed = quotes
+        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {
+            pagination: None,
+            search: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .drafts;
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].id, uber_draft.id);
+    assert_eq!(listed[0].customer_id.as_deref(), Some(uber.as_str()));
+    assert_eq!(listed[0].customer_name.as_deref(), Some("Uber"));
+
+    let page = quotes
+        .list_quote_drafts(api::quotes::v1::ListQuoteDraftsRequest {
+            pagination: Some(common_grpc::meteroid::common::v1::Pagination {
+                page: 0,
+                per_page: Some(1),
+            }),
+            search: Some("ube".to_owned()),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(page.drafts.len(), 1);
+    assert_eq!(page.pagination_meta.unwrap().total_items, 1);
+
+    // A discard from a stale view keeps the draft someone saved since.
+    let delete = |expected_version| api::quotes::v1::DeleteQuoteDraftRequest {
+        id: spotify_draft.id.clone(),
+        expected_version,
+    };
+    let stale = quotes.delete_quote_draft(delete(Some(0))).await.unwrap();
+    assert!(stale.into_inner().changed);
+    let deleted = quotes.delete_quote_draft(delete(Some(1))).await.unwrap();
+    assert!(!deleted.into_inner().changed);
+
+    // The editor still on the deleted draft starts it again.
+    let restarted = quotes
+        .save_quote_draft(save(
+            Some(spotify_draft.id.clone()),
+            Some(1),
+            &spotify,
+            "{}",
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!restarted.conflict);
+    assert_ne!(restarted.draft.unwrap().id, spotify_draft.id);
 }
 
 #[tokio::test]

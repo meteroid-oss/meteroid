@@ -168,7 +168,7 @@ message ConvertQuoteToSubscriptionResponse {
 }
 
 message SaveQuoteDraftRequest {
-  // Unset starts a draft; the draft of an existing quote is found by `quote_id`.
+  // Unset starts a draft; a draft is otherwise found by `quote_id`, else by `customer_id`.
   optional string id = 1;
   optional string quote_id = 2;
   // The version the editor loaded; unset only when starting a draft.
@@ -176,11 +176,14 @@ message SaveQuoteDraftRequest {
   optional string label = 4;
   string payload = 5;
   int32 payload_version = 6;
+  // The customer of a quote not created yet, which keeps one draft per customer.
+  optional string customer_id = 7;
 }
 
 message SaveQuoteDraftResponse {
   QuoteDraft draft = 1;
-  // Someone saved a newer version: `draft` is theirs, nothing was written.
+  // Someone saved a newer version, or the customer has another draft: `draft` is that one,
+  // nothing was written.
   bool conflict = 2;
 }
 
@@ -188,6 +191,8 @@ message GetQuoteDraftRequest {
   oneof target {
     string id = 1;
     string quote_id = 2;
+    // The draft of a quote not created yet for this customer.
+    string customer_id = 3;
   }
 }
 
@@ -195,17 +200,27 @@ message GetQuoteDraftResponse {
   optional QuoteDraft draft = 1;
 }
 
-message ListQuoteDraftsRequest {}
+message ListQuoteDraftsRequest {
+  meteroid.common.v1.Pagination pagination = 1;
+  // Matches the customer's name or the label.
+  optional string search = 2;
+}
 
 message ListQuoteDraftsResponse {
-  repeated QuoteDraft drafts = 1;
+  repeated QuoteDraftSummary drafts = 1;
+  meteroid.common.v1.PaginationResponse pagination_meta = 2;
 }
 
 message DeleteQuoteDraftRequest {
   string id = 1;
+  // Deletes only if nobody saved the draft since this version.
+  optional int32 expected_version = 2;
 }
 
-message DeleteQuoteDraftResponse {}
+message DeleteQuoteDraftResponse {
+  // Saved since `expected_version`: nothing was deleted.
+  bool changed = 1;
+}
 
 message ListQuoteRevisionsRequest {
   string quote_id = 1;

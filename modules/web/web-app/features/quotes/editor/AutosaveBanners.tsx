@@ -108,19 +108,31 @@ export const DraftRestoreBanner = ({
   offer: RestoreOffer
   onRestore: () => void
   onDiscard: () => void
-}) => (
-  <Alert className="flex flex-wrap items-center justify-between gap-2">
-    <span>
-      Restore unsaved changes from {formatTime(offer.savedAt)}
-      {offer.source === 'device' ? ', kept on this device' : ''}?
-    </span>
-    <div className="flex gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={onDiscard}>
-        Discard
-      </Button>
-      <Button type="button" size="sm" onClick={onRestore}>
-        Restore
-      </Button>
-    </div>
-  </Alert>
-)
+}) => {
+  const { byId, meId } = useMembers()
+  const updatedBy = offer.draft?.updatedBy
+  const author =
+    updatedBy && updatedBy !== meId
+      ? ` by ${byId.get(updatedBy)?.displayName ?? 'someone else'}`
+      : ''
+
+  return (
+    <Alert className="flex flex-wrap items-center justify-between gap-2">
+      <span>
+        {offer.source === 'customer'
+          ? `This customer has an unsaved quote, edited ${formatTime(offer.savedAt)}${author}. Resume it, or discard it to keep yours?`
+          : `Restore unsaved changes from ${formatTime(offer.savedAt)}${
+              offer.source === 'device' ? ', kept on this device' : ''
+            }?`}
+      </span>
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={onDiscard}>
+          {offer.source === 'customer' ? 'Discard it' : 'Discard'}
+        </Button>
+        <Button type="button" size="sm" onClick={onRestore}>
+          {offer.source === 'customer' ? 'Resume' : 'Restore'}
+        </Button>
+      </div>
+    </Alert>
+  )
+}

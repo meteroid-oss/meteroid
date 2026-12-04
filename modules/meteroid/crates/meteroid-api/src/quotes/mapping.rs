@@ -388,6 +388,7 @@ pub mod quotes {
         v1::QuoteDraft {
             id: draft.id.as_proto(),
             quote_id: draft.quote_id.map(|id| id.as_proto()),
+            customer_id: draft.customer_id.map(|id| id.as_proto()),
             created_by: draft.created_by.as_proto(),
             updated_by: draft.updated_by.map(|id| id.as_proto()),
             label: draft.label.clone(),
@@ -395,6 +396,20 @@ pub mod quotes {
             payload_version: draft.payload_version,
             version: draft.version,
             created_at: draft.created_at.as_proto(),
+            updated_at: draft.updated_at.as_proto(),
+        }
+    }
+
+    pub fn draft_summary_to_proto(
+        draft: &domain::quote_drafts::QuoteDraftSummary,
+    ) -> v1::QuoteDraftSummary {
+        v1::QuoteDraftSummary {
+            id: draft.id.as_proto(),
+            customer_id: draft.customer_id.map(|id| id.as_proto()),
+            customer_name: draft.customer_name.clone(),
+            label: draft.label.clone(),
+            updated_by: draft.updated_by.map(|id| id.as_proto()),
+            version: draft.version,
             updated_at: draft.updated_at.as_proto(),
         }
     }
