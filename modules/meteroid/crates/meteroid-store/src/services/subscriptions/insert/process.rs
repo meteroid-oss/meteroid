@@ -250,10 +250,7 @@ impl DetailedSubscription {
             .components
             .iter()
             .map(|component| {
-                let months = (component.period
-                    != meteroid_domain::enums::SubscriptionFeeBillingPeriod::OneTime)
-                    .then(|| u32::try_from(component.period.as_months()).ok())
-                    .flatten();
+                let months = component.period.recurring_months();
                 (component.name.as_str(), months.into_iter().collect())
             })
             .collect();

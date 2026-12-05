@@ -592,6 +592,14 @@ impl SubscriptionFeeBillingPeriod {
         }
     }
 
+    /// The months between renewals; none for a one-off fee, which never renews.
+    pub fn recurring_months(&self) -> Option<u32> {
+        match self {
+            SubscriptionFeeBillingPeriod::OneTime => None,
+            period => u32::try_from(period.as_months()).ok(),
+        }
+    }
+
     pub fn as_billing_period_opt(&self) -> Option<BillingPeriodEnum> {
         match self {
             SubscriptionFeeBillingPeriod::OneTime => None,

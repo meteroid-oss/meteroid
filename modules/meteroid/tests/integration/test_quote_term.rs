@@ -152,6 +152,76 @@ async fn a_signed_term_is_the_subscription_term() {
     assert_eq!(started.term_end, term.term_end);
 }
 
+/// A one-off fee never renews, so it does not stand in the way of a term.
+#[tokio::test]
+async fn a_one_off_fee_does_not_refuse_a_term() {
+    let (env, clients) = setup().await;
+    let start = next_first_of_month();
+    let mut payload = crate::test_quote::test_quote_payload(5, None);
+    payload.start_date = Some(start.to_string());
+    payload.billing_day_anchor = Some(start.day());
+    let one_off = api::subscriptions::v1::create_subscription_components::ExtraComponent {
+        name: "Onboarding".to_string(),
+        product: Some(api::components::v1::ProductRef {
+            r#ref: Some(api::components::v1::product_ref::Ref::ExistingProductId(
+                ids::PRODUCT_ONETIME_SETUP_ID.as_proto(),
+            )),
+        }),
+        price: Some(api::components::v1::PriceEntry {
+            entry: Some(api::components::v1::price_entry::Entry::NewPrice(
+                api::components::v1::PriceInput {
+                    cadence: api::shared::v1::BillingPeriod::Monthly.into(),
+                    currency: "EUR".to_string(),
+                    pricing: Some(api::components::v1::price_input::Pricing::OneTimePricing(
+                        api::prices::v1::OneTimePricing {
+                            unit_price: "500".to_string(),
+                            quantity: 1,
+                            model: None,
+                        },
+                    )),
+                    credit_unit: None,
+                },
+            )),
+        }),
+        fee_structure: Some(api::prices::v1::FeeStructure {
+            structure: Some(api::prices::v1::fee_structure::Structure::OneTime(
+                api::prices::v1::fee_structure::OneTimeStructure {},
+            )),
+        }),
+    };
+    payload
+        .components
+        .as_mut()
+        .unwrap()
+        .extra_components
+        .push(one_off);
+    let quote = clients
+        .quotes
+        .clone()
+        .create_quote(api::quotes::v1::CreateQuoteRequest {
+            quote: Some(payload),
+        })
+        .await
+        .expect("create quote")
+        .into_inner()
+        .quote
+        .expect("quote");
+    let quote_id = QuoteId::from_proto(&quote.quote.unwrap().id).unwrap();
+
+    env.setup
+        .services
+        .set_quote_term(
+            ids::TENANT_ID,
+            quote_id,
+            Some(QuoteTerm {
+                term_months: 24,
+                ..three_years()
+            }),
+        )
+        .await
+        .expect("a 24-month term with a one-off fee");
+}
+
 /// A term and an end date are one or the other; a term lasts 1 to 120 months.
 #[tokio::test]
 async fn a_term_is_refused_when_it_cannot_convert_as_signed() {

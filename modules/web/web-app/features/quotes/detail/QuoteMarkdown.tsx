@@ -39,7 +39,7 @@ type Block =
   | { kind: 'p'; lines: string[] }
   | { kind: 'blank' }
 
-// Mirrors the PDF's reading (ee/modules/quote-documents/src/markdown.rs).
+// Reads the source as the quote PDF does.
 export const parseBlocks = (source: string): Block[] => {
   const blocks: Block[] = []
   let blanks = 0

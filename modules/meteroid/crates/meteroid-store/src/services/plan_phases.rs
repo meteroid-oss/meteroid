@@ -473,11 +473,7 @@ fn quote_fees(quote: &DetailedQuote) -> Vec<PeriodicFee> {
         .map(|component| PeriodicFee {
             component: component.price_component_id,
             name: component.name.clone(),
-            months: u32::try_from(component.period.as_months())
-                .ok()
-                .filter(|months| *months > 0)
-                .into_iter()
-                .collect(),
+            months: component.period.recurring_months().into_iter().collect(),
             seats: matches!(component.fee, SubscriptionFee::Slot { .. }),
         })
         .collect()
