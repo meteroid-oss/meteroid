@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@/features/credit/paymentMethods'
 import { formatPackLineCredit } from '@/features/subscriptions/planChangePackLines'
 import { currencyPrecision } from '@/lib/data/currency-precision'
 import { parseMinor, toMinor } from '@/lib/utils/numbers'
@@ -275,14 +276,8 @@ export const subStatusBadge = (status: SubscriptionStatus | string): StatusBadge
   )
 }
 
-/** Short label for a payment method, e.g. "Visa ···· 4242" or "Bank ···· 6789". */
-export const pmLabel = (pm: CustomerPaymentMethod): string => {
-  if (pm.paymentMethodType === PmType.CARD) {
-    const brand = pm.cardBrand ? pm.cardBrand[0].toUpperCase() + pm.cardBrand.slice(1) : 'Card'
-    return `${brand} ···· ${pm.cardLast4 ?? '••••'}`
-  }
-  return `Bank ···· ${pm.accountNumberHint ?? '••••'}`
-}
+/** Short label for a payment method, e.g. "Visa •••• 4242" or "SEPA Direct Debit •••• 0009". */
+export const pmLabel = (pm: CustomerPaymentMethod): string => paymentMethodLabel(pm)
 
 export const pmSubLabel = (pm: CustomerPaymentMethod): string => {
   if (pm.paymentMethodType === PmType.CARD && pm.cardExpMonth && pm.cardExpYear) {
@@ -320,7 +315,7 @@ export const invoiceBadge = (invoice: {
     case InvoicePaymentStatus.PARTIALLY_PAID:
       return { label: 'Partially paid', tone: 'warn' }
     case InvoicePaymentStatus.ERRORED:
-      return { label: 'Errored', tone: 'danger' }
+      return { label: 'Payment failed', tone: 'danger' }
     case InvoicePaymentStatus.PROCESSING:
       return { label: 'Processing', tone: 'warn' }
     case InvoicePaymentStatus.CARRIED:

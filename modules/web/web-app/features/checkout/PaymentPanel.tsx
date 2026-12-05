@@ -4,6 +4,7 @@ import { Elements, useElements, useStripe } from '@stripe/react-stripe-js'
 import { AlertCircle, Building, CreditCard, ExternalLink } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 
+import { paymentMethodLabel, paymentMethodParts } from '@/features/credit/paymentMethods'
 import { connectorDisplayName } from '@/features/payments/providers'
 import { useQuery } from '@/lib/connectrpc'
 import { ConnectorProviderEnum, MandateSetupMode } from '@/rpc/api/connectors/v1/models_pb'
@@ -65,6 +66,7 @@ const SavedMethodRow: React.FC<{
   onSelect: () => void
 }> = ({ method, selected, isDefault, onSelect }) => {
   const isCard = method.paymentMethodType === CustomerPaymentMethod_PaymentMethodTypeEnum.CARD
+  const { name, digits } = paymentMethodParts(method)
   return (
     <div
       className="flex items-center p-2 border rounded-md mb-2 cursor-pointer"
@@ -87,9 +89,7 @@ const SavedMethodRow: React.FC<{
         <>
           <CreditCard size={20} className="mr-3 shrink-0" style={{ color: 'var(--mtp-text-2)' }} />
           <div className="min-w-0">
-            <div className="font-medium text-sm truncate">
-              {method.cardBrand} •••• {method.cardLast4}
-            </div>
+            <div className="font-medium text-sm truncate">{paymentMethodLabel(method)}</div>
             <div className="text-xs" style={{ color: 'var(--mtp-text-2)' }}>
               Expires {method.cardExpMonth?.toString().padStart(2, '0')}/
               {method.cardExpYear?.toString().slice(-2)}
@@ -111,10 +111,10 @@ const SavedMethodRow: React.FC<{
         <>
           <Building size={20} className="mr-3 shrink-0" style={{ color: 'var(--mtp-text-2)' }} />
           <div className="min-w-0">
-            <div className="font-medium truncate">Bank account</div>
-            {method.accountNumberHint && (
+            <div className="font-medium truncate">{name}</div>
+            {digits && (
               <div className="text-xs" style={{ color: 'var(--mtp-text-2)' }}>
-                ••••{method.accountNumberHint}
+                {digits}
               </div>
             )}
           </div>

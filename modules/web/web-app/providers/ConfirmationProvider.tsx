@@ -60,7 +60,7 @@ const ConfirmationModalProvider: FC<{ children: ReactNode }> = ({ children }) =>
       ...options,
       buttonLabel: options?.buttonLabel || 'Confirm',
       header: content?.header || 'Warning',
-      danger: options?.danger || true,
+      danger: options?.danger ?? true,
       children: options?.children || <DefaultModalContent message={content?.message} />,
       onSelectCancel: options?.onSelectCancel || hideModal,
       onSelectConfirm: () => {

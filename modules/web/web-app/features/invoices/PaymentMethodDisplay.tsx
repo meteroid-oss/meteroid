@@ -1,5 +1,7 @@
 import { Building, CreditCard, HelpCircle, Wallet } from 'lucide-react'
 
+import { paymentMethodLabel } from '@/features/credit/paymentMethods'
+import { CustomerPaymentMethod_PaymentMethodTypeEnum } from '@/rpc/api/customers/v1/models_pb'
 import {
   PaymentMethodInfo,
   PaymentMethodInfo_PaymentMethodTypeEnum,
@@ -31,27 +33,19 @@ export const PaymentMethodDisplay = ({
     }
   }
 
-  const getDisplayText = () => {
-    switch (paymentMethodInfo.paymentMethodType) {
-      case PaymentMethodInfo_PaymentMethodTypeEnum.CARD:
-        if (paymentMethodInfo.cardBrand && paymentMethodInfo.cardLast4) {
-          return `${paymentMethodInfo.cardBrand} •••• ${paymentMethodInfo.cardLast4}`
-        }
-        return 'Card'
-
-      case PaymentMethodInfo_PaymentMethodTypeEnum.BANK_TRANSFER:
-        if (paymentMethodInfo.accountNumberHint) {
-          return `Bank •••• ${paymentMethodInfo.accountNumberHint}`
-        }
-        return 'Bank Transfer'
-
-      case PaymentMethodInfo_PaymentMethodTypeEnum.WALLET:
-        return 'Digital Wallet'
-
-      default:
-        return 'Payment Method'
-    }
-  }
+  const getDisplayText = () =>
+    paymentMethodInfo.paymentMethodType === PaymentMethodInfo_PaymentMethodTypeEnum.WALLET
+      ? 'Digital wallet'
+      : paymentMethodLabel({
+          ...paymentMethodInfo,
+          paymentMethodType:
+            paymentMethodInfo.paymentMethodType === PaymentMethodInfo_PaymentMethodTypeEnum.CARD
+              ? CustomerPaymentMethod_PaymentMethodTypeEnum.CARD
+              : paymentMethodInfo.paymentMethodType ===
+                  PaymentMethodInfo_PaymentMethodTypeEnum.BANK_TRANSFER
+                ? CustomerPaymentMethod_PaymentMethodTypeEnum.TRANSFER
+                : CustomerPaymentMethod_PaymentMethodTypeEnum.OTHER,
+        })
 
   if (compact) {
     return (

@@ -56,7 +56,7 @@ export const ChangePlanWizard = () => {
 
   return (
     <Fragment>
-      <PageHeading>Change Plan</PageHeading>
+      <PageHeading>Change plan</PageHeading>
       <div className="flex flex-col pt-8">
         <Wizard onStepChange={() => window.scrollTo({ top: 0 })}>
           <StepSelectPlan />

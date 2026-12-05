@@ -2,7 +2,12 @@ import { Badge } from '@md/ui'
 import { match } from 'ts-pattern'
 
 import { PaymentStatusBadge } from '@/features/invoices/PaymentStatusBadge'
-import { invoiceRowState, openLabel, overdueLabel } from '@/features/invoices/invoiceState'
+import {
+  failedLabel,
+  invoiceRowState,
+  openLabel,
+  overdueLabel,
+} from '@/features/invoices/invoiceState'
 import { InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
 
 import type { Invoice } from '@/rpc/api/invoices/v1/models_pb'
@@ -27,7 +32,8 @@ export const InvoiceStatusBadge = ({ status, consolidatedInto }: Props) =>
       .otherwise(() => <Badge variant="destructive">Unknown</Badge>)
   )
 
-/** Owed invoices read Overdue · N days or Open · due; others as their payment or own status. */
+/** Owed invoices read Payment failed, Overdue · N days or Open · due; others as their payment
+ * or own status. */
 export const InvoiceStateBadge = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
   const state = invoiceRowState(invoice, now)
   if (state.kind === 'overdue') {
@@ -35,6 +41,9 @@ export const InvoiceStateBadge = ({ invoice, now }: { invoice: Invoice; now: Dat
   }
   if (state.kind === 'open') {
     return <Badge variant="info">{openLabel(state.due)}</Badge>
+  }
+  if (state.kind === 'failed') {
+    return <Badge variant="destructive">{failedLabel(state.due, state.days)}</Badge>
   }
   return invoice.status === InvoiceStatus.FINALIZED && !invoice.consolidatedIntoInvoiceId ? (
     <PaymentStatusBadge

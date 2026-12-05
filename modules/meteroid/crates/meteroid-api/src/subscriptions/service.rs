@@ -1753,6 +1753,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .map_err(Into::<SubscriptionApiError>::into)?;
         Ok(Response::new(GetSubscriptionReceivablesResponse {
             receivables: Some(SubscriptionReceivables {
+                processing_amount: r.processing_minor,
+                processing_count: r.processing_count,
                 currency: r.currency,
                 open_amount: r.open_minor,
                 open_count: r.open_count,

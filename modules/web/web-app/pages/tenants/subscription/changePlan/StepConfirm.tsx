@@ -229,7 +229,7 @@ export const StepConfirm = () => {
     <div className="space-y-6">
       <PageSection
         header={{
-          title: 'Confirm Plan Change',
+          title: 'Confirm plan change',
           subtitle: 'Review and apply the plan change',
         }}
       >

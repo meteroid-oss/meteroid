@@ -199,6 +199,64 @@ async fn test_instance_bootstrap_converges_and_installs_pinned_api_key() {
     let _ = std::fs::remove_file(&output);
 }
 
+#[tokio::test]
+async fn test_instance_bootstrap_keeps_its_minted_key_and_onboards_the_user() {
+    helpers::init::logging();
+    let database = meteroid_it::container::create_test_database().await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::NONE).await;
+
+    let output = output_path("keeps-key");
+    let _ = std::fs::remove_file(&output);
+    let config = bootstrap_config(&output, None);
+
+    meteroid::bootstrap::instance::bootstrap_instance(&setup.store, &config)
+        .await
+        .expect("first run");
+    let first = credentials(&output)["METEROID_API_KEY"].clone();
+
+    let mut conn = setup.store.get_conn().await.unwrap();
+    let user = diesel_models::users::UserRow::find_by_email(
+        &mut conn,
+        "bootstrap@meteroid.dev".to_string(),
+    )
+    .await
+    .unwrap()
+    .expect("the bootstrap user");
+    assert!(user.onboarded, "a bootstrapped user skips the profile step");
+
+    meteroid::bootstrap::instance::bootstrap_instance(&setup.store, &config)
+        .await
+        .expect("a restart");
+    assert_eq!(
+        credentials(&output)["METEROID_API_KEY"],
+        first,
+        "a restart keeps the key the output file holds"
+    );
+
+    let authenticated = http_client_tracing::client()
+        .get(format!(
+            "{}/api/v1/features",
+            setup.config.rest_api_external_url
+        ))
+        .bearer_auth(&first)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(authenticated.status(), reqwest::StatusCode::OK);
+
+    std::fs::remove_file(&output).unwrap();
+    meteroid::bootstrap::instance::bootstrap_instance(&setup.store, &config)
+        .await
+        .expect("a run without the previous output");
+    assert_ne!(
+        credentials(&output)["METEROID_API_KEY"],
+        first,
+        "without the output file the key is minted again"
+    );
+
+    let _ = std::fs::remove_file(&output);
+}
+
 /// A malformed pinned key aborts startup with the tenant's existing key untouched.
 #[tokio::test]
 async fn test_instance_bootstrap_rejects_a_malformed_api_key() {

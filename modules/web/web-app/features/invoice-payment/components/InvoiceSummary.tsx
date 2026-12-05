@@ -45,7 +45,7 @@ export const InvoiceSummary = ({ invoicePaymentData }: InvoicePaymentData) => {
       case InvoicePaymentStatus.UNPAID:
         return 'Unpaid'
       case InvoicePaymentStatus.ERRORED:
-        return 'Errored'
+        return 'Payment failed'
       case InvoicePaymentStatus.PROCESSING:
         return 'Processing'
       case InvoicePaymentStatus.CARRIED:

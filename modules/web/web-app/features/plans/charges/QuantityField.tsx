@@ -26,6 +26,8 @@ import type { Control, FieldValues, UseFormSetValue } from 'react-hook-form'
 
 const NEW = '__new'
 
+export const SEATS_UNCOUNTED = 'Create or pick what the seats count'
+
 /** A quantity's code from its name: lowercase letters, digits, `_` and `-`. */
 export const quantityCode = (name: string) =>
   name
@@ -155,6 +157,9 @@ export const QuantityField = ({
             </Select>
           )}
           {error && <p className="text-xs text-destructive">{error}</p>}
+          {!field.value && quantitiesQuery.data && !create.isPending && (
+            <p className="text-xs text-muted-foreground">{SEATS_UNCOUNTED}.</p>
+          )}
           <FormMessage className="text-xs" />
         </FormItem>
       )}

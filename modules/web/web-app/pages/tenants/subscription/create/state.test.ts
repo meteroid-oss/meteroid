@@ -5,7 +5,13 @@ import { PriceComponentSchema } from '@/rpc/api/pricecomponents/v1/models_pb'
 import { PriceSchema } from '@/rpc/api/prices/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
-import { effectiveSubscriptionPrices, resourceFor } from './state'
+import {
+  billsNothing,
+  chargesNothing,
+  effectiveSubscriptionPrices,
+  resourceFor,
+  soldPrices,
+} from './state'
 
 const pack = (id: string, cadence: BillingPeriod, unitPrice: string) =>
   create(PriceSchema, {
@@ -41,5 +47,48 @@ describe('resourceFor', () => {
     expect(resourceFor('cus_b', {}, 'cus_a', 'res_1')).toBeUndefined()
     expect(resourceFor('cus_b', { customerId: 'cus_a', resourceId: 'res_1' }, 'cus_a', 'res_1')).toBeUndefined()
     expect(resourceFor('cus_a', { customerId: 'cus_a', resourceId: 'res_2' }, 'cus_a', 'res_1')).toBe('res_2')
+  })
+})
+
+const rate = (id: string, value: string) =>
+  create(PriceSchema, {
+    id,
+    cadence: BillingPeriod.MONTHLY,
+    currency: 'EUR',
+    pricing: { case: 'ratePricing', value: { rate: value } },
+  })
+const usage = create(PriceSchema, {
+  id: 'usage',
+  currency: 'EUR',
+  pricing: { case: 'usagePricing', value: { model: { case: 'perUnit', value: '0' } } },
+})
+const plan = (...prices: ReturnType<typeof rate>[]) =>
+  prices.map((p, i) => create(PriceComponentSchema, { id: `pc_${i}`, prices: [p] }))
+
+describe('a sale that charges nothing', () => {
+  it('reads a standard plan with every price at zero as free', () => {
+    const prices = soldPrices(plan(rate('base', '0')), none, [], 'EUR')
+    expect(chargesNothing(prices)).toBe(true)
+    expect(billsNothing(prices)).toBe(true)
+  })
+
+  it('charges once a price is positive, usage is billed or a price is unknown', () => {
+    expect(chargesNothing(soldPrices(plan(rate('base', '0'), rate('pro', '9')), none, [], 'EUR'))).toBe(false)
+    expect(chargesNothing(soldPrices(plan(usage), none, [], 'EUR'))).toBe(false)
+    expect(chargesNothing(soldPrices(plan(rate('base', '0')), none, [{}], 'EUR'))).toBe(false)
+  })
+
+  it('reads the editor: a removed charge is not sold, an added add-on is', () => {
+    const components = plan(rate('base', '0'), rate('pro', '9'))
+    expect(chargesNothing(soldPrices(components, { ...none, removed: ['pc_1'] }, [], 'EUR'))).toBe(true)
+    expect(
+      chargesNothing(soldPrices(plan(rate('base', '0')), none, [{ price: rate('addon', '5') }], 'EUR'))
+    ).toBe(false)
+  })
+
+  it('still writes an invoice for included credit', () => {
+    const prices = soldPrices([{ ...component, prices: [component.prices[0]] }], none, [], 'EUR')
+    expect(chargesNothing(prices)).toBe(true)
+    expect(billsNothing(prices)).toBe(false)
   })
 })

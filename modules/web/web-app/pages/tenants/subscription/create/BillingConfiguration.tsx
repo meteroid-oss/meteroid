@@ -26,8 +26,11 @@ import { useQuery } from '@/lib/connectrpc'
 import { defaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import {
   CreateSubscriptionState,
+  billsNothing,
+  chargesNothing,
   createSubscriptionAtom,
   effectiveSubscriptionPrices,
+  soldPrices,
 } from '@/pages/tenants/subscription/create/state'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -66,6 +69,43 @@ const useEffectivePrices = (state: CreateSubscriptionState) => {
       sale.currency
     ),
     planNetTerms: version.netTerms,
+  }
+}
+
+/**
+ * Whether the subscription as set up charges nothing, and bills nothing at all (no credit either):
+ * its charges, add-ons and minimum. Undefined while loading.
+ */
+export const useSaleCharges = (state: CreateSubscriptionState) => {
+  const planQuery = useQuery(
+    getPlanWithVersionByVersionId,
+    { localId: state.planVersionId! },
+    { enabled: !!state.planVersionId }
+  )
+  const sale = useSubscriptionSale(state)
+  const addOnsQuery = useQuery(
+    listAddOns,
+    state.planVersionId
+      ? { planVersionId: state.planVersionId, pagination: { perPage: 100, page: 0 } }
+      : skipToken
+  )
+  const version = planQuery.data?.plan?.version
+  if (!version || !sale.components || !sale.currency || !addOnsQuery.data) return undefined
+  const prices = soldPrices(
+    sale.components,
+    state.components,
+    state.addOns.map(selected => ({
+      priceOverride: selected.priceOverride,
+      price: addOnsQuery.data.addOns.find(a => a.id === selected.addOnId)?.price,
+    })),
+    sale.currency
+  )
+  const minimum =
+    state.minimumOverride ?? (state.dropMinimum ? undefined : version.minimumCommitment)
+  const noMinimum = !minimum || minimum.amountSubunit <= 0n
+  return {
+    chargesNothing: noMinimum && chargesNothing(prices),
+    billsNothing: noMinimum && billsNothing(prices),
   }
 }
 

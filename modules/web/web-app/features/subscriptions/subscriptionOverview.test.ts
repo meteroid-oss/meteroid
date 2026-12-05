@@ -33,6 +33,7 @@ import {
   nextInvoiceAmount,
   nextInvoiceTitle,
   isIdleWallet,
+  isPastDue,
   ledgerStatus,
   limitRefused,
   overdueDetails,
@@ -41,6 +42,7 @@ import {
   packSplit,
   primaryAction,
   sinceLabel,
+  termOpening,
   unitShortName,
   usableCredit,
   walletlessCredit,
@@ -323,6 +325,36 @@ describe('primaryAction', () => {
   })
 })
 
+describe('termOpening', () => {
+  const base = {
+    status: SubscriptionStatus.ACTIVE,
+    startDate: '2026-10-01',
+    pendingCheckout: false,
+  }
+  it('reads when a live subscription started, or its contract', () => {
+    expect(termOpening(base)).toEqual({ label: 'Started', value: 'Oct 1, 2026', renews: true })
+    expect(termOpening({ ...base, endDate: '2027-09-30' })).toEqual({
+      label: 'Contract',
+      value: 'Oct 1, 2026 – Sep 30, 2027',
+      renews: true,
+    })
+  })
+  it('says when a pending subscription starts, from its billing start', () => {
+    const pending = { ...base, status: SubscriptionStatus.PENDING, endDate: '2027-09-30' }
+    expect(termOpening({ ...pending, billingStartDate: '2026-12-15' })).toEqual({
+      label: 'Starts',
+      value: 'Dec 15, 2026',
+      renews: true,
+    })
+    expect(termOpening(pending).value).toBe('Oct 1, 2026')
+  })
+  it('starts at checkout without a renewal while the customer has not checked out', () => {
+    expect(
+      termOpening({ ...base, status: SubscriptionStatus.PENDING, pendingCheckout: true })
+    ).toEqual({ label: 'Starts', value: 'At checkout', renews: false })
+  })
+})
+
 describe('averageUsage', () => {
   it('averages the latest periods, beyond-credit usage included (Tessera: $485)', () => {
     expect(averageUsage([38000n, 61000n, 46500n])).toBe(48500n)
@@ -426,5 +458,14 @@ describe('limitRefused', () => {
     expect(limitRefused('1100', '1000', 10)).toBe(true)
     expect(limitRefused('995', '1000')).toBe(false)
     expect(limitRefused('1000', '1000')).toBe(true)
+  })
+})
+
+describe('isPastDue', () => {
+  it('flags an overdue invoice or a failed payment, nothing else', () => {
+    expect(isPastDue(undefined)).toBe(false)
+    expect(isPastDue({ overdueCount: 0 })).toBe(false)
+    expect(isPastDue({ overdueCount: 1 })).toBe(true)
+    expect(isPastDue({ overdueCount: 0, lastFailureAt: '2026-12-04T10:00:00Z' })).toBe(true)
   })
 })

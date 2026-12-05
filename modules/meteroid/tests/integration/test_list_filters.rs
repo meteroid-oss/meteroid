@@ -465,6 +465,10 @@ async fn test_customer_list_filters(#[future] test_env: TestEnv) {
 #[tokio::test]
 async fn test_subscription_list_filters(#[future] test_env: TestEnv) {
     let env = test_env.await;
+    env.skip_checks(
+        &["I2"],
+        "sets invoice amounts and payment states directly to exercise the past-due filter",
+    );
     let store = env.store();
     type T = CustomPropertyType;
     const S: CustomPropertyEntityType = CustomPropertyEntityType::Subscription;
@@ -661,6 +665,33 @@ async fn test_subscription_list_filters(#[future] test_env: TestEnv) {
         )],
         [] as [common_domain::ids::SubscriptionId; 0]
     );
+
+    // Past due: an invoice due before today, or one whose charge failed even if not yet due.
+    {
+        use diesel_models::enums::{InvoicePaymentStatus as P, InvoiceStatusEnum as St};
+        use diesel_models::schema::invoice::dsl as i;
+        let mut conn = env.conn().await;
+        let today = chrono::Utc::now().naive_utc();
+        for (sub, payment_status, due_at) in [
+            (s1, P::Unpaid, today - chrono::Duration::days(3)),
+            (s2, P::Errored, today + chrono::Duration::days(10)),
+            (s3, P::Unpaid, today + chrono::Duration::days(10)),
+        ] {
+            diesel::update(i::invoice.filter(i::subscription_id.eq(sub)))
+                .set((
+                    i::status.eq(St::Finalized),
+                    i::amount_due.eq(1_000_i64),
+                    i::payment_status.eq(payment_status),
+                    i::due_at.eq(Some(due_at)),
+                ))
+                .execute(&mut conn)
+                .await
+                .unwrap();
+        }
+    }
+    check!(vec![f("payment", Op::Equals, &["PAST_DUE"])], [s1, s2]);
+    check!(vec![f("payment", Op::Equals, &["CURRENT"])], [s3]);
+    assert_invalid(list(vec![f("payment", Op::Equals, &["LATE"])]).await);
 
     // Unknown fields / bad operators and values are rejected.
     assert_invalid(list(vec![f("status", Op::Equals, &["ACTIVE"])]).await);

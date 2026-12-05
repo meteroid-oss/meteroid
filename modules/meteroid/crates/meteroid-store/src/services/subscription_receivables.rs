@@ -63,6 +63,9 @@ pub struct SubscriptionReceivables {
     pub last_failure_invoice_id: Option<InvoiceId>,
     pub next_retry_at: Option<NaiveDateTime>,
     pub pending_credit: Vec<PendingInvoiceCredit>,
+    /// Payments in flight, counted apart from open and overdue.
+    pub processing_minor: i64,
+    pub processing_count: u32,
 }
 
 /// An unpaid invoice's pack lines the subscription is owed credit for.
@@ -108,6 +111,15 @@ impl ServicesEdge {
                 payment_status: format!("{:?}", row.payment_status),
             })
             .collect::<Vec<_>>();
+        let processing = unsettled
+            .iter()
+            .filter(|row| {
+                row.amount_due > 0 && row.payment_status == InvoicePaymentStatus::Processing
+            })
+            .map(|row| row.amount_due)
+            .collect::<Vec<_>>();
+        let processing_minor = processing.iter().sum();
+        let processing_count = u32::try_from(processing.len()).unwrap_or(u32::MAX);
         let open_ids = open.iter().map(|row| row.id).collect::<Vec<_>>();
         let failures = queries::list_last_failed_payments(&mut conn, tenant_id, &open_ids)
             .await
@@ -181,14 +193,18 @@ impl ServicesEdge {
         .into_iter()
         .collect::<HashSet<_>>();
 
-        Ok(summarize(
-            subscription.currency,
-            &open,
-            &failures,
-            &retries,
-            pending_pack_credit(&packs, &credited, &funded)?,
-            now,
-        ))
+        Ok(SubscriptionReceivables {
+            processing_minor,
+            processing_count,
+            ..summarize(
+                subscription.currency,
+                &open,
+                &failures,
+                &retries,
+                pending_pack_credit(&packs, &credited, &funded)?,
+                now,
+            )
+        })
     }
 }
 
@@ -301,6 +317,8 @@ fn summarize(
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
 
     SubscriptionReceivables {
+        processing_minor: 0,
+        processing_count: 0,
         currency,
         open_minor: open.iter().map(|row| row.amount_due).sum(),
         open_count: count(open.len()),

@@ -94,6 +94,19 @@ export const AddOnRow = ({ addOn, currency, gaps, isDraft, onRemove }: Props) =>
             {gap}
           </span>
         ))}
+        {!addOn.selfServiceable && (
+          <span className="inline-flex items-baseline gap-1.5 rounded-md border border-warning/60 px-2.5 py-0.5 text-xs text-warning">
+            Customers can&apos;t add it
+            <Gate perm="catalog:manage">
+              <Link
+                to={`${basePath}/addons/${addOn.id}`}
+                className="font-medium underline-offset-2 hover:underline"
+              >
+                Change in catalog
+              </Link>
+            </Gate>
+          </span>
+        )}
         {gaps.length > 2 && (
           <span className="text-xs text-warning">and {gaps.length - 2} more</span>
         )}

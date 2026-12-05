@@ -78,7 +78,7 @@ const PAYMENT_FIELD = optionField(
     { label: 'Processing', value: String(InvoicePaymentStatus.PROCESSING) },
     { label: 'Partially paid', value: String(InvoicePaymentStatus.PARTIALLY_PAID) },
     { label: 'Paid', value: String(InvoicePaymentStatus.PAID) },
-    { label: 'Errored', value: String(InvoicePaymentStatus.ERRORED) },
+    { label: 'Payment failed', value: String(InvoicePaymentStatus.ERRORED) },
     { label: 'Carried forward', value: String(InvoicePaymentStatus.CARRIED) },
   ],
   { multi: false }

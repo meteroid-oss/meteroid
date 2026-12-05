@@ -115,6 +115,65 @@ export const effectiveSubscriptionPrices = (
   ]
 }
 
+const positive = (amount: string) => !(Number(amount) <= 0)
+
+/** Whether a price can bill anything, its quantity unread and usage counted (`Pricing::charges`). */
+export const priceCharges = (price: Price): boolean => {
+  const pricing = price.pricing
+  switch (pricing.case) {
+    case 'ratePricing':
+      return positive(pricing.value.rate)
+    case 'slotPricing':
+      return !!pricing.value.model || positive(pricing.value.unitRate)
+    case 'capacityPricing':
+      return positive(pricing.value.rate) || positive(pricing.value.overageRate)
+    case 'extraRecurringPricing':
+    case 'oneTimePricing':
+      return !!pricing.value.model || positive(pricing.value.unitPrice)
+    case 'creditPricing':
+      return positive(pricing.value.unitPrice)
+    default:
+      return true
+  }
+}
+
+/**
+ * Every price the subscription may bill, undefined where unknown: the kept plan charges (all
+ * their prices, before one is resolved), the overrides, the extras and the add-ons.
+ */
+export const soldPrices = (
+  planComponents: PriceComponent[],
+  components: Pick<CreateSubscriptionState['components'], 'removed' | 'overridden' | 'extra'>,
+  addOns: { price?: Price; priceOverride?: AddOnPriceOverride }[],
+  currency: string
+): (Price | undefined)[] => {
+  const fromForm = (c: { feeType: ComponentFeeType; formData: Record<string, unknown> }) => {
+    try {
+      return formDataToPrice(c.feeType, c.formData, currency)
+    } catch {
+      return undefined
+    }
+  }
+  return [
+    ...planComponents
+      .filter(pc => !components.removed.includes(pc.id))
+      .flatMap(pc => {
+        const override = components.overridden.find(o => o.componentId === pc.id)
+        return override ? [fromForm(override)] : pc.prices
+      }),
+    ...components.extra.map(fromForm),
+    ...addOns.map(a => (a.priceOverride ? fromForm(a.priceOverride) : a.price)),
+  ]
+}
+
+/** Nothing charged (the server's `charges_nothing`): a customer needs no payment method. */
+export const chargesNothing = (prices: (Price | undefined)[]) =>
+  prices.every(p => p !== undefined && !priceCharges(p))
+
+/** Nothing charged and no credit granted: its periods write no invoice (R-104). */
+export const billsNothing = (prices: (Price | undefined)[]) =>
+  chargesNothing(prices) && prices.every(p => p?.pricing.case !== 'creditPricing')
+
 export interface CreateSubscriptionState {
   // Basic info
   customerId?: string

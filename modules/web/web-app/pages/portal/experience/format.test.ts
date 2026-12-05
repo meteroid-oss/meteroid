@@ -1,6 +1,7 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
+import { InvoicePaymentStatus, InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
@@ -12,6 +13,7 @@ import {
 
 import {
   feeLabel,
+  invoiceBadge,
   money,
   moneyStr,
   nextPayment,
@@ -272,5 +274,16 @@ describe('planChangeDue', () => {
   it('falls back to the prorated charges without a quote', () => {
     expect(planChangeDue(proration()).dueToday).toBe(5000)
     expect(planChangeDue(undefined).dueToday).toBe(0)
+  })
+})
+
+describe('invoiceBadge', () => {
+  it('reads a failed charge as Payment failed', () => {
+    expect(
+      invoiceBadge({
+        status: InvoiceStatus.FINALIZED,
+        paymentStatus: InvoicePaymentStatus.ERRORED,
+      })
+    ).toEqual({ label: 'Payment failed', tone: 'danger' })
   })
 })

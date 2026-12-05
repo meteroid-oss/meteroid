@@ -694,3 +694,100 @@ async fn an_upgrade_goes_to_checkout_only_when_a_payment_can_be_taken_online(
         "{confirmed:?}"
     );
 }
+
+/// Starter's seat charge as the portal lists it, and whether its quantities may change.
+async fn seats(env: &TestEnv, sub_id: SubscriptionId) -> (portal::AdjustableComponent, bool) {
+    let listed = client(env)
+        .list_adjustable_components(request(
+            env,
+            portal::ListAdjustableComponentsRequest {
+                subscription_id: sub_id.to_string(),
+            },
+        ))
+        .await
+        .expect("adjustable components")
+        .into_inner();
+    let seats = listed
+        .components
+        .into_iter()
+        .find(|c| c.kind == "seats" && c.add_on_id.is_none())
+        .expect("Starter sells seats");
+    (seats, listed.can_self_serve)
+}
+
+async fn add_a_seat(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    seats: &portal::AdjustableComponent,
+) -> Result<portal::UpdateSeatsResponse, tonic::Status> {
+    client(env)
+        .update_seats(request(
+            env,
+            portal::UpdateSeatsRequest {
+                subscription_id: sub_id.to_string(),
+                component_id: seats.component_id.clone(),
+                quantity: u32::try_from(seats.current + 1).expect("a seat count"),
+                add_on_id: None,
+            },
+        ))
+        .await
+        .map(tonic::Response::into_inner)
+}
+
+/// Seats are the customer's to change on a plan not on offer, as its portal policy allows: the
+/// Self-serve policy lets them add one, the Sales-led policy sends them to the team.
+#[rstest]
+#[tokio::test]
+async fn seats_change_on_a_plan_not_on_offer_as_its_policy_allows(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    rank(&env, PLAN_STARTER_ID, None).await;
+
+    let sub_id = subscription()
+        .customer(CUST_UBER_ID)
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(chrono::Utc::now().date_naive())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    assert!(!can_change_plan(&env, sub_id).await);
+
+    let (charge, can_self_serve) = seats(&env, sub_id).await;
+    assert!(can_self_serve);
+    let added = add_a_seat(&env, sub_id, &charge)
+        .await
+        .expect("a Self-serve subscription adds a seat");
+    assert_eq!(
+        added.status,
+        portal::AdjustmentStatus::AdjustmentCompleted as i32,
+        "{added:?}"
+    );
+
+    sell_by_sales(&env, PLAN_STARTER_ID, true).await;
+    let (charge, _) = seats(&env, sub_id).await;
+    let refused = add_a_seat(&env, sub_id, &charge)
+        .await
+        .expect_err("a Sales-led subscription asks the team");
+    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert!(refused.message().contains("contact us"), "{refused:?}");
+
+    // A custom plan's quantities stay the account team's, whatever its policy.
+    sell_by_sales(&env, PLAN_STARTER_ID, false).await;
+    {
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_models::run::RunQueryDsl;
+        use diesel_models::schema::plan::dsl as p;
+        diesel::update(p::plan.filter(p::id.eq(PLAN_STARTER_ID)))
+            .set(p::plan_type.eq(diesel_models::enums::PlanTypeEnum::Custom))
+            .execute(&mut env.conn().await)
+            .await
+            .unwrap();
+    }
+    let (charge, can_self_serve) = seats(&env, sub_id).await;
+    assert!(!can_self_serve);
+    let refused = add_a_seat(&env, sub_id, &charge)
+        .await
+        .expect_err("a custom plan asks the team");
+    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert!(refused.message().contains("account team"), "{refused:?}");
+}

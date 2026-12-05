@@ -347,7 +347,9 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
               ? `New subscriptions get${number ? ` v${number}` : ' this version'} and its prices.`
               : 'The plan becomes active and customers can subscribe to it. Later changes go into a new version.'}
             {live && onLive > 0
-              ? ` The ${onLive} ${onLive === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
+              ? onLive === 1
+                ? ` The subscription on v${live.version} stays on it until you migrate it.`
+                : ` The ${onLive} subscriptions on v${live.version} stay on it until you migrate them.`
               : ''}
           </p>
           {rollouts && live && subscriptions > 0 && (
@@ -358,10 +360,11 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
                 onCheckedChange={checked => setMigrateAfter(checked === true)}
               />
               <span>
-                Then plan their migration
+                {subscriptions === 1 ? 'Then plan its migration' : 'Then plan their migration'}
                 <span className="block text-xs text-muted-foreground">
-                  Each moves on its renewal and is told ahead; nothing is written before it is
-                  approved.
+                  {subscriptions === 1
+                    ? 'It moves on its renewal and is told ahead; nothing is written before you schedule it.'
+                    : 'Each moves on its renewal and is told ahead; nothing is written before you schedule it.'}
                 </span>
               </span>
             </label>

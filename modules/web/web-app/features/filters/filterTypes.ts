@@ -191,6 +191,16 @@ export const NATIVE_FIELDS: Record<NativeFieldEntity, NativeField[]> = {
         { value: 'IMPORT', label: 'Import' },
       ],
     },
+    {
+      id: 'payment',
+      label: 'Payment',
+      widget: 'select',
+      ops: PICK_OPS,
+      options: [
+        { value: 'PAST_DUE', label: 'Past due' },
+        { value: 'CURRENT', label: 'Up to date' },
+      ],
+    },
   ],
   invoice: [
     customer,

@@ -367,6 +367,7 @@ export const useSubscription = (
     addOns: addOns.data?.addOns ?? [],
     adjustableComponents: adjustable.data?.components ?? [],
     canSelfServe: adjustable.data?.canSelfServe ?? false,
+    canChangeLevel: adjustable.data?.canChangeLevel ?? false,
     /** Increases apply now; their invoice follows once the team has checked it. */
     invoicesReviewed: adjustable.data?.invoicesReviewed ?? false,
     allowDowngrade: adjustable.data?.allowDowngrade ?? true,

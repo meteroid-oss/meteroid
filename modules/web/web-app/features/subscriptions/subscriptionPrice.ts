@@ -135,6 +135,33 @@ const joinAnd = (items: string[]) =>
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 
+const positive = (amount: string) => !(Number(amount) <= 0)
+
+/** Whether a fee can bill anything, its quantity unread and usage counted (`Pricing::charges`). */
+export const feeCharges = (fee: SubscriptionFee): boolean => {
+  const f = fee.fee
+  switch (f.case) {
+    case 'rate':
+      return positive(f.value.rate)
+    case 'slot':
+      return !!f.value.model || positive(f.value.unitRate)
+    case 'capacity':
+      return positive(f.value.rate) || positive(f.value.overageRate)
+    case 'recurring':
+    case 'oneTime':
+      return !!f.value.model || positive(f.value.rate)
+    case 'credit':
+      return positive(f.value.rate)
+    default:
+      return true
+  }
+}
+
+/** Charges nothing, grants no credit and has no minimum: its periods write no invoice (R-104). */
+export const billsNothing = (fees: PricedFee[], minimumSubunit?: bigint) =>
+  !(minimumSubunit && minimumSubunit > 0n) &&
+  fees.every(f => f.fee && !feeCharges(f.fee) && f.fee.fee.case !== 'credit')
+
 export type PriceSummaryInput = {
   currency: string
   fees: PricedFee[]

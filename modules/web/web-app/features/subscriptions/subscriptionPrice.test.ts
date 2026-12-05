@@ -6,7 +6,7 @@ import {
   SubscriptionFeeSchema,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { monthlyPackCredit, summarizeSubscriptionPrice } from './subscriptionPrice'
+import { billsNothing, monthlyPackCredit, summarizeSubscriptionPrice } from './subscriptionPrice'
 
 import type { PricedFee } from './subscriptionPrice'
 
@@ -67,5 +67,30 @@ describe('monthlyPackCredit', () => {
   it('counts recurring packs only', () => {
     expect(monthlyPackCredit([scale, welcome], 'USD', 'USD')?.toString()).toBe('550')
     expect(monthlyPackCredit([welcome], 'USD', 'USD')).toBeUndefined()
+  })
+})
+
+describe('billsNothing', () => {
+  const rate = (value: string): PricedFee => ({
+    period: SubscriptionFeeBillingPeriod.MONTHLY,
+    fee: create(SubscriptionFeeSchema, { fee: { case: 'rate', value: { rate: value } } }),
+  })
+  const usage: PricedFee = {
+    period: SubscriptionFeeBillingPeriod.MONTHLY,
+    fee: create(SubscriptionFeeSchema, {
+      fee: { case: 'usage', value: { metricId: 'm', model: { case: 'perUnit', value: '0.01' } } },
+    }),
+  }
+
+  it('writes no invoice for a plan of zero fees, or of included products only', () => {
+    expect(billsNothing([rate('0')])).toBe(true)
+    expect(billsNothing([])).toBe(true)
+  })
+
+  it('bills a positive fee, usage, included credit or a minimum', () => {
+    expect(billsNothing([rate('0'), rate('9')])).toBe(false)
+    expect(billsNothing([rate('0'), usage])).toBe(false)
+    expect(billsNothing([pack('0', '100', false)])).toBe(false)
+    expect(billsNothing([rate('0')], 5_000n)).toBe(false)
   })
 })

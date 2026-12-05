@@ -54,7 +54,7 @@ import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansSer
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { BillingConfiguration, billingStartOf } from './BillingConfiguration'
+import { BillingConfiguration, billingStartOf, useSaleCharges } from './BillingConfiguration'
 import { EndSegment, SpanHeading, StartSegment } from './SpanControls'
 import { StepActions } from './SubscriptionEditor'
 import { useSubscriptionTrial } from './SubscriptionTrialCard'
@@ -226,6 +226,7 @@ export const StepPlanAndCustomer = () => {
 
   const planVersion = planQuery.data?.plan?.version
   const isFreePlan = plan?.planType === PlanType.FREE
+  const saleCharges = useSaleCharges(state)
 
   // The plan's start offer the customer already had: asked by default, it is left out.
   const preview = useCreatePreview(state)
@@ -456,8 +457,10 @@ export const StepPlanAndCustomer = () => {
   const trialDays = trial.hasTrial ? trial.days : 0
   // The phases module sets the schedule, its span included; a free plan has no phases.
   const scheduled = !isFreePlan && hasSlot('subscriptionCreate.schedule')
-  // A free plan has nothing to pay at checkout, unless its trial asks a card.
-  const checkoutAvailable = !isFreePlan || trial.hasTrial
+  // Charging nothing (a free plan, or every price at zero), there is nothing to pay at checkout,
+  // unless its trial asks a card.
+  const chargesNothing = isFreePlan || (!!saleCharges?.chargesNothing && !hasPhases)
+  const checkoutAvailable = !chargesNothing || trial.hasTrial
   useEffect(() => {
     if (!checkoutAvailable && state.activationCondition === ActivationCondition.ON_CHECKOUT) {
       setState(prev => ({ ...prev, activationCondition: ActivationCondition.ON_START }))

@@ -789,6 +789,9 @@ message SubscriptionReceivables {
   optional string last_failure_invoice_id = 10;
   optional string next_retry_at = 11;
   repeated PendingInvoiceCredit pending_credit = 12;
+  // Invoices whose payment is in flight (a debit not yet settled): neither open nor overdue.
+  int64 processing_amount = 13;
+  uint32 processing_count = 14;
 }
 
 message GetSubscriptionReceivablesResponse {

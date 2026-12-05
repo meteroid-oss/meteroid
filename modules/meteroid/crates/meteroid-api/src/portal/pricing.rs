@@ -11,7 +11,7 @@ use meteroid_domain::price_components::UsagePricingModel;
 use meteroid_domain::price_components::{CreditExpiry, CreditRollover, fixed_quantity_amount};
 use meteroid_domain::prices::FeeStructure;
 use meteroid_domain::prices::Pricing;
-use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_components::{SubscriptionFee, SubscriptionFeeInterface};
 use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::MetricUnitLabel;
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
@@ -323,7 +323,8 @@ fn resolve_unit(
     .transpose()
 }
 
-/// The subscription's own price: its components as they stand, seats in use and its minimum.
+/// The subscription's own price: its components and add-ons as they stand, seats in use and its
+/// minimum.
 pub fn subscription_plan_price(
     currency: &str,
     period: BillingPeriodEnum,
@@ -336,10 +337,20 @@ pub fn subscription_plan_price(
         .iter()
         .filter_map(|c| c.product_id.map(|id| (id, c.name.clone())))
         .collect();
-    for component in &inputs.components {
-        let cadence = component.period;
-        match &component.fee {
-            SubscriptionFee::Rate { rate } => builder.add(cadence, *rate)?,
+    // An add-on bills its fee once per instance bought, a seat fee by the seats held.
+    let fees = inputs
+        .components
+        .iter()
+        .map(|c| (&c.fee, c.period, Decimal::ONE))
+        .chain(
+            inputs
+                .add_ons
+                .iter()
+                .map(|a| (&a.fee, a.period, a.instance_quantity())),
+        );
+    for (fee, cadence, instances) in fees {
+        match fee {
+            SubscriptionFee::Rate { rate } => builder.add(cadence, rate * instances)?,
             SubscriptionFee::Recurring {
                 rate,
                 quantity,
@@ -347,7 +358,7 @@ pub fn subscription_plan_price(
                 ..
             } => builder.add(
                 cadence,
-                fixed_quantity_amount(*rate, Decimal::from(*quantity), model.as_ref()),
+                fixed_quantity_amount(*rate, Decimal::from(*quantity), model.as_ref()) * instances,
             )?,
             SubscriptionFee::Slot {
                 quantity_id,
@@ -363,7 +374,7 @@ pub fn subscription_plan_price(
             }
             SubscriptionFee::Capacity { rate, .. } => {
                 builder.usage_based = true;
-                builder.add(cadence, *rate)?;
+                builder.add(cadence, rate * instances)?;
             }
             // A pack granted once at start is not part of the recurring price, like a one-time fee.
             SubscriptionFee::Credit { once: true, .. } => {}
@@ -379,8 +390,8 @@ pub fn subscription_plan_price(
             } => builder.add_pack(
                 cadence,
                 Pack {
-                    price: rate * Decimal::from(*quantity),
-                    credit: credit_amount * Decimal::from(*quantity),
+                    price: rate * Decimal::from(*quantity) * instances,
+                    credit: credit_amount * Decimal::from(*quantity) * instances,
                     unit: resolve_unit(units, credit_unit.as_ref().map(|unit| unit.unit_id))?,
                     expiry: *expiry,
                     rollover: rollover.as_ref(),
@@ -558,7 +569,9 @@ pub fn plan_credit_unit_ids(inputs: &PortalPlanInputs) -> Vec<CreditUnitId> {
     inputs
         .components
         .iter()
-        .filter_map(|component| match &component.fee {
+        .map(|component| &component.fee)
+        .chain(inputs.add_ons.iter().map(|add_on| &add_on.fee))
+        .filter_map(|fee| match fee {
             SubscriptionFee::Credit {
                 credit_unit: Some(unit),
                 ..

@@ -372,13 +372,19 @@ export const SubscriptionNextInvoice = ({
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[13px] font-medium text-foreground">
                 {charged ? 'Charged on' : 'Issued'} {formatDateOnly(issueDay(invoice))}
+                {invoice.chargeDate && invoice.chargeDate !== invoice.invoiceDate && (
+                  <span className="font-normal text-muted-foreground">
+                    {' '}
+                    · after the grace period from {formatDateOnly(invoice.invoiceDate)}
+                  </span>
+                )}
               </span>
               <span className="text-xs text-muted-foreground">{subtitle}</span>
               <Slot
                 name="subscriptionDetail.nextInvoiceNotice"
                 subscriptionId={subscription.id}
                 currency={currency}
-                invoiceDate={invoice.invoiceDate}
+                invoiceDate={invoice.invoiceDate || issueDay(invoice)}
               />
             </div>
           </div>

@@ -41,7 +41,7 @@ import {
   useSubscription,
   useSubscriptionAccess,
 } from '../hooks'
-import { subscriptionPriceLabel } from '../planPrice'
+import { planPriceShort, subscriptionPriceLabel } from '../planPrice'
 import {
   Card,
   CenterState,
@@ -122,7 +122,9 @@ export const SubscriptionDetailScreen = ({
   }
 
   const currency = sub.currency || portalCurrency
-  const headline = subscriptionPriceLabel(sub.headlineFee, sub.planPrice, currency)
+  const headline = sub.planPrice
+    ? planPriceShort(sub.planPrice)
+    : feeLabel(sub.headlineFee, currency)
   const pending = sub.pendingEvent
   const isCancelScheduled = pending?.eventType === PendingEventType.CANCEL
 
@@ -194,17 +196,26 @@ export const SubscriptionDetailScreen = ({
           </span>
         </div>
         <div style={{ display: 'flex', gap: 9 }}>
-          {sub.canChangePlan && (
-            <PButton onClick={() => openChangePlan(subscriptionId)}>Change plan</PButton>
-          )}
+          {sub.canChangePlan &&
+            (() => {
+              // As useSubscriptionAccess reads them: its hook can't run below the loading return.
+              const changes = [
+                sub.permissions?.upgrade,
+                sub.permissions?.downgrade,
+                sub.permissions?.switchOption,
+              ].map(a =>
+                a === undefined || a === PortalAccess.UNSPECIFIED ? PortalAccess.ALLOWED : a
+              )
+              if (changes.includes(PortalAccess.ALLOWED))
+                return <PButton onClick={() => openChangePlan(subscriptionId)}>Change plan</PButton>
+              return changes.includes(PortalAccess.ASK_TEAM) && <AskTeam to="change plan" />
+            })()}
           {!isCancelScheduled && cancelAccess === PortalAccess.ALLOWED && (
             <PButton variant="danger" onClick={() => setCancelOpen(true)}>
               Cancel
             </PButton>
           )}
-          {!isCancelScheduled && cancelAccess === PortalAccess.ASK_TEAM && (
-            <AskTeam to="cancel" />
-          )}
+          {!isCancelScheduled && cancelAccess === PortalAccess.ASK_TEAM && <AskTeam to="cancel" />}
         </div>
       </div>
 
@@ -815,13 +826,16 @@ const CommitmentsCard = ({
                 </span>
               )}
             </div>
-            {!isSeats && c.levels.length > 1 && changeLevels === PortalAccess.ASK_TEAM ? (
+            {!isSeats &&
+            c.levels.length > 1 &&
+            (changeLevels === PortalAccess.ASK_TEAM ||
+              (changeLevels === PortalAccess.ALLOWED && sm.canSelfServe && !sm.canChangeLevel)) ? (
               <AskTeam to="change level" />
             ) : !isSeats && c.levels.length > 1 && changeLevels === PortalAccess.ALLOWED ? (
               <PButton
                 size="sm"
                 variant="secondary"
-                disabled={!sm.canSelfServe}
+                disabled={!sm.canChangeLevel}
                 loading={busyId === c.componentId}
                 onClick={() => setLevelOf(c)}
               >

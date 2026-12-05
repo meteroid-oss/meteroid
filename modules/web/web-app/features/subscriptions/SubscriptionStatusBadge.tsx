@@ -4,9 +4,12 @@ import { SubscriptionStatus } from '@/rpc/api/subscriptions/v1/models_pb'
 
 interface Props {
   status: SubscriptionStatus
+  pastDue?: boolean
 }
 
-export const SubscriptionStatusBadge = ({ status }: Props) => {
+export const SubscriptionStatusBadge = ({ status, pastDue }: Props) => {
+  if (pastDue && (status === SubscriptionStatus.ACTIVE || status === SubscriptionStatus.TRIALING))
+    return <Badge variant="destructive">Past due</Badge>
   switch (status) {
     case SubscriptionStatus.ACTIVE:
       return <Badge variant="success">Active</Badge>

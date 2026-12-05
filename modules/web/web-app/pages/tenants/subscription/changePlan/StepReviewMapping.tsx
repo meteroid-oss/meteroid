@@ -99,7 +99,7 @@ export const StepReviewMapping = () => {
       <div className="space-y-6">
         <PageSection
           header={{
-            title: 'Review Component Mapping',
+            title: 'Review component mapping',
             subtitle: 'Failed to load preview',
           }}
         >
@@ -123,7 +123,7 @@ export const StepReviewMapping = () => {
       <div className="space-y-6">
         <PageSection
           header={{
-            title: 'Review Component Mapping',
+            title: 'Review component mapping',
             subtitle: 'Loading preview...',
           }}
         >
@@ -141,7 +141,7 @@ export const StepReviewMapping = () => {
     <div className="space-y-6">
       <PageSection
         header={{
-          title: 'Review Component Mapping',
+          title: 'Review component mapping',
           subtitle: `${state.currentPlanName} → ${state.targetPlanName}`,
         }}
       >

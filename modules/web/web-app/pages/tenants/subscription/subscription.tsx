@@ -76,14 +76,19 @@ import {
   planChangeTarget,
 } from '@/features/subscriptions/planChange/scheduledPlanChange'
 import {
+  isPastDue,
   issueDay,
   nextInvoiceAmount,
   nextInvoiceTitle,
   outstandingFact,
   overdueDetails,
   primaryAction,
+  termOpening,
 } from '@/features/subscriptions/subscriptionOverview'
-import { summarizeSubscriptionPrice } from '@/features/subscriptions/subscriptionPrice'
+import {
+  billsNothing,
+  summarizeSubscriptionPrice,
+} from '@/features/subscriptions/subscriptionPrice'
 import { subscriptionWallets } from '@/features/subscriptions/subscriptionWallets'
 import { SubscriptionTrialSection } from '@/features/subscriptions/trial/SubscriptionTrialSection'
 import { useSlotCounts, useUsageUnits } from '@/features/subscriptions/useUsageUnits'
@@ -119,7 +124,7 @@ import {
   listSubscriptions,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 import { listCustomerWallets } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
-import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
+import { parseAndFormatDate } from '@/utils/date'
 import { useTypedParams } from '@/utils/params'
 
 import type { SeatLedger, SlotUpdateData } from '@/features/subscriptions/SubscriptionPricingTerms'
@@ -180,18 +185,12 @@ const TermSection = ({
   const cancellation = pendingEvents.find(e => e.eventType === ScheduledEventType.CANCEL)
   const planChange = pendingEvents.find(e => e.eventType === ScheduledEventType.PLAN_CHANGE)
   const ends = cancellation?.scheduledDate ?? subscription.endDate
-  const periodEnd = subscription.currentPeriodEnd
+  const opening = termOpening(subscription)
+  const periodEnd = opening.renews ? subscription.currentPeriodEnd : undefined
 
   return (
     <DetailSection title="Term">
-      {subscription.endDate ? (
-        <DetailRow
-          label="Contract"
-          value={formatDateRange(subscription.startDate, subscription.endDate)}
-        />
-      ) : (
-        <DetailRow label="Started" value={formatDateOnly(subscription.startDate)} />
-      )}
+      <DetailRow label={opening.label} value={opening.value} />
       {planChange && (
         <DetailRow
           label={planChangeLabel(planChange, subscription.planId)}
@@ -414,12 +413,19 @@ export const Subscription = () => {
   const upcoming = upcomingQuery.data?.invoice
   const money = (minor: bigint) => formatCurrency(minor, data.currency)
   const nextInvoiceLabel = upcoming ? nextInvoiceTitle(upcoming, trialing).title : 'Next invoice'
+  // A plan that bills nothing, now and in what is scheduled: no payment method is missed.
+  const planBillsNothing =
+    billsNothing(fees, minimumSubunit) &&
+    !details.pendingEvents.some(e => e.timeline || e.eventType === ScheduledEventType.PLAN_CHANGE)
+  const nothingDue = (isFreePlan || planBillsNothing) && upcoming?.amountDue === 0n
 
   const paymentTerms = data.chargeAutomatically ? (
     customerQuery.isLoading ? (
       <Skeleton height={16} width={160} />
     ) : paymentMethod ? (
       `Automatic · ${paymentMethod}`
+    ) : nothingDue ? (
+      'Automatic · no payment method'
     ) : (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -459,7 +465,9 @@ export const Subscription = () => {
     const paymentMeta = data.chargeAutomatically ? (
       paymentMethod ? (
         `charged to ${paymentMethod}`
-      ) : customerQuery.isLoading ? undefined : (
+      ) : customerQuery.isLoading ? undefined : nothingDue ? (
+        'nothing to charge'
+      ) : (
         <span className="inline-flex items-center gap-1 text-warning">
           <TriangleAlert className="size-3 shrink-0" />
           no payment method
@@ -481,7 +489,7 @@ export const Subscription = () => {
         '—'
       ) : upcoming.notInvoiced ? (
         'None'
-      ) : isFreePlan && upcoming.amountDue === 0n ? (
+      ) : nothingDue && upcoming.total === 0n ? (
         'No charge'
       ) : (
         nextInvoiceAmount(upcoming, money)
@@ -505,6 +513,7 @@ export const Subscription = () => {
   if (canViewInvoices) {
     const invoicesLink = `${basePath}/invoices?subscription=${encodeURIComponent(data.localId)}`
     const overdue = receivables && receivables.overdueAmount > 0n
+    const processing = receivables && receivables.processingAmount > 0n
     keyFacts.push({
       key: 'outstanding',
       label: 'Outstanding',
@@ -516,6 +525,8 @@ export const Subscription = () => {
         money(receivables.overdueAmount)
       ) : outstanding ? (
         money(receivables.openAmount)
+      ) : processing ? (
+        money(receivables.processingAmount)
       ) : (
         'All paid'
       ),
@@ -528,7 +539,9 @@ export const Subscription = () => {
           ? (overdueDetails(receivables, new Date())[0] ?? 'Overdue')
           : outstanding
             ? outstanding.text.split(' · ').slice(1).join(' · ') || 'Open'
-            : 'No open invoices',
+            : processing
+              ? 'Payment in progress'
+              : 'No open invoices',
       to: overdue ? `${invoicesLink}&overdue=true` : invoicesLink,
       actionLabel: overdue ? 'View the overdue invoices' : "View this subscription's invoices",
     })
@@ -850,7 +863,9 @@ export const Subscription = () => {
             <div className="flex flex-col gap-4 [&>*:first-child]:mb-0">
               <DetailTitle
                 title={data.planName}
-                badge={<SubscriptionStatusBadge status={data.status} />}
+                badge={
+                  <SubscriptionStatusBadge status={data.status} pastDue={isPastDue(receivables)} />
+                }
                 subtitle={
                   <>
                     <span className="text-foreground">{priceSummary.headline}</span>
@@ -954,6 +969,7 @@ export const Subscription = () => {
               firstInvoiceDate={
                 live ? (upcoming ? issueDay(upcoming) : data.currentPeriodEnd) : undefined
               }
+              billsNothing={planBillsNothing}
             />
 
             {env.entitlementsEnabled && (

@@ -29,6 +29,7 @@ import {
   useChargeSlots,
 } from './InlineChargeFields'
 import { PreviewNote } from './InvoicePreview'
+import { SEATS_UNCOUNTED } from './QuantityField'
 import { compileCharge, decompileCharge } from './compile'
 import { kindOf, pickKind, valuesForKind } from './kinds'
 import { useChargeForm } from './useChargeForm'
@@ -226,6 +227,15 @@ export const ChargeForm = ({
     setIncluded(false)
   }
 
+  // A new seat quantity is made by its own Create click: until then there is nothing to save.
+  const seatsUncounted =
+    newProduct && !!kind && !included && shape.source === 'seats' && !values.quantityId
+  const blocker = !kind
+    ? 'Pick what it charges for first'
+    : seatsUncounted
+      ? SEATS_UNCOUNTED
+      : undefined
+
   const slots = useChargeSlots()
   const cancelVariant = slots?.panel ? 'ghost' : slots ? 'secondary' : 'ghost'
   const run = (result: ChargeFormResult) =>
@@ -255,8 +265,8 @@ export const ChargeForm = ({
         type="button"
         variant="primary"
         size="sm"
-        disabled={pending || !kind}
-        title={kind ? undefined : 'Pick what it charges for first'}
+        disabled={pending || !!blocker}
+        title={blocker}
         onClick={submit}
         data-panel-primary={slots?.panel ? '' : undefined}
       >

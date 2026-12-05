@@ -149,7 +149,7 @@ export const CustomerPortalInvoices = () => {
 
 const getInvoicePaymentStatusLabel = (status: InvoicePaymentStatus) => {
   const statusMap: Record<InvoicePaymentStatus, string> = {
-    [InvoicePaymentStatus.ERRORED]: 'Errored',
+    [InvoicePaymentStatus.ERRORED]: 'Payment failed',
     [InvoicePaymentStatus.PAID]: 'Paid',
     [InvoicePaymentStatus.PARTIALLY_PAID]: 'Partially Paid',
     [InvoicePaymentStatus.UNPAID]: 'Unpaid',

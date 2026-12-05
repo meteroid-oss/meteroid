@@ -566,6 +566,8 @@ message ListAdjustableComponentsResponse {
   bool level_downgrade = 4;
   // Increases apply now; their invoice is checked by the team before it is sent (R-166).
   bool invoices_reviewed = 5;
+  // A level is changed as a plan change, so only on a plan the customer can move from.
+  bool can_change_level = 6;
 }
 
 enum AdjustmentStatus {

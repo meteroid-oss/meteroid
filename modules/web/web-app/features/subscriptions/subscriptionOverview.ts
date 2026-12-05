@@ -5,9 +5,9 @@ import { formatWalletAmount } from '@/features/credit/format'
 import { grantSourceLabel } from '@/features/credit/labels'
 import { daysPastDue } from '@/features/invoices/invoiceState'
 import { toMinor } from '@/features/subscriptions/subscriptionPrice'
-import { formatShortDay } from '@/features/subscriptions/utils/dates'
+import { formatDateRange, formatShortDay } from '@/features/subscriptions/utils/dates'
 import { currencyPrecision } from '@/lib/data/currency-precision'
-import { parseUtc } from '@/lib/utils/date'
+import { formatDateOnly, parseUtc } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { InvoicePaymentStatus, InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
 import { SubscriptionStatus } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -296,6 +296,35 @@ export const overdueDetails = (
   ].filter((line): line is string => Boolean(line))
 }
 
+/**
+ * The Term section's opening row, and whether it shows a renewal: a pending subscription has not
+ * started, and one waiting on checkout has no period yet.
+ */
+export const termOpening = (subscription: {
+  status: SubscriptionStatus
+  startDate: string
+  endDate?: string
+  billingStartDate?: string
+  pendingCheckout: boolean
+}): { label: string; value: string; renews: boolean } => {
+  if (subscription.status === SubscriptionStatus.PENDING) {
+    return {
+      label: 'Starts',
+      value: subscription.pendingCheckout
+        ? 'At checkout'
+        : formatDateOnly(subscription.billingStartDate ?? subscription.startDate),
+      renews: !subscription.pendingCheckout,
+    }
+  }
+  return subscription.endDate
+    ? {
+        label: 'Contract',
+        value: formatDateRange(subscription.startDate, subscription.endDate),
+        renews: true,
+      }
+    : { label: 'Started', value: formatDateOnly(subscription.startDate), renews: true }
+}
+
 export type PrimaryAction = 'checkout' | 'add-credit' | 'change-plan' | 'amend' | undefined
 
 export const primaryAction = ({
@@ -401,3 +430,8 @@ export const walletlessCredit = (
   }
   return [...rows.values()]
 }
+
+/** Past due: an invoice is overdue, or an open invoice's payment failed. */
+export const isPastDue = (
+  receivables: { overdueCount: number; lastFailureAt?: string } | undefined
+) => !!receivables && (receivables.overdueCount > 0 || !!receivables.lastFailureAt)

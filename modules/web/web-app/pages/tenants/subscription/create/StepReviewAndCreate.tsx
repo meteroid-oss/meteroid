@@ -18,7 +18,10 @@ import { SubscribedForSummary } from '@/features/subscriptions/SubscribedFor'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
-import { useDefaultNetTerms } from '@/pages/tenants/subscription/create/BillingConfiguration'
+import {
+  useDefaultNetTerms,
+  useSaleCharges,
+} from '@/pages/tenants/subscription/create/BillingConfiguration'
 import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
 import { startOfferIssue, trialRefusal } from '@/pages/tenants/subscription/create/trial'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
@@ -116,6 +119,7 @@ export const StepReviewAndCreate = () => {
   const sale = useSubscriptionSale(state)
   const previewQuery = useCreatePreview(state)
   const netTermsDefault = useDefaultNetTerms(state)
+  const saleCharges = useSaleCharges(state)
   const plan = planQuery.data?.plan?.plan
   const alreadyHad =
     state.startOfferMode === 'plan' ? previewQuery.data?.startOfferAlreadyHad : undefined
@@ -188,6 +192,9 @@ export const StepReviewAndCreate = () => {
         ? 'card'
         : 'direct debit'
 
+  // A plan that bills nothing writes no invoice; later phases may bill.
+  const noInvoice = !!saleCharges?.billsNothing && (figures?.length ?? 0) <= 1
+
   const happens: [string, ReactNode, ReactNode?][] = [
     [
       'Starts',
@@ -205,7 +212,9 @@ export const StepReviewAndCreate = () => {
     ...(alreadyHad
       ? [['Start offer', alreadyHad, 'Already had, not given'] as [string, ReactNode, ReactNode]]
       : []),
-    ...(invoice
+    ...(noInvoice
+      ? [['First invoice', 'No invoice · nothing to bill'] as [string, ReactNode]]
+      : invoice
       ? [
           [
             'First invoice',
@@ -268,8 +277,12 @@ export const StepReviewAndCreate = () => {
         )}
       </Part>
 
-      <Part label={`First invoice${billingStart ? ` · ${firstOn}` : ''}`}>
-        {previewQuery.isLoading ? (
+      <Part label={`First invoice${billingStart && !noInvoice ? ` · ${firstOn}` : ''}`}>
+        {noInvoice ? (
+          <p className={cn(CONTAINER, 'px-4 py-6 text-center text-muted-foreground')}>
+            No invoice · nothing to bill
+          </p>
+        ) : previewQuery.isLoading ? (
           <div className={cn(CONTAINER, 'p-4')}>
             <Skeleton height={20} width={200} className="mb-2" />
             <Skeleton height={14} width={150} />

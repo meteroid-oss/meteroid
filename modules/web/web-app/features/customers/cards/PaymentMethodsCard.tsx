@@ -1,6 +1,7 @@
 import { Building } from 'lucide-react'
 
 import { CardBrandLogo } from '@/features/checkout/components/CardBrandLogo'
+import { paymentMethodParts } from '@/features/credit/paymentMethods'
 import {
   CustomerPaymentMethod,
   CustomerPaymentMethod_PaymentMethodTypeEnum,
@@ -27,6 +28,7 @@ export const PaymentMethodsCard = ({
         const isCard =
           method.paymentMethodType === CustomerPaymentMethod_PaymentMethodTypeEnum.CARD
         const isDefault = method.id === currentPaymentMethodId
+        const { name, digits } = paymentMethodParts(method)
 
         return (
           <div key={method.id} className="flex items-center justify-between">
@@ -35,7 +37,7 @@ export const PaymentMethodsCard = ({
                 <>
                   {method.cardBrand && <CardBrandLogo brand={method.cardBrand} />}
                   <div>
-                    <div className="text-[13px] font-medium">•••• {method.cardLast4}</div>
+                    <div className="text-[13px] font-medium">{digits ?? name}</div>
                     {method.cardExpMonth && method.cardExpYear && (
                       <div className="text-xs text-muted-foreground">
                         Expires {method.cardExpMonth.toString().padStart(2, '0')}/
@@ -48,12 +50,8 @@ export const PaymentMethodsCard = ({
                 <>
                   <Building size={16} className="text-muted-foreground" />
                   <div>
-                    <div className="text-[13px] font-medium">Bank account</div>
-                    {method.accountNumberHint && (
-                      <div className="text-xs text-muted-foreground">
-                        ••••{method.accountNumberHint}
-                      </div>
-                    )}
+                    <div className="text-[13px] font-medium">{name}</div>
+                    {digits && <div className="text-xs text-muted-foreground">{digits}</div>}
                   </div>
                 </>
               )}

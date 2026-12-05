@@ -185,6 +185,8 @@ pub struct PortalUsageLimit {
 pub struct PortalPlanInputs {
     /// The components in effect today.
     pub components: Vec<SubscriptionComponent>,
+    /// The add-ons in effect today.
+    pub add_ons: Vec<crate::SubscriptionAddOn>,
     /// Seats in use, by the managed quantity they count.
     pub slots: HashMap<common_domain::ids::ManagedQuantityId, u32>,
     pub minimum_minor: Option<i64>,

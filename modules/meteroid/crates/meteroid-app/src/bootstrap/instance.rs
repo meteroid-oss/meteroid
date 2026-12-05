@@ -62,7 +62,9 @@ pub async fn bootstrap_instance(
     let (user, created) = store
         .find_or_create_instance_user(email.to_string(), password)
         .await?;
-    if !created {
+    if created {
+        store.mark_user_onboarded(user.id).await?;
+    } else {
         tracing::warn!(
             "Instance bootstrap adopted the existing account {email}; \
              INSTANCE_BOOTSTRAP_PASSWORD was not applied to it"
@@ -78,7 +80,14 @@ pub async fn bootstrap_instance(
 
     let tenant = find_or_create_tenant(store, &organization, &config.tenant, &currency).await?;
 
-    let api_key = install_api_key(store, &actor, &tenant, config.api_key.as_ref()).await?;
+    let previous = match config.api_key {
+        Some(_) => None,
+        None => previous_key(store, &tenant, config.output_path.as_deref()).await?,
+    };
+    let api_key = match previous {
+        Some(key) => key,
+        None => install_api_key(store, &actor, &tenant, config.api_key.as_ref()).await?,
+    };
 
     if config.test_gateway {
         connect_test_gateway(store, &actor, &tenant).await?;
@@ -216,7 +225,7 @@ async fn find_or_create_tenant(
 
 /// Returns the usable key. A supplied key is installed verbatim, id and all, so it keeps
 /// working across re-runs; without one the stored hash can't be read back, so the token is
-/// re-minted each boot and the fresh key goes to the output.
+/// re-minted unless the output file still holds the live key (`previous_key`).
 ///
 /// The replacement is always inserted before the old token is dropped, so a run that fails
 /// partway leaves the tenant with the key its operators already hold.
@@ -276,6 +285,12 @@ async fn install_api_key(
         }
         None => {
             let (api_key, _) = store.insert_api_token(actor.clone(), entity).await?;
+            if !others.is_empty() {
+                tracing::warn!(
+                    "Instance bootstrap minted a new API key and revoked the previous one; \
+                     set INSTANCE_BOOTSTRAP_API_KEY to keep one across restarts"
+                );
+            }
             SecretString::from(api_key)
         }
     };
@@ -287,6 +302,46 @@ async fn install_api_key(
     }
 
     Ok(key)
+}
+
+/// The key a previous boot wrote to the output file, while it is still the live bootstrap
+/// token: a restart then keeps the key its consumers already hold.
+async fn previous_key(
+    store: &Store,
+    tenant: &Tenant,
+    output_path: Option<&str>,
+) -> BootstrapResult<Option<SecretString>> {
+    let Some(path) = output_path.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(key) = std::fs::read_to_string(path).ok().and_then(|contents| {
+        contents
+            .lines()
+            .find_map(|line| line.strip_prefix("METEROID_API_KEY="))
+            .map(|key| SecretString::from(key.trim().to_string()))
+    }) else {
+        return Ok(None);
+    };
+    let Ok((id, _)) = parse_supplied_key(key.expose_secret(), tenant) else {
+        return Ok(None);
+    };
+    let live = store
+        .find_api_tokens_by_tenant_id(tenant.id)
+        .await?
+        .into_iter()
+        .any(|token| {
+            token.name == API_TOKEN_NAME
+                && token.id == id
+                && token.replaced_by_id.is_none()
+                && token.expires_at.is_none()
+        });
+    if !live {
+        return Ok(None);
+    }
+    Ok(supplied_key_already_installed(store, &id, &key)
+        .await
+        .unwrap_or(false)
+        .then_some(key))
 }
 
 /// A re-run with an unchanged key is a no-op: the stored hash verifies against it, so the

@@ -24,6 +24,7 @@ use diesel_models::query::portal_credit::{
     list_active_slots, list_applied_coupons_for_subscriptions, list_customer_invoice_numbers,
     list_portal_grant_details, list_portal_ledger_kind_totals,
 };
+use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_adjustments::SubscriptionAdjustmentRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use error_stack::Report;
@@ -54,7 +55,8 @@ use meteroid_domain::subscription_components::{SubscriptionComponent, Subscripti
 use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
 use meteroid_domain::usage_alert_events::LIMIT_PCT;
 use meteroid_domain::{
-    BillableMetric, PaginationRequest, Subscription, SubscriptionDetails, UsagePeriod,
+    BillableMetric, PaginationRequest, Subscription, SubscriptionAddOn, SubscriptionDetails,
+    UsagePeriod,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -1299,16 +1301,23 @@ impl ServicesEdge {
     ) -> StoreResult<PortalPlanInputsBySubscription> {
         let now = common_clock::now();
         let today = now.date_naive();
-        let (components, minimums, seats) = {
+        let (components, mut add_ons, minimums, seats) = {
             let mut conn = self.store.get_conn().await?;
             let mut components =
                 components_in_effect(&mut conn, tenant_id, subscription_ids, today).await?;
+            let mut add_ons =
+                add_ons_in_effect(&mut conn, tenant_id, subscription_ids, today).await?;
             crate::repositories::subscriptions::slots::name_seat_quantities(
                 &mut conn,
                 tenant_id,
                 components
                     .values_mut()
                     .flat_map(|components| components.iter_mut().map(|c| &mut c.fee))
+                    .chain(
+                        add_ons
+                            .values_mut()
+                            .flat_map(|add_ons| add_ons.iter_mut().map(|a| &mut a.fee)),
+                    )
                     .collect(),
             )
             .await?;
@@ -1317,25 +1326,26 @@ impl ServicesEdge {
                     .await?;
             let pairs = components
                 .iter()
-                .flat_map(|(id, components)| {
-                    components.iter().filter_map(move |component| {
-                        component
-                            .fee
-                            .seat_quantity()
-                            .map(|quantity| (*id, quantity))
-                    })
-                })
+                .flat_map(|(id, components)| components.iter().map(move |c| (*id, &c.fee)))
+                .chain(
+                    add_ons
+                        .iter()
+                        .flat_map(|(id, add_ons)| add_ons.iter().map(move |a| (*id, &a.fee))),
+                )
+                .filter_map(|(id, fee)| fee.seat_quantity().map(|quantity| (id, quantity)))
                 .collect::<HashSet<_>>()
                 .into_iter()
                 .collect::<Vec<_>>();
             let seats = list_active_slots(&mut conn, tenant_id, &pairs, now.naive_utc()).await?;
-            (components, minimums, seats)
+            (components, add_ons, minimums, seats)
         };
         let mut coupons = self.portal_applicable_coupons(subscription_ids).await?;
         let metric_ids = components
             .values()
             .flatten()
-            .filter_map(|component| match &component.fee {
+            .map(|component| &component.fee)
+            .chain(add_ons.values().flatten().map(|add_on| &add_on.fee))
+            .filter_map(|fee| match fee {
                 SubscriptionFee::Usage { metric_id, .. } => Some(*metric_id),
                 _ => None,
             })
@@ -1346,9 +1356,15 @@ impl ServicesEdge {
 
         let mut inputs: PortalPlanInputsBySubscription = HashMap::new();
         for (id, components) in components {
-            let slots = components
-                .iter()
-                .filter_map(|component| component.fee.seat_quantity())
+            let add_ons = add_ons.remove(&id).unwrap_or_default();
+            let fees = || {
+                components
+                    .iter()
+                    .map(|component| &component.fee)
+                    .chain(add_ons.iter().map(|add_on| &add_on.fee))
+            };
+            let slots = fees()
+                .filter_map(SubscriptionFee::seat_quantity)
                 .map(|quantity| {
                     // A quantity without transactions has none in use, as billing reads it.
                     let count = seats
@@ -1358,9 +1374,8 @@ impl ServicesEdge {
                     (quantity, count)
                 })
                 .collect();
-            let subscription_metrics = components
-                .iter()
-                .filter_map(|component| match &component.fee {
+            let subscription_metrics = fees()
+                .filter_map(|fee| match fee {
                     SubscriptionFee::Usage { metric_id, .. } => metrics
                         .get(metric_id)
                         .map(|metric| (*metric_id, metric.clone())),
@@ -1371,6 +1386,7 @@ impl ServicesEdge {
                 id,
                 PortalPlanInputs {
                     components,
+                    add_ons,
                     slots,
                     minimum_minor: None,
                     coupons: coupons.remove(&id).unwrap_or_default(),
@@ -1421,6 +1437,36 @@ async fn components_in_effect(
             .push(component);
     }
     Ok(components)
+}
+
+/// Each subscription's add-ons in effect `today`, as they bill then.
+async fn add_ons_in_effect(
+    conn: &mut diesel_models::PgConn,
+    tenant_id: TenantId,
+    subscription_ids: &[SubscriptionId],
+    today: NaiveDate,
+) -> StoreResult<HashMap<SubscriptionId, Vec<SubscriptionAddOn>>> {
+    let in_effect =
+        |from: NaiveDate, to: Option<NaiveDate>| from <= today && to.is_none_or(|to| today < to);
+    // Only the rows in effect are resolved: an ended add-on's price may no longer resolve.
+    let rows: Vec<_> =
+        SubscriptionAddOnRow::list_all_by_subscriptions(conn, tenant_id, subscription_ids)
+            .await?
+            .into_iter()
+            .filter(|row| in_effect(row.effective_from, row.effective_to))
+            .collect();
+    let (_, resolved) = crate::repositories::subscriptions::resolve_rows_on(
+        conn,
+        tenant_id,
+        Vec::new(),
+        rows,
+        today,
+    )
+    .await?;
+    Ok(resolved
+        .into_iter()
+        .filter(|add_on| in_effect(add_on.effective_from, add_on.effective_to))
+        .into_group_map_by(|add_on| add_on.subscription_id))
 }
 
 #[cfg(test)]

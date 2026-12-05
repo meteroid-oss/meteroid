@@ -315,9 +315,30 @@ const SUBSCRIPTION_FIELDS: &[NativeField] = &[
         "(SELECT t.term_end FROM subscription_term t WHERE t.subscription_id = subscription.id)",
         NativeType::Date,
     ),
+    // Past due as its page badges it: an invoice the receivables read (its own, or a consolidated
+    // one it is part of) due before today or with a failed charge.
+    field(
+        "payment",
+        "(CASE WHEN EXISTS (SELECT 1 FROM invoice i \
+          WHERE i.tenant_id = subscription.tenant_id \
+            AND (i.subscription_id = subscription.id OR i.id IN ( \
+              SELECT m.consolidated_into_invoice_id FROM invoice m \
+              WHERE m.tenant_id = subscription.tenant_id AND m.subscription_id = subscription.id \
+                AND m.consolidated_into_invoice_id IS NOT NULL)) \
+            AND i.status = 'FINALIZED' AND i.consolidated_into_invoice_id IS NULL \
+            AND i.voided_at IS NULL AND i.marked_as_uncollectible_at IS NULL \
+            AND i.amount_due > 0 AND i.payment_status IN ('UNPAID', 'PARTIALLY_PAID', 'ERRORED') \
+            AND (i.payment_status = 'ERRORED' OR i.due_at::date < ({now} AT TIME ZONE 'UTC')::date \
+              OR EXISTS (SELECT 1 FROM payment_transaction t \
+                WHERE t.tenant_id = i.tenant_id AND t.invoice_id = i.id AND t.status = 'FAILED' \
+                  AND t.payment_type IN ('PAYMENT', 'TOP_UP', 'AUTO_TOPUP')))) \
+          THEN 'PAST_DUE' ELSE 'CURRENT' END)",
+        NativeType::Enum(PAYMENT_STANDING),
+    ),
 ];
 
 const SOLD_VIA: &[&str] = &["SELF_SERVE", "QUOTE", "APP", "API", "IMPORT"];
+const PAYMENT_STANDING: &[&str] = &["PAST_DUE", "CURRENT"];
 
 const INVOICE_FIELDS: &[NativeField] = &[
     field("currency", "invoice.currency", NativeType::Currency),

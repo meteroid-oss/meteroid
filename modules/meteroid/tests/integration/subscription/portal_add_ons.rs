@@ -162,3 +162,41 @@ async fn an_add_on_at_its_maximum_stays_listed_and_can_be_reduced(#[future] test
         "a removal applies at the period end"
     );
 }
+
+async fn plan_price(env: &TestEnv, sub_id: SubscriptionId) -> i64 {
+    client(env)
+        .get_subscription_details(request(
+            env,
+            portal::GetSubscriptionDetailsRequest {
+                subscription_id: sub_id.to_string(),
+            },
+        ))
+        .await
+        .expect("subscription details")
+        .into_inner()
+        .subscription
+        .and_then(|sub| sub.plan_price)
+        .expect("a plan price")
+        .amount
+}
+
+/// The price the portal headlines counts the seats held and the add-ons bought, not only the
+/// plan's rate.
+#[rstest]
+#[tokio::test]
+async fn the_plan_price_counts_seats_and_add_ons(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let add_on = single_add_on(&env).await;
+    let without = subscription()
+        .customer(CUST_UBER_ID)
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(Utc::now().date_naive())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let with = subscribe_with(&env, add_on).await;
+
+    assert_eq!(plan_price(&env, without).await, 3900, "fee and seats");
+    assert_eq!(plan_price(&env, with).await, 3900 + 300, "and the add-on");
+}

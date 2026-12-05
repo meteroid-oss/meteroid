@@ -920,7 +920,7 @@ export const Fields = ({
               <UnitField
                 control={control}
                 name="unitPrice"
-                label={`Price per ${seat}`}
+                label="Price"
                 prefix={symbol}
                 suffix={
                   <span className="inline-flex items-center gap-0.5">

@@ -41,8 +41,8 @@ const AfterCredit = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
     case 'settled':
       return <>{money(after.amount)}</>
     case 'due': {
-      const overdue = invoiceRowState(invoice, now).kind === 'overdue'
-      return <span className={overdue ? 'text-warning' : undefined}>{money(after.amount)} due</span>
+      const late = ['overdue', 'failed'].includes(invoiceRowState(invoice, now).kind)
+      return <span className={late ? 'text-warning' : undefined}>{money(after.amount)} due</span>
     }
   }
 }
@@ -52,6 +52,7 @@ export const SubscriptionInvoicesTable = ({
   chargeAutomatically,
   hasMinimum,
   firstInvoiceDate,
+  billsNothing = false,
 }: {
   subscriptionLocalId: string
   chargeAutomatically: boolean
@@ -59,6 +60,8 @@ export const SubscriptionInvoicesTable = ({
   hasMinimum: boolean
   /** When no invoice exists yet, the date the first one is issued. */
   firstInvoiceDate?: string
+  /** Its plan bills nothing, so no invoice is written. */
+  billsNothing?: boolean
 }) => {
   const basePath = useBasePath()
   const [now] = useState(() => new Date())
@@ -103,6 +106,14 @@ export const SubscriptionInvoicesTable = ({
           }
         >
           Something went wrong while fetching this subscription&apos;s invoices.
+        </SectionEmptyState>
+      ) : invoices.length === 0 && billsNothing ? (
+        <SectionEmptyState
+          framed={false}
+          icon={<ReceiptText />}
+          title="No invoice · nothing to bill"
+        >
+          Its plan bills nothing, so no invoice is written. Invoices appear here if that changes.
         </SectionEmptyState>
       ) : invoices.length === 0 ? (
         <SectionEmptyState framed={false} icon={<ReceiptText />} title="No invoices yet">

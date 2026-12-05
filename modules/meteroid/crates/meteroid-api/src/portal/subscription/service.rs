@@ -536,10 +536,10 @@ impl SelfServiceRefusal {
     fn message(&self) -> &'static str {
         match self {
             SelfServiceRefusal::Status => {
-                "This subscription can only change plan while it is active"
+                "This subscription can only be changed while it is active"
             }
             SelfServiceRefusal::PendingChange => {
-                "A plan change or cancellation is already scheduled: cancel it to choose another plan"
+                "A plan change or cancellation is already scheduled: cancel it to make another change"
             }
             SelfServiceRefusal::NotOnOffer => "Managed by your account team",
         }
@@ -1424,13 +1424,8 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        // Gate self-service eligibility (status, plan rank, pending events).
-        if !self.can_self_serve(tenant_id, &details).await? {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Managed by your account team".to_string(),
-            )
-            .into());
-        }
+        // Gate self-service eligibility (status, pending events); the portal policy follows.
+        self.quantity_self_service(tenant_id, &details).await??;
 
         // Validate: plan_version_add_on exists
         let plan_version_add_ons = self
@@ -1631,10 +1626,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        let can_self_serve = self.can_self_serve(tenant_id, &details).await?;
+        let can_self_serve = self
+            .quantity_self_service(tenant_id, &details)
+            .await?
+            .is_ok();
+        let can_change_level =
+            can_self_serve && self.self_service_plan(tenant_id, &details).await?.is_ok();
         // A lower level is the customer's to pick when their policy lets them downgrade.
-        let level_downgrade = can_self_serve
-            && self.self_service_plan(tenant_id, &details).await?.is_ok()
+        let level_downgrade = can_change_level
             && self
                 .customer_offer(tenant_id, &details)
                 .await?
@@ -1826,6 +1825,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             allow_downgrade: true,
             level_downgrade,
             invoices_reviewed: !details.subscription.auto_advance_invoices,
+            can_change_level,
         }))
     }
 
@@ -1856,13 +1856,8 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        // Gate self-service eligibility (status, plan rank, pending events).
-        if !self.can_self_serve(tenant_id, &details).await? {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Managed by your account team".to_string(),
-            )
-            .into());
-        }
+        // Gate self-service eligibility (status, pending events); the portal policy follows.
+        self.quantity_self_service(tenant_id, &details).await??;
 
         // Find the live subscription add-on for this add_on_id.
         let sub_add_on = details
@@ -2022,12 +2017,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        if !self.can_self_serve(tenant_id, &details).await? {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Managed by your account team".to_string(),
-            )
-            .into());
-        }
+        self.quantity_self_service(tenant_id, &details).await??;
 
         // Locate the seat charge (a plan charge or an add-on) and its bounds.
         let (charge, fee) = seat_fee_of(&details, &inner.component_id, inner.add_on_id)?;
@@ -2169,12 +2159,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         if details.subscription.customer_id != customer_id {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
-        if !self.can_self_serve(tenant_id, &details).await? {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Managed by your account team".to_string(),
-            )
-            .into());
-        }
+        self.quantity_self_service(tenant_id, &details).await??;
 
         let sub_add_on = details
             .add_ons
@@ -2282,12 +2267,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         if details.subscription.customer_id != customer_id {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
-        if !self.can_self_serve(tenant_id, &details).await? {
-            return Err(PortalSubscriptionApiError::FailedPrecondition(
-                "Managed by your account team".to_string(),
-            )
-            .into());
-        }
+        self.quantity_self_service(tenant_id, &details).await??;
 
         let (charge, fee) = seat_fee_of(&details, &inner.component_id, inner.add_on_id)?;
         let quantity = fee
@@ -2678,10 +2658,46 @@ impl PortalSubscriptionServiceComponents {
             .map_err(|e| PortalSubscriptionApiError::from(e).into())
     }
 
-    /// Whether the customer may self-serve quantity/seat adjustments on this
-    /// subscription: status Active/TrialActive, the plan has a self-service rank
-    /// (sales-led/custom plans are managed by the account team), and there is no
-    /// pending cancellation or plan-change scheduled.
+    /// Whether the customer may change quantities (seats, add-ons), else the refusal to return:
+    /// the portal's self-service, an active subscription and no change pending, whether or not
+    /// its plan is on offer, unless it is a custom plan. Its portal policy is checked apart.
+    async fn quantity_self_service(
+        &self,
+        tenant_id: common_domain::ids::TenantId,
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> Result<Result<(), Status>, Status> {
+        if let Err(refused) =
+            ensure_portal_self_service(self.feature_resolver.as_ref(), &self.store, tenant_id).await
+        {
+            return Ok(Err(refused));
+        }
+        let refused = |refusal: SelfServiceRefusal| -> Status {
+            PortalSubscriptionApiError::FailedPrecondition(refusal.message().to_string()).into()
+        };
+        if let Err(refusal) = self.self_service_open(tenant_id, details).await? {
+            return Ok(Err(refused(refusal)));
+        }
+        // A custom plan was negotiated: its quantities are the account team's, whatever policy.
+        let plan = self
+            .store
+            .get_plan(
+                details.subscription.plan_id,
+                tenant_id,
+                meteroid_domain::PlanVersionFilter::Active,
+            )
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+        Ok(
+            if plan.plan.plan_type == meteroid_domain::enums::PlanTypeEnum::Custom {
+                Err(refused(SelfServiceRefusal::NotOnOffer))
+            } else {
+                Ok(())
+            },
+        )
+    }
+
+    /// Whether the customer may self-serve a plan change: as [`Self::quantity_self_service`],
+    /// and its plan has a self-service rank (sales-led/custom plans are the account team's).
     async fn can_self_serve(
         &self,
         tenant_id: common_domain::ids::TenantId,
@@ -2938,6 +2954,35 @@ impl PortalSubscriptionServiceComponents {
         tenant_id: common_domain::ids::TenantId,
         details: &meteroid_domain::SubscriptionDetails,
     ) -> Result<Result<meteroid_domain::Plan, SelfServiceRefusal>, Status> {
+        if let Err(refusal) = self.self_service_open(tenant_id, details).await? {
+            return Ok(Err(refusal));
+        }
+
+        // A plan not on offer (no self-service rank) is managed by the account team; how one on
+        // offer is sold is its subscriptions' portal policy.
+        let plan = self
+            .store
+            .get_plan(
+                details.subscription.plan_id,
+                tenant_id,
+                meteroid_domain::PlanVersionFilter::Active,
+            )
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+
+        Ok(if plan.plan.self_service_rank.is_some() {
+            Ok(plan.plan)
+        } else {
+            Err(SelfServiceRefusal::NotOnOffer)
+        })
+    }
+
+    /// Whether the subscription is open to the customer's changes: active, no change pending.
+    async fn self_service_open(
+        &self,
+        tenant_id: common_domain::ids::TenantId,
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> Result<Result<(), SelfServiceRefusal>, Status> {
         use meteroid_domain::SubscriptionStatusEnum;
 
         let status_ok = matches!(
@@ -2969,26 +3014,10 @@ impl PortalSubscriptionServiceComponents {
                         | ScheduledEventTypeEnum::ApplyPhase
                 )
         });
-        if has_blocking_event {
-            return Ok(Err(SelfServiceRefusal::PendingChange));
-        }
-
-        // A plan not on offer (no self-service rank) is managed by the account team; how one on
-        // offer is sold is its subscriptions' portal policy.
-        let plan = self
-            .store
-            .get_plan(
-                details.subscription.plan_id,
-                tenant_id,
-                meteroid_domain::PlanVersionFilter::Active,
-            )
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        Ok(if plan.plan.self_service_rank.is_some() {
-            Ok(plan.plan)
+        Ok(if has_blocking_event {
+            Err(SelfServiceRefusal::PendingChange)
         } else {
-            Err(SelfServiceRefusal::NotOnOffer)
+            Ok(())
         })
     }
 

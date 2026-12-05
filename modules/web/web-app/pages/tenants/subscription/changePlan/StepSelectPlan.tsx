@@ -1,5 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { Button, Label } from '@md/ui'
+import { Badge, Button, Input, Label } from '@md/ui'
 import { cn } from '@ui/lib'
 import { useAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { useWizard } from 'react-use-wizard'
 
 import { PageSection } from '@/components/layouts/shared/PageSection'
 import { LADDER_PAGE_SIZE } from '@/features/plans/ladder/useAddToPricingPage'
+import { muted, readPrice } from '@/features/plans/storefront/priceReading'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import {
   byPosition,
@@ -85,6 +86,11 @@ export const StepSelectPlan = () => {
     if (plan.activeVersion.id === state.currentPlanVersionId) return false
     return true
   })
+  const currentPlan = plans.find(plan => plan.activeVersion?.id === state.currentPlanVersionId)
+  const [search, setSearch] = useState('')
+  const shownPlans = [...(currentPlan ? [currentPlan] : []), ...eligiblePlans].filter(plan =>
+    plan.name.toLowerCase().includes(search.trim().toLowerCase())
+  )
 
   const handleSelect = (plan: PlanOverview) => {
     const versionId = plan.activeVersion!.id
@@ -147,7 +153,7 @@ export const StepSelectPlan = () => {
     <div className="space-y-6">
       <PageSection
         header={{
-          title: 'Select Target Plan',
+          title: 'Select target plan',
           subtitle: `Current plan: ${state.currentPlanName}`,
         }}
       >
@@ -158,28 +164,59 @@ export const StepSelectPlan = () => {
             No eligible plans available for plan change.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {eligiblePlans.map(plan => (
-              <div
-                key={plan.activeVersion!.id}
-                onClick={() => handleSelect(plan)}
-                className={cn(
-                  'cursor-pointer rounded-lg border p-4 transition-colors',
-                  selectedVersionId === plan.activeVersion!.id
-                    ? 'border-brand bg-brand/5'
-                    : 'border-border hover:border-brand/50'
-                )}
-              >
-                <div className="font-medium text-foreground">{plan.name}</div>
-                <div className="text-sm text-muted-foreground">
-                  Version {plan.activeVersion!.version}
-                </div>
-                {plan.description && (
-                  <div className="text-sm text-muted-foreground mt-1">{plan.description}</div>
-                )}
-              </div>
-            ))}
-          </div>
+          <>
+            <Input
+              placeholder="Search plans"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="mb-4 max-w-xs"
+            />
+            {shownPlans.length === 0 && (
+              <div className="text-sm text-muted-foreground">No plans match your search.</div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {shownPlans.map(plan => {
+                const isCurrent = plan === currentPlan
+                const selected = selectedVersionId === plan.activeVersion!.id
+                const reading = readPrice(
+                  plan,
+                  undefined,
+                  state.currency,
+                  selected ? state.option : state.currentOption
+                )
+                return (
+                  <div
+                    key={plan.activeVersion!.id}
+                    onClick={isCurrent ? undefined : () => handleSelect(plan)}
+                    aria-disabled={isCurrent || undefined}
+                    className={cn(
+                      'rounded-lg border p-4 transition-colors',
+                      isCurrent
+                        ? 'cursor-default border-border opacity-60'
+                        : selected
+                          ? 'cursor-pointer border-brand bg-brand/5'
+                          : 'cursor-pointer border-border hover:border-brand/50'
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-foreground">{plan.name}</span>
+                      {isCurrent && <Badge variant="secondary">Current</Badge>}
+                    </div>
+                    <div className="mt-1 text-sm">
+                      {reading.headline}
+                      {reading.extras.length > 0 && muted(` ${reading.extras.join(' · ')}`)}
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      Version {plan.activeVersion!.version}
+                    </div>
+                    {plan.description && (
+                      <div className="text-sm text-muted-foreground mt-1">{plan.description}</div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </>
         )}
         {soldOptions.length > 1 && (
           <div className="mt-4 flex max-w-lg items-center gap-3">

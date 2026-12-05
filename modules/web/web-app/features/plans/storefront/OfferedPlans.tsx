@@ -6,6 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Input,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -83,17 +84,25 @@ export const OfferedPlans = ({
   // Where the dragged plan would land: across the band, the band says what dropping does.
   const [drop, setDrop] = useState<'offer' | 'remove'>()
   const [cantOpen, setCantOpen] = useState(false)
+  const [candidateQuery, setCandidateQuery] = useState('')
+  const [allCandidates, setAllCandidates] = useState(false)
 
   const offered = ladderOf(plans, pending[familyId])
   const offeredIds = offered.map(plan => plan.id)
   const rest = plans.filter(plan => !offeredIds.includes(plan.id))
   const candidates = rest.filter(canJoinLadder)
   const never = rest.filter(plan => !canJoinLadder(plan))
+  // A line can hold hundreds of plans: list a few candidates, find the rest by name.
+  const query = candidateQuery.trim().toLowerCase()
+  const matching = query
+    ? candidates.filter(plan => plan.name.toLowerCase().includes(query))
+    : candidates
+  const shownCandidates = allCandidates ? matching : matching.slice(0, CANDIDATE_LIMIT)
 
   const items: Item[] = [
     ...offered.map(plan => ({ kind: 'plan' as const, plan })),
     { kind: 'band' },
-    ...candidates.map(plan => ({ kind: 'plan' as const, plan })),
+    ...shownCandidates.map(plan => ({ kind: 'plan' as const, plan })),
   ]
   const bandIndex = offered.length
 
@@ -224,6 +233,26 @@ export const OfferedPlans = ({
         />
       </div>
 
+      {(candidates.length > CANDIDATE_LIMIT || candidateQuery !== '') && (
+        <div className="flex items-center gap-3">
+          <Input
+            value={candidateQuery}
+            onChange={event => setCandidateQuery(event.target.value)}
+            placeholder="Find a plan not on offer"
+            aria-label="Find a plan not on offer"
+            className="h-8 max-w-xs"
+          />
+          <span className="text-xs text-muted-foreground">
+            {shownCandidates.length} of {matching.length}
+          </span>
+          {matching.length > shownCandidates.length && (
+            <Button variant="ghost" size="sm" onClick={() => setAllCandidates(true)}>
+              Show all
+            </Button>
+          )}
+        </div>
+      )}
+
       {never.length > 0 && (
         <div className={FRAME}>
           <button
@@ -265,6 +294,8 @@ export const OfferedPlans = ({
     </div>
   )
 }
+
+const CANDIDATE_LIMIT = 25
 
 /** A fixed band of the list: "On offer", "Not on offer". `hot` while a plan is dragged across. */
 const Band = ({

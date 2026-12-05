@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { InvoicePaymentStatus, InvoiceSchema, InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
 
-import { daysPastDue, invoiceRowState, openLabel, overdueLabel } from './invoiceState'
+import { daysPastDue, failedLabel, invoiceRowState, openLabel, overdueLabel } from './invoiceState'
 
 const utc = (iso: string) => new Date(`${iso}Z`)
 const asOf = utc('2026-10-09T16:20:00')
@@ -52,6 +52,23 @@ describe('invoiceRowState', () => {
     expect(state.kind === 'open' && state.due).toMatch(new RegExp(`^Oct 31${year}$`))
   })
 
+  it('reads a failed charge as failed, before or after its due date', () => {
+    const before = invoiceRowState(
+      invoice(InvoicePaymentStatus.ERRORED, '2026-10-31T00:00:00'),
+      asOf
+    )
+    expect(before.kind).toBe('failed')
+    expect(before.kind === 'failed' && before.due).toMatch(new RegExp(`^Oct 31${year}$`))
+    const after = invoiceRowState(
+      invoice(InvoicePaymentStatus.ERRORED, '2026-09-29T00:00:00'),
+      asOf
+    )
+    expect(after.kind === 'failed' && (after.days ?? 0) > 0).toBe(true)
+    expect(invoiceRowState(invoice(InvoicePaymentStatus.ERRORED), asOf)).toEqual({
+      kind: 'failed',
+    })
+  })
+
   it('leaves paid and in-flight invoices to their own badge', () => {
     expect(
       invoiceRowState(invoice(InvoicePaymentStatus.PAID, '2026-09-01T00:00:00'), asOf).kind
@@ -73,5 +90,17 @@ describe('openLabel', () => {
   it('names the due date when there is one', () => {
     expect(openLabel('Oct 31')).toBe('Open · due Oct 31')
     expect(openLabel()).toBe('Open')
+  })
+})
+
+describe('failedLabel', () => {
+  it('names the due date when there is one', () => {
+    expect(failedLabel('Oct 31')).toBe('Payment failed · due Oct 31')
+    expect(failedLabel()).toBe('Payment failed')
+  })
+
+  it('counts the days once past its due date', () => {
+    expect(failedLabel('Sep 29', 3)).toBe('Payment failed · 3 days overdue')
+    expect(failedLabel('Sep 29', 1)).toBe('Payment failed · 1 day overdue')
   })
 })

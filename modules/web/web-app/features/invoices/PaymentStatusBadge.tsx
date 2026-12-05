@@ -42,6 +42,6 @@ export const PaymentStatusBadge = ({ status, transactions, settledByCreditNotes 
     .with(InvoicePaymentStatus.PAID, () => <Badge variant="success">Paid</Badge>)
     .with(InvoicePaymentStatus.PROCESSING, () => <Badge variant="warning">Processing</Badge>)
     .with(InvoicePaymentStatus.CARRIED, () => <Badge variant="secondary">Carried forward</Badge>)
-    .with(InvoicePaymentStatus.ERRORED, () => <Badge variant="destructive">Errored</Badge>)
+    .with(InvoicePaymentStatus.ERRORED, () => <Badge variant="destructive">Payment failed</Badge>)
     .otherwise(() => <Badge variant="destructive">Unknown</Badge>)
 }

@@ -325,6 +325,17 @@ export const ChangePlanModal = ({
                       ? notOfferedLabel(choices.find(c => c.alias === option))
                       : choicePriceLabel(p, variant, currency)}
                   </Mono>
+                  {current && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        marginTop: -5,
+                        color: isSelected ? 'var(--mtp-spot-2)' : 'var(--mtp-text-3)',
+                      }}
+                    >
+                      List price
+                    </span>
+                  )}
                   {p.description && (
                     <span
                       style={{
