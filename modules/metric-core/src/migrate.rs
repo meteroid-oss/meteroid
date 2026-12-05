@@ -267,6 +267,9 @@ impl<T: ClusterName> AsyncMigrate for ClusterMigration<T> {
     }
 }
 
+/// How often a process waiting for a lock says so in the logs.
+const REPORT_WAIT_EVERY: Duration = Duration::from_secs(60);
+
 /// How long a cluster-wide lock is held for, and waited for.
 #[derive(Clone, Copy, Debug)]
 struct LockTiming {
@@ -313,6 +316,8 @@ async fn lock_with(
         client,
     };
     let start = Instant::now();
+    // When the wait was last logged: once at the start, then every `REPORT_WAIT_EVERY`.
+    let mut reported: Option<Instant> = None;
     loop {
         // Read before creating: a failed `CREATE … ON CLUSTER` is a task in the cluster's DDL
         // queue, and a waiter must not add one every poll.
@@ -322,9 +327,28 @@ async fn lock_with(
                 lock.take_over(&holder, timing.lease).await?;
                 continue;
             }
-            Some(_) => false,
+            Some(holder) => {
+                if reported.is_none_or(|at| at.elapsed() >= REPORT_WAIT_EVERY) {
+                    log::info!(
+                        "Waiting for the lock {} for {:?}: held by {}, renewed {:?} ago",
+                        lock.table,
+                        start.elapsed(),
+                        holder.owner,
+                        holder.idle
+                    );
+                    reported = Some(Instant::now());
+                }
+                false
+            }
         };
         if created {
+            if reported.is_some() {
+                log::info!(
+                    "Took the lock {} after waiting {:?}",
+                    lock.table,
+                    start.elapsed()
+                );
+            }
             return Ok(ClickhouseLockHandle::held(lock, timing.renew_every));
         }
         if start.elapsed() > timing.wait_limit {
