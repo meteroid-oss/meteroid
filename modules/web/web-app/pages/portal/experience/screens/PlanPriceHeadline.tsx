@@ -27,6 +27,7 @@ export const PlanPriceHeadline = ({
     )
   }
   const list = planListAmount(price)
+  const suffix = headlineSuffix(price)
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
       <Mono style={{ fontSize: size, fontWeight: 600, letterSpacing: '-0.03em' }}>
@@ -46,9 +47,9 @@ export const PlanPriceHeadline = ({
           {list}
         </Mono>
       )}
-      <span style={{ fontSize: Math.round(size * 0.42), color: suffixColor }}>
-        {headlineSuffix(price)}
-      </span>
+      {suffix && (
+        <span style={{ fontSize: Math.round(size * 0.42), color: suffixColor }}>{suffix}</span>
+      )}
     </div>
   )
 }

@@ -295,6 +295,9 @@ message PlanOverview {
   reserved "effective_trial";
   // The plan's trial; set when plans are listed or one is read.
   optional PlanTrial trial = 25;
+  // Nothing of its active version is priced, only included products: free, and sold in every
+  // currency though `priced_options` lists none. Set when plans are listed.
+  bool unpriced = 26;
 
   message ActiveVersionInfo {
     string id = 1;

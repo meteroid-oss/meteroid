@@ -26,6 +26,7 @@ import { SortableList } from '@/components/SortableList'
 import { canJoinLadder, ladderOf, whyOff } from '@/features/plans/ladder/ladderOrder'
 import { useSaveLadder } from '@/features/plans/ladder/useSaveLadder'
 import { IconBox, ROW_HOVER, ROW_SELECTED } from '@/features/plans/storefront/parts'
+import { sellsIn } from '@/features/plans/storefront/planPrice'
 import { type Reading, readPrice } from '@/features/plans/storefront/priceReading'
 import { usePopularMark } from '@/features/plans/storefront/usePopularMark'
 import { PlanOverview, PlanStatus } from '@/rpc/api/plans/v1/models_pb'
@@ -106,9 +107,7 @@ export const OfferedPlans = ({
     )
   // Not priced in the preview's currency: visitors paying in it don't see the plan.
   const notIn = (plan: PlanOverview) =>
-    currency && !plan.pricedOptions.some(priced => priced.currency === currency)
-      ? currency
-      : undefined
+    currency && !sellsIn(plan, currency) ? currency : undefined
 
   const saveOrder = (order: string[], done?: string) => {
     save(familyId, order)

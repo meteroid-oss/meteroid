@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { orderCurrencies } from '@/features/plans/currencies/priceCells'
 import { CONTAINER } from '@/features/plans/storefront/parts'
-import { compactMoney } from '@/features/plans/storefront/planPrice'
+import { compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { PlanOverview } from '@/rpc/api/plans/v1/models_pb'
@@ -30,10 +30,7 @@ export const PlanFacts = ({
 }) => {
   const coupons = usePlanCoupons(plan.id, 5)
   const more = coupons.total - (coupons.featured ? 1 : 0)
-  const sold = orderCurrencies(
-    [...new Set(plan.pricedOptions.map(p => p.currency))],
-    currency ?? ''
-  )
+  const sold = orderCurrencies(soldCurrencies(plan, tenantCurrencies), currency ?? '')
   const unpriced = tenantCurrencies.filter(code => !sold.includes(code))
 
   return (

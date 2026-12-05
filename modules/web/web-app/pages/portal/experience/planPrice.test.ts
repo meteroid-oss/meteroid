@@ -12,6 +12,7 @@ import {
   planPriceAmount,
   planPriceLines,
   planPriceShort,
+  subscriptionPriceLabel,
 } from './planPrice'
 
 const usageRates = { minRate: '2', maxRate: '60', currency: 'USD', unitSize: 1_000_000n }
@@ -42,6 +43,39 @@ describe('plan price headline', () => {
     const payg = price({})
     expect(isPayAsYouGo(payg)).toBe(true)
     expect(isFreePlan(payg)).toBe(false)
+  })
+
+  it('reads a plan charging nothing as free, without a cadence', () => {
+    const free = create(PlanPriceSchema, {
+      currency: 'EUR',
+      cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+      amount: 0n,
+    })
+    expect(isFreePlan(free)).toBe(true)
+    expect(planPriceAmount(free)).toBe('Free')
+    expect(planPriceShort(free)).toBe('Free')
+    expect(headlineSuffix(free)).toBe('')
+    expect(perCadence(free)).toBe('')
+    expect(subscriptionPriceLabel(undefined, free, 'EUR')).toBe('Free')
+  })
+
+  it('keeps a price when something is billed, if not on the headline cadence', () => {
+    const annualFee = create(PlanPriceSchema, {
+      currency: 'USD',
+      cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+      amount: 0n,
+      otherCadences: [{ amount: 12_000n, cadence: SubscriptionFeeBillingPeriod.YEARLY }],
+    })
+    expect(isFreePlan(annualFee)).toBe(false)
+    expect(planPriceShort(annualFee)).toBe('$0 / month')
+    const usageWithoutRates = create(PlanPriceSchema, {
+      currency: 'USD',
+      cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+      amount: 0n,
+      usageBased: true,
+    })
+    expect(isFreePlan(usageWithoutRates)).toBe(false)
+    expect(subscriptionPriceLabel(undefined, usageWithoutRates, 'USD')).toBe('—')
   })
 })
 

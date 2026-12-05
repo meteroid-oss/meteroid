@@ -390,6 +390,7 @@ pub mod plans {
                 hide_price: value.pricing_hide_price,
                 mrr: value.mrr.map(|mrr| mrr.to_string()),
                 free: value.free,
+                unpriced: value.unpriced,
                 sold_for_resource_type_id: value.sold_for_resource_type_id.map(|id| id.as_proto()),
                 trial: value.trial.map(plan_trial_to_proto),
             })

@@ -235,6 +235,10 @@ pub struct PlanOverview {
     /// Typed free, or its active version charges nothing; filled by `list_plans`.
     #[ghost({false})]
     pub free: bool,
+    /// Nothing of its active version is priced: free, and sold in every currency; filled by
+    /// `list_plans`.
+    #[ghost({false})]
+    pub unpriced: bool,
     /// The plan's trial; filled by `list_plans`.
     #[ghost({None})]
     pub trial: Option<crate::trials::PlanTrial>,

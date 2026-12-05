@@ -1320,6 +1320,13 @@ pub fn fixed_quantity_minor(
         .unwrap_or(0)
 }
 
+/// Whether nothing of a plan version is priced, only included products: free in every currency.
+pub fn unpriced(components: &[PriceComponent]) -> bool {
+    components
+        .iter()
+        .all(|component| component.prices.is_empty() && component.legacy_pricing.is_none())
+}
+
 /// Whether a plan version's charges bill nothing, in any option and currency: none has a
 /// positive price, so a subscriber needs no payment method. Included products charge nothing.
 pub fn charges_nothing(components: &[PriceComponent]) -> bool {
@@ -2207,6 +2214,17 @@ mod charges_nothing_tests {
             ),
         ];
         assert!(charges_nothing(&[component(zero), component(vec![])]));
+    }
+
+    #[test]
+    fn only_included_products_are_unpriced() {
+        assert!(unpriced(&[]));
+        assert!(unpriced(&[component(vec![]), component(vec![])]));
+        let zero_in_usd = component(vec![price("USD", Pricing::Rate { rate: dec!(0) })]);
+        assert!(
+            !unpriced(&[component(vec![]), zero_in_usd]),
+            "free in USD only"
+        );
     }
 
     #[test]

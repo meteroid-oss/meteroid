@@ -9,7 +9,7 @@ import { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { orderCurrencies } from '@/features/plans/currencies/priceCells'
-import { compactMoney } from '@/features/plans/storefront/planPrice'
+import { compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
 import { type Reading, readPrice } from '@/features/plans/storefront/priceReading'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
@@ -75,7 +75,7 @@ const PlanSummary = ({
   const coupons = usePlanCoupons(plan.id, 5)
 
   const sold = orderCurrencies(
-    plan.pricedOptions.map(p => p.currency),
+    soldCurrencies(plan, tenantCurrencies),
     currency ?? reportingCurrency ?? ''
   )
   const unpriced = tenantCurrencies.filter(code => !sold.includes(code))

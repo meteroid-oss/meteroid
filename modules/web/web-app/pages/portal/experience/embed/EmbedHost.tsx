@@ -13,9 +13,9 @@ import { PendingEventType } from '@/rpc/portal/subscription/v1/subscription_pb'
 import { BrandChip } from '../PaymentMethodChip'
 import { PortalApp } from '../PortalApp'
 import { usePortalConfig } from '../PortalThemeProvider'
-import { date, feeLabel, invoiceBadge, money, pmLabel, pmSubLabel, subStatusBadge } from '../format'
+import { date, invoiceBadge, money, pmLabel, pmSubLabel, subStatusBadge } from '../format'
 import { useAccountAccess, useInvoices, usePortalOverview, useSubscriptionAccess } from '../hooks'
-import { planPriceShort } from '../planPrice'
+import { planPriceShort, subscriptionPriceLabel } from '../planPrice'
 import { Card, CenterState, Eyebrow, Mono, PanelCard, PButton, Pill, Spinner } from '../primitives'
 import { CancelSubscription } from '../screens/CancelSubscription'
 import { PlanPriceHeadline } from '../screens/PlanPriceHeadline'
@@ -360,7 +360,7 @@ const SubscriptionEmbed = () => {
     )
   }
 
-  const headline = feeLabel(sub.headlineFee, sub.currency)
+  const headline = subscriptionPriceLabel(sub.headlineFee, sub.planPrice, sub.currency)
   const pending = sub.pendingEvent
   const isCancelScheduled = pending?.eventType === PendingEventType.CANCEL
 

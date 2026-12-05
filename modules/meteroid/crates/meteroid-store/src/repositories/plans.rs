@@ -2625,6 +2625,7 @@ async fn fill_offers(
         // As sign-up reads it (`product_family_journeys::signup_ready`).
         plan.free = plan.plan_type == meteroid_domain::enums::PlanTypeEnum::Free
             || meteroid_domain::price_components::charges_nothing(&own);
+        plan.unpriced = meteroid_domain::price_components::unpriced(&own);
     }
     Ok(())
 }

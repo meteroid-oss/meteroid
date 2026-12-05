@@ -1,5 +1,26 @@
+import { create } from '@bufbuild/protobuf'
+
 import { termAdverb } from '@/features/plans/currencies/priceCells'
-import { PlanOverview, PricedOption } from '@/rpc/api/plans/v1/models_pb'
+import { PlanOverview, PricedOption, PricedOptionSchema } from '@/rpc/api/plans/v1/models_pb'
+
+/** Its price per option in `currency`; a plan with nothing priced is free in every currency. */
+export const pricesIn = (plan: PlanOverview, currency: string): PricedOption[] =>
+  plan.unpriced
+    ? plan.options.map(option =>
+        create(PricedOptionSchema, { currency, optionId: option.id, amount: '0' })
+      )
+    : plan.pricedOptions.filter(priced => priced.currency === currency)
+
+/** Whether a customer paying in `currency` can buy the plan. */
+export const sellsIn = (plan: PlanOverview, currency: string) => pricesIn(plan, currency).length > 0
+
+/** The currencies of `tenantCurrencies` and others the plan is sold in. */
+export const soldCurrencies = (plan: PlanOverview, tenantCurrencies: string[]) => [
+  ...new Set([
+    ...plan.pricedOptions.map(priced => priced.currency),
+    ...tenantCurrencies.filter(code => sellsIn(plan, code)),
+  ]),
+]
 
 /** The price in `currency` of `option` (by alias), else of the plan's default there (its first
  * option sold and shown) with a note, as the pricing page picks it. */
@@ -12,9 +33,9 @@ export const pricedIn = (
     .filter(o => !o.hidden)
     .sort((a, b) => a.position - b.position)
     .flatMap(option => {
-      const priced = plan.pricedOptions.find(
-        p => p.currency === currency && p.optionId === option.id
-      )
+      const priced = currency
+        ? pricesIn(plan, currency).find(p => p.optionId === option.id)
+        : undefined
       return priced ? [{ option, priced }] : []
     })
   const named =

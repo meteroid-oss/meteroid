@@ -29,6 +29,7 @@ import {
 } from '@/features/plans/storefront/PreviewBranding'
 import { StorefrontCardEditor } from '@/features/plans/storefront/StorefrontCardEditor'
 import { SectionHeading } from '@/features/plans/storefront/parts'
+import { sellsIn } from '@/features/plans/storefront/planPrice'
 import { SEGMENT, SEGMENTED } from '@/features/pricing/lines/editorStyles'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useQuery } from '@/lib/connectrpc'
@@ -63,7 +64,7 @@ const portalPlans = (plans: PlanOverview[], currency?: string) =>
     plan =>
       plan.planStatus === PlanStatus.ACTIVE &&
       !plan.salesLed &&
-      (!currency || plan.pricedOptions.some(priced => priced.currency === currency))
+      (!currency || sellsIn(plan, currency))
   )
 
 /**

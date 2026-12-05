@@ -8,12 +8,14 @@ import {
   compactNumber,
   decimalStr,
   everyCadence,
+  feeLabel,
   money,
   rateStr,
 } from './format'
 import { creditCount, creditsLabel, unitNameFor } from './walletFormat'
 
 import type {
+  ComponentFee,
   CreditTerm,
   IncludedCredit,
   PlanPrice,
@@ -21,6 +23,7 @@ import type {
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 
 export const PAY_AS_YOU_GO = 'Pay as you go'
+export const FREE = 'Free'
 
 /** No recurring fee and no minimum: the plan bills only its usage. */
 export const isPayAsYouGo = (price: PlanPrice) =>
@@ -30,15 +33,20 @@ export const isPayAsYouGo = (price: PlanPrice) =>
 export const isMinimumOnly = (price: PlanPrice) =>
   price.amount === 0n && price.minimum !== undefined && price.minimum > 0n
 
-/** Nothing recurring to pay: no fee, no minimum, and usage is not billed. */
+/** Nothing recurring to pay: no fee on any cadence, no minimum, and usage is not billed. */
 export const isFreePlan = (price: PlanPrice) =>
-  price.amount === 0n && !isPayAsYouGo(price) && !isMinimumOnly(price)
+  price.amount === 0n &&
+  !price.usageBased &&
+  !isMinimumOnly(price) &&
+  price.otherCadences.every(other => other.amount === 0n)
 
-/** Net of discounts: "$500.00", the minimum on a minimum-only plan, or "$0" for a free plan. */
+/** Net of discounts: "$500.00", the minimum on a minimum-only plan, or "Free". */
 export const planPriceAmount = (price: PlanPrice) =>
-  isMinimumOnly(price)
-    ? money(price.minimum!, price.currency)
-    : money(price.amount, price.currency, { compact: price.amount === 0n })
+  isFreePlan(price)
+    ? FREE
+    : isMinimumOnly(price)
+      ? money(price.minimum!, price.currency)
+      : money(price.amount, price.currency, { compact: price.amount === 0n })
 
 /** The price before discounts, when a discount applies. */
 export const planListAmount = (price: PlanPrice) =>
@@ -46,9 +54,11 @@ export const planListAmount = (price: PlanPrice) =>
     ? money(price.listAmount, price.currency, { compact: price.listAmount === 0n })
     : undefined
 
-/** "$500 / month" (whole amount, as in a plan comparison), "$5,000 / month minimum", or "Pay as you go". */
+/** "$500 / month" (whole amount, as in a plan comparison), "$5,000 / month minimum", "Pay as you
+ * go" or "Free". */
 export const planPriceShort = (price: PlanPrice) => {
   if (isPayAsYouGo(price)) return PAY_AS_YOU_GO
+  if (isFreePlan(price)) return FREE
   const minimumOnly = isMinimumOnly(price)
   const amount = money(minimumOnly ? price.minimum! : price.amount, price.currency, {
     compact: true,
@@ -176,16 +186,26 @@ export const planPriceLines = (
   return lines
 }
 
-/** "per month" under a recurring price, "minimum per month" under a minimum, "one-time" otherwise. */
+/** "per month" under a recurring price, "minimum per month" under a minimum, "one-time" otherwise;
+ * nothing under a free plan. */
 export const perCadence = (price: PlanPrice) => {
+  if (isFreePlan(price)) return ''
   const noun = cadenceNoun(price.cadence)
   if (!noun) return 'one-time'
   return isMinimumOnly(price) ? `minimum per ${noun}` : `per ${noun}`
 }
 
-/** What follows the headline amount: "/ month", "/ month minimum" or "one-time". */
+/** What follows the headline amount: "/ month", "/ month minimum", "one-time", or nothing when free. */
 export const headlineSuffix = (price: PlanPrice) => {
+  if (isFreePlan(price)) return ''
   const noun = cadenceNoun(price.cadence)
   if (!noun) return 'one-time'
   return isMinimumOnly(price) ? `/ ${noun} minimum` : `/ ${noun}`
 }
+
+/** A subscription's price on one line: its headline fee, or "Free" when its plan charges nothing. */
+export const subscriptionPriceLabel = (
+  headlineFee: ComponentFee | undefined,
+  planPrice: PlanPrice | undefined,
+  currency: string
+) => (planPrice && isFreePlan(planPrice) ? FREE : feeLabel(headlineFee, currency))

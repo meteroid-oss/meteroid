@@ -41,6 +41,7 @@ import {
   useSubscription,
   useSubscriptionAccess,
 } from '../hooks'
+import { subscriptionPriceLabel } from '../planPrice'
 import {
   Card,
   CenterState,
@@ -121,7 +122,7 @@ export const SubscriptionDetailScreen = ({
   }
 
   const currency = sub.currency || portalCurrency
-  const headline = feeLabel(sub.headlineFee, currency)
+  const headline = subscriptionPriceLabel(sub.headlineFee, sub.planPrice, currency)
   const pending = sub.pendingEvent
   const isCancelScheduled = pending?.eventType === PendingEventType.CANCEL
 
@@ -434,7 +435,10 @@ const OverviewTab = ({
           <span style={{ fontSize: 13.5, fontWeight: 600 }}>Plan summary</span>
           <div style={{ marginTop: 10 }}>
             <Row label="Plan" value={sub.planName} />
-            <Row label="Price" value={feeLabel(sub.headlineFee, currency)} />
+            <Row
+              label="Price"
+              value={subscriptionPriceLabel(sub.headlineFee, sub.planPrice, currency)}
+            />
             <Row
               label="Status"
               value={(sub.trial ? trialBadge(sub.trial) : subStatusBadge(sub.status)).label}
