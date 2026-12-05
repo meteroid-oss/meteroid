@@ -497,9 +497,8 @@ message PortalUsageDataPoint {
 message CancelSubscriptionRequest {
   string subscription_id = 1;
   optional string reason = 2;
-  // When true, cancel immediately; otherwise cancel at the end of the current
-  // billing period (the safe default for self-service).
-  bool immediate = 3;
+  // A customer cancels at the end of the current billing period, never at once.
+  reserved 3;
   // Cancel on the term end the contract allows (`contract_ends_on`), not the period's end.
   bool at_contract_end = 4;
 }

@@ -7,11 +7,9 @@ use crate::data::ids::CUST_UBER_ID;
 use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
-use common_domain::ids::{BaseId, PriceComponentId, SubscriptionId};
+use common_domain::ids::BaseId;
 use meteroid_domain::portal_tokens::is_portal_token;
 use meteroid_grpc::meteroid::api;
-use meteroid_grpc::meteroid::portal::checkout::v1::GetSlotUpgradeCheckoutRequest;
-use meteroid_grpc::meteroid::portal::checkout::v1::portal_checkout_service_client::PortalCheckoutServiceClient;
 use meteroid_grpc::meteroid::portal::customer::v1::GetCustomerPortalOverviewRequest;
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_client::PortalCustomerServiceClient;
 use meteroid_grpc::meteroid::portal::shared::v1::UpdateCustomerRequest;
@@ -151,24 +149,6 @@ async fn test_rest_customer_portal_token() {
         .await
         .unwrap_err();
     assert_eq!(read_update.code(), Code::PermissionDenied);
-
-    // The slot upgrade preview is open to read tokens, so it must never book a downgrade.
-    let downgrade = PortalCheckoutServiceClient::new(setup.channel.clone())
-        .get_slot_upgrade_checkout(with_portal_token(
-            GetSlotUpgradeCheckoutRequest {
-                subscription_id: SubscriptionId::new().as_proto(),
-                price_component_id: PriceComponentId::new().as_proto(),
-                delta: -1,
-            },
-            &read_token,
-        ))
-        .await
-        .unwrap_err();
-    assert_eq!(downgrade.code(), Code::InvalidArgument);
-    assert!(
-        downgrade.message().contains("positive delta"),
-        "{downgrade:?}"
-    );
 
     // A manage token reaches the handler, which rejects the empty payload.
     let manage_update = portal_shared

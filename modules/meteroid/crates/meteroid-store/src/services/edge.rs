@@ -4510,9 +4510,7 @@ impl ServicesEdge {
                 Some(result)
             };
 
-            let start_date = session
-                .billing_start_date
-                .unwrap_or_else(|| common_clock::now().date_naive());
+            let start_date = session.start_on(common_clock::now().date_naive());
 
             let create_subscription = session.to_create_subscription(start_date, coupon_ids)?;
 

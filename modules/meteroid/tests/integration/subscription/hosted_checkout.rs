@@ -139,15 +139,18 @@ async fn session(env: &TestEnv, id: CheckoutSessionId) -> CheckoutSession {
         .expect("get checkout session")
 }
 
-/// A SelfServe checkout session for Uber on the LeetCode plan ($35/mo, EUR).
+/// A SelfServe checkout session for Uber on the LeetCode plan ($35/mo, EUR), opened on the day it
+/// starts.
 async fn create_selfserve_session(env: &TestEnv) -> CheckoutSession {
+    let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.store()
         .create_checkout_session(CreateCheckoutSession {
             tenant_id: TENANT_ID,
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
+            billing_start_date: Some(start),
             billing_day_anchor: Some(1),
             net_terms: None,
             offer: Default::default(),

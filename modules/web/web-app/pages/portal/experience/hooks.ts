@@ -40,7 +40,6 @@ import {
   listLedger,
 } from '@/rpc/portal/wallets/v1/wallets-PortalWalletsService_connectquery'
 
-
 import { PortalNavContext } from './context'
 import { PortalBranding, PortalRoundness, PortalThemeMode } from './theme'
 
@@ -346,12 +345,11 @@ export const useSubscription = (
     [levelMutation, subscriptionId, invalidatePortal]
   )
 
-  /** Cancel the subscription (end-of-period by default, or immediately). */
+  /** Cancel the subscription at the end of its billing period. */
   const cancelSub = useCallback(
-    async (opts: { immediate?: boolean; reason?: string } = {}) => {
+    async (opts: { reason?: string } = {}) => {
       const res = await cancelSubMutation.mutateAsync({
         subscriptionId,
-        immediate: opts.immediate ?? false,
         reason: opts.reason,
       })
       await invalidatePortal()

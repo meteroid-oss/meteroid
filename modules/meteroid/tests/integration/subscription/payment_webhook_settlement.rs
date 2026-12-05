@@ -1714,6 +1714,8 @@ async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
     env.set_mock_charge_behavior(MockChargeBehavior::Pending)
         .await;
 
+    let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -1721,7 +1723,7 @@ async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID, // $35/month, no trial
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
+            billing_start_date: Some(start),
             billing_day_anchor: Some(1),
             net_terms: None,
             offer: Default::default(),

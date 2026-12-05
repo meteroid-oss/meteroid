@@ -67,10 +67,6 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
         "meteroid.portal.spendlimits.v1.PortalSpendLimitsService",
         &["ListSpendLimits"],
     ),
-    (
-        "meteroid.portal.checkout.v1.PortalCheckoutService",
-        &["GetSlotUpgradeCheckout"],
-    ),
 ];
 
 /// The writes a `payment_methods` token adds to the read methods: saving a card and making it the

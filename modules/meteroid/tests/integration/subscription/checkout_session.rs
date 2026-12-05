@@ -18,6 +18,11 @@ use meteroid_domain::CreateCheckoutSession;
 use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
+/// The present, where every period since the checkout's start is due.
+fn back_to_the_present(env: &TestEnv) {
+    env.set_now(chrono::Utc::now());
+}
+
 // =============================================================================
 // CHECKOUT SESSION WITH PAID TRIAL
 // =============================================================================
@@ -41,6 +46,7 @@ async fn test_checkout_session_paid_trial_invoice_dates(#[future] test_env: Test
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for paid trial plan
     let session = env
@@ -138,6 +144,7 @@ async fn test_checkout_session_paid_trial_invoice_dates(#[future] test_env: Test
         .check_prorated(false);
 
     // === Phase 2: process_cycles - trial ends AND renewal fires ===
+    back_to_the_present(&env);
     env.process_cycles().await;
 
     let sub = env.get_subscription(subscription_id).await;
@@ -220,6 +227,7 @@ async fn test_checkout_session_free_trial_invoice_dates(#[future] test_env: Test
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for free trial plan
     let session = env
@@ -309,6 +317,7 @@ async fn test_checkout_session_free_trial_invoice_dates(#[future] test_env: Test
     assert_eq!(sub.current_period_end, Some(expected_trial_end));
 
     // === Phase 2: Process trial end → Active: its checkout settled the start during the trial ===
+    back_to_the_present(&env);
     env.process_cycles().await;
 
     let sub = env.get_subscription(subscription_id).await;
@@ -406,6 +415,7 @@ async fn test_checkout_session_free_trial_no_anchor(#[future] test_env: TestEnv)
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for free trial plan WITHOUT billing anchor
     let session = env
@@ -491,6 +501,7 @@ async fn test_checkout_session_free_trial_no_anchor(#[future] test_env: TestEnv)
     assert_eq!(sub.current_period_end, Some(expected_trial_end));
 
     // === Phase 2: Process trial end → Active: its checkout settled the start during the trial ===
+    back_to_the_present(&env);
     env.process_cycles().await;
 
     let sub = env.get_subscription(subscription_id).await;
@@ -578,6 +589,7 @@ async fn test_checkout_session_no_trial_invoice_dates(#[future] test_env: TestEn
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session without trial
     let session = env
@@ -673,6 +685,7 @@ async fn test_checkout_session_no_trial_invoice_dates(#[future] test_env: TestEn
         .check_prorated(false);
 
     // === Phase 2: Process first renewal → second invoice ===
+    back_to_the_present(&env);
     env.process_cycles().await;
 
     let sub = env.get_subscription(subscription_id).await;
@@ -705,6 +718,104 @@ async fn test_checkout_session_no_trial_invoice_dates(#[future] test_env: TestEn
     );
 }
 
+/// A session whose start passed while it stayed open starts its subscription on the day it is
+/// paid and bills from then; a new session cannot start before today.
+#[rstest]
+#[tokio::test]
+async fn a_checkout_paid_after_its_start_starts_on_the_day_it_is_paid(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+
+    let opened = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    let paid = opened + chrono::Days::new(5);
+    let session_from = |start: NaiveDate| CreateCheckoutSession {
+        tenant_id: TENANT_ID,
+        customer_id: CUST_UBER_ID,
+        plan_version_id: PLAN_VERSION_1_LEETCODE_ID, // $35/month, no trial
+        option: None,
+        billing_start_date: Some(start),
+        billing_day_anchor: None,
+        net_terms: None,
+        offer: Default::default(),
+        trial: Default::default(),
+        end_date: None,
+        auto_advance_invoices: true,
+        charge_automatically: true,
+        invoice_memo: None,
+        purchase_order: None,
+        payment_methods_config: None,
+        components: None,
+        add_ons: None,
+        coupon_code: None,
+        coupon_ids: vec![],
+        expires_in_hours: Some(24 * 30),
+        metadata: None,
+        checkout_type: CheckoutType::SelfServe,
+        subscription_id: None,
+        change_date: None,
+        success_url: None,
+        cancel_url: None,
+        resource_id: None,
+    };
+
+    env.set_now(opened.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    let session = env
+        .store()
+        .create_checkout_session(session_from(opened))
+        .await
+        .expect("a checkout starting today");
+
+    env.set_now(paid.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    let refused = env
+        .store()
+        .create_checkout_session(session_from(opened))
+        .await
+        .expect_err("a checkout starting before today");
+    assert!(
+        matches!(
+            refused.current_context(),
+            meteroid_domain::errors::StoreError::InvalidArgument(message)
+                if message.contains("A checkout starts today")
+        ),
+        "{refused:?}"
+    );
+
+    let result = env
+        .services()
+        .complete_checkout(
+            TENANT_ID,
+            session.id,
+            CUST_UBER_PAYMENT_METHOD_ID,
+            3500,
+            "EUR".to_string(),
+            None,
+        )
+        .await
+        .expect("Checkout should succeed");
+    let subscription_id = match result {
+        CheckoutCompletionResult::Completed {
+            subscription_id, ..
+        } => subscription_id,
+        other => panic!("the mock provider settles at once: {other:?}"),
+    };
+
+    let sub = env.get_subscription(subscription_id).await;
+    sub.assert().is_active();
+    assert_eq!(sub.start_date, paid);
+    assert_eq!(sub.billing_start_date.unwrap_or(sub.start_date), paid);
+    assert_eq!(sub.current_period_start, paid);
+
+    let invoices = env.get_invoices(subscription_id).await;
+    invoices.assert().has_count(1);
+    invoices
+        .assert()
+        .invoice_at(0)
+        .has_total(3500)
+        .has_billing_period_start(paid)
+        .has_period(paid, NaiveDate::from_ymd_opt(2024, 4, 6).unwrap())
+        .check_prorated(false);
+}
+
 // =============================================================================
 // CHECKOUT SESSION WITH 100% COUPON (ZERO AMOUNT)
 // =============================================================================
@@ -718,6 +829,7 @@ async fn test_checkout_session_100_percent_coupon(#[future] test_env: TestEnv) {
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create a 100% discount coupon
     let coupon_id = env.create_percentage_coupon("SESSION100", 100).await;
@@ -813,6 +925,7 @@ async fn test_checkout_session_100_percent_coupon(#[future] test_env: TestEnv) {
         .has_coupons_count(1);
 
     // === Process renewal - coupon still active (no recurring_value limit) ===
+    back_to_the_present(&env);
     env.process_cycles().await;
 
     let sub = env.get_subscription(subscription_id).await;
@@ -841,6 +954,7 @@ async fn test_checkout_declined_charge_persists_failed_transaction(#[future] tes
     env.set_mock_payment_failure(true).await; // charge is declined
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let session = env
         .store()
@@ -911,6 +1025,7 @@ async fn a_checkout_preview_s_fees_live_from_its_billing_start(#[future] test_en
     let env = test_env.await;
     env.seed_payments().await;
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -1007,6 +1122,7 @@ async fn a_mixed_cadence_checkout_charges_the_first_invoice_creation_bills(
         .unwrap();
 
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {

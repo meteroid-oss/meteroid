@@ -15333,7 +15333,8 @@
               "string",
               "null"
             ],
-            "format": "date"
+            "format": "date",
+            "description": "Today or later, else refused with 400; the day it is paid when left out or passed by then."
           },
           "cancel_url": {
             "type": [

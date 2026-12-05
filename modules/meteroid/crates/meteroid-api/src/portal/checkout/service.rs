@@ -6,18 +6,15 @@ use common_domain::ids::{
     CustomerPaymentMethodId, TenantId,
 };
 use common_grpc::middleware::server::auth::{RequestExt, ResourceAccess};
-use common_utils::decimals::ToSubunit;
 use common_utils::integers::ToNonNegativeU64;
 use error_stack::ResultExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::services::storage;
 use meteroid_domain::SubscriptionDetails;
-use meteroid_domain::SubscriptionFeeInterface;
 use meteroid_domain::checkout_sessions::{
     CheckoutCompletionResult, CheckoutSession as DomainCheckoutSession,
     CheckoutType as DomainCheckoutType,
 };
-use meteroid_domain::constants::Currencies;
 use meteroid_domain::coupons::{CouponDiscount, is_grant_code};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
@@ -25,10 +22,9 @@ use meteroid_grpc::meteroid::portal::checkout::v1::portal_checkout_service_serve
 use meteroid_grpc::meteroid::portal::checkout::v1::{
     AddOnPurchaseCheckoutContext, AfterTrial, AfterTrialAmount, AppliedCoupon, Checkout,
     CheckoutType, ConfirmCheckoutRequest, ConfirmCheckoutResponse, ConfirmCheckoutStatus,
-    ConfirmSlotUpgradeCheckoutRequest, ConfirmSlotUpgradeCheckoutResponse, GetCheckoutRequest,
-    GetCheckoutResponse, GetSlotUpgradeCheckoutRequest, GetSlotUpgradeCheckoutResponse,
-    InitiateHostedCheckoutRequest, InitiateHostedCheckoutResponse, PlanChangeCheckoutContext,
-    PromotionalCreditCoupon, SlotUpgradeCheckout, TaxBreakdownItem, TopUpCredits,
+    GetCheckoutRequest, GetCheckoutResponse, InitiateHostedCheckoutRequest,
+    InitiateHostedCheckoutResponse, PlanChangeCheckoutContext, PromotionalCreditCoupon,
+    TaxBreakdownItem, TopUpCredits,
 };
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
@@ -489,276 +485,6 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
                 "Hosted checkout unexpectedly completed synchronously",
             )),
         }
-    }
-
-    #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
-    async fn get_slot_upgrade_checkout(
-        &self,
-        request: Request<GetSlotUpgradeCheckoutRequest>,
-    ) -> Result<Response<GetSlotUpgradeCheckoutResponse>, Status> {
-        let tenant = request.tenant()?;
-        let customer_id = request.portal_resource()?.customer()?;
-
-        let inner = request.into_inner();
-
-        // A read-only token can call this preview; a negative delta would book a downgrade.
-        if inner.delta <= 0 {
-            return Err(Status::invalid_argument(
-                "Slot upgrades via checkout must have positive delta",
-            ));
-        }
-
-        let subscription_id =
-            common_domain::ids::SubscriptionId::from_proto(inner.subscription_id)?;
-        let price_component_id =
-            common_domain::ids::PriceComponentId::from_proto(inner.price_component_id)?;
-
-        let subscription_details = self
-            .store
-            .get_subscription_details(tenant, subscription_id)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        // Verify subscription belongs to the customer
-        if subscription_details.subscription.customer_id != customer_id {
-            return Err(Status::permission_denied(
-                "Subscription does not belong to the customer",
-            ));
-        }
-
-        let slot_component = subscription_details
-            .price_components
-            .iter()
-            .find(|c| c.price_component_id() == Some(price_component_id))
-            .ok_or_else(|| {
-                tonic::Status::not_found(format!(
-                    "Price component {} not found",
-                    price_component_id
-                ))
-            })?;
-
-        let unit_name = match slot_component.fee_ref() {
-            meteroid_domain::SubscriptionFee::Slot { unit, .. } => unit.clone(),
-            _ => {
-                return Err(tonic::Status::invalid_argument(
-                    "Price component is not a slot component",
-                ));
-            }
-        };
-
-        let result = self
-            .services
-            .update_subscription_slots(
-                tenant,
-                subscription_id,
-                price_component_id,
-                inner.delta,
-                meteroid_domain::SlotUpgradeBillingMode::OnCheckout,
-                common_domain::actor::Actor::Customer { id: customer_id },
-            )
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let customer = self
-            .store
-            .find_customer_by_id(subscription_details.subscription.customer_id, tenant)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let organization = self
-            .store
-            .get_organization_by_tenant_id(&tenant)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let invoicing_entity = self
-            .store
-            .get_invoicing_entity(tenant, Some(customer.invoicing_entity_id))
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let branding = crate::portal::branding::resolve_portal_branding(
-            &self.store,
-            tenant,
-            &invoicing_entity,
-        )
-        .await
-        .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        // Resolve payment methods based on subscription's config
-        let resolved = self
-            .services
-            .resolve_subscription_payment_methods(
-                tenant,
-                subscription_details
-                    .subscription
-                    .payment_methods_config
-                    .as_ref(),
-                &customer,
-            )
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let customer_methods = self
-            .store
-            .list_payment_methods_by_customer(&tenant, &customer.id)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let payment_methods = resolved
-            .filter_payment_methods(customer_methods)
-            .into_iter()
-            .map(crate::customers::mapping::customer_payment_method::domain_to_server)
-            .collect();
-
-        let currency_code = subscription_details.subscription.currency.clone();
-        let currency = Currencies::resolve_currency(&currency_code).ok_or_else(|| {
-            tonic::Status::internal(format!("Currency {} not found", currency_code))
-        })?;
-
-        let mut subscription_proto =
-            crate::subscriptions::mapping::subscriptions::details_domain_to_proto(
-                subscription_details,
-            )?;
-        self.name_credit_units(tenant, &mut subscription_proto)
-            .await?;
-
-        let customer_proto = ServerCustomerWrapper::try_from(customer)
-            .map(|v| v.0)
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        let logo_url = match branding.logo_attachment_id {
-            Some(id) => storage::signed_url(
-                self.object_store.as_ref(),
-                &self.store,
-                id,
-                Duration::from_secs(3600 * 24),
-            )
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?,
-            None => None,
-        };
-
-        let prorated_amount_subunits = result
-            .prorated_amount
-            .and_then(|amount| amount.to_subunit_opt(currency.precision))
-            .unwrap_or(0);
-
-        if prorated_amount_subunits <= 0 {
-            return Err(tonic::Status::invalid_argument(
-                "Prorated change is 0 or negative",
-            ));
-        }
-
-        let prorated_amount_subunits = prorated_amount_subunits.to_non_negative_u64();
-
-        Ok(Response::new(GetSlotUpgradeCheckoutResponse {
-            checkout: Some(SlotUpgradeCheckout {
-                subscription: Some(subscription_proto),
-                customer: Some(customer_proto),
-                payment_methods,
-                price_component_id: price_component_id.as_proto(),
-                unit_name,
-                current_slot_count: (result.new_slot_count - inner.delta) as u32,
-                new_slot_count: result.new_slot_count as u32,
-                delta: inner.delta,
-                prorated_amount: prorated_amount_subunits,
-                currency: currency_code,
-                logo_url,
-                trade_name: organization.trade_name,
-                brand_color: branding.brand_color,
-                theme_mode: branding.theme_mode,
-                roundness: branding.roundness,
-            }),
-        }))
-    }
-
-    #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
-    async fn confirm_slot_upgrade_checkout(
-        &self,
-        request: Request<ConfirmSlotUpgradeCheckoutRequest>,
-    ) -> Result<Response<ConfirmSlotUpgradeCheckoutResponse>, Status> {
-        let tenant = request.tenant()?;
-        let customer_id = request.portal_resource()?.customer()?;
-
-        let inner = request.into_inner();
-
-        let subscription_id =
-            common_domain::ids::SubscriptionId::from_proto(inner.subscription_id)?;
-        let price_component_id =
-            common_domain::ids::PriceComponentId::from_proto(inner.price_component_id)?;
-        let payment_method_id = CustomerPaymentMethodId::from_proto(inner.payment_method_id)?;
-
-        let subscription_details = self
-            .store
-            .get_subscription_details(tenant, subscription_id)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        // Verify subscription belongs to the customer
-        if subscription_details.subscription.customer_id != customer_id {
-            return Err(Status::permission_denied(
-                "Subscription does not belong to the customer",
-            ));
-        }
-
-        // The amount the upgrade bills, as the store prorates it (over the slot fee's own period).
-        let prorated = self
-            .services
-            .preview_slot_update(tenant, subscription_id, price_component_id, inner.delta)
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?
-            .prorated_amount;
-        let currency = Currencies::resolve_currency(&subscription_details.subscription.currency)
-            .ok_or_else(|| {
-                tonic::Status::internal(format!(
-                    "Currency {} not found",
-                    subscription_details.subscription.currency
-                ))
-            })?;
-        let expected_amount_subunits = prorated
-            .max(rust_decimal::Decimal::ZERO)
-            .to_subunit_opt(currency.precision)
-            .unwrap_or(0);
-
-        // Validate with tolerance
-        let displayed_amount = inner.displayed_amount;
-        let diff = (expected_amount_subunits as i64 - displayed_amount as i64).abs();
-        if diff > 1 {
-            return Err(tonic::Status::invalid_argument(format!(
-                "Amount mismatch: displayed {} but expected {} (currency: {})",
-                displayed_amount, expected_amount_subunits, inner.displayed_currency
-            )));
-        }
-
-        if inner.displayed_currency != subscription_details.subscription.currency {
-            return Err(tonic::Status::invalid_argument(format!(
-                "Currency mismatch: displayed {} but expected {}",
-                inner.displayed_currency, subscription_details.subscription.currency
-            )));
-        }
-
-        let (transaction, new_slot_count, next_action) = self
-            .services
-            .complete_slot_upgrade_checkout(
-                tenant,
-                subscription_id,
-                price_component_id,
-                inner.delta,
-                payment_method_id,
-                None,
-            )
-            .await
-            .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-        Ok(Response::new(ConfirmSlotUpgradeCheckoutResponse {
-            transaction: Some(crate::portal::customer_facing_transaction(
-                crate::invoices::mapping::transactions::domain_to_server(transaction),
-            )),
-            new_slot_count: new_slot_count as u32,
-            next_action: next_action
-                .map(crate::invoices::mapping::payment_action::domain_to_server),
-        }))
     }
 }
 

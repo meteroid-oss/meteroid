@@ -3440,6 +3440,8 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
     env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
     let today = Utc::now().date_naive();
+    let checkout_start = today - Days::new(3);
+    env.set_now(checkout_start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let customer_level = env
         .services()
         .insert_subscription(
@@ -3456,7 +3458,8 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
         .unwrap()
         .id;
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
-    let (session_id, transaction) = pending_checkout(&env, key_a, today - Days::new(3)).await;
+    let (session_id, transaction) = pending_checkout(&env, key_a, checkout_start).await;
+    env.set_now(Utc::now());
     env.process_cycles().await;
     assert_eq!(
         env.get_subscription(customer_level)

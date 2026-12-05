@@ -55,6 +55,7 @@ async fn test_selfserve_double_completion_charges_once(#[future] test_env: TestE
     env.set_mock_charge_behavior(MockChargeBehavior::Pending)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -62,7 +63,7 @@ async fn test_selfserve_double_completion_charges_once(#[future] test_env: TestE
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID, // $35/month, no trial
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
+            billing_start_date: Some(session_start()),
             billing_day_anchor: Some(1),
             net_terms: None,
             offer: Default::default(),
@@ -416,13 +417,22 @@ async fn test_reconcile_pending_is_a_safe_noop(#[future] test_env: TestEnv) {
     );
 }
 
+fn session_start() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()
+}
+
+/// The day the self-serve sessions start, when they are opened.
+fn on_session_start(env: &TestEnv) {
+    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+}
+
 fn self_serve_session(tenant_customer: common_domain::ids::CustomerId) -> CreateCheckoutSession {
     CreateCheckoutSession {
         tenant_id: TENANT_ID,
         customer_id: tenant_customer,
         plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
         option: None,
-        billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
+        billing_start_date: Some(session_start()),
         billing_day_anchor: Some(1),
         net_terms: None,
         offer: Default::default(),
@@ -482,6 +492,7 @@ async fn test_recompletion_after_settlement_before_fulfillment_charges_once(
     env.set_mock_charge_behavior(MockChargeBehavior::Pending)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))
@@ -612,6 +623,7 @@ async fn test_cancelled_checkout_charge_is_recorded(#[future] test_env: TestEnv)
     env.set_mock_charge_behavior(MockChargeBehavior::Cancelled)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))
@@ -657,6 +669,7 @@ async fn test_checkout_charge_without_an_answer_is_resent_not_charged_again(
     env.set_mock_charge_behavior(MockChargeBehavior::Unknown)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))
@@ -743,6 +756,7 @@ async fn test_declined_checkout_charge_is_recorded_on_its_attempt(#[future] test
     env.set_mock_charge_behavior(MockChargeBehavior::Failed)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))
@@ -889,6 +903,7 @@ async fn test_capture_for_a_completed_checkout_is_kept_as_credit(#[future] test_
     env.set_mock_charge_behavior(MockChargeBehavior::Succeeded)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))
@@ -971,6 +986,7 @@ async fn test_refused_checkout_charge_is_undone(#[future] test_env: TestEnv) {
     env.set_mock_charge_behavior(MockChargeBehavior::RejectedCredentials)
         .await;
 
+    on_session_start(&env);
     let session = env
         .store()
         .create_checkout_session(self_serve_session(CUST_UBER_ID))

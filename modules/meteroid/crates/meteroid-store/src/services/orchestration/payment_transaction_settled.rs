@@ -826,7 +826,7 @@ impl Services {
                                         .paid_checkout_coupon_ids_tx(conn, event.tenant_id, session)
                                         .await?;
 
-                                    let start_date = session.billing_start_date.unwrap_or(priced_on);
+                                    let start_date = session.start_on(priced_on);
 
                                     let create_subscription =
                                         session.to_create_subscription(start_date, coupon_ids)?;

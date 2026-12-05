@@ -1031,6 +1031,7 @@ async fn a_card_saved_for_a_portal_top_up_becomes_the_default_once_it_settles(
 async fn a_self_serve_checkout_leaves_its_card_as_the_default(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    on_session_start(&env);
     set_default_method(&env, CUST_SPOTIFY_ID, None).await;
     let session = self_serve_session(&env, CUST_SPOTIFY_ID).await;
     let checkout = checkout_with_code(&env, session, None)
@@ -1067,6 +1068,7 @@ async fn a_subscription_checkout_makes_an_older_saved_card_the_default(
 ) {
     let env = test_env.await;
     env.seed_payments().await;
+    on_session_start(&env);
     let other_card = CustomerPaymentMethodId::new();
     create_customer_payment_method(
         env.pool(),
@@ -1125,6 +1127,15 @@ fn welcome_credit() -> CouponNew {
     }
 }
 
+fn session_start() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()
+}
+
+/// The day the self-serve sessions start, when they are opened.
+fn on_session_start(env: &TestEnv) {
+    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+}
+
 async fn self_serve_session(
     env: &TestEnv,
     customer: CustomerId,
@@ -1142,7 +1153,7 @@ fn session_with_code(customer: CustomerId, coupon_code: Option<&str>) -> CreateC
         customer_id: customer,
         plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
         option: None,
-        billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
+        billing_start_date: Some(session_start()),
         billing_day_anchor: Some(15),
         net_terms: None,
         offer: Default::default(),
@@ -1219,6 +1230,7 @@ async fn promo_codes_at_checkout_are_checked_and_shown(#[future] test_env: TestE
         .await
         .expect("redeemed in the portal");
 
+    on_session_start(&env);
     let session = self_serve_session(&env, CUST_UBER_ID).await;
     let refused = checkout_with_code(&env, session, Some("WELCOME10"))
         .await
@@ -1322,6 +1334,7 @@ async fn promo_codes_at_checkout_are_checked_and_shown(#[future] test_env: TestE
 async fn a_checkout_code_is_checked_at_creation_and_before_the_charge(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    on_session_start(&env);
     let percent = |code: &str| CouponNew {
         code: code.to_owned(),
         description: code.to_owned(),
@@ -1413,6 +1426,7 @@ async fn a_checkout_carrying_a_padded_legacy_code_completes_with_its_coupon(
 
     let env = test_env.await;
     env.seed_payments().await;
+    on_session_start(&env);
     let percent = |code: &str| CouponNew {
         code: code.to_owned(),
         description: code.to_owned(),
@@ -1469,6 +1483,7 @@ async fn a_checkout_carrying_a_padded_legacy_code_completes_with_its_coupon(
 async fn a_limited_coupon_is_held_by_a_checkout_awaiting_payment(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    on_session_start(&env);
     env.create_coupon(CouponNew {
         code: "ONLYONE".to_owned(),
         description: "One redemption".to_owned(),

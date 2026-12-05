@@ -209,6 +209,11 @@ impl Services {
                 "a cancellation cannot be requested at a future moment".to_string(),
             )));
         }
+        if actor.is_customer() && matches!(effective_at, CancellationEffectiveAt::Immediate) {
+            return Err(Report::new(StoreError::InvalidArgument(
+                "a customer cancels at the end of a billing period, never at once".to_string(),
+            )));
+        }
         let cancelled = self
             .store
             .transaction(|conn| {

@@ -148,9 +148,7 @@ impl Services {
                 .chain(subscription_add_ons.iter().map(|a| &a.period)),
         );
 
-        let billing_start_date = session
-            .billing_start_date
-            .unwrap_or_else(|| common_clock::now().date_naive());
+        let billing_start_date = session.start_on(common_clock::now().date_naive());
 
         // As creation resolves it (R-153).
         let plan =

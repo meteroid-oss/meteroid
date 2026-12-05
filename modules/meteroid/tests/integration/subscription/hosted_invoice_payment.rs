@@ -382,6 +382,8 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
     env.seed_payments().await;
     env.seed_stancer_payments().await;
 
+    let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -389,7 +391,7 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()),
+            billing_start_date: Some(start),
             billing_day_anchor: Some(1),
             net_terms: None,
             offer: Default::default(),
@@ -415,6 +417,8 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
         })
         .await
         .expect("create checkout session");
+    // The sweep scan below reads the real clock.
+    env.set_now(chrono::Utc::now());
 
     // Settled capture whose materialization never succeeded: marker retained.
     let settled_marked = insert_marked_tx(

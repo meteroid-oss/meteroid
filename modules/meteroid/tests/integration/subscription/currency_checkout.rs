@@ -54,13 +54,18 @@ async fn pro_plan(env: &TestEnv, currency: &'static str) -> PlanVersionId {
     version
 }
 
+/// The day the sessions start, when they are opened.
+fn start() -> chrono::NaiveDate {
+    chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()
+}
+
 fn session(version: PlanVersionId, option: Option<&str>) -> CreateCheckoutSession {
     CreateCheckoutSession {
         tenant_id: TENANT_ID,
         customer_id: CUST_UBER_ID,
         plan_version_id: version,
         option: option.map(str::to_owned),
-        billing_start_date: Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()),
+        billing_start_date: Some(start()),
         billing_day_anchor: Some(1),
         net_terms: None,
         offer: Default::default(),
@@ -107,6 +112,7 @@ async fn previewed_rate(env: &TestEnv, session: &CheckoutSession) -> Decimal {
 #[tokio::test]
 async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency() {
     let env = test_env().await;
+    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
     let version = pro_plan(&env, "EUR").await;
     let store = env.store();
 
@@ -152,6 +158,7 @@ async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency()
 #[tokio::test]
 async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
     let env = test_env().await;
+    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
     let store = env.store();
     let in_usd = pro_plan(&env, "USD").await;
     env.set_customer_currency(CUST_UBER_ID, "USD").await;
@@ -205,6 +212,7 @@ async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
 #[tokio::test]
 async fn a_preview_refuses_a_coupon_scoped_to_another_plan() {
     let env = test_env().await;
+    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
     let store = env.store();
     let version = pro_plan(&env, "EUR").await;
     let other = PlanId::new();

@@ -336,6 +336,8 @@ async fn rows_referencing_a_locked_subscription_or_grant_never_wait_on_its_lock(
 async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
     let env = crate::harness::test_env_with_usage(Metering::new()).await;
     env.seed_payments().await;
+    let start = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -343,7 +345,7 @@ async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_PAID_TRIAL_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
+            billing_start_date: Some(start),
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),

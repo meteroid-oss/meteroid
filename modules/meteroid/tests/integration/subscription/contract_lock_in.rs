@@ -77,7 +77,7 @@ struct Count {
 
 /// Locked until May 1 (10 days' notice, renewing every 2 months): a cancellation before is
 /// refused naming May 1, one on May 1 is an opt-out taken until April 21, the customer never
-/// ends it early, and an operator does with a reason, recorded on the activity.
+/// ends it early nor at once, and an operator does with a reason, recorded on the activity.
 /// Rules: R-195
 #[rstest]
 #[tokio::test]
@@ -108,6 +108,17 @@ async fn a_lock_in_refuses_an_early_cancellation(#[future] test_env: TestEnv) {
     .await
     .expect_err("never by the customer");
     assert!(format!("{refused:?}").contains("Your contract runs until 2024-05-01"));
+    let refused = cancel(
+        &env,
+        sub_id,
+        Actor::Customer { id: customer },
+        CancellationEffectiveAt::Immediate,
+    )
+    .await
+    .expect_err("a customer never cancels at once");
+    assert!(
+        matches!(refused.current_context(), StoreError::InvalidArgument(m) if m.contains("never at once"))
+    );
 
     cancel(
         &env,

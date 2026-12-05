@@ -1195,8 +1195,6 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                     )
                 })?;
             CancellationEffectiveAt::Date(ends_on)
-        } else if inner.immediate {
-            CancellationEffectiveAt::Immediate
         } else {
             CancellationEffectiveAt::EndOfBillingPeriod
         };

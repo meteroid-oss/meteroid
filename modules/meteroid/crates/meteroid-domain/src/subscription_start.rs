@@ -49,6 +49,25 @@ pub fn check_start(
     Ok(())
 }
 
+/// A checkout bills from the day it is paid or later, never for periods behind it.
+pub fn check_checkout_start(start_date: NaiveDate, today: NaiveDate) -> Result<(), String> {
+    let latest = today
+        .checked_add_months(MAX_START_AHEAD)
+        .unwrap_or(NaiveDate::MAX);
+    if start_date < today {
+        return Err(format!(
+            "A checkout starts today ({today}) or later: create the subscription itself to start it in the past"
+        ));
+    }
+    if start_date > latest {
+        return Err(format!(
+            "A checkout starts at most {} months ahead, on or before {latest}",
+            MAX_START_AHEAD.as_u32()
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +119,13 @@ mod tests {
         assert!(check(date(2031, 12, 2), false).is_ok());
         assert!(check(date(2031, 12, 3), false).is_err());
         assert!(check(NaiveDate::MAX, false).is_err());
+    }
+
+    #[test]
+    fn a_checkout_starts_today_or_ahead() {
+        assert!(check_checkout_start(today(), today()).is_ok());
+        assert!(check_checkout_start(date(2031, 12, 2), today()).is_ok());
+        assert!(check_checkout_start(date(2026, 12, 1), today()).is_err());
+        assert!(check_checkout_start(date(2031, 12, 3), today()).is_err());
     }
 }

@@ -89,6 +89,7 @@ pub struct CreateCheckoutSessionRequest {
     /// letters. An unknown or ambiguous code is refused with 400. If the code no longer names a
     /// usable coupon when the customer pays, the payment is refused and nothing is charged.
     pub coupon_code: Option<String>,
+    /// Today or later, else refused with 400; the day it is paid when left out or passed by then.
     #[schema(value_type = Option<String>, format = "date")]
     pub billing_start_date: Option<NaiveDate>,
     pub billing_day_anchor: Option<i32>,

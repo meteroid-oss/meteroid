@@ -174,6 +174,13 @@ impl CheckoutSession {
         Ok(())
     }
 
+    /// The day the subscription it creates starts when paid on `today`: a start passed while the
+    /// session stayed open moves to `today`, so a checkout never bills periods behind it.
+    pub fn start_on(&self, today: NaiveDate) -> NaiveDate {
+        self.billing_start_date
+            .map_or(today, |start| start.max(today))
+    }
+
     pub fn to_subscription_new(
         &self,
         start_date: NaiveDate,
@@ -186,7 +193,7 @@ impl CheckoutSession {
             invoice_memo: self.invoice_memo.clone(),
             start_date,
             end_date: self.end_date,
-            billing_start_date: self.billing_start_date,
+            billing_start_date: self.billing_start_date.map(|start| start.max(start_date)),
             // Use OnCheckout activation for proper period setup, but skip_checkout_session
             // prevents creating another checkout session (we're already completing one)
             activation_condition: SubscriptionActivationCondition::OnCheckout,

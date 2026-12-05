@@ -717,7 +717,7 @@
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
-            "description": "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s)…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+            "description": "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s), a start date in the past…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -29956,7 +29956,7 @@
               "null"
             ],
             "format": "date",
-            "description": "When billing starts; the day it is paid when left out."
+            "description": "When billing starts, today or later; the day it is paid when left out or passed by then."
           },
           "success_url": {
             "type": [

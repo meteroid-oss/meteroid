@@ -153,8 +153,11 @@ async fn test_concurrent_creations_outnumbering_the_pool_all_complete(#[future] 
         });
 }
 
-/// A self-serve session with a coupon and an add-on, so the preview prices each of them.
+/// A self-serve session with a coupon and an add-on, so the preview prices each of them, opened
+/// on the day it starts.
 async fn self_serve_session(env: &TestEnv) -> CheckoutSession {
+    let start = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let coupon_id = env.create_percentage_coupon("POOLOFONE", 10).await;
     let add_on_id = env
         .store()
@@ -189,7 +192,7 @@ async fn self_serve_session(env: &TestEnv) -> CheckoutSession {
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
+            billing_start_date: Some(start),
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),

@@ -400,6 +400,16 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
         .await,
         "/billing_day_anchor",
     );
+    // A checkout starts today or later.
+    let yesterday = chrono::Utc::now().date_naive() - chrono::Days::new(1);
+    refused_at(
+        &f.post(
+            "/api/v2/checkout-sessions",
+            session(json!({"start_date": yesterday.to_string()})),
+        )
+        .await,
+        "/start_date",
+    );
     let never = f
         .post(
             "/api/v2/checkout-sessions",

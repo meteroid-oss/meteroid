@@ -269,7 +269,7 @@ pub struct CreateCheckoutSessionBody {
     /// when it is paid.
     #[serde(default)]
     pub coupons: Vec<String>,
-    /// When billing starts; the day it is paid when left out.
+    /// When billing starts, today or later; the day it is paid when left out or passed by then.
     #[serde(default)]
     pub start_date: Option<NaiveDate>,
     /// The day the subscription stops renewing; it renews until cancelled when left out.
@@ -709,7 +709,7 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     responses(
         (status = 201, description = "Created, with its hosted page", body = CheckoutSession),
         (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s)…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s), a start date in the past…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -721,6 +721,13 @@ pub async fn create_checkout_session(
     let tenant_id = auth.tenant_id;
     redirect("success_url", body.success_url.as_deref())?;
     redirect("cancel_url", body.cancel_url.as_deref())?;
+    if let Some(start) = body.start_date {
+        meteroid_domain::subscription_start::check_checkout_start(
+            start,
+            common_clock::now().date_naive(),
+        )
+        .map_err(|message| Problem::field("/start_date", "invalid", message))?;
+    }
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
     let trial = crate::v2::subscriptions::create::trial_request(

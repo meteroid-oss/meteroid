@@ -154,6 +154,16 @@ impl CheckoutSessionsInterface for Store {
         if let meteroid_domain::trials::TrialRequest::Custom { free, .. } = &params.trial {
             meteroid_domain::trials::refuse_billed(*free)?;
         }
+        // Only a self-serve checkout creates its subscription, from this start.
+        if params.checkout_type == CheckoutType::SelfServe
+            && let Some(start) = params.billing_start_date
+        {
+            meteroid_domain::subscription_start::check_checkout_start(
+                start,
+                common_clock::now().date_naive(),
+            )
+            .map_err(|message| Report::new(StoreError::InvalidArgument(message)))?;
+        }
         let mut conn = self.get_conn().await?;
 
         // Refused now rather than ignored when the customer pays.

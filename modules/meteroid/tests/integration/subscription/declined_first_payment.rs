@@ -19,6 +19,15 @@ use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMetho
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::services::{TestCard, is_payment_method_unusable};
 
+fn start() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()
+}
+
+/// The day the checkout starts, when its cards are entered and it is opened.
+fn on_the_start(env: &TestEnv) {
+    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+}
+
 /// A self-serve checkout of the $99 paid-trial plan, charged at completion.
 async fn checkout(env: &TestEnv) -> CheckoutSessionId {
     env.store()
@@ -27,7 +36,7 @@ async fn checkout(env: &TestEnv) -> CheckoutSessionId {
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_PAID_TRIAL_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
+            billing_start_date: Some(start()),
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
@@ -111,6 +120,7 @@ async fn default_method(env: &TestEnv) -> Option<CustomerPaymentMethodId> {
 async fn a_card_declined_at_checkout_is_not_kept(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
+    on_the_start(&env);
     let declined = card_entered_at_checkout(&env, TestCard::Declines).await;
     set_customer_default_payment_method(env.pool(), CUST_UBER_ID, declined).await;
     let session = checkout(&env).await;
@@ -134,6 +144,7 @@ async fn a_card_declined_at_checkout_is_not_kept(#[future] test_env: TestEnv) {
 async fn a_card_that_pays_at_checkout_is_kept_as_the_default(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    on_the_start(&env);
     let declined = card_entered_at_checkout(&env, TestCard::Declines).await;
     let session = checkout(&env).await;
     assert!(pay(&env, session, declined).await.is_err());
@@ -156,6 +167,7 @@ async fn a_card_saved_before_the_checkout_stays_when_declined(#[future] test_env
     let env = test_env.await;
     env.seed_payments().await;
     env.set_mock_payment_failure(true).await;
+    on_the_start(&env);
     let session = checkout(&env).await;
 
     assert!(
@@ -186,6 +198,7 @@ async fn a_mandate_whose_first_debit_is_pending_stays(#[future] test_env: TestEn
     env.seed_payments().await;
     env.set_mock_charge_behavior(MockChargeBehavior::Pending)
         .await;
+    on_the_start(&env);
     let mandate = env
         .store()
         .insert_payment_method_if_not_exist(CustomerPaymentMethodNew {

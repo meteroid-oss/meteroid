@@ -1005,6 +1005,7 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
 ) {
     let env = test_env.await;
     env.seed_payments().await;
+    env.set_now(at(jan(15)));
     env.create_coupon(CouponNew {
         code: "WELCOME10".to_owned(),
         description: "10 % off".to_owned(),

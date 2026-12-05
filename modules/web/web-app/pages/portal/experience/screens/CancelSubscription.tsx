@@ -42,7 +42,7 @@ const PlainCancel = ({
   const invalidatePortal = useInvalidatePortal()
   const confirm = async () => {
     try {
-      await cancel.mutateAsync({ subscriptionId, immediate: false })
+      await cancel.mutateAsync({ subscriptionId })
       await invalidatePortal()
       toast.success(
         periodEnd ? `Your subscription ends on ${date(periodEnd)}.` : 'Cancellation scheduled'

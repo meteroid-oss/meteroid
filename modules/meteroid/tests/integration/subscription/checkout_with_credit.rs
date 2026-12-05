@@ -15,6 +15,10 @@ use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 
+fn session_start() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()
+}
+
 async fn leetcode_session(env: &TestEnv) -> CheckoutSessionId {
     leetcode_session_until(env, None).await
 }
@@ -26,7 +30,7 @@ async fn leetcode_session_until(env: &TestEnv, end_date: Option<NaiveDate>) -> C
             customer_id: CUST_UBER_ID,
             plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
             option: None,
-            billing_start_date: Some(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
+            billing_start_date: Some(session_start()),
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
@@ -105,6 +109,7 @@ async fn credit(env: &TestEnv, amount: i64) -> CreditGrantId {
 async fn a_checkout_charges_what_customer_credit_leaves(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
     let grant = credit(&env, 1_000).await;
     let session = leetcode_session(&env).await;
 
@@ -178,6 +183,7 @@ async fn a_checkout_charges_what_customer_credit_leaves(#[future] test_env: Test
 async fn a_checkout_covered_by_customer_credit_charges_nothing(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
+    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
     let grant = credit(&env, 5_000).await;
     let session = leetcode_session(&env).await;
 

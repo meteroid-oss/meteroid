@@ -111,26 +111,3 @@ message AppliedCoupon {
 }
 
 
-message SlotUpgradeCheckout {
-  api.subscriptions.v1.SubscriptionDetails subscription = 1;
-  api.customers.v1.Customer customer = 2;
-  repeated api.customers.v1.CustomerPaymentMethod payment_methods = 3;
-
-  string price_component_id = 4;
-  string unit_name = 5;
-  uint32 current_slot_count = 6;
-  uint32 new_slot_count = 7;
-  int32 delta = 8;
-
-  uint64 prorated_amount = 9;
-  string currency = 10;
-  optional string logo_url = 11;
-  string trade_name = 12;
-  // Portal theme/branding from the invoicing entity (inheriting unset values
-  // from the tenant default entity), so the upgrade page themes like the portal.
-  optional string brand_color = 13;
-  // "light" | "dark".
-  optional string theme_mode = 14;
-  // "Sharp" | "Modern" | "Rounded".
-  optional string roundness = 15;
-}
