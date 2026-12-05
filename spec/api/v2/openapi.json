@@ -15882,7 +15882,7 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A schedule (phases or a term, a lock-in or an early-termination fee, a payment schedule), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)"
+            "description": "A schedule (phases or a term, a lock-in or an early-termination fee), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundWithKey",
@@ -30634,13 +30634,6 @@
             ],
             "description": "How its subscription's invoices are paid, as `POST /subscriptions` takes it; as the\ninvoicing entity offers when left out on create. A replace keeps the quote's when left\nout, and clears it on `null`."
           },
-          "payment_schedule": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PaymentMilestone"
-            },
-            "description": "Its payment schedule (Enterprise's full contract terms): charges billed on their own\ndates beside the subscription's fees. Empty when left out."
-          },
           "phases": {
             "type": [
               "array",
@@ -33779,62 +33772,6 @@
           "credit_note",
           "next_invoice"
         ]
-      },
-      "DueAtSignature": {
-        "type": "object",
-        "description": "Billed with the subscription's first invoice, at its billing start.",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "signature"
-            ],
-            "description": "`signature`: names this variant of `MilestoneDue`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DueOnDate": {
-        "type": "object",
-        "description": "Billed on `date`.",
-        "required": [
-          "date",
-          "type"
-        ],
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "date"
-            ],
-            "description": "`date`: names this variant of `MilestoneDue`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DueOnEvent": {
-        "type": "object",
-        "description": "Billed once its day is set in the dashboard (an event such as a go-live); read as a date\nthen.",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "event"
-            ],
-            "description": "`event`: names this variant of `MilestoneDue`."
-          }
-        },
-        "additionalProperties": false
       },
       "DuplicateQuote": {
         "type": "object",
@@ -38336,28 +38273,6 @@
           }
         }
       },
-      "MilestoneDue": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/DueAtSignature"
-          },
-          {
-            "$ref": "#/components/schemas/DueOnDate"
-          },
-          {
-            "$ref": "#/components/schemas/DueOnEvent"
-          }
-        ],
-        "description": "When a milestone is billed: `signature`, with the first invoice; `date`; `event`, once its\nday is set.",
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "date": "#/components/schemas/DueOnDate",
-            "event": "#/components/schemas/DueOnEvent",
-            "signature": "#/components/schemas/DueAtSignature"
-          }
-        }
-      },
       "Minimum": {
         "type": "object",
         "description": "A floor on what a subscription is billed each period.",
@@ -39857,31 +39772,6 @@
             "online": "#/components/schemas/OnlinePaymentMethods"
           }
         }
-      },
-      "PaymentMilestone": {
-        "type": "object",
-        "description": "A charge of the payment schedule the quote signs, beside its subscription's recurring fees.",
-        "required": [
-          "label",
-          "amount",
-          "due"
-        ],
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "format": "int64",
-            "description": "More than 0, in minor units of the quote's currency.",
-            "minimum": 1
-          },
-          "due": {
-            "$ref": "#/components/schemas/MilestoneDue"
-          },
-          "label": {
-            "type": "string",
-            "description": "1 to 200 characters."
-          }
-        },
-        "additionalProperties": false
       },
       "PaymentReinstatedEvent": {
         "type": "object",
@@ -42495,13 +42385,6 @@
           "payment_methods": {
             "description": "How its subscription's invoices are paid; absent: as its invoicing entity offers.",
             "$ref": "#/components/schemas/PaymentMethods"
-          },
-          "payment_schedule": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PaymentMilestone"
-            },
-            "description": "Its payment schedule, oldest due first as written; read on a single one."
           },
           "phases": {
             "type": "array",

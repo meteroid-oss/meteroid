@@ -2,10 +2,10 @@
 //! as plans render theirs, its add-ons, coupons, minimum, price schedule and term, signatures
 //! and totals. The webhook worker reads a quote's events through it too.
 use super::model::{
-    ContractValue, ConversionError, CustomerActions, PaymentMilestone, Quote, QuoteCharge,
-    QuoteChargeOrigin, QuoteCountersigner, QuoteInvoicing, QuoteOfferGrants, QuotePhase,
-    QuoteRecipient, QuoteRecurringTotal, QuoteSection, QuoteSignature, QuoteSigners, QuoteTerm,
-    QuoteTotals, QuoteTrial, QuotedAddOn, VolumeAgreementRef,
+    ContractValue, ConversionError, CustomerActions, Quote, QuoteCharge, QuoteChargeOrigin,
+    QuoteCountersigner, QuoteInvoicing, QuoteOfferGrants, QuotePhase, QuoteRecipient,
+    QuoteRecurringTotal, QuoteSection, QuoteSignature, QuoteSigners, QuoteTerm, QuoteTotals,
+    QuoteTrial, QuotedAddOn, VolumeAgreementRef,
 };
 use crate::v2::Reader;
 use crate::v2::charges::{StoredCharge, render};
@@ -164,7 +164,6 @@ fn base(
         minimum: None,
         phases: None,
         term: None,
-        payment_schedule: None,
         volume_agreement: None,
         totals: None,
         signers: QuoteSigners {
@@ -685,13 +684,6 @@ pub async fn whole(
     });
     read.phases = Some(phases(reader, tenant_id, detailed).await?);
     read.term = detailed.term.as_ref().map(term_out);
-    read.payment_schedule = Some(
-        detailed
-            .milestones
-            .iter()
-            .map(PaymentMilestone::of)
-            .collect(),
-    );
     read.volume_agreement =
         detailed
             .volume_agreement

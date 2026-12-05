@@ -30,7 +30,6 @@ import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_
 import type { RateCard, RateCardEntry } from '@/rpc/api/ratecards/v1/models_pb'
 import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
 import type {
-  Milestone,
   PlanPhaseTemplateSchema,
   QuoteTerm,
 } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
@@ -205,16 +204,6 @@ export interface QuoteTermFieldContext {
   prefillFrom?: string
   /** Why the term as typed can't be sent; unset once it can. */
   onIssue?: (issue: string | undefined) => void
-}
-
-/** A quote's payment schedule, edited with the quote. */
-export interface QuotePaymentScheduleContext {
-  /** The quote's currency: the amounts are typed in it. */
-  currency?: string
-  value: Milestone[]
-  onChange: (milestones: Milestone[]) => void
-  /** Why the rows as typed can't be sent; unset once they can. */
-  onIssue: (issue: string | undefined) => void
 }
 
 /** The volume agreement a quote's subscription joins on conversion, edited with the quote. */
@@ -1079,8 +1068,6 @@ export interface ComponentSlots {
   'quoteCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** In the Document section of the quote form, after the sections; without one, an edited quote keeps its files. */
   'quoteCreate.attachments': QuoteAttachmentsFieldContext
-  /** In the quote editor's payment settings: its payment schedule; not in a template. */
-  'quoteCreate.paymentSchedule': QuotePaymentScheduleContext
   /** In the quote editor's pricing, under its lines: the prices that change later; not in a template. */
   'quoteCreate.priceSchedule': QuotePhasesFieldContext
   /** In the quote editor's subscription terms, after the end; not in a template. */

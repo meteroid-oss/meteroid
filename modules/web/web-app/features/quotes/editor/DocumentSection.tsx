@@ -138,7 +138,7 @@ export const DocumentSection = ({
       <div className="flex flex-col gap-4">
         {/* The document's sections in the order they print, the pricing where it sits. */}
         <div className="flex flex-col gap-2">
-          <IslandLabel>Sections, in the order they print</IslandLabel>
+          <IslandLabel>Sections, in the order they print. Markdown is supported.</IslandLabel>
           {ordered.slice(0, beforeCount).map((section, i) => sectionBlock(section, i))}
 
           <div className={cn(CONTAINER, 'flex items-center gap-3 px-3.5 py-3')}>

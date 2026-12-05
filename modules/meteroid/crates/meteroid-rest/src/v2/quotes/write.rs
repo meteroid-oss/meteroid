@@ -40,7 +40,7 @@ use meteroid_domain::quotes::{
     QuoteOfferAsk, QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd,
     RecipientDetails,
 };
-use meteroid_domain::subscription_phases::{PhaseTerms, same_milestones};
+use meteroid_domain::subscription_phases::PhaseTerms;
 use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents, SubscriptionFee};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
@@ -495,21 +495,9 @@ fn makes_its_product(line: &meteroid_domain::quotes::QuotePriceComponent) -> boo
     line.price_component_id.is_none() && line.product_id.is_none()
 }
 
-/// The payment schedule and volume agreement `body` states: on a replace, both as written (none
-/// when left out); on a create, nothing written when it states none.
+/// The volume agreement `body` states: on a replace, as written (none when left out); on a
+/// create, nothing written when it states none. A replace keeps the stored payment schedule.
 fn contract_in(body: &CreateQuote, replaces: bool) -> Result<QuoteContractParts, Problem> {
-    crate::v2::bounds::count(
-        body.payment_schedule.len(),
-        crate::v2::bounds::MAX_CHARGES,
-        "/payment_schedule",
-        "milestones",
-    )?;
-    let milestones = body
-        .payment_schedule
-        .iter()
-        .enumerate()
-        .map(|(index, milestone)| milestone.to_domain(&format!("/payment_schedule/{index}")))
-        .collect::<Result<Vec<_>, _>>()?;
     let agreement = match text(&body.volume_agreement) {
         None => None,
         Some(raw) => Some(ids::parse_id::<VolumeAgreementId>(&raw).ok_or_else(|| {
@@ -522,13 +510,13 @@ fn contract_in(body: &CreateQuote, replaces: bool) -> Result<QuoteContractParts,
     };
     Ok(if replaces {
         QuoteContractParts {
-            milestones: Some(milestones),
+            milestones: None,
             volume_agreement: Some(agreement),
             purchase_order: None,
         }
     } else {
         QuoteContractParts {
-            milestones: (!milestones.is_empty()).then_some(milestones),
+            milestones: None,
             volume_agreement: agreement.map(Some),
             purchase_order: None,
         }
@@ -591,22 +579,7 @@ async fn gates_on(
         FULL_TERMS_NOT_IN_PLAN,
     )
     .await?;
-    // Keeping or clearing the stored schedule, agreement or order number stays open.
-    let milestones_changed = asked
-        .contract
-        .and_then(|contract| contract.milestones.as_ref())
-        .is_some_and(|milestones| {
-            !milestones.is_empty()
-                && stored.is_none_or(|stored| !same_milestones(milestones, &stored.milestones))
-        });
-    gated(
-        state,
-        auth,
-        gates::CONTRACT_TERMS_FULL,
-        milestones_changed,
-        "Payment schedules are not available for your plan",
-    )
-    .await?;
+    // Keeping or clearing the stored agreement or order number stays open.
     let agreement_changed = asked
         .contract
         .and_then(|contract| contract.volume_agreement)
@@ -868,7 +841,7 @@ fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
     request_body(content = CreateQuote, example = json!(crate::v2::examples::request("create_quote"))),
     responses(
         (status = 201, description = "Created, as a draft", body = Quote),
-        (status = 403, description = "A schedule (phases or a term, a lock-in or an early-termination fee, a payment schedule), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A schedule (phases or a term, a lock-in or an early-termination fee), a volume agreement, advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal, a purchase order) or minimum commitments not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused, at its pointer", body = Problem, content_type = "application/problem+json"),
     ),

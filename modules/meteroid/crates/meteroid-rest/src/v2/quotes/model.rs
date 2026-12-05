@@ -19,8 +19,7 @@ use meteroid_domain::enums::{
 };
 use meteroid_domain::quotes::{QuoteSectionPlacement, QuoteTrialEnd};
 use meteroid_domain::subscription_phases::{
-    Cancellation, MilestoneDue as DomainMilestoneDue, QuoteMilestone as DomainMilestone,
-    QuoteTerm as DomainQuoteTerm, TerminationFee as DomainTerminationFee,
+    Cancellation, QuoteTerm as DomainQuoteTerm, TerminationFee as DomainTerminationFee,
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
@@ -495,77 +494,6 @@ pub struct QuotedAddOn {
     pub price_override: Option<AddOnOverride>,
 }
 
-/// Billed with the subscription's first invoice, at its billing start.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct DueAtSignature {}
-
-/// Billed on `date`.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct DueOnDate {
-    pub date: NaiveDate,
-}
-
-/// Billed once its day is set in the dashboard (an event such as a go-live); read as a date
-/// then.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct DueOnEvent {}
-
-/// When a milestone is billed: `signature`, with the first invoice; `date`; `event`, once its
-/// day is set.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum MilestoneDue {
-    Signature(DueAtSignature),
-    Date(DueOnDate),
-    Event(DueOnEvent),
-}
-
-/// A charge of the payment schedule the quote signs, beside its subscription's recurring fees.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct PaymentMilestone {
-    /// 1 to 200 characters.
-    pub label: String,
-    /// More than 0, in minor units of the quote's currency.
-    #[schema(minimum = 1)]
-    pub amount: i64,
-    pub due: MilestoneDue,
-}
-
-impl PaymentMilestone {
-    pub fn of(milestone: &DomainMilestone) -> Self {
-        PaymentMilestone {
-            label: milestone.label.clone(),
-            amount: milestone.amount_subunit,
-            due: match milestone.due {
-                DomainMilestoneDue::Signature => MilestoneDue::Signature(DueAtSignature {}),
-                DomainMilestoneDue::Date { date } => MilestoneDue::Date(DueOnDate { date }),
-                DomainMilestoneDue::Event => MilestoneDue::Event(DueOnEvent {}),
-            },
-        }
-    }
-
-    /// The milestone as the store writes it, checked at `pointer`.
-    pub fn to_domain(&self, pointer: &str) -> Result<DomainMilestone, Problem> {
-        let milestone = DomainMilestone {
-            label: self.label.trim().to_owned(),
-            amount_subunit: self.amount,
-            due: match &self.due {
-                MilestoneDue::Signature(_) => DomainMilestoneDue::Signature,
-                MilestoneDue::Date(due) => DomainMilestoneDue::Date { date: due.date },
-                MilestoneDue::Event(_) => DomainMilestoneDue::Event,
-            },
-        };
-        milestone
-            .validate()
-            .map_err(|message| Problem::field(pointer.to_owned(), "invalid", message))?;
-        Ok(milestone)
-    }
-}
-
 /// The volume agreement a quote's subscription joins on conversion.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 pub struct VolumeAgreementRef {
@@ -699,9 +627,6 @@ pub struct Quote {
     pub phases: Option<Vec<QuotePhase>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<QuoteTerm>,
-    /// Its payment schedule, oldest due first as written; read on a single one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_schedule: Option<Vec<PaymentMilestone>>,
     /// The volume agreement its subscription joins; read on a single one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume_agreement: Option<VolumeAgreementRef>,
@@ -872,10 +797,6 @@ pub struct CreateQuote {
     /// early-termination fee (`cancellation`) is Enterprise's full contract terms.
     #[serde(default)]
     pub term: Option<QuoteTerm>,
-    /// Its payment schedule (Enterprise's full contract terms): charges billed on their own
-    /// dates beside the subscription's fees. Empty when left out.
-    #[serde(default)]
-    pub payment_schedule: Vec<PaymentMilestone>,
     /// The volume agreement its subscription joins on conversion, by id (Enterprise); none when
     /// left out or `null`.
     #[serde(default)]

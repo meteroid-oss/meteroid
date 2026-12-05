@@ -16,7 +16,9 @@ use meteroid_domain::quote_document::discount_fee;
 use meteroid_domain::quotes::{
     DetailedQuote, QuoteDisplayOptions, QuotePriceComponentNew, QuoteTrialEnd,
 };
-use meteroid_domain::subscription_phases::{Cancellation, TerminationFee};
+use meteroid_domain::subscription_phases::{
+    Cancellation, MilestoneDue, QuoteMilestone, TerminationFee,
+};
 use meteroid_domain::subscriptions::PaymentMethodsConfig;
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_testkit::editions::core_test_modules_with;
@@ -108,7 +110,6 @@ fn written_back(quote: &Value) -> Value {
         "minimum",
         "phases",
         "term",
-        "payment_schedule",
         "trial",
         "start_date",
         "end_date",
@@ -330,10 +331,6 @@ async fn test_rest_v2_quote_read_and_written_back_is_unchanged() {
             }]}],
             "trial": {"days": 14, "at_end": {"type": "decide"}},
             "term": {"term_months": 12, "notice_days": 30, "cancellation": {"type": "at_term_end"}},
-            "payment_schedule": [
-                {"label": "Onboarding", "amount": 150000, "due": {"type": "signature"}},
-                {"label": "Go-live", "amount": 50000, "due": {"type": "date", "date": "2027-03-01"}}
-            ],
             "volume_agreement": agreement.to_string(),
             "start_date": "2027-01-01",
             "expires_at": "2030-01-01T00:00:00.000Z",
@@ -349,10 +346,28 @@ async fn test_rest_v2_quote_read_and_written_back_is_unchanged() {
     assert_eq!(quote["invoicing"]["purchase_order"], "PO-42");
     assert_eq!(quote["volume_agreement"]["id"], agreement.to_string());
     assert_eq!(quote["volume_agreement"]["name"], "Group deal");
-    assert_eq!(
-        quote["payment_schedule"][1],
-        json!({"label": "Go-live", "amount": 50000, "due": {"type": "date", "date": "2027-03-01"}})
-    );
+    // A payment schedule v2 no longer writes nor reads: a replace keeps it.
+    assert!(quote.get("payment_schedule").is_none(), "{quote:#}");
+    f.setup
+        .services
+        .set_quote_milestones(
+            TENANT_ID,
+            id,
+            vec![
+                QuoteMilestone {
+                    label: "Onboarding".to_owned(),
+                    amount_subunit: 150000,
+                    due: MilestoneDue::Signature,
+                },
+                QuoteMilestone {
+                    label: "Go-live".to_owned(),
+                    amount_subunit: 50000,
+                    due: MilestoneDue::Event,
+                },
+            ],
+        )
+        .await
+        .expect("set as the dashboard did");
     assert_eq!(
         quote["phases"][0]["promotions"][0]["add_ons"][0]["code"],
         "support"
@@ -774,11 +789,7 @@ async fn test_rest_v2_quote_purchase_order_written_with_the_quote() {
 
     let before = f.get("/api/v2/quotes").await;
     let mut refused_create = ordered(Some("PO-4"));
-    refused_create["payment_schedule"] = json!([{
-        "label": "Kick-off",
-        "amount": 1000,
-        "due": {"type": "date", "date": "2000-01-01"}
-    }]);
+    refused_create["start_date"] = json!("not a date");
     let refused = f.post("/api/v2/quotes", refused_create).await;
     assert!(refused.status.is_client_error(), "{:#}", refused.body);
     let after = f.get("/api/v2/quotes").await;

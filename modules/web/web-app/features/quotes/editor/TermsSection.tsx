@@ -28,7 +28,6 @@ import { defaultTermsWords } from '@/pages/tenants/subscription/create/BillingCo
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { PaymentChoice } from '@/features/subscriptions/paymentMethods'
-import type { ReactNode } from 'react'
 
 export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], string> = {
   online: 'Online',
@@ -67,15 +66,13 @@ interface PaymentSectionProps {
   rules?: { endsWithTerm: boolean; renewsOnStartDay: boolean }
   /** A template has no timeline: when it becomes active is asked here. */
   withActivation?: boolean
-  /** The quote's payment schedule (one-off charges on milestones), among the payment's rows. */
-  paymentSchedule?: ReactNode
   /** The quote's currency: only bank accounts in it are offered. */
   currency?: string
 }
 
 /**
- * How the quoted subscription bills, as a new subscription's: its cycle and terms, how it is paid
- * (and the quote's payment schedule), then (folded) what its invoices carry.
+ * How the quoted subscription bills, as a new subscription's: its cycle and terms, how it is paid,
+ * then (folded) what its invoices carry.
  */
 export const PaymentSection = ({
   netTermsDefault,
@@ -83,7 +80,6 @@ export const PaymentSection = ({
   isLoadingProviders,
   rules = { endsWithTerm: false, renewsOnStartDay: false },
   withActivation = false,
-  paymentSchedule,
   currency,
 }: PaymentSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
@@ -219,7 +215,6 @@ export const PaymentSection = ({
               />
             </div>
           </SettingsRow>
-          {paymentSchedule}
         </SettingsGroup>
       </div>
 

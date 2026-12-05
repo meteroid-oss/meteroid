@@ -34,33 +34,45 @@ const renderInline = (text: string): ReactNode[] =>
 
 type Block =
   | { kind: 'heading'; level: number; text: string }
-  | { kind: 'ul' | 'ol'; items: string[] }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; items: { number: number; text: string }[] }
   | { kind: 'p'; lines: string[] }
+  | { kind: 'blank' }
 
-const parseBlocks = (source: string): Block[] => {
+// Mirrors the PDF's reading (ee/modules/quote-documents/src/markdown.rs).
+export const parseBlocks = (source: string): Block[] => {
   const blocks: Block[] = []
+  let blanks = 0
   for (const raw of source.replace(/\r\n/g, '\n').split('\n')) {
     const line = raw.trimEnd()
-    const last = blocks[blocks.length - 1]
-    const heading = line.match(/^(#{1,6})\s+(.*)$/)
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/)
-    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/)
     if (!line.trim()) {
-      blocks.push({ kind: 'p', lines: [] })
-    } else if (heading) {
+      blanks += 1
+      continue
+    }
+    if (blocks.length > 0) {
+      for (let n = 1; n < blanks; n++) blocks.push({ kind: 'blank' })
+    }
+    const last = blanks === 0 ? blocks[blocks.length - 1] : undefined
+    blanks = 0
+    const heading = line.match(/^(#{1,6})\s+(.*)$/)
+    const bullet = line.match(/^\s*[-*+]\s+(\S.*)$/)
+    const numbered = line.match(/^\s*(\d{1,9})[.)]\s+(\S.*)$/)
+    if (heading) {
       blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2] })
-    } else if (bullet || numbered) {
-      const kind = bullet ? 'ul' : 'ol'
-      const item = (bullet ?? numbered)![1]
-      if (last?.kind === kind) last.items.push(item)
-      else blocks.push({ kind, items: [item] })
+    } else if (bullet) {
+      if (last?.kind === 'ul') last.items.push(bullet[1])
+      else blocks.push({ kind: 'ul', items: [bullet[1]] })
+    } else if (numbered) {
+      const item = { number: Number(numbered[1]), text: numbered[2] }
+      if (last?.kind === 'ol') last.items.push(item)
+      else blocks.push({ kind: 'ol', items: [item] })
     } else if (last?.kind === 'p') {
       last.lines.push(line)
     } else {
       blocks.push({ kind: 'p', lines: [line] })
     }
   }
-  return blocks.filter(b => b.kind !== 'p' || b.lines.length > 0)
+  return blocks
 }
 
 export const QuoteMarkdown = ({ source, className }: { source: string; className?: string }) => (
@@ -88,11 +100,19 @@ export const QuoteMarkdown = ({ source, className }: { source: string; className
           )
         case 'ol':
           return (
-            <ol key={i} className="list-decimal pl-5 space-y-1">
+            <ol key={i} start={block.items[0].number} className="list-decimal pl-5 space-y-1">
               {block.items.map((item, j) => (
-                <li key={j}>{renderInline(item)}</li>
+                <li key={j} value={item.number}>
+                  {renderInline(item.text)}
+                </li>
               ))}
             </ol>
+          )
+        case 'blank':
+          return (
+            <p key={i} aria-hidden>
+              <br />
+            </p>
           )
         case 'p':
           return (

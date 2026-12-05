@@ -197,7 +197,6 @@ export const CreateQuote = ({
   // what changed from what it loaded.
   const [extras, setExtras] = useState<QuoteExtras>(() => seed?.extras ?? emptyExtras())
   const [storedExtras] = useState(() => (isEdit ? extras : undefined))
-  const [paymentScheduleIssue, setPaymentScheduleIssue] = useState<string>()
   const [termIssue, setTermIssue] = useState<string>()
   const rules = scheduleRules(schedule)
 
@@ -636,7 +635,6 @@ export const CreateQuote = ({
       if (!planCurrency) throw new Error('Currency is required')
       if (hasDiscountError) throw new Error('A line discount is above 0 and at most 100')
       if (recipientIssue) throw new Error(recipientIssue)
-      if (paymentScheduleIssue) throw new Error(paymentScheduleIssue)
       if (termIssue) throw new Error(termIssue)
 
       const createQuoteData = buildCreateQuote({
@@ -756,7 +754,6 @@ export const CreateQuote = ({
       Boolean(planVersionId) &&
       pricingValid &&
       !recipientIssue &&
-      !paymentScheduleIssue &&
       !termIssue
   const save = templateEditing
     ? () => templateEditing.onSave(toTemplatePayload(getSnapshot()))
@@ -871,14 +868,6 @@ export const CreateQuote = ({
       : []),
     ...(recipientIssue ? [{ section: 'quote-signers' as const, message: recipientIssue }] : []),
     ...(termIssue ? [{ section: 'quote-terms' as const, message: `Terms: ${termIssue}` }] : []),
-    ...(paymentScheduleIssue
-      ? [
-          {
-            section: 'quote-payment' as const,
-            message: `Payment schedule: ${paymentScheduleIssue}`,
-          },
-        ]
-      : []),
   ]
 
   // When the subscription starts and ends: one control in the pricing's header (a template has
@@ -1246,23 +1235,6 @@ export const CreateQuote = ({
                           // A template has no timeline: when it becomes active is asked here.
                           withActivation={isTemplate}
                           currency={planCurrency}
-                          paymentSchedule={
-                            // Its amounts are read in the currency once: mounted when it is known.
-                            !isTemplate &&
-                            planCurrency &&
-                            hasSlot('quoteCreate.paymentSchedule') ? (
-                              <Slot
-                                key={`payment-${scheduleKey}-${planCurrency}`}
-                                name="quoteCreate.paymentSchedule"
-                                currency={planCurrency}
-                                value={extras.milestones}
-                                onChange={milestones =>
-                                  setExtras(prev => ({ ...prev, milestones }))
-                                }
-                                onIssue={setPaymentScheduleIssue}
-                              />
-                            ) : undefined
-                          }
                         />
                       </>
                     )}
