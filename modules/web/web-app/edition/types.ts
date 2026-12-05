@@ -1,4 +1,5 @@
 import type { NavIcon } from '@/components/layouts/TenantLayout/components/NavMain'
+import type { ProductFeature } from '@/components/locked/products'
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { StartPrices } from '@/features/plans/canvas/planLines'
@@ -457,7 +458,7 @@ export interface NavMainItem {
   permission?: string | string[]
   /** Whether the entry shows, e.g. not behind a hidden gate; shown when unset. */
   useVisible?: () => boolean
-  /** The gates opening it, any one: closed, the entry leaves for its section's overview. */
+  /** The gates opening it, any one: closed, the entry is left out. */
   gates?: string[]
   /** Title of the entry it follows, in its section (a core one, or another module's of the same title). */
   after?: string
@@ -465,14 +466,19 @@ export interface NavMainItem {
   also?: string[]
 }
 
-/** A feature a section's overview offers while closed, filed under the product of its gates. */
-export interface OverviewFeature {
-  label: string
-  /** Any one opens it; the first naming a product files it. */
-  gates: string[]
+/** A product of our catalog a module owns: its icon in the More panel, and its entry page. */
+export interface ProductEntry {
+  /** The product's code in our catalog. */
+  product: string
+  icon: LucideIcon
+  /** Relative to the tenant's base path. */
+  url?: string
+  /** What its page lists beyond the catalog's features: the product's capabilities as our screens
+   * show them, included with the product. */
+  highlights?: ProductFeature[]
 }
 
-/** A picture or short video of a product of our catalog, on the overviews that offer it. */
+/** A picture or short video of a product of our catalog, on its product page. */
 export interface ProductMedia {
   /** The product's code in our catalog. */
   product: string
@@ -513,21 +519,15 @@ export interface NavMainSection {
   useCounts?: () => Record<string, number>
   /** Whether the section shows at all, e.g. a module the tenant turned on; shown when unset. */
   useVisible?: () => boolean
-  /**
-   * The page of what is closed in the section: its "More" entry while one of `features` is
-   * locked, its only one when no entry is left open.
-   */
-  overview?: string
-  features?: OverviewFeature[]
 }
 
-/** A section as the sidebar reads it: its open entries, and whether its overview has any. */
+/** An open entry as the sidebar reads it. */
+export type NavMainItemState = NavMainItem
+
+/** A section as the sidebar reads it: its open entries. */
 export interface NavMainSectionState extends NavMainSection {
+  items: NavMainItemState[]
   counts: Record<string, number>
-  /** One of its overview's features is locked. */
-  locked?: boolean
-  /** The entries left out as closed: the overview's entry stays selected on them. */
-  closedUrls?: string[]
 }
 
 /** A column of the customer list, after the name. */
@@ -1194,6 +1194,8 @@ export type Slots = {
   'locked.productMedia': ProductMedia
   /** Where "Request a trial" sends its request; the first available one is used. */
   'locked.requestChannel': OwnFeatureRequestChannel
+  /** The products of our catalog the modules own, one entry per product code. */
+  products: ProductEntry
   /** Entries of the sidebar footer, after the core entries. */
   'layout.navSecondary': NavSecondaryItem
   /** Tabs of the settings page, placed in their section. */

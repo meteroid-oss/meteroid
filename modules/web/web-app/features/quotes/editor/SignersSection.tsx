@@ -3,12 +3,14 @@ import { Plus, X } from 'lucide-react'
 import { useFieldArray, useFormContext } from 'react-hook-form'
 
 import { ChoiceCards } from '@/components/form/ChoiceCards'
+import { IntentUpsell, useIntentGate } from '@/components/locked/IntentUpsell'
 import { Island, IslandFoot, IslandLabel, SettingsRow } from '@/features/pricing/lines/Island'
 import { ADD_BUTTON, CONTAINER, ISLAND_ROW, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { defaultConsentText } from '@/features/quotes/detail/signers'
 import { CollapsibleItem } from '@/features/quotes/editor/CollapsibleItem'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
+import { entitlementCodes } from '@/hooks/useEntitlement'
 import { QuoteSignatureLevel } from '@/rpc/api/quotes/v1/models_pb'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
@@ -75,7 +77,11 @@ export const SignersSection = ({
   const updateCountersigner = (index: number, patch: Partial<CountersignerState>) =>
     setCountersigners(list => list.map((c, i) => (i === index ? { ...c, ...patch } : c)))
 
-  const addSigner = dealFields && allowMultipleRecipients !== 'hidden'
+  const signersInUse = allowMultipleRecipients === 'open'
+  const countersignersInUse = allowCountersigners === 'open'
+  const signerGate = useIntentGate(entitlementCodes.CPQ, signersInUse)
+  const addSigner = dealFields && signerGate !== 'hidden'
+  const addCountersigner = useIntentGate(entitlementCodes.CPQ, countersignersInUse) !== 'hidden'
 
   const person = (index: number, kind: string) => (
     <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-[11px] text-muted-foreground">
@@ -169,46 +175,65 @@ export const SignersSection = ({
                 />
               </div>
             ))}
-            {(addSigner || allowCountersigners !== 'hidden') && (
+            {(addSigner || addCountersigner) && (
               <IslandFoot>
                 {addSigner && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    hasIcon
-                    className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
-                    disabled={allowMultipleRecipients !== 'open'}
-                    onClick={() => {
-                      recipients.append({ name: '', email: '' })
-                      onRecipientsChange()
-                    }}
+                  <IntentUpsell
+                    gate={entitlementCodes.CPQ}
+                    title="Several signers"
+                    inUse={signersInUse}
+                    sandboxPath="quotes/create"
                   >
-                    <Plus size={14} />
-                    Add signer
-                  </Button>
+                    {held => (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        hasIcon
+                        className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+                        onClick={
+                          held
+                            ? () => {
+                                recipients.append({ name: '', email: '' })
+                                onRecipientsChange()
+                              }
+                            : undefined
+                        }
+                      >
+                        <Plus size={14} />
+                        Add signer
+                      </Button>
+                    )}
+                  </IntentUpsell>
                 )}
-                {allowCountersigners !== 'hidden' && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    hasIcon
-                    className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
-                    disabled={allowCountersigners !== 'open'}
-                    onClick={() =>
-                      setCountersigners(list => [
-                        ...list,
-                        { name: '', email: '', title: '', automatic: false },
-                      ])
-                    }
-                  >
-                    <Plus size={14} />
-                    Add countersigner
-                  </Button>
-                )}
-                {((addSigner && allowMultipleRecipients === 'locked') ||
-                  allowCountersigners === 'locked') && <PlanLockChip />}
+                <IntentUpsell
+                  gate={entitlementCodes.CPQ}
+                  title="Countersigners"
+                  inUse={countersignersInUse}
+                  sandboxPath="quotes/create"
+                >
+                  {held => (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      hasIcon
+                      className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+                      onClick={
+                        held
+                          ? () =>
+                              setCountersigners(list => [
+                                ...list,
+                                { name: '', email: '', title: '', automatic: false },
+                              ])
+                          : undefined
+                      }
+                    >
+                      <Plus size={14} />
+                      Add countersigner
+                    </Button>
+                  )}
+                </IntentUpsell>
               </IslandFoot>
             )}
           </Island>

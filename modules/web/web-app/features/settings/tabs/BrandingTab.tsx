@@ -23,7 +23,6 @@ import {
 import { UnsavedChangesBar } from '@/features/settings/components/UnsavedChangesBar'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { localeLabel } from '@/features/settings/utils/localeRecord'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { env } from '@/lib/env'
@@ -154,9 +153,7 @@ export const BrandingTab = () => {
     }
   }, [currentInvoicingEntity])
 
-  const themingGate = useGate(entitlementCodes.BRANDED_EXPERIENCE)
-  const themingShown = useModule('portal') !== undefined && themingGate !== 'hidden'
-  const theming = themingGate === 'open'
+  const theming = useModule('portal') !== undefined
 
   if (isLoading) {
     return <InlineLoading />
@@ -213,14 +210,13 @@ export const BrandingTab = () => {
             </SettingsRowGroup>
 
             <SettingsFieldGrid>
-              {themingShown && (
+              {theming && (
                 <>
                   <SelectFormField
                     name="portalThemeMode"
                     control={methods.control}
                     label="Theme"
                     placeholder="Dark"
-                    disabled={!theming}
                   >
                     <SelectItem value="light">Light</SelectItem>
                     <SelectItem value="dark">Dark</SelectItem>
@@ -230,7 +226,6 @@ export const BrandingTab = () => {
                     control={methods.control}
                     label="Roundness"
                     placeholder="Modern"
-                    disabled={!theming}
                   >
                     <SelectItem value="Sharp">Sharp</SelectItem>
                     <SelectItem value="Modern">Modern</SelectItem>

@@ -32,6 +32,9 @@ message FeatureEntitlement {
   // As our catalog names and describes the feature; unset where none is known.
   optional string name = 8;
   optional string description = 9;
+  // Our catalog's text properties of the feature: `surface` (`app`, `api`), `visibility` (`public`,
+  // `unlisted`, `announced`), `availability`, … Empty where none is known (a license).
+  map<string, string> properties = 10;
 }
 
 message FeatureProduct {

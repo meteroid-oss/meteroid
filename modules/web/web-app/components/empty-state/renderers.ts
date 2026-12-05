@@ -14,6 +14,8 @@ export type Frame = { ch: string[]; lv: Level[] }
 export type SceneName =
   | 'customers'
   | 'plans'
+  | 'quotes'
+  | 'offers'
   | 'invoices'
   | 'events'
   | 'reports'
@@ -23,6 +25,7 @@ export type SceneName =
   | 'features'
   | 'addons'
   | 'wallet'
+  | 'webhooks'
 
 const W = COLS
 const H = ROWS
@@ -30,6 +33,93 @@ const mk = (): Frame => ({
   ch: new Array(W * H).fill(' '),
   lv: new Array(W * H).fill(0) as Level[],
 })
+
+type Setter = (r: number, c: number, k: string, l: Level) => void
+/** Writes one cell; spaces leave what is under them. */
+const setter =
+  (f: Frame): Setter =>
+  (r, c, k, l) => {
+    if (r >= 0 && r < H && c >= 0 && c < W && k !== ' ') {
+      f.ch[r * W + c] = k
+      f.lv[r * W + c] = l
+    }
+  }
+const easeOut = (x: number) => 1 - Math.pow(1 - x, 3)
+
+/** Draws sprite lines at (r, c). `solid` also clears the spaces between a line's first and last ink. */
+function blit(
+  f: Frame,
+  r: number,
+  c: number,
+  lines: string[],
+  level: (ch: string, row: number, col: number) => Level,
+  solid = false
+) {
+  lines.forEach((line, row) => {
+    const first = line.search(/\S/)
+    if (first < 0) return
+    const last = line.trimEnd().length - 1
+    for (let k = first; k <= last; k++) {
+      const y = Math.round(r) + row,
+        x = Math.round(c) + k
+      if (y < 0 || y >= H || x < 0 || x >= W || (line[k] === ' ' && !solid)) continue
+      f.ch[y * W + x] = line[k]
+      f.lv[y * W + x] = line[k] === ' ' ? 0 : level(line[k], row, k)
+    }
+  })
+}
+
+/** Brightness by column across a sprite: lit on the left, dim on the right. */
+const shade = (col: number, width: number, top: Level = 2): Level => {
+  const x = col / Math.max(1, width - 1)
+  return Math.max(0, x < 0.38 ? top : x < 0.62 ? top - 1 : top - 2) as Level
+}
+const twinkle = (set: Setter, t: number, stars: [number, number][]) =>
+  stars.forEach(([r, c], i) => {
+    const s = Math.sin(t * 0.16 + i * 1.7)
+    set(r, c, s > 0.6 ? '+' : '.', s > 0.6 ? 2 : 0)
+  })
+const ground = (set: Setter, row: number) => {
+  for (let c = 0; c < W; c++) {
+    set(row, c, '▀', 0)
+    if (row + 1 < H && c % 4 === 1) set(row + 1, c, '·', 0)
+  }
+}
+/** A launch smoke puff of `radius` that thins out as `age` goes from 0 to 1. */
+const smoke = (set: Setter, r: number, c: number, radius: number, age: number) => {
+  for (let dy = -Math.ceil(radius / 1.8); dy <= Math.ceil(radius / 1.8); dy++)
+    for (let dx = -Math.ceil(radius); dx <= Math.ceil(radius); dx++) {
+      const d = Math.hypot(dx, dy * 1.8) / Math.max(0.6, radius)
+      if (d > 1) continue
+      const v = d + age * 0.9
+      set(
+        Math.round(r + dy),
+        Math.round(c + dx),
+        v < 0.55 ? '▓' : v < 0.9 ? '▒' : '░',
+        v < 0.5 ? 1 : 0
+      )
+    }
+}
+/** A rocket `w` wide (odd) with `body` rows of hull, a porthole every third row. */
+const rocket = (w: number, body: number): string[] => {
+  const centre = (s: string) => {
+    const pad = Math.floor((w + 2 - s.length) / 2)
+    return ' '.repeat(pad) + s + ' '.repeat(w + 2 - s.length - pad)
+  }
+  const out = [centre('▲')]
+  for (let i = 1; i <= (w - 1) / 2; i++) out.push(centre('▟' + '█'.repeat(2 * i - 1) + '▙'))
+  for (let i = 0; i < body; i++) {
+    const half = Math.floor(w / 2)
+    out.push(centre('█'.repeat(half) + (i % 3 === 1 ? '●' : '█') + '█'.repeat(w - half - 1)))
+  }
+  out.push('▟' + '█'.repeat(w) + '▙')
+  out.push(centre('▀' + '█'.repeat(Math.max(1, w - 2)) + '▀'))
+  return out
+}
+const rocketLevel =
+  (w: number, nose: Level, porthole: Level) =>
+  (ch: string, _row: number, col: number): Level =>
+    ch === '●' ? porthole : ch === '▲' ? nose : shade(col, w + 2, nose)
 
 /** Customers: a round badge with a person icon that spins like a coin. Only the front catches the shine. */
 type CoinPoint = { x: number; y: number; z: number; u: number; side: number; m: number }
@@ -151,63 +241,57 @@ function customers(t: number): Frame {
   return f
 }
 
-/** Plans: a shaded cube with bright edges, turning on a fixed tilt. */
+/** Plans: three rockets as tiers, a selection frame moving to the one that lifts off. */
 function plans(t: number): Frame {
-  const f = mk()
-  const zb = new Array(W * H).fill(-1e9)
-  const A = -0.55,
-    B = t * 0.05 + 0.7,
-    RA = '.:-=+*#'
-  const cA = Math.cos(A),
-    sA = Math.sin(A),
-    cB = Math.cos(B),
-    sB = Math.sin(B)
-  const rot = (x: number, y: number, z: number): [number, number, number] => {
-    const x1 = x * cB + z * sB,
-      z1 = -x * sB + z * cB
-    return [x1, y * cA - z1 * sA, y * sA + z1 * cA]
-  }
-  const L = [-0.5, 0.8, -0.5],
-    ln = Math.hypot(L[0], L[1], L[2])
-  const faces: [number, number, number][] = [
-    [0, 0, 1],
-    [0, 0, -1],
-    [0, 1, 0],
-    [0, -1, 0],
-    [1, 0, 0],
-    [-1, 0, 0],
+  const f = mk(),
+    set = setter(f)
+  twinkle(set, t, [
+    [1, 4],
+    [2, 22],
+    [1, 40],
+    [5, 13],
+    [3, 29],
+  ])
+  ground(set, 19)
+  const tiers = [
+    { w: 3, body: 3, c: 7 },
+    { w: 5, body: 5, c: 20 },
+    { w: 7, body: 7, c: 35 },
   ]
-  const K2 = 5,
-    K1 = 27
-  for (const n of faces) {
-    const [nx, ny, nz] = rot(n[0], n[1], n[2])
-    const lum = (nx * L[0] + ny * L[1] + nz * L[2]) / ln
-    for (let a = -1; a <= 1.0001; a += 0.04) {
-      for (let b = -1; b <= 1.0001; b += 0.04) {
-        const p: [number, number, number] = n[0] ? [n[0], a, b] : n[1] ? [a, n[1], b] : [a, b, n[2]]
-        const [x, y, z] = rot(p[0], p[1], p[2])
-        const ooz = 1 / (z + K2)
-        const xp = Math.floor(W / 2 + K1 * ooz * x),
-          yp = Math.floor(H / 2 - K1 * ooz * y * 0.55)
-        if (xp < 0 || xp >= W || yp < 0 || yp >= H) continue
-        const i = yp * W + xp
-        if (ooz > zb[i] + 1e-6) {
-          zb[i] = ooz
-          if (Math.abs(a) > 0.94 || Math.abs(b) > 0.94) {
-            f.ch[i] = '#'
-            f.lv[i] = 2
-          } else if (lum > 0) {
-            const k = Math.min(6, Math.round(lum * 6))
-            f.ch[i] = RA[k]
-            f.lv[i] = k >= 4 ? 1 : 0
-          } else {
-            f.ch[i] = '.'
-            f.lv[i] = 0
-          }
-        }
-      }
-    }
+  // Quick on the two small tiers, lingering on the largest.
+  const dwell = [42, 42, 84]
+  let p = t % dwell.reduce((a, b) => a + b),
+    cur = 0
+  while (p >= dwell[cur]) p -= dwell[cur++]
+  const prev = (cur + 2) % 3
+  const sprites = tiers.map(tier => {
+    const art = rocket(tier.w, tier.body)
+    return { art, half: (art[0].length - 1) / 2, top: 17 - art.length + 1 }
+  })
+  tiers.forEach((tier, i) => {
+    const { art, half, top } = sprites[i],
+      on = i === cur,
+      lift = on ? Math.round(Math.min(1, p / 8)) : 0
+    blit(f, top - lift, tier.c - half, art, rocketLevel(tier.w, on ? 2 : 1, 0), true)
+    if (on && lift)
+      blit(f, 17, tier.c - 1, [Math.floor(t / 2) % 2 ? '▓█▓' : '▒▓▒'], (_ch, _r, col) =>
+        col === 1 ? 2 : 1
+      )
+    for (let c = tier.c - half - 1; c <= tier.c + half + 1; c++) set(18, c, '▄', on ? 1 : 0)
+    for (let k = 0; k <= i; k++) set(21, tier.c - i + k * 2, '■', on ? 2 : 0)
+  })
+  const frame = (i: number) => {
+    const { half, top } = sprites[i]
+    return [top - 2, tiers[i].c - half - 2, 20, tiers[i].c + half + 2]
   }
+  const from = frame(prev),
+    to = frame(cur),
+    k = easeOut(Math.min(1, p / 14))
+  const [top, left, bottom, right] = from.map((v, i) => Math.round(v + (to[i] - v) * k))
+  blit(f, top, left, ['▛▀'], () => 2)
+  blit(f, top, right - 1, ['▀▜'], () => 2)
+  blit(f, bottom, left, ['▙▄'], () => 2)
+  blit(f, bottom, right - 1, ['▄▟'], () => 2)
   return f
 }
 
@@ -465,113 +549,109 @@ function subscriptions(t: number): Frame {
   return f
 }
 
-/** Products: a lumpy, cratered meteoroid tumbling through space while the stars drift past. */
+const PARCELS = [
+  ['▄▄▄▄▄', '█▒▒▒█', '█████'],
+  ['▄▄▄', '███', '█▒█', '███'],
+  ['▄▄▄▄▄', '▓▓▓▓▓'],
+  ['▄███▄', '█▒▒▒█', '▀███▀'],
+]
+const parcelLevel = (ch: string, row: number, col: number): Level =>
+  row === 0 ? 2 : ch === '▒' || ch === '▓' ? (col < 2 ? 1 : 0) : col < 2 ? 2 : 1
+
+/** Products: a robot arm picks parcels off a conveyor and stocks three shelves. */
 function products(t: number): Frame {
-  const f = mk()
-  const AR = 1.82
-  // Stars drift diagonally past, so the rock seems to travel
-  for (let k = 0; k < 16; k++) {
-    const sx = (k * 97.3) % W,
-      sy = (k * 53.9) % H
-    const c = Math.floor((sx + t * 0.12 * (1 + (k % 3) * 0.5)) % W)
-    const r = Math.floor((sy + t * 0.05 * (1 + (k % 3) * 0.5)) % H)
-    const v = Math.sin(t * 0.17 + k * 2.3)
-    const i = r * W + c
-    f.ch[i] = v > 0.6 ? '+' : k % 3 === 2 ? '·' : '.'
-    f.lv[i] = v > 0.6 ? 2 : 0
+  const f = mk(),
+    set = setter(f)
+  const period = 72,
+    full = 9,
+    n = Math.floor(t / period) % (full + 1),
+    p = t % period
+  for (let c = 8; c < W; c++) set(1, c, '▀', 0)
+  for (const c of [8, 26, 43]) set(0, c, '█', 0)
+  const shelfCol = (k: number) => 27 + (k % 3) * 6
+  for (let k = 0; k < 3; k++) blit(f, 20, 27 + k * 6, ['▀▀▀▀▀'], () => 1)
+  const parcel = (k: number) => PARCELS[k % PARCELS.length]
+  // Top row of parcel k once stacked: the shelf floor less the parcels already under it.
+  const stackRow = (k: number, height: number) => {
+    let r = 20
+    for (let j = k % 3; j < k; j += 3) r -= parcel(j).length
+    return r - height
   }
-  const cx = W / 2 + 1,
-    cy = H / 2 - 0.5,
-    R0 = 11
-  // Tumble: spin around an axis tilted towards the viewer
-  const spin = t * 0.04
-  const ax = [0.35, 0.85, 0.4],
-    an = Math.hypot(ax[0], ax[1], ax[2])
-  const kx = ax[0] / an,
-    ky = ax[1] / an,
-    kz = ax[2] / an
-  const cs = Math.cos(-spin),
-    sn = Math.sin(-spin)
-  // Rodrigues rotation: world-space normal -> rock (body) space
-  const toBody = (x: number, y: number, z: number): [number, number, number] => {
-    const dot = kx * x + ky * y + kz * z
-    const cxp = ky * z - kz * y,
-      cyp = kz * x - kx * z,
-      czp = kx * y - ky * x
-    return [
-      x * cs + cxp * sn + kx * dot * (1 - cs),
-      y * cs + cyp * sn + ky * dot * (1 - cs),
-      z * cs + czp * sn + kz * dot * (1 - cs),
-    ]
+  // The parcel in hand joins its shelf once set down.
+  const stocked = n < full && p >= 60 ? n + 1 : Math.min(n, full)
+  for (let k = 0; k < stocked; k++)
+    blit(f, stackRow(k, parcel(k).length), shelfCol(k), parcel(k), parcelLevel, true)
+  if (n === full && Math.floor(t / 5) % 2)
+    for (let k = 0; k < 3; k++) set(stackRow(6 + k, 0) - 1, 29 + k * 6, '▄', 2)
+  for (let c = 0; c <= 22; c++) {
+    set(17, c, (c - Math.floor(t * 0.5)) % 3 === 0 ? '▀' : '▄', 1)
+    set(18, c, c % 3 === 1 ? (Math.floor(t / 2 + c) % 2 ? '●' : '○') : '█', 0)
   }
-  // Lumpy outline: radius per screen angle, shifting as the rock turns
-  const radius = (a: number) =>
-    R0 *
-    (1 +
-      0.09 * Math.sin(3 * a + spin * 1.3) +
-      0.06 * Math.sin(5 * a - spin * 0.9 + 1.2) +
-      0.04 * Math.sin(7 * a + spin * 2.1))
-  const craters: [number, number, number, number][] = [
-    [0.6, 0.3, 0.74, 0.42],
-    [-0.5, 0.5, 0.7, 0.32],
-    [0.1, -0.8, 0.6, 0.38],
-    [-0.7, -0.4, 0.6, 0.28],
-    [0.2, 0.9, -0.4, 0.3],
-    [-0.3, 0.1, -0.95, 0.45],
-    [0.9, -0.2, -0.4, 0.26],
-    [-0.9, 0.3, -0.3, 0.3],
-  ].map(([x, y, z, rad]) => {
-    const n = Math.hypot(x, y, z)
-    return [x / n, y / n, z / n, rad]
-  })
-  const L = [-0.55, -0.6, 0.58],
-    Ln = Math.hypot(L[0], L[1], L[2])
-  const RAMP = ' .:-=+*#%@'
-  for (let r = 0; r < H; r++) {
-    for (let c = 0; c < W; c++) {
-      const dx = c - cx,
-        dy = (r - cy) * AR
-      const rr = radius(Math.atan2(dy, dx))
-      const q = dx * dx + dy * dy
-      if (q > rr * rr) continue
-      const nx = dx / rr,
-        ny = dy / rr,
-        nz = Math.sqrt(Math.max(0, 1 - (nx * nx + ny * ny)))
-      let lum = (nx * L[0] + ny * L[1] + nz * L[2]) / Ln
-      const [bx, by, bz] = toBody(nx, ny, nz)
-      let rim = false
-      for (const [px, py, pz, rad] of craters) {
-        const d = Math.acos(Math.max(-1, Math.min(1, bx * px + by * py + bz * pz)))
-        if (d < rad) {
-          const depth = 1 - d / rad
-          lum = lum * (0.2 + 0.35 * (1 - depth)) - 0.1 * depth // shadowed bowl
-          if (d > rad * 0.75) rim = true
-        }
-      }
-      lum += 0.07 * Math.sin(bx * 9 + by * 4) * Math.cos(bz * 7 - bx * 3) // rocky texture
-      const i = r * W + c
-      const edge = q > (rr - 1.1) * (rr - 1.1)
-      if (lum <= 0.03) {
-        f.ch[i] = edge ? '.' : ' '
-        f.lv[i] = edge ? 1 : 0
-        continue
-      }
-      let k = Math.max(1, Math.min(9, Math.round(lum * 8.5)))
-      if (rim && lum > 0.15) k = Math.min(9, k + 3)
-      f.ch[i] = RAMP[k]
-      f.lv[i] = k >= 7 ? 2 : k >= 4 ? 1 : 0
-    }
+  for (const c of [2, 20]) for (let r = 19; r <= 20; r++) set(r, c, '█', 0)
+  for (let c = 0; c < W; c++) set(21, c, '▀', 0)
+  const pick = 16,
+    art = parcel(n),
+    width = art[0].length,
+    beltRow = 17 - art.length,
+    toCol = n < full ? shelfCol(n) : pick,
+    toRow = n < full ? stackRow(n, art.length) : beltRow,
+    fromCol = n > 0 ? shelfCol(n - 1) : pick
+  let col: number,
+    row: number,
+    holding = false
+  if (p < 18) {
+    col = fromCol + (pick - fromCol) * easeOut(Math.min(1, p / 14))
+    row = 3
+  } else if (p < 26) {
+    col = pick
+    row = 3 + (beltRow - 2 - 3) * ((p - 18) / 8)
+  } else if (p < 30) {
+    col = pick
+    row = beltRow - 2
+    holding = p >= 28
+  } else if (p < 38) {
+    col = pick
+    row = beltRow - 2 - (beltRow - 2 - 3) * ((p - 30) / 8)
+    holding = true
+  } else if (p < 50) {
+    col = pick + (toCol - pick) * easeOut((p - 38) / 12)
+    row = 3
+    holding = true
+  } else if (p < 60) {
+    col = toCol
+    row = 3 + (toRow - 2 - 3) * ((p - 50) / 10)
+    holding = true
+  } else if (p < 64) {
+    col = toCol
+    row = toRow - 2
+  } else {
+    col = toCol
+    row = toRow - 2 - (toRow - 2 - 3) * ((p - 64) / 8)
   }
-  // A few small fragments tumbling along
-  for (let k = 0; k < 3; k++) {
-    const a = t * 0.03 * (k % 2 ? 1 : -1) + k * 2.1
-    const c = Math.round(cx + Math.cos(a) * (15 + k * 2)),
-      r = Math.round(cy + (Math.sin(a) * (12 + k * 2)) / AR)
-    if (r >= 0 && r < H && c >= 0 && c < W && f.ch[r * W + c] === ' ') {
-      f.ch[r * W + c] = k === 0 ? '*' : 'o'
-      f.lv[r * W + c] = 1
-    }
+  if (n === full) {
+    col = pick
+    row = 3
+    holding = false
   }
+  const clawRow = Math.round(row),
+    parcelCol = Math.round(col),
+    clawCol = parcelCol + Math.floor((width - 5) / 2)
+  if (n < full && p < 28)
+    blit(
+      f,
+      beltRow,
+      p < 18 ? -width + (pick + width) * easeOut(p / 18) : pick,
+      art,
+      parcelLevel,
+      true
+    )
+  blit(f, 2, clawCol, ['▄███▄'], (_ch, _r, c) => (c < 1.75 ? 2 : c < 3.75 ? 1 : 0))
+  for (let r = 3; r < clawRow; r++) set(r, clawCol + 2, '█', 1)
+  blit(f, clawRow, clawCol, holding ? ['▄▄█▄▄', '▐   ▌'] : ['▄▄█▄▄', '█   █'], (_ch, r) =>
+    r === 0 ? 2 : 1
+  )
+  if (holding && n < full) blit(f, clawRow + 2, parcelCol, art, parcelLevel, true)
+  if (p % 8 < 4 && n < full) set(2, clawCol + 2, '●', 2)
   return f
 }
 
@@ -673,72 +753,127 @@ function features(t: number): Frame {
   return f
 }
 
-/** Add-ons: a module drifts in and docks onto a space station, then backs off again. */
+const STATION = [
+  ' ▄▄████████▄▄ ',
+  '██████████████',
+  '██●██●██●█████',
+  '██████████████',
+  ' ▀▀████████▀▀ ',
+]
+const SOLAR_PANEL = ['▄▄▄▄▄▄ ▄▄▄▄▄▄', '▓▒▓▒▓▒█▒▓▒▓▒▓', '▀▀▀▀▀▀ ▀▀▀▀▀▀']
+const MODULES = [
+  { art: ['▗██████▖', '▐█●██●█▌', '▝██████▘'], dy: 0 },
+  { art: ['  ▗▄▖   ', '   █    ', '▗██████▖', '▐██●███▌', '▝██████▘'], dy: -2 },
+  {
+    art: [' ▓▒▓▒▓  ', '   █    ', '▗██████▖', '▐█▓▓▓▓█▌', '▝██████▘', '   █    ', ' ▓▒▓▒▓  '],
+    dy: -2,
+  },
+]
+const STATION_ROW = 8,
+  STATION_COL = 2,
+  MODULE_ROW = 9
+const dockCol = (i: number) => 16 + i * 8
+const A_START = 16,
+  A_FLY = 36,
+  A_GAP = 46,
+  A_FULL = A_START + A_GAP * MODULES.length,
+  A_UNDOCK = A_FULL + 70,
+  A_CYCLE = A_UNDOCK + 8 * MODULES.length + 50
+
+/** Add-ons: modules fly in one at a time and dock onto the station, each lighting a window, then drift off. */
 function addons(t: number): Frame {
-  const f = mk()
-  const set = (r: number, c: number, k: string, l: Level) => {
-    if (r >= 0 && r < H && c >= 0 && c < W && k !== ' ') {
-      f.ch[r * W + c] = k
-      f.lv[r * W + c] = l
+  const f = mk(),
+    set = setter(f),
+    p = t % A_CYCLE
+  twinkle(set, t, [
+    [1, 20],
+    [3, 38],
+    [6, 30],
+    [15, 26],
+    [18, 41],
+    [20, 6],
+    [14, 36],
+  ])
+  const docked = (i: number) =>
+    p >= A_START + i * A_GAP + A_FLY && p < A_UNDOCK + (MODULES.length - 1 - i) * 8
+  const dockedCount = MODULES.filter((_m, i) => docked(i)).length
+  const lastDock = Math.max(
+    ...MODULES.map((_m, i) => (docked(i) ? A_START + i * A_GAP + A_FLY : -99))
+  )
+  // Light sweeps across the panels after each dock, and keeps sweeping once all are docked.
+  const sweep = dockedCount === MODULES.length && p >= A_FULL ? (p - A_FULL) % 30 : p - lastDock
+  for (const r of [STATION_ROW - 6, STATION_ROW + 8])
+    blit(f, r, STATION_COL, SOLAR_PANEL, (ch, _r, c) =>
+      ch === '▄' || ch === '▀'
+        ? 0
+        : ch === '█'
+          ? 1
+          : sweep >= 0 && sweep < 18 && Math.abs(c - sweep) < 2
+            ? 2
+            : ch === '▓'
+              ? 1
+              : 0
+    )
+  for (const r of [5, 6, 13, 14]) set(r, STATION_COL + 6, '█', 0)
+  let window = 0
+  blit(
+    f,
+    STATION_ROW,
+    STATION_COL,
+    STATION,
+    (ch, _r, c) => (ch === '●' ? (window++ < dockedCount ? 2 : 0) : shade(c, STATION[0].length, 2)),
+    true
+  )
+  MODULES.forEach((mod, i) => {
+    const arrive = A_START + i * A_GAP,
+      leave = A_UNDOCK + (MODULES.length - 1 - i) * 8
+    if (p < arrive) return
+    let col: number,
+      flying = true
+    if (p < arrive + A_FLY) col = dockCol(i) + 30 * (1 - easeOut((p - arrive) / A_FLY))
+    else if (p < leave) {
+      col = dockCol(i)
+      flying = false
+    } else col = dockCol(i) + Math.pow((p - leave) / 30, 2) * 30
+    if (col > W) return
+    const bob = flying ? Math.round(Math.sin(p * 0.2 + i) * 0.5) : 0,
+      flash = p >= arrive + A_FLY && p < arrive + A_FLY + 5,
+      blink = p >= A_FULL && p < A_UNDOCK && Math.floor(p / 4) % MODULES.length === i
+    blit(
+      f,
+      MODULE_ROW + mod.dy + bob,
+      col,
+      mod.art,
+      (ch, _r, c) =>
+        flash
+          ? 2
+          : ch === '●'
+            ? blink || !flying
+              ? 2
+              : 1
+            : ch === '▓' || ch === '▒'
+              ? ch === '▓'
+                ? 1
+                : 0
+              : shade(c, 8, 2),
+      true
+    )
+    if (flying)
+      for (let k = 0; k < 4; k++) {
+        const age = ((p * 0.5 + k * 3) % 12) / 12
+        smoke(
+          set,
+          MODULE_ROW + 1 + bob,
+          p >= leave ? col - 2 - age * 6 : col + 9 + age * 6,
+          0.6 + age * 0.6,
+          age
+        )
+      }
+    if (flash) {
+      set(MODULE_ROW - 1, dockCol(i), '✦', 2)
+      set(MODULE_ROW + 3, dockCol(i), '✦', 2)
     }
-  }
-  const stars: [number, number][] = [
-    [1, 6],
-    [2, 33],
-    [4, 41],
-    [17, 4],
-    [19, 28],
-    [20, 12],
-    [3, 20],
-    [18, 39],
-    [15, 24],
-  ]
-  stars.forEach(([r, c], k) => {
-    const v = Math.sin(t * 0.16 + k * 1.7)
-    set(r, c, v > 0.6 ? '+' : '.', v > 0.6 ? 2 : 0)
   })
-  const station = [
-    '  |##|##|        ',
-    '  |##|##|        ',
-    '  |##|##|        ',
-    '     ||          ',
-    ' .-----------.   ',
-    '[|  o  o  o  |>  ',
-    '[|  o  o  o  |>  ',
-    " '-----------'   ",
-    '     ||          ',
-    '  |##|##|        ',
-    '  |##|##|        ',
-    '  |##|##|        ',
-  ]
-  station.forEach((s, ri) => {
-    for (let c = 0; c < s.length; c++)
-      set(5 + ri, 1 + c, s[c], s[c] === 'o' ? 2 : s[c] === '#' ? 0 : 1)
-  })
-  const cyc = 150,
-    p = t % cyc
-  const ease = (x: number) => 1 - Math.pow(1 - x, 3)
-  let off: number
-  if (p < 70) off = 26 * (1 - ease(p / 70))
-  else if (p < 110) off = 0
-  else off = 26 * Math.pow((p - 110) / 40, 3)
-  const mod = ['   .------.  |#|', '<|  ##    |==|#|', '<|  ##    |==|#|', "   '------'  |#|"]
-  const mx = 18 + Math.round(off)
-  mod.forEach((s, ri) => {
-    for (let c = 0; c < s.length; c++) set(9 + ri, mx + c, s[c], s[c] === '#' ? 0 : 1)
-  })
-  if (p >= 70 && p < 110) {
-    const blink = Math.floor(p / 5) % 2 === 0
-    set(10, 17, '+', blink ? 2 : 1)
-    set(11, 17, '+', blink ? 2 : 1)
-    if (p < 78) {
-      set(8, 17, '*', 2)
-      set(13, 17, '*', 2)
-    }
-  } else if (off < 14) {
-    const r = 10 + (Math.floor(t * 0.5) % 2) // small thruster puffs while moving
-    set(r, mx + 16, '-', 1)
-  }
   return f
 }
 
@@ -785,18 +920,430 @@ function wallet(t: number): Frame {
   return f
 }
 
+/** Quotes: a crane builds a rocket section by section, each ticked off like a quote line, then it launches. */
+const QUOTE_ROCKET = rocket(5, 7),
+  QUOTE_TOP = 19 - QUOTE_ROCKET.length,
+  QUOTE_LEFT = 22 - (QUOTE_ROCKET[0].length - 1) / 2
+// Rocket rows each crane drop brings, bottom section first.
+const QUOTE_SECTIONS: [number, number][] = [
+  [10, 12],
+  [6, 10],
+  [3, 6],
+  [0, 3],
+]
+const Q_START = 20,
+  Q_SECTION = 44,
+  Q_DROP = 24,
+  Q_BUILT = Q_START + Q_SECTION * QUOTE_SECTIONS.length,
+  Q_IGNITE = Q_BUILT + 18,
+  Q_LIFTOFF = Q_IGNITE + 14,
+  Q_CYCLE = Q_LIFTOFF + 80
+
+function quotes(t: number): Frame {
+  const f = mk(),
+    set = setter(f),
+    p = t % Q_CYCLE
+  twinkle(set, t, [
+    [3, 40],
+    [6, 34],
+    [10, 41],
+    [2, 31],
+    [15, 37],
+  ])
+  ground(set, 20)
+  blit(f, 19, 14, ['▄▟' + '█'.repeat(11) + '▙▄'], () => 0)
+  const placed = (i: number) => p >= Q_START + i * Q_SECTION + Q_DROP
+  blit(f, 4, 1, ['▗' + '▄'.repeat(9) + '▖'], () => 0)
+  for (let r = 5; r < 16; r++) blit(f, r, 1, ['▐' + ' '.repeat(9) + '▌'], () => 0)
+  blit(f, 16, 1, ['▝' + '▀'.repeat(9) + '▘'], () => 0)
+  QUOTE_SECTIONS.forEach((_s, i) => {
+    const r = 6 + i * 2,
+      fresh = placed(i) && p < Q_START + i * Q_SECTION + Q_DROP + 8
+    set(r, 3, placed(i) ? '■' : '▪', placed(i) ? 2 : 0)
+    for (let k = 0; k < 5 - (i % 2); k++)
+      set(r, 5 + k, placed(i) ? '━' : '─', fresh ? 2 : placed(i) ? 1 : 0)
+  })
+  const total = Math.max(0, Math.min(7, Math.floor((p - Q_BUILT) * 0.6)))
+  for (let k = 0; k < total; k++) set(14, 3 + k, '═', 2)
+  const rise = p < Q_LIFTOFF ? 0 : -Math.pow((p - Q_LIFTOFF) / 50, 2) * 36,
+    level = rocketLevel(5, 2, 0)
+  let hookRow = 1
+  QUOTE_SECTIONS.forEach(([from, to], i) => {
+    const start = Q_START + i * Q_SECTION
+    if (p < start || p >= Q_CYCLE - 6) return
+    const k = Math.min(1, (p - start) / Q_DROP),
+      rows = QUOTE_ROCKET.slice(from, to),
+      drop = (1 - easeOut(k)) * (QUOTE_TOP + from + rows.length + 1),
+      sway = k < 1 ? Math.sin((p - start) * 0.35) * (1 - k) * 1.5 : 0,
+      r = QUOTE_TOP + from - drop + rise,
+      flash = k >= 1 && p < start + Q_DROP + 5
+    blit(
+      f,
+      r,
+      QUOTE_LEFT + sway,
+      rows,
+      (ch, row, col) => (flash && ch !== '●' ? 2 : level(ch, row + from, col)),
+      true
+    )
+    if (k < 1) hookRow = Math.round(r) - 1
+    if (k >= 1 && p < start + Q_DROP + 6 && i > 0) {
+      const seam = QUOTE_TOP + to
+      set(seam, QUOTE_LEFT - 1, '✦', 2)
+      set(seam, QUOTE_LEFT + QUOTE_ROCKET[0].length, '✦', 2)
+    }
+  })
+  if (p < Q_BUILT + 10) {
+    for (let c = 15; c <= 29; c++) set(0, c, '▀', 0)
+    blit(f, 0, 21, ['▐█▌'], () => 1)
+    const lowering = QUOTE_SECTIONS.some(
+      (_s, i) => p >= Q_START + i * Q_SECTION && p < Q_START + i * Q_SECTION + Q_DROP
+    )
+    const hook = lowering ? hookRow : 2
+    for (let r = 1; r < hook; r++) set(r, 22, '│', 0)
+    set(hook, 22, '▼', 1)
+  }
+  for (let i = 0; i < 20; i++) {
+    const age = p - (Q_IGNITE + i * 2.2)
+    if (age < 0 || age > 75) continue
+    const dir = i % 2 ? -1 : 1,
+      spread = 0.2 + ((i * 37) % 10) / 50
+    smoke(
+      set,
+      18.5 - (age * ((i % 3) + 1)) / 45,
+      22 + dir * (2 + age * spread),
+      1.2 + age * 0.045,
+      age / 75
+    )
+  }
+  if (p >= Q_IGNITE && p < Q_LIFTOFF + 60) {
+    const flame =
+      Math.floor(t / 2) % 2
+        ? [' ▓█▓ ', ' ▒█▒ ', '  ▓  ', '  ░  ']
+        : ['▒███▒', ' ▓█▓ ', '  █  ', '  ▒  ']
+    const shown = p < Q_LIFTOFF ? 1 + Math.floor((p - Q_IGNITE) / 4) : flame.length
+    blit(f, QUOTE_TOP + QUOTE_ROCKET.length + rise, 20, flame.slice(0, shown), (ch, row) =>
+      row < 2 && ch !== '▒' ? 2 : 1
+    )
+  }
+  return f
+}
+
+const UFO = [
+  '       ▄▄▄▄▄▄▄       ',
+  '     ▄█░░  ░▒▓█▄     ',
+  '  ▄▄█████████████▄▄  ',
+  '▄███●███●███●███●███▄',
+  ' ▀▀███████████████▀▀ ',
+  '      ▀▀▀▀▀▀▀▀▀      ',
+]
+const ufo = (f: Frame, t: number, r: number, c: number) => {
+  const lit = Math.floor(t / 3) % 4
+  let light = 0
+  blit(
+    f,
+    r,
+    c,
+    UFO,
+    (ch, row, col) =>
+      ch === '●'
+        ? light++ % 4 === lit
+          ? 2
+          : 0
+        : ch === '░'
+          ? 2
+          : ch === '▒' || ch === '▓'
+            ? 1
+            : row === 2 || row === 3
+              ? col < 8
+                ? 2
+                : col < 15
+                  ? 1
+                  : 0
+              : row >= 4
+                ? 0
+                : 1,
+    true
+  )
+}
+/** The UFO's tractor beam from `from` to `to`, widening downwards from the hull at `top`. */
+const beam = (set: Setter, t: number, col: number, top: number, from: number, to: number) => {
+  for (let r = from; r <= to; r++) {
+    const half = 2 + (r - top) * 0.55,
+      band = (r - Math.floor(t / 2)) % 4 === 0
+    for (let c = Math.round(col - half); c <= Math.round(col + half); c++) {
+      const edge = c === Math.round(col - half) || c === Math.round(col + half)
+      set(r, c, edge ? '▓' : band ? '▒' : '░', edge || band ? 1 : 0)
+    }
+  }
+}
+const GIFT_LID = ['   ▜▄▛   ', '████▓████'],
+  GIFT_BOX = ['███▓███', '▓▓▓▓▓▓▓', '███▓███'],
+  PERCENT = ['█▌ ▟▘', '  ▟▘ ', ' ▟▘  ', '▟▘ ▐█']
+// The gift grows as it comes down the beam.
+const GIFT_SIZES = [['▪'], ['▄▓▄', '█▓█'], ['▄▄▓▄▄', '▓▓▓▓▓', '██▓██']]
+const giftLevel =
+  (width: number) =>
+  (ch: string, _row: number, col: number): Level =>
+    ch === '▓'
+      ? col === Math.ceil(width / 2) - 1
+        ? 2
+        : 1
+      : (ch !== '█' && ch !== '▀' && ch !== '▄') || col < width * 0.4
+        ? 2
+        : col < width * 0.75
+          ? 1
+          : 0
+const BOX_COL = 19,
+  MID = 22,
+  PAD_ROW = 18,
+  LID_REST: [number, number] = [18, 4]
+const O_ARRIVE = 40,
+  O_LANDED = 112,
+  O_LEAVE = 122,
+  O_LID_OFF = 146,
+  O_RISE = 156,
+  O_SINK = 250,
+  O_LID_ON = 262,
+  O_RETURN = 284,
+  O_PICKUP = 330,
+  O_CYCLE = 400
+
+/** Offers: a UFO beams a gift onto a pad; it pops open and a % rises out, then the UFO takes it back. */
+function offers(t: number): Frame {
+  const f = mk(),
+    set = setter(f),
+    p = t % O_CYCLE
+  twinkle(set, t, [
+    [1, 3],
+    [3, 41],
+    [9, 1],
+    [12, 42],
+    [7, 38],
+    [14, 4],
+  ])
+  ground(set, 20)
+  const flyIn = (k: number) => -22 + easeOut(k) * 33.5,
+    flyOut = (k: number) => 11.5 + k * k * 36,
+    hover = 11.5 + Math.sin(p * 0.05) * 0.6
+  let ufoCol: number | null = null
+  if (p < O_ARRIVE) ufoCol = flyIn(p / O_ARRIVE)
+  else if (p < O_LEAVE) ufoCol = hover
+  else if (p < O_LEAVE + 40) ufoCol = flyOut((p - O_LEAVE) / 40)
+  else if (p >= O_RETURN && p < O_RETURN + 36) ufoCol = flyIn((p - O_RETURN) / 36)
+  else if (p >= O_RETURN + 36 && p < O_PICKUP + 24) ufoCol = hover
+  else if (p >= O_PICKUP + 24 && p < O_PICKUP + 64) ufoCol = flyOut((p - O_PICKUP - 24) / 40)
+  const ufoRow =
+      1 +
+      (ufoCol !== null && Math.abs(ufoCol - 11.5) < 1 ? Math.round(Math.sin(p * 0.08) * 0.5) : 0),
+    beamTop = ufoRow + 6
+  const DESCEND = 52
+  let giftRow: number | null = null,
+    sway = 0
+  if (p >= DESCEND && p < O_LANDED) {
+    const k = (p - DESCEND) / (O_LANDED - DESCEND)
+    giftRow = beamTop + k * (PAD_ROW - beamTop)
+    sway = Math.sin(p * 0.3) * (1 - k)
+  } else if (p >= O_LANDED && p < O_PICKUP) giftRow = PAD_ROW
+  else if (p >= O_PICKUP && p < O_PICKUP + 22)
+    giftRow = PAD_ROW - easeOut((p - O_PICKUP) / 22) * (PAD_ROW - beamTop)
+  const beamOn = (from: number, to: number) => {
+    if (p < from || p >= to) return
+    const grow = Math.min(1, (p - from) / 10),
+      shrink = p > to - 10 ? (p - to + 10) / 10 : 0
+    beam(
+      set,
+      t,
+      MID,
+      beamTop,
+      Math.round(beamTop + shrink * (PAD_ROW - beamTop)),
+      Math.round(beamTop + grow * (PAD_ROW - beamTop))
+    )
+  }
+  beamOn(DESCEND - 10, O_LEAVE)
+  beamOn(O_PICKUP - 12, O_PICKUP + 24)
+  for (const start of [O_LANDED, O_PICKUP])
+    for (let k = 0; k < 8; k++) {
+      const age = p - (start + k * 1.5)
+      if (age < 0 || age > 34) continue
+      const dir = k % 2 ? -1 : 1
+      smoke(
+        set,
+        18.6 - (age * ((k % 3) + 1)) / 60,
+        MID - 0.5 + dir * (5 + age * (0.25 + (k % 3) * 0.06)),
+        1 + age * 0.04,
+        age / 34
+      )
+    }
+  blit(f, 19, BOX_COL - 1, ['▄▟█████▙▄'], () => 0)
+  const open = p >= O_LID_OFF && p < O_LID_ON,
+    boxTop = giftRow === null ? 0 : Math.round(giftRow) - GIFT_BOX.length + 1
+  if (open && p >= O_LID_OFF + 4 && p < O_SINK + 6)
+    for (let r = 9; r < boxTop; r++) {
+      const half = 2 + (boxTop - r) * 0.45
+      for (let c = Math.round(MID - half); c <= Math.round(MID + half); c++)
+        if ((r * 3 + c + Math.floor(t / 3)) % 4 === 0) set(r, c, '·', 0)
+    }
+  if (p >= O_RISE && p < O_SINK + 12) {
+    const k =
+        p < O_RISE + 16 ? easeOut((p - O_RISE) / 16) : p >= O_SINK ? 1 - (p - O_SINK) / 12 : 1,
+      top = Math.round(boxTop - k * (boxTop - 5)),
+      flash = p >= O_RISE + 16 && p < O_RISE + 22
+    blit(
+      f,
+      top,
+      MID - 2,
+      PERCENT.slice(0, Math.max(0, boxTop - top)),
+      (_ch, _r, c) => (flash || c < 3 ? 2 : 1),
+      true
+    )
+    if (k === 1 && p < O_SINK)
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + t * 0.02,
+          r = Math.round(6.5 + Math.sin(a) * 3),
+          c = Math.round(MID + Math.cos(a) * 6.5)
+        if (r >= 0 && r < H && c >= 0 && c < W && f.ch[r * W + c] === ' ')
+          set(r, c, (i + Math.floor(t / 4)) % 3 ? '·' : '✦', i % 2 ? 1 : 2)
+      }
+  }
+  const descent = giftRow === null ? 1 : (giftRow - beamTop) / (PAD_ROW - beamTop)
+  if (giftRow !== null && descent < 0.7) {
+    const gift =
+        GIFT_SIZES[
+          Math.min(GIFT_SIZES.length - 1, Math.floor((descent / 0.7) * GIFT_SIZES.length))
+        ],
+      width = gift[0].length
+    blit(
+      f,
+      Math.round(giftRow) - gift.length + 1,
+      MID - Math.floor(width / 2) + sway,
+      gift,
+      giftLevel(width),
+      true
+    )
+  } else if (giftRow !== null) {
+    const jiggle = p >= O_LID_OFF - 14 && p < O_LID_OFF ? (Math.floor(p / 2) % 2 ? 1 : -1) : 0
+    blit(f, boxTop, BOX_COL + sway, GIFT_BOX, giftLevel(7), true)
+    if (open && p < O_LID_ON)
+      for (let c = 0; c < 7; c++) set(boxTop, BOX_COL + c, '▄', c < 3 ? 2 : 1)
+    if (!open)
+      blit(f, boxTop - GIFT_LID.length, BOX_COL - 1 + sway + jiggle, GIFT_LID, giftLevel(9), true)
+  }
+  if (open) {
+    const from = [boxTop - GIFT_LID.length, BOX_COL - 1],
+      k =
+        p < O_LID_OFF + 14
+          ? easeOut((p - O_LID_OFF) / 14)
+          : p >= O_LID_ON - 12
+            ? 1 - (p - O_LID_ON + 12) / 12
+            : 1,
+      r = from[0] + (LID_REST[0] - from[0]) * k - Math.sin(k * Math.PI) * 5,
+      c = from[1] + (LID_REST[1] - from[1]) * k
+    blit(f, r, c, GIFT_LID, giftLevel(9), true)
+  }
+  if (ufoCol !== null) ufo(f, t, ufoRow, ufoCol)
+  return f
+}
+
+/** Webhooks: events fly from Meteroid to the endpoint, 200s fly back and land in a delivery log. */
+function webhooks(t: number): Frame {
+  const f = mk(),
+    set = setter(f)
+  const text = (r: number, c: number, s: string, l: Level) => {
+    for (let k = 0; k < s.length; k++) set(r, c + k, s[k], l)
+  }
+  const names = [
+    'invoice.paid',
+    'customer.created',
+    'subscription.created',
+    'invoice.finalized',
+    'payment.failed',
+  ]
+  const run = Math.floor(t / 44),
+    p = t % 44
+  const box = (c: number, rows: string[]) => {
+    text(7, c, '.--------.', 0)
+    rows.forEach((s, i) => {
+      set(8 + i, c, '|', 0)
+      set(8 + i, c + 9, '|', 0)
+      text(8 + i, c + 1, s, 1)
+    })
+    text(8 + rows.length, c, "'--------'", 0)
+  }
+  box(1, ['meteroid', '--------', ' ▪ ▪ ▪  ', ' ====== '])
+  box(33, ['  POST  ', ' /hooks ', '--------', '        '])
+  for (let k = 0; k < 3; k++) {
+    const lit = k === Math.floor(t / 3) % 3
+    set(10, 3 + k * 2, lit ? '▪' : '·', lit ? 2 : 0)
+  }
+  const A0 = 12,
+    A1 = 31
+  for (let c = A0; c <= A1; c++) {
+    set(9, c, c % 2 ? '-' : ' ', 0)
+    set(11, c, '·', 0)
+  }
+  set(9, A1, '>', 1)
+  set(11, A0, '<', 1)
+  const name = names[run % names.length],
+    lc = Math.round(W / 2 - (name.length + 5) / 2)
+  if (p < 20) {
+    const x = Math.round(A0 + (p / 20) * (A1 - A0 - 2))
+    text(9, x, '{•}', 2)
+    for (let k = 1; k <= 3 && x - k >= A0; k++) set(9, x - k, '-', 1)
+    text(5, lc, 'POST ' + name, 2)
+  } else text(5, lc, 'POST ' + name, 1)
+  if (p >= 20 && p < 28) text(11, 36, ' 200 ', 2)
+  if (p >= 22 && p < 40) text(11, Math.round(A1 - 2 - ((p - 22) / 18) * (A1 - A0 - 2)), '200', 1)
+  for (let k = 0; k < 4; k++) {
+    const i = run - k - (p >= 40 ? 0 : 1)
+    if (i < 0) continue
+    const ms = 40 + ((i * 37) % 160),
+      r = 15 + k
+    text(r, 4, '✓ 200', k === 0 && p >= 40 ? 2 : k === 0 ? 1 : 0)
+    text(r, 11, names[i % names.length], k === 0 ? 1 : 0)
+    text(r, 38 - String(ms).length, ms + 'ms', 0)
+  }
+  return f
+}
+
+const LIGHTER: Record<string, string> = {
+  '█': '▓',
+  '▓': '▒',
+  '▒': '░',
+  '▀': '▔',
+  '▄': '▁',
+  '▌': '▏',
+  '▐': '▕',
+}
+/** A scene one shade lighter: block glyphs step down a density, highlights dim to mid. */
+const lighter =
+  (scene: (t: number) => Frame) =>
+  (t: number): Frame => {
+    const f = scene(t)
+    f.ch.forEach((ch, i) => {
+      const to = LIGHTER[ch]
+      if (to !== undefined) {
+        f.ch[i] = to
+        if (f.lv[i] === 2) f.lv[i] = 1
+      } else if (ch === '░' && f.lv[i] > 0) f.lv[i] = (f.lv[i] - 1) as Level
+    })
+    return f
+  }
+
 export const scenes: Record<SceneName, (t: number) => Frame> = {
   customers,
-  plans,
+  plans: lighter(plans),
+  quotes,
+  offers,
   invoices,
   events,
   reports,
   subscriptions,
-  products,
+  products: lighter(products),
   metrics,
   features,
-  addons,
+  addons: lighter(addons),
   wallet,
+  webhooks,
 }
 
 /** Splits a frame into three strings (dim, mid, bright) for three stacked <pre> layers. */

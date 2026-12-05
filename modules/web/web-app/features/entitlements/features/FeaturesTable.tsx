@@ -13,6 +13,10 @@ import { useNavigate } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { StandardTable } from '@/components/table/StandardTable'
+import {
+  useCustomPropertyColumns,
+  withCustomPropertyColumns,
+} from '@/features/customproperties/useCustomPropertyColumns'
 import { FeatureStatusBadge } from '@/features/entitlements/features/FeatureStatusBadge'
 import { KindCell } from '@/features/entitlements/features/featureKind'
 import { appliesPerLabel, clausesOf } from '@/features/entitlements/model'
@@ -20,6 +24,7 @@ import { productRows } from '@/features/entitlements/productGroups'
 import { plainValue } from '@/features/entitlements/rows/grantDisplay'
 import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useResourceTypes } from '@/features/resources/hooks'
+import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import { ListFeaturesResponse } from '@/rpc/api/entitlements/v1/entitlements_pb'
 import { Entitlement, Feature, FeatureStatus } from '@/rpc/api/entitlements/v1/models_pb'
 import { parseAndFormatDate } from '@/utils/date'
@@ -63,8 +68,10 @@ export const FeaturesTable = ({
       f.group ? { key: groupKey(f), label: `${f.group} · ${counts.get(groupKey(f))}` } : undefined
   }, [features])
   const showProduct = !grouped.groupOf && (features ?? []).some(f => f.product)
+  const { columns: customPropertyColumns, hiddenIds: customPropertyHiddenIds } =
+    useCustomPropertyColumns<Feature>(CustomPropertyEntityType.FEATURE)
 
-  const columns = useMemo<ColumnDef<Feature>[]>(
+  const baseColumns = useMemo<ColumnDef<Feature>[]>(
     () => [
       {
         id: 'name',
@@ -197,12 +204,19 @@ export const FeaturesTable = ({
     ],
     [onAction, hasTypes, typesById, navigate, showProduct]
   )
+  const columns = useMemo(
+    () => withCustomPropertyColumns(baseColumns, customPropertyColumns),
+    [baseColumns, customPropertyColumns]
+  )
 
   return (
     <StandardTable
       tableKey="features"
       // With one resource type, which it applies per is a view option, not a column.
-      defaultHidden={types.length > 1 ? [] : ['appliesPer']}
+      defaultHidden={[
+        ...(types.length > 1 ? [] : ['appliesPer']),
+        ...customPropertyHiddenIds,
+      ]}
       columns={columns}
       data={grouped.rows}
       pagination={pagination}

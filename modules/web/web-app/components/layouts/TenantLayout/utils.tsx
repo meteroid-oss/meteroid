@@ -11,7 +11,12 @@ import {
 import { editionId, placeAfter } from '@/edition'
 import { env } from '@/lib/env'
 
-import type { NavMainItem, NavMainSectionState, NavSecondaryItem } from '@/edition/types'
+import type {
+  NavMainItem,
+  NavMainItemState,
+  NavMainSectionState,
+  NavSecondaryItem,
+} from '@/edition/types'
 
 // Read permission a top-level nav section requires. Sections without an entry
 // (Home) are always shown. Sub-items inherit their parent's permission unless
@@ -45,7 +50,7 @@ const NAV_SECONDARY_PERMISSIONS: Record<string, string[]> = {
   Settings: SETTINGS_PERMISSIONS,
 }
 
-type NavSubItem = Omit<NavMainItem, 'permission'> & { disabled?: boolean; count?: number }
+type NavSubItem = Omit<NavMainItemState, 'permission'> & { disabled?: boolean; count?: number }
 
 /** A section of Developers in the nav: its name and its path under the tenant. */
 export type DeveloperNavItem = { title: string; url: string; beta?: boolean }
@@ -102,16 +107,12 @@ export const getFilteredSidebarItems = (
         ...sub,
         count: section.counts[sub.title],
       }))
-    // A section with locked features ends on "More", its overview; with no open entry left, the
-    // section is that one link.
-    const moduleSection = (section: NavMainSectionState) => {
-      const items = moduleItems(section)
-      const head = { title: section.title, icon: section.icon, new: section.new }
-      if (!section.overview || !section.locked) return { ...head, items }
-      const also = section.closedUrls ?? []
-      if (items.length === 0) return { ...head, url: section.overview, also }
-      return { ...head, items: [...items, { title: 'More', url: section.overview, also }] }
-    }
+    const moduleSection = (section: NavMainSectionState) => ({
+      title: section.title,
+      icon: section.icon,
+      new: section.new,
+      items: moduleItems(section),
+    })
     // The sections placed after a core entry, then those after each of them.
     const sectionsAfter = (title: string, placed: Set<string>): NavMainSectionState[] =>
       moduleNavMain

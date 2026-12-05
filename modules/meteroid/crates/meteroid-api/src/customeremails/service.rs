@@ -911,9 +911,9 @@ impl CustomerEmailsServiceComponents {
             self.feature_resolver.as_ref(),
             organization_id,
             tenant_id,
-            meteroid_app::features::gates::BRANDED_EXPERIENCE,
+            meteroid_app::features::gates::CUSTOMER_EMAILS,
             true,
-            meteroid_app::features::BRANDED_EXPERIENCE_NOT_IN_PLAN,
+            meteroid_app::features::CUSTOMER_EMAILS_NOT_IN_PLAN,
         )
         .await
     }

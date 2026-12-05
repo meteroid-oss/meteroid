@@ -259,6 +259,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
         ))
         .add_service(meteroid_app::featuregates::service(
+            store.clone(),
             feature_resolver.clone(),
             feature_gates,
         ))

@@ -35,7 +35,6 @@ import {
 import { InlineLoading } from '@/components/Loading'
 import { Slot, useModule } from '@/edition'
 import { InvoicingEntitySelect } from '@/features/settings/components/InvoicingEntitySelect'
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import {
   SettingsFieldGrid,
   SettingsRow,
@@ -375,12 +374,7 @@ export const InvoiceTab = () => {
                 </SettingsRow>
                 {minChargeShown && (
                   <SettingsRow
-                    title={
-                      <>
-                        Minimum charge
-                        {commitmentsShipped && minChargeGate === 'locked' && <PlanLockChip />}
-                      </>
-                    }
+                    title="Minimum charge"
                     description="Amounts due below it are carried to the customer's next invoice instead of being charged. Payment provider minimums always apply."
                   >
                     {minChargeEnabled && (

@@ -523,6 +523,10 @@ const usePlanExtras = (): PlanExtra[] => {
   const startGrants = grantsFromProto(startOffer?.offer?.grants ?? [])
   const grantNames = useGrantNames(startGrants)
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
+  // Once shown, the section stays: lifting the restriction in its popover must not unmount it.
+  const restricted = !!plan && !isOpen(plan.eligibility)
+  const [eligibilityShownFor, setEligibilityShownFor] = useState(restricted ? plan?.id : undefined)
+  if (restricted && eligibilityShownFor !== plan?.id) setEligibilityShownFor(plan?.id)
   // The modules' sections; the module list is fixed per build, so their hooks keep their order.
   const moduleExtras = slotItems('planDetail.extras').map(item =>
     item.useExtra({ planVersionId: version?.id })
@@ -586,21 +590,26 @@ const usePlanExtras = (): PlanExtra[] => {
         />
       ),
     },
-    {
-      id: 'eligibility',
-      title: 'Who can get it',
-      subtitle:
-        'Applies to every version as soon as you save. Existing subscriptions aren’t affected.',
-      icon: UserCheckIcon,
-      configured: !isOpen(plan.eligibility),
-      summary: eligibilitySummary(plan.eligibility, code => getCountryName(code)),
-      pitch: 'Only some customers, by country or a customer property',
-      opens: 'popover',
-      readOnly: !canManage,
-      content: close => (
-        <PlanEligibility planId={plan.id} eligibility={plan.eligibility} onDone={close} />
-      ),
-    },
+    // Retired from the editor: shown only to lift a restriction a plan still has.
+    ...(eligibilityShownFor !== plan.id
+      ? []
+      : [
+          {
+            id: 'eligibility',
+            title: 'Who can get it',
+            subtitle:
+              'Applies to every version as soon as you save. Existing subscriptions aren’t affected.',
+            icon: UserCheckIcon,
+            configured: true,
+            summary: eligibilitySummary(plan.eligibility, code => getCountryName(code)),
+            pitch: 'Only some customers, by country or a customer property',
+            opens: 'popover' as const,
+            readOnly: !canManage,
+            content: (close: () => void) => (
+              <PlanEligibility planId={plan.id} eligibility={plan.eligibility} onDone={close} />
+            ),
+          },
+        ]),
     {
       id: 'addons',
       title: 'Add-ons',

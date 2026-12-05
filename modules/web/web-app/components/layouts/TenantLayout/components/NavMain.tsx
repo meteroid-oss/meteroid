@@ -28,7 +28,7 @@ export type NavIcon = ComponentType<{ className?: string }> & { filledClassName?
 
 /** The item's icon in a 20px slot: quiet at rest, full contrast when hovered or selected. Icons
  * keep their own drawn size (≤16px); larger ones, e.g. lucide's 24px default, are scaled down. */
-const NavItemIcon = ({
+export const NavItemIcon = ({
   icon: Icon,
   active,
   filled = active,

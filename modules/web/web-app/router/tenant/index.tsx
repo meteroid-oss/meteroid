@@ -4,6 +4,7 @@ import { RouteObject } from 'react-router'
 import { LegacyRedirect } from '@/components/LegacyRedirect'
 import { StandardOnly } from '@/components/StandardOnly'
 import { SectionLanding, TenantLayoutOutlet, TenantPageLayout } from '@/components/layouts'
+import { ProductPage } from '@/components/locked'
 import { editionTenantRoutes } from '@/edition'
 import { NotFound } from '@/features/NotFound'
 import { ApiKeysPage, WebhooksPage } from '@/features/developers/DeveloperPages'
@@ -149,6 +150,12 @@ export const tenantRoutes: RouteObject = {
         {
           path: 'plan-version/:planVersionId',
           element: <PlanVersionRedirect />,
+        },
+        // A product of our catalog, from the nav's "More".
+        {
+          path: 'products/:productCode',
+          element: <ProductPage />,
+          handle: { title: 'More' },
         },
       ],
     },

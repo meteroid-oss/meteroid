@@ -31,7 +31,6 @@ import { type PreviewTheme, resolvePreviewTheme } from '@/features/plans/storefr
 import { SEGMENTED_SMALL, SEGMENT_SMALL } from '@/features/pricing/lines/editorStyles'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { useBasePath } from '@/hooks/useBasePath'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -66,10 +65,8 @@ export const usePreviewBranding = () => {
   const [entityId, setEntityId] = useState<string>()
   const entity = entities.find(e => e.id === entityId) ?? defaultEntity
 
-  // As the Branding tab: hidden without the portal or when unlisted, read-only when locked.
-  const themingGate = useGate(entitlementCodes.BRANDED_EXPERIENCE)
-  const themingShown = useModule('portal') !== undefined && themingGate !== 'hidden'
-  const theming = themingGate === 'open'
+  // As the Branding tab: theme mode and roundness are the portal module's.
+  const theming = useModule('portal') !== undefined
 
   const saved = resolvePreviewTheme(entity, entity?.isDefault ? undefined : defaultEntity)
   const savedKey = `${entity?.id}|${saved.accent}|${saved.mode}|${saved.roundness}`
@@ -122,7 +119,6 @@ export const usePreviewBranding = () => {
     selectEntity: setEntityId,
     /** Opens the Branding tab on the previewed entity. */
     openInBranding: () => entity && setSelectedEntityId(entity.id),
-    themingShown,
     theming,
     canSave: canManage && !!entity,
     dirty: isDirty,
@@ -140,20 +136,20 @@ export type PreviewBranding = ReturnType<typeof usePreviewBranding>
 
 /** The preview toolbar's quick controls for the draft: colour mode, roundness and accent. */
 export const PreviewThemeControls = ({ branding }: { branding: PreviewBranding }) => {
-  const { theme, themingShown, theming } = branding
+  const { theme, theming } = branding
   return (
     <>
-      {themingShown && (
+      {theming && (
         <>
           <Tabs
             value={theme.mode}
             onValueChange={value => branding.setMode(value as PortalThemeMode)}
           >
             <TabsList aria-label="Theme" className={SEGMENTED_SMALL}>
-              <TabsTrigger value="light" className={SEGMENT_SMALL} disabled={!theming}>
+              <TabsTrigger value="light" className={SEGMENT_SMALL}>
                 Light
               </TabsTrigger>
-              <TabsTrigger value="dark" className={SEGMENT_SMALL} disabled={!theming}>
+              <TabsTrigger value="dark" className={SEGMENT_SMALL}>
                 Dark
               </TabsTrigger>
             </TabsList>
@@ -161,7 +157,6 @@ export const PreviewThemeControls = ({ branding }: { branding: PreviewBranding }
           <Select
             value={theme.roundness}
             onValueChange={value => branding.setRoundness(value as PortalRoundness)}
-            disabled={!theming}
           >
             <SelectTrigger
               aria-label="Roundness"

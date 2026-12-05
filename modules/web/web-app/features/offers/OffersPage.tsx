@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
+import { EmptyState } from '@/components/empty-state/EmptyState'
 import { AddIcon } from '@/components/icons/AppIcons'
 import { ListPageLayout, RefreshButton } from '@/components/layouts'
 import { StandardTable } from '@/components/table/StandardTable'
@@ -39,6 +40,12 @@ export const OffersPage = () => {
 
   const offersQuery = useQuery(listOffers, { includeArchived: view === 'all' })
   const offers = offersQuery.data?.offers ?? []
+  // The active view hides archived offers, so an empty one checks for any offer before the empty state.
+  const activeEmpty = view === 'active' && offersQuery.isSuccess && offers.length === 0
+  const anyOfferQuery = useQuery(listOffers, { includeArchived: true }, { enabled: activeEmpty })
+  const isEmpty =
+    (view === 'all' && offersQuery.isSuccess && offers.length === 0) ||
+    (activeEmpty && anyOfferQuery.isSuccess && (anyOfferQuery.data?.offers.length ?? 0) === 0)
   const plans = useQuery(listPlans, {}).data?.plans ?? []
   const allGrants = useMemo(() => offers.flatMap(offer => grantsFromProto(offer.grants)), [offers])
   const names = useGrantNames(allGrants)
@@ -119,31 +126,32 @@ export const OffersPage = () => {
   )
   const closeEditor = () => navigate({ pathname: '.', search })
 
+  const actions =
+    gate === 'hidden' ? undefined : editable ? (
+      <Gate perm="catalog:manage">
+        <span className="flex items-center gap-2">
+          {!entitled && <PlanLockChip />}
+          <Button
+            variant="primary"
+            size="sm"
+            hasIcon
+            disabled={!entitled}
+            onClick={() => navigate({ pathname: NEW, search })}
+          >
+            <AddIcon /> New offer
+          </Button>
+        </span>
+      </Gate>
+    ) : (
+      <PlanLockChip />
+    )
+
   return (
     <>
       <ListPageLayout
         title="Offers"
         tabs={<OffersTabs active="offers" />}
-        actions={
-          gate === 'hidden' ? undefined : editable ? (
-            <Gate perm="catalog:manage">
-              <span className="flex items-center gap-2">
-                {!entitled && <PlanLockChip />}
-                <Button
-                  variant="primary"
-                  size="sm"
-                  hasIcon
-                  disabled={!entitled}
-                  onClick={() => navigate({ pathname: NEW, search })}
-                >
-                  <AddIcon /> New offer
-                </Button>
-              </span>
-            </Gate>
-          ) : (
-            <PlanLockChip />
-          )
-        }
+        actions={actions}
         footer={
           <Tabs value={view} onValueChange={setView}>
             <TabsList variant="ghost">
@@ -156,18 +164,27 @@ export const OffersPage = () => {
           <RefreshButton isLoading={offersQuery.isLoading} onClick={() => offersQuery.refetch()} />
         }
       >
-        <StandardTable
-          tableKey="offers"
-          columns={columns}
-          data={page}
-          pagination={pagination}
-          setPagination={setPagination}
-          totalCount={offers.length}
-          isLoading={offersQuery.isLoading}
-          emptyMessage="No offers"
-          rowLink={editable ? row => row.original.id : undefined}
-          rowClassName={row => (row.original.id === offerId ? 'bg-accent/50' : '')}
-        />
+        {isEmpty ? (
+          <EmptyState
+            title="No offers yet"
+            description="Bundle a discount, credit, feature or add-on that customers can redeem for a limited time."
+            scene="offers"
+            actions={actions}
+          />
+        ) : (
+          <StandardTable
+            tableKey="offers"
+            columns={columns}
+            data={page}
+            pagination={pagination}
+            setPagination={setPagination}
+            totalCount={offers.length}
+            isLoading={offersQuery.isLoading}
+            emptyMessage="No offers"
+            rowLink={editable ? row => row.original.id : undefined}
+            rowClassName={row => (row.original.id === offerId ? 'bg-accent/50' : '')}
+          />
+        )}
       </ListPageLayout>
       {editable && offerId && (
         <Slot

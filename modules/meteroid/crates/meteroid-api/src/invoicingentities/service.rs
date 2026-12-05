@@ -2,9 +2,7 @@ use bytes::Bytes;
 use common_domain::ids::{BankAccountId, ConnectorId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::RequestExt;
 use image::ImageFormat;
-use meteroid_app::features::{
-    BRANDED_EXPERIENCE_NOT_IN_PLAN, MINIMUM_COMMITMENTS_NOT_IN_PLAN, ensure_change_allowed, gates,
-};
+use meteroid_app::features::{MINIMUM_COMMITMENTS_NOT_IN_PLAN, ensure_change_allowed, gates};
 use meteroid_domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
 use meteroid_grpc::meteroid::api::invoicingentities::v1::{
     GetInvoicingEntityProvidersRequest, GetInvoicingEntityProvidersResponse,
@@ -86,34 +84,6 @@ impl InvoicingEntitiesService for InvoicingEntitiesServiceComponents {
             .ok_or_else(|| Status::invalid_argument("Missing data"))?;
         let id = InvoicingEntityId::from_proto(req.id)?;
         let patch = mapping::invoicing_entities::proto_to_patch_domain(data, id)?;
-
-        let sets_theme = patch.portal_theme_mode.is_some() || patch.portal_roundness.is_some();
-        if sets_theme {
-            let stored = self
-                .store
-                .get_invoicing_entity(tenant, Some(id))
-                .await
-                .map_err(Into::<InvoicingEntitiesApiError>::into)?;
-            // The settings form fills an unset value with the portal's built-in default.
-            let changes = |new: &Option<Option<String>>, stored: &Option<String>, default: &str| {
-                new.as_ref().is_some_and(|new| {
-                    new.as_deref()
-                        .is_some_and(|new| new != stored.as_deref().unwrap_or(default))
-                })
-            };
-            let changes_theme =
-                changes(&patch.portal_theme_mode, &stored.portal_theme_mode, "dark")
-                    || changes(&patch.portal_roundness, &stored.portal_roundness, "Modern");
-            ensure_change_allowed(
-                self.feature_resolver.as_ref(),
-                organization,
-                tenant,
-                gates::BRANDED_EXPERIENCE,
-                changes_theme,
-                BRANDED_EXPERIENCE_NOT_IN_PLAN,
-            )
-            .await?;
-        }
 
         // A minimum charge is set or changed under the commitments gate; clearing it stays open.
         if let Some(Some(minimum)) = patch.min_charge_amount {

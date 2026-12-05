@@ -5,16 +5,19 @@ import { scenes, toLayers, type SceneName } from './renderers'
 /** A pose that reads well as a still, for prefers-reduced-motion. */
 const STILL_T: Record<SceneName, number> = {
   customers: 0,
-  plans: 0,
+  plans: 52,
+  quotes: 120,
+  offers: 206,
   invoices: 170,
   events: 8,
   reports: 40,
   subscriptions: 40,
-  products: 35,
+  products: 332,
   metrics: 30,
   features: 30,
-  addons: 90,
+  addons: 174,
   wallet: 130,
+  webhooks: 222,
 }
 
 export interface AsciiArtProps {

@@ -43,6 +43,7 @@ import {
 } from '@/components/icons/AppIcons'
 import { PageIconContext, resolvePageIcon } from '@/components/layouts/TenantLayout/PageIconContext'
 import { NavMain } from '@/components/layouts/TenantLayout/components/NavMain'
+import { NavMore } from '@/components/layouts/TenantLayout/components/NavMore'
 import { OverlayOutlet } from '@/components/layouts/TenantLayout/components/OverlayOutlet'
 import { getFilteredSidebarItems } from '@/components/layouts/TenantLayout/utils'
 import { EnvironmentBanner } from '@/components/layouts/shared/EnvironmentBanner'
@@ -53,6 +54,7 @@ import {
   SIDEBAR_MENU_ITEM,
   SIDEBAR_MENU_SEPARATOR,
 } from '@/components/layouts/shared/sidebarMenuStyles'
+import { productPath } from '@/components/locked/sandbox'
 import { Slot, slotItems, useNavMainSections, useVisibleItems } from '@/edition'
 import { useDeveloperTabs } from '@/features/developers/DeveloperTabs'
 import { LaunchPad } from '@/features/guide/LaunchPad'
@@ -238,7 +240,11 @@ export const TenantLayoutOutlet = () => {
     .sort((a, b) => b.length - a.length)[0]
 
   // The page header shows the icon of the nav entry you are in, where Home used to be.
-  const pageIcon = resolvePageIcon(pathname, [...filteredSidebarItems.mainNav, ...footerItems])
+  const pageIcon = resolvePageIcon(pathname, [
+    ...filteredSidebarItems.mainNav,
+    ...footerItems,
+    { url: productPath(''), icon: Plus },
+  ])
 
   // Settings, help and the like sit as icons on the footer row, named by their tooltip.
   const renderFooterItem = (item: (typeof footerItems)[number]) => {
@@ -517,6 +523,7 @@ export const TenantLayoutOutlet = () => {
           )}
           {!isExpress && <Slot name="layout.sidebarActions" />}
           <NavMain items={filteredSidebarItems.mainNav} />
+          {!isExpress && <NavMore />}
         </SidebarContent>
         <SidebarFooter className="gap-2 p-3">
           {/* "What's new" (UpdatesPopover) is hidden for now; the tenant selector takes its place. */}

@@ -168,17 +168,18 @@ pub mod gates {
     pub const CREDIT_PRICING: FeatureCode = FeatureCode::new("credit_pricing");
     /// Credit granted to one subscription, to usage only or to some products.
     pub const SCOPED_CREDIT: FeatureCode = FeatureCode::new("scoped_credit");
-    /// The AI module, the usage cost reads and the running total of a subscription's current
-    /// period.
+    /// The AI module: the gateway, model costs and margin by model.
     pub const AI_MONETIZATION: FeatureCode = FeatureCode::new("ai_monetization");
+    /// The usage cost reads and the running total of a subscription's current period.
+    pub const USAGE_COSTS: FeatureCode = FeatureCode::new("usage_costs");
     /// Setting a billable metric's usage breakdown key (the usage-breakdown module). Invoices
     /// keep breaking down by a key already stored.
     pub const USAGE_BREAKDOWN: FeatureCode = FeatureCode::new("usage_breakdown");
     /// Plan, add-on, seat and promo code changes from the customer portal.
     pub const PORTAL_SELF_SERVICE: FeatureCode = FeatureCode::new("portal_self_service");
-    /// The portal's theme and embedding, and the per-kind settings, audiences, sender settings,
-    /// test sends and copy of customer emails.
-    pub const BRANDED_EXPERIENCE: FeatureCode = FeatureCode::new("branded_experience");
+    /// The per-kind settings, audiences, sender settings, test sends and copy of customer emails,
+    /// and the copy of reminder steps.
+    pub const CUSTOMER_EMAILS: FeatureCode = FeatureCode::new("customer_emails");
     /// The portal cancel flow, renewal notices of periods, end dates and cancellations (term
     /// renewals are noticed without it), and dunning policies.
     pub const RETENTION: FeatureCode = FeatureCode::new("retention");
@@ -315,12 +316,14 @@ pub struct FeatureProduct {
     pub description: Option<String>,
 }
 
-/// What our catalog says of a feature: how it is named and described, and its product.
+/// What our catalog says of a feature: how it is named and described, its product, and its text
+/// properties (`surface`, `visibility`, …).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogFeature {
     pub name: String,
     pub description: Option<String>,
     pub product: Option<FeatureProduct>,
+    pub properties: BTreeMap<String, String>,
 }
 
 #[derive(Clone)]
@@ -415,6 +418,11 @@ impl ResolvedEntitlements {
     /// The upstream could not be asked: nothing is known.
     pub fn is_outage(&self) -> bool {
         matches!(self.0, Resolution::Closed)
+    }
+
+    /// Every gate on, whatever a plan says.
+    pub fn is_open(&self) -> bool {
+        matches!(self.0, Resolution::Open)
     }
 
     /// `codes` read enabled; an outage stays closed.
@@ -591,6 +599,17 @@ pub trait Entitlements: Send + Sync {
         self.resolve(org_id).await
     }
 
+    /// `resolve_tenant` as if the tenant were in `environment`, which the conditions on it read.
+    /// Editions whose grants don't depend on the environment answer as `resolve_tenant`.
+    async fn resolve_tenant_as(
+        &self,
+        org_id: OrganizationId,
+        tenant_id: TenantId,
+        _environment: TenantEnvironmentEnum,
+    ) -> ResolvedEntitlements {
+        self.resolve_tenant(org_id, tenant_id).await
+    }
+
     /// The cap of a limit gate (the tenant's, for a per-tenant gate), or `None` when uncapped.
     async fn limit(
         &self,
@@ -635,6 +654,18 @@ impl Entitlements for BundledEntitlements {
     ) -> ResolvedEntitlements {
         self.inner
             .resolve_tenant(org_id, tenant_id)
+            .await
+            .with_bundled(&self.codes)
+    }
+
+    async fn resolve_tenant_as(
+        &self,
+        org_id: OrganizationId,
+        tenant_id: TenantId,
+        environment: TenantEnvironmentEnum,
+    ) -> ResolvedEntitlements {
+        self.inner
+            .resolve_tenant_as(org_id, tenant_id, environment)
             .await
             .with_bundled(&self.codes)
     }
@@ -865,7 +896,7 @@ pub const CREDIT_PRICING_NOT_IN_PLAN: &str =
     "Credit packs, credit units and scoped credit are not enabled for this organization.";
 pub const PORTAL_SELF_SERVICE_NOT_IN_PLAN: &str =
     "Changing a subscription from the portal is not available; please contact your provider";
-pub const BRANDED_EXPERIENCE_NOT_IN_PLAN: &str = "Branded Experience is not in your plan";
+pub const CUSTOMER_EMAILS_NOT_IN_PLAN: &str = "Customer email customization is not in your plan";
 pub const INVOICE_CONSOLIDATION_NOT_IN_PLAN: &str = "Invoice consolidation is not in your plan";
 pub const INVOICE_ANNEXES_NOT_IN_PLAN: &str = "Invoice annexes are not in your plan";
 pub const AI_MONETIZATION_NOT_IN_PLAN: &str = "AI Monetization is not in your plan";
@@ -1114,12 +1145,12 @@ mod tests {
     const MFA_POLICY: FeatureCode = FeatureCode::new("mfa_policy");
     const ANALYTICS: FeatureGate = FeatureGate::new(FeatureCode::new("analytics")).per_tenant();
 
-    const CHECKED_BY_CORE: [FeatureCode; 19] = [
+    const CHECKED_BY_CORE: [FeatureCode; 20] = [
         gates::CPQ,
         gates::CREDIT_PRICING,
         gates::SCOPED_CREDIT,
         gates::AI_MONETIZATION,
-        gates::BRANDED_EXPERIENCE,
+        gates::CUSTOMER_EMAILS,
         gates::PORTAL_SELF_SERVICE,
         gates::OFFERS,
         gates::MULTIPLE_PHASES,
@@ -1134,6 +1165,7 @@ mod tests {
         gates::SSO,
         gates::AUTO_TOP_UPS,
         gates::MINIMUM_COMMITMENTS,
+        gates::USAGE_COSTS,
     ];
 
     fn entry(code: &str) -> FeatureEntitlement {
@@ -1348,6 +1380,7 @@ mod tests {
             name: "Audit log".to_owned(),
             description: None,
             product: Some(security.clone()),
+            properties: BTreeMap::from([("surface".to_owned(), "app".to_owned())]),
         };
         let resolved = resolved(vec![entry("audit_log")])
             .with_catalog([("audit_log".to_owned(), audit_log.clone())])

@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 
 import { Gate } from '@/components/Gate'
+import { EmptyState } from '@/components/empty-state/EmptyState'
 import { AddIcon } from '@/components/icons/AppIcons'
 import { ListPageHeader, ListToolbarSearch, RefreshButton, TableCard } from '@/components/layouts'
 import { Slot, hasSlot } from '@/edition'
@@ -101,6 +102,29 @@ export const Quotes = () => {
   const quotes = quotesQuery.data?.quotes || []
   const totalCount = Number(quotesQuery.data?.paginationMeta?.totalItems ?? 0)
   const isLoading = quotesQuery.isLoading || !queryEnabled
+  const isEmpty =
+    !debouncedSearch &&
+    status === undefined &&
+    filters.length === 0 &&
+    !savedViews.activeView &&
+    pagination.pageIndex === 0 &&
+    quotesQuery.isSuccess &&
+    totalCount === 0
+
+  const newQuote = (
+    <Gate perm="billing:quotes:manage">
+      {hasSlot('quoteList.newQuote') ? (
+        <Slot name="quoteList.newQuote" />
+      ) : (
+        <Button asChild variant="primary" size="sm" hasIcon>
+          <Link to={`${basePath}/quotes/create`}>
+            <AddIcon />
+            New Quote
+          </Link>
+        </Button>
+      )}
+    </Gate>
+  )
 
   return (
     <div data-full-bleed className="flex min-h-0 flex-1 flex-col">
@@ -110,18 +134,7 @@ export const Quotes = () => {
         actions={
           <>
             <Slot name="quoteList.actions" />
-            <Gate perm="billing:quotes:manage">
-              {hasSlot('quoteList.newQuote') ? (
-                <Slot name="quoteList.newQuote" />
-              ) : (
-                <Button asChild variant="primary" size="sm" hasIcon>
-                  <Link to={`${basePath}/quotes/create`}>
-                    <AddIcon />
-                    New Quote
-                  </Link>
-                </Button>
-              )}
-            </Gate>
+            {newQuote}
           </>
         }
       />
@@ -154,16 +167,25 @@ export const Quotes = () => {
           <RefreshButton isLoading={isLoading} onClick={() => quotesQuery.refetch()} />
         }
       >
-        <QuotesTable
-          data={quotes}
-          totalCount={totalCount}
-          pagination={pagination}
-          setPagination={setPagination}
-          sorting={sorting}
-          onSortingChange={handleSortingChange}
-          isLoading={isLoading}
-          columnState={savedViews.columnState}
-        />
+        {isEmpty ? (
+          <EmptyState
+            title="No quotes yet"
+            description="Prepare a priced offer for a customer to review, accept and sign."
+            scene="quotes"
+            actions={newQuote}
+          />
+        ) : (
+          <QuotesTable
+            data={quotes}
+            totalCount={totalCount}
+            pagination={pagination}
+            setPagination={setPagination}
+            sorting={sorting}
+            onSortingChange={handleSortingChange}
+            isLoading={isLoading}
+            columnState={savedViews.columnState}
+          />
+        )}
       </TableCard>
     </div>
   )

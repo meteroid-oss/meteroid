@@ -250,7 +250,7 @@ pub(crate) async fn usage_costs_open(state: &AppState, auth: &AuthorizedAsTenant
         .feature_resolver
         .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
-        .is_enabled(gates::AI_MONETIZATION)
+        .is_enabled(gates::USAGE_COSTS)
 }
 
 async fn ensure_usage_costs(

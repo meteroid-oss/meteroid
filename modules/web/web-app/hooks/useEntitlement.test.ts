@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { gateProduct, gateState, gatesState, lockedFeatures } from '@/hooks/useEntitlement'
+import { gateProduct, gateState, gatesState } from '@/hooks/useEntitlement'
 import { FeatureEntitlementSchema } from '@/rpc/api/features/v1/features_pb'
 
 const gate = (enabled: boolean, unlisted: boolean) =>
@@ -13,16 +13,18 @@ describe('gateState', () => {
     expect(gateState([gate(true, true)], 'beta')).toBe('open')
   })
 
-  it('hides a closed gate only when it is unlisted', () => {
-    expect(gateState([gate(false, false)], 'beta')).toBe('locked')
-    expect(gateState([gate(false, true)], 'beta')).toBe('hidden')
+  it('hides a closed gate, but at an upgrade entry point where it is listed', () => {
+    expect(gateState([gate(false, false)], 'beta')).toBe('hidden')
+    expect(gateState([gate(false, false)], 'beta', { upsell: true })).toBe('locked')
+    expect(gateState([gate(false, true)], 'beta', { upsell: true })).toBe('hidden')
   })
 
-  it('never hides an absent code or an unanswered query', () => {
-    expect(gateState([gate(false, true)], 'other')).toBe('locked')
-    expect(gateState([], 'beta', true)).toBe('open')
-    expect(gateState(undefined, 'beta')).toBe('locked')
-    expect(gateState(undefined, 'beta', true)).toBe('open')
+  it('reads an absent code or an unanswered query as closed, unless it defaults open', () => {
+    expect(gateState([gate(false, true)], 'other')).toBe('hidden')
+    expect(gateState([gate(false, true)], 'other', { upsell: true })).toBe('locked')
+    expect(gateState([], 'beta', { default: true })).toBe('open')
+    expect(gateState(undefined, 'beta')).toBe('hidden')
+    expect(gateState(undefined, 'beta', { default: true })).toBe('open')
   })
 })
 
@@ -34,13 +36,14 @@ describe('gatesState', () => {
     const open = entry('a', true)
     const hidden = entry('b', false, true)
     const locked = entry('c', false)
+    const upsell = { upsell: true }
     expect(gatesState([open, hidden], ['a', 'b'])).toBe('open')
-    expect(gatesState([hidden, locked], ['b', 'c'])).toBe('locked')
-    expect(gatesState([hidden], ['b'])).toBe('hidden')
-    expect(gatesState([], [])).toBe('locked')
+    expect(gatesState([hidden, locked], ['b', 'c'], upsell)).toBe('locked')
+    expect(gatesState([hidden, locked], ['b', 'c'])).toBe('hidden')
+    expect(gatesState([hidden], ['b'], upsell)).toBe('hidden')
   })
 
-  it('names the product of the first gate that has one, and leaves hidden features out', () => {
+  it('names the product of the first gate that has one', () => {
     const named = create(FeatureEntitlementSchema, {
       code: 'sql',
       enabled: false,
@@ -48,12 +51,5 @@ describe('gatesState', () => {
     })
     expect(gateProduct([entry('x', false), named], ['x', 'sql'])?.name).toBe('Data Platform')
     expect(gateProduct([entry('x', false)], ['x'])).toBeUndefined()
-    const features = [
-      { label: 'SQL', gates: ['sql'] },
-      { label: 'Beta', gates: ['beta'] },
-      { label: 'Open', gates: ['open'] },
-    ]
-    const entitlements = [named, entry('beta', false, true), entry('open', true)]
-    expect(lockedFeatures(entitlements, features).map(f => f.label)).toEqual(['SQL'])
   })
 })

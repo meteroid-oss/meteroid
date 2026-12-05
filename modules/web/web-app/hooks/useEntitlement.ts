@@ -19,7 +19,7 @@ export const entitlementCodes = {
   WHITELABEL: 'whitelabel',
   CREDIT_PRICING: 'credit_pricing',
   SCOPED_CREDIT: 'scoped_credit',
-  BRANDED_EXPERIENCE: 'branded_experience',
+  CUSTOMER_EMAILS: 'customer_emails',
   CPQ: 'cpq',
   MINIMUM_COMMITMENTS: 'minimum_commitments',
   OFFERS: 'offers',
@@ -51,39 +51,47 @@ export const useFeaturesQuery = () => {
 
 /**
  * How the surface behind a gate renders: `open`, `locked` (shown as paid), or `hidden` (rendered
- * as if absent). Only a closed gate our catalog lists as unlisted hides; a code absent from the
- * answer, or no answer yet, is open with `fallback` and locked otherwise.
+ * as if absent). A closed gate is `locked` only at an upgrade entry point (`upsell`): a nav item,
+ * a locked page, a plan feature in settings. Elsewhere it hides, so a product the organization
+ * doesn't hold stays out of sight; an unlisted one hides everywhere.
  */
 export type GateState = 'open' | 'locked' | 'hidden'
+
+export interface GateOptions {
+  /** Read when the code is absent from the answer, or before it arrives. */
+  default?: boolean
+  upsell?: boolean
+}
 
 export const gateState = (
   entitlements: FeatureEntitlement[] | undefined,
   code: string,
-  fallback = false
+  options: GateOptions = {}
 ): GateState => {
   const entry = entitlements?.find(e => e.code === code)
-  if (entry === undefined) return fallback ? 'open' : 'locked'
+  const closed: GateState = options.upsell ? 'locked' : 'hidden'
+  if (entry === undefined) return options.default ? 'open' : closed
   if (entry.enabled) return 'open'
-  return entry.unlisted ? 'hidden' : 'locked'
+  return entry.unlisted ? 'hidden' : closed
 }
 
 /** UX-only, like every gate here: server-side checks remain authoritative. */
-export const useGate = (code: string, options?: { default?: boolean }): GateState =>
-  gateState(useFeaturesQuery().data?.entitlements, code, options?.default)
+export const useGate = (code: string, options?: GateOptions): GateState =>
+  gateState(useFeaturesQuery().data?.entitlements, code, options)
 
 /** A surface any of several gates opens: open when one is, hidden when every one is. */
 export const gatesState = (
   entitlements: FeatureEntitlement[] | undefined,
   codes: string[],
-  fallback = false
+  options: GateOptions = {}
 ): GateState => {
-  const states = codes.map(code => gateState(entitlements, code, fallback))
+  const states = codes.map(code => gateState(entitlements, code, options))
   if (states.includes('open')) return 'open'
-  return states.length > 0 && states.every(state => state === 'hidden') ? 'hidden' : 'locked'
+  return states.every(state => state === 'hidden') ? 'hidden' : 'locked'
 }
 
-export const useGates = (codes: string[], options?: { default?: boolean }): GateState =>
-  gatesState(useFeaturesQuery().data?.entitlements, codes, options?.default)
+export const useGates = (codes: string[], options?: GateOptions): GateState =>
+  gatesState(useFeaturesQuery().data?.entitlements, codes, options)
 
 /** The catalog product opening a gate, from the first of `codes` that names one. */
 export const gateProduct = (
@@ -100,18 +108,13 @@ export const gateProduct = (
 export const useGateProduct = (codes: string[]): FeatureProduct | undefined =>
   gateProduct(useFeaturesQuery().data?.entitlements, codes)
 
-/** The features none of whose gates is open, leaving out the hidden ones. */
-export const lockedFeatures = <T extends { gates: string[] }>(
-  entitlements: FeatureEntitlement[] | undefined,
-  features: T[]
-): T[] => features.filter(feature => gatesState(entitlements, feature.gates) === 'locked')
-
 /** Whether the gate is open; when the code is absent, `options.default` (default `false`). */
-export const useEntitlement = (code: string, options?: { default?: boolean }): boolean =>
+export const useEntitlement = (code: string, options?: GateOptions): boolean =>
   useGate(code, options) === 'open'
 
-/** Whether the gate's surfaces render at all, open or locked. */
-export const useListed = (code: string): boolean => useGate(code) !== 'hidden'
+/** Whether the gate's surfaces render at all: open, or locked at an upgrade entry point. */
+export const useListed = (code: string, options?: GateOptions): boolean =>
+  useGate(code, options) !== 'hidden'
 
 export interface EntitlementLimit {
   enabled: boolean
@@ -136,7 +139,7 @@ export const useEntitlementLimit = (code: string): EntitlementLimit => {
     enabled: entry?.enabled ?? false,
     limit: decimal(entry?.limit),
     remaining: decimal(entry?.remaining),
-    hidden: gateState(data?.entitlements, code) === 'hidden',
+    hidden: gateState(data?.entitlements, code, { upsell: true }) === 'hidden',
     isLoading,
   }
 }

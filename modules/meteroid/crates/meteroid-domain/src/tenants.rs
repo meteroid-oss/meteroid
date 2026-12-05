@@ -33,7 +33,7 @@ pub struct Tenant {
     pub email_test_recipients: Vec<String>,
     /// A re-sent event id replaces the earlier copy instead of being dropped.
     pub keep_last_events: bool,
-    /// Where the customer portal may be framed even without the `branded_experience` gate.
+    /// Where the customer portal may be framed.
     pub portal_embed_origins: Vec<String>,
     /// Kept at the upgrade on the previous document behaviour: no test mark, live keys allowed.
     pub documents_as_production: bool,

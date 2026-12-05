@@ -221,6 +221,7 @@ impl TenantRow {
             .inner_join(o_dsl::organization.on(t_dsl::organization_id.eq(o_dsl::id)))
             .filter(o_dsl::id.eq(organization_id))
             .filter(t_dsl::archived_at.is_null())
+            .order(t_dsl::created_at.asc())
             .select(TenantRow::as_select());
 
         let query = crate::debug_sql(query);

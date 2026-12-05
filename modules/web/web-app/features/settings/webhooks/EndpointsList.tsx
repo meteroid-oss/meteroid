@@ -77,6 +77,7 @@ export const EndpointsList = ({
         <EmptyState
           title="No endpoints yet"
           description="Add a URL and we'll POST a signed JSON event to it each time something happens in billing, like an invoice being paid."
+          scene="webhooks"
           actions={
             <Button size="sm" variant="secondary" hasIcon onClick={onAdd}>
               <PlusIcon size={14} /> Add endpoint

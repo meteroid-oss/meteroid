@@ -4,8 +4,7 @@ use common_domain::ids::TenantId;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::features::{
-    BRANDED_EXPERIENCE_NOT_IN_PLAN, ResolvedEntitlements, ensure_change_allowed,
-    ensure_production_tenant_allowed, gates, tenant_limits,
+    ResolvedEntitlements, ensure_production_tenant_allowed, gates, tenant_limits,
 };
 use meteroid_domain::TenantEnvironmentEnum;
 use meteroid_domain::sandbox_seeds::{SandboxSeed, SandboxSeedStatus};
@@ -329,23 +328,8 @@ impl TenantsService for TenantServiceComponents {
             }
         }
         if let Some(origins) = &req.portal_embed_origins {
-            let current = self
-                .store
-                .get_portal_embed_origins(tenant_id)
-                .await
-                .map_err(Into::<TenantApiError>::into)?;
-            let origins = normalize_embed_origins(origins.clone())
+            normalize_embed_origins(origins.clone())
                 .map_err(|e| Status::invalid_argument(e.to_string()))?;
-            let adds = origins.iter().any(|o| !current.contains(o));
-            ensure_change_allowed(
-                self.feature_resolver.as_ref(),
-                organization_id,
-                tenant_id,
-                gates::BRANDED_EXPERIENCE,
-                adds,
-                BRANDED_EXPERIENCE_NOT_IN_PLAN,
-            )
-            .await?;
         }
 
         let organization = self

@@ -654,7 +654,7 @@ impl EmailDeliveryMode {
     }
 }
 
-#[derive(o2o, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(o2o, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 #[map_owned(diesel_enums::TenantEnvironmentEnum)]
 pub enum TenantEnvironmentEnum {
     Production,

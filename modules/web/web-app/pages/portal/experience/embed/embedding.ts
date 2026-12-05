@@ -22,10 +22,8 @@ export const ancestorOrigins = (
   }
 }
 
-/** Embeddable anywhere with the plan, else only inside the origins the merchant registered. */
+/** Embeddable only inside the origins the merchant registered, every framing one of them. */
 export const embeddingPermitted = (
-  allowedAnywhere: boolean,
   registered: readonly string[],
   ancestors: readonly string[]
-): boolean =>
-  allowedAnywhere || (ancestors.length > 0 && ancestors.every(o => registered.includes(o)))
+): boolean => ancestors.length > 0 && ancestors.every(o => registered.includes(o))

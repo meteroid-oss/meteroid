@@ -51,7 +51,7 @@ message TenantUpdate {
   optional EmailTestRecipients email_test_recipients = 9;
   // Setting it to true requires the keep_last_events feature.
   optional bool keep_last_events = 10;
-  // Replaces the whole list when set. Adding an origin requires the portal_embedding feature.
+  // Replaces the whole list when set: the only origins the customer portal may be embedded in.
   optional PortalEmbedOrigins portal_embed_origins = 11;
   // Admin only, and only `false`: it can be turned off, never on.
   optional bool documents_as_production = 12;

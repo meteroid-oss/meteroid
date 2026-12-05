@@ -74,12 +74,8 @@ const useTransparentBody = () => {
   }, [])
 }
 
-const embeddable = (overview: { embeddingAllowed: boolean; embedOrigins: string[] }) =>
-  embeddingPermitted(
-    overview.embeddingAllowed,
-    overview.embedOrigins,
-    isFramed() ? ancestorOrigins() : []
-  )
+const embeddable = (overview: { embedOrigins: string[] }) =>
+  embeddingPermitted(overview.embedOrigins, isFramed() ? ancestorOrigins() : [])
 
 const isFramed = () => {
   try {

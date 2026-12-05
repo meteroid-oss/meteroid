@@ -9,21 +9,34 @@ import { NotFound } from '@/features/NotFound'
 import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { useFeaturesQuery, useGateProduct, useGates } from '@/hooks/useEntitlement'
 
+import { ProductPitch } from './ProductPage'
 import { RequestTrialButton } from './RequestTrialButton'
 
-/** A closed surface in its page's content area: the product opening it, and how to get it. */
+/**
+ * A closed surface in its page's content area: its product's showcase where our catalog names one,
+ * else (a license) the product's name and how to get it. `compact` keeps the short form, e.g. over
+ * a blurred preview.
+ */
 export const LockedState = ({
   gates,
   label,
   className,
+  compact,
 }: {
   /** Any one opens the surface; the first naming a product names it here. */
   gates: string[]
   /** Shown where the catalog names no product (a license). */
   label: string
   className?: string
+  compact?: boolean
 }) => {
   const product = useGateProduct(gates)
+  if (product && !compact)
+    return (
+      <div className={cn('w-full', className)}>
+        <ProductPitch productCode={product.code} />
+      </div>
+    )
   return (
     <div className={cn(CONTAINER, className)}>
       <PanelEmptyState
@@ -52,7 +65,7 @@ export const GatedContent = ({
   children: ReactNode
 }) => {
   const { isLoading } = useFeaturesQuery()
-  const state = useGates(gates)
+  const state = useGates(gates, { upsell: true })
   if (isLoading) return null
   if (state === 'hidden') return <NotFound />
   if (state === 'locked') return <LockedState gates={gates} label={label} className={className} />
@@ -75,7 +88,7 @@ export const GatedPage = ({
   children: ReactNode
 }) => {
   const { isLoading } = useFeaturesQuery()
-  const state = useGates(gates)
+  const state = useGates(gates, { upsell: true })
   if (isLoading) return null
   if (state === 'hidden') return <NotFound />
   if (state === 'open') return <>{children}</>
@@ -96,7 +109,7 @@ export const LockedPage = ({
     <div data-full-bleed className="flex min-h-0 flex-1 flex-col">
       {header}
       <DetailPageSurface>
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-12 pt-10">
+        <div className="mx-auto w-full max-w-[1170px] px-6 pb-12 pt-10">
           <LockedState gates={gates} label={label} />
         </div>
       </DetailPageSurface>

@@ -6,7 +6,6 @@ import { useController } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { Slot } from '@/edition'
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import {
   ACCOUNT_ACTIONS,
   PortalAccessSelect,
@@ -32,6 +31,7 @@ import {
   getPortalAccount,
   savePortalAccount,
 } from '@/rpc/api/selfserve/v1/account-PortalAccountService_connectquery'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 
 import type { AccountKey } from '@/features/settings/components/PortalAccessSelect'
 import type { Control } from 'react-hook-form'
@@ -47,26 +47,17 @@ const AccessRow = ({
   control,
   name,
   disabled,
-  locked,
   onlyAllowed,
 }: {
   control: Control<PortalAccountValues>
   name: AccountKey
   disabled: boolean
-  locked?: boolean
   onlyAllowed?: boolean
 }) => {
   const action = ACCOUNT_ACTIONS.find(a => a.key === name)!
   const { field } = useController({ control, name })
   return (
-    <SettingsRow
-      title={
-        <>
-          {action.label}
-          {locked && <PlanLockChip />}
-        </>
-      }
-    >
+    <SettingsRow title={action.label}>
       <PortalAccessSelect
         label={action.label}
         value={field.value}
@@ -115,6 +106,10 @@ export const PortalAccountSettings = ({ divided = false }: { divided?: boolean }
 
   const disabled = !stored
   const rowProps = { control: methods.control, disabled }
+  // Without the gate, a row shows only to lift the restriction it stores.
+  const paymentRows = (['managePaymentMethods', 'editBillingDetails'] as const).filter(
+    name => gate === 'open' || (!!stored && stored[name] !== PortalAccess.ALLOWED)
+  )
 
   return (
     <Form {...methods}>
@@ -128,15 +123,9 @@ export const PortalAccountSettings = ({ divided = false }: { divided?: boolean }
             </p>
           ) : (
             <SettingsRowGroup>
-              <SettingsRowSubhead>Payment & billing</SettingsRowSubhead>
-              {(['managePaymentMethods', 'editBillingDetails'] as const).map(name => (
-                <AccessRow
-                  key={name}
-                  {...rowProps}
-                  name={name}
-                  locked={gate === 'locked'}
-                  onlyAllowed={gate !== 'open'}
-                />
+              {paymentRows.length > 0 && <SettingsRowSubhead>Payment & billing</SettingsRowSubhead>}
+              {paymentRows.map(name => (
+                <AccessRow key={name} {...rowProps} name={name} onlyAllowed={gate !== 'open'} />
               ))}
               <SettingsRowSubhead>Credit</SettingsRowSubhead>
               <AccessRow {...rowProps} name="topUp" />

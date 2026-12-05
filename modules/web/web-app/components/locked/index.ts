@@ -1,3 +1,3 @@
 export { GatedContent, GatedPage, LockedPage, LockedState } from './LockedState'
-export { ProductOverview } from './ProductOverview'
+export { ProductPage } from './ProductPage'
 export { RequestTrialButton } from './RequestTrialButton'

@@ -86,7 +86,7 @@ export const SlotSectionTabs = ({
 
 type SectionSlot = 'analytics.tabs' | 'retention.tabs' | 'customers.tabs' | 'metrics.tabs'
 
-/** A nav section's bare path: opens its first entry the caller sees, else its overview. */
+/** A nav section's bare path: opens its first entry the caller sees, else Home. */
 export const SectionLanding = ({ section }: { section: string }) => {
   const basePath = useBasePath()
   const permissions = usePermissions()
@@ -96,6 +96,5 @@ export const SectionLanding = ({ section }: { section: string }) => {
   const entry = found?.items.find(
     item => !item.permission || [item.permission].flat().some(permissions.has)
   )
-  const target = entry?.url ?? (found?.locked ? found.overview : undefined)
-  return <Navigate to={target ? `${basePath}/${target}` : basePath} replace />
+  return <Navigate to={entry ? `${basePath}/${entry.url}` : basePath} replace />
 }

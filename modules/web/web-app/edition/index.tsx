@@ -1,4 +1,4 @@
-import { gatesState, lockedFeatures, useFeaturesQuery } from '@/hooks/useEntitlement'
+import { gatesState, useFeaturesQuery } from '@/hooks/useEntitlement'
 import edition from 'virtual:edition'
 
 import type { ComponentSlots, NavMainSectionState, Slots, WebModule } from '@/edition/types'
@@ -83,25 +83,16 @@ export const useNavMainSections = (): NavMainSectionState[] => {
     const listed = section.items.filter(item => item.useVisible?.() ?? true)
     if (!visible) continue
     const items = listed.filter(item => open(item.gates))
-    const closedUrls = listed.filter(item => !open(item.gates)).map(item => item.url)
-    const features = section.features ?? []
     const same = sections.find(other => other.title === section.title)
     if (same) {
       same.items = [...same.items, ...items]
       same.counts = { ...same.counts, ...counts }
-      same.overview = same.overview ?? section.overview
-      same.features = [...(same.features ?? []), ...features]
-      same.closedUrls = [...(same.closedUrls ?? []), ...closedUrls]
     } else {
-      sections.push({ ...section, items, counts, features, closedUrls })
+      sections.push({ ...section, items, counts })
     }
   }
   return sections.map(section => ({
     ...section,
-    locked:
-      !!section.overview &&
-      !isLoading &&
-      lockedFeatures(data?.entitlements, section.features ?? []).length > 0,
     items: placeChained(section.items).map(({ useVisible: _, ...item }) => item),
   }))
 }
