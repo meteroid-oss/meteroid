@@ -10,6 +10,7 @@ import {
   creditLimitReading,
   creditsLeft,
   limitSections,
+  requestedLimit,
 } from './limits'
 
 const limit = (id: string, product?: { id: string; name: string }) =>
@@ -116,5 +117,20 @@ describe('a credit limit under allow overage', () => {
       text: '900 Email credits left',
       tone: 'default',
     })
+  })
+})
+
+describe('requestedLimit', () => {
+  it('reads a positive number, separators dropped, or unlimited', () => {
+    expect(requestedLimit(' 10,000 ')).toBe('10000')
+    expect(requestedLimit('2.5')).toBe('2.5')
+    expect(requestedLimit('Unlimited')).toBe('unlimited')
+  })
+
+  it('refuses anything else', () => {
+    expect(requestedLimit('')).toBeUndefined()
+    expect(requestedLimit('0')).toBeUndefined()
+    expect(requestedLimit('-5')).toBeUndefined()
+    expect(requestedLimit('lots')).toBeUndefined()
   })
 })

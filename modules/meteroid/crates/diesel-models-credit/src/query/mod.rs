@@ -11,4 +11,5 @@ pub mod entitlement_app_counts;
 pub mod entitlement_reads;
 pub mod entitlements;
 pub mod feature_filters;
+pub mod feature_requests;
 pub mod payment_reversal_movements;

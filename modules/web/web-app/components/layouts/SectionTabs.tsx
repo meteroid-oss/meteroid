@@ -37,11 +37,25 @@ export const SectionTabs = ({ tabs }: { tabs: SectionTab[] }) => {
             <Link to={`${basePath}/${tab.path}`} className="gap-1.5">
               {tab.label}
               {tab.beta && <BetaBadge />}
+              {tab.useCount && <TabCount useCount={tab.useCount} />}
             </Link>
           </TabsTrigger>
         ))}
       </TabsList>
     </Tabs>
+  )
+}
+
+const TabCount = ({ useCount }: { useCount: () => number | undefined }) => {
+  const count = useCount()
+  if (!count) return null
+  return (
+    <span
+      className="rounded-full bg-foreground/10 px-1.5 text-[10.5px] font-medium tabular-nums text-foreground"
+      aria-label={`${count} waiting on you`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
   )
 }
 

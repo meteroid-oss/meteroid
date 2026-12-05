@@ -1,4 +1,7 @@
+import { useState } from 'react'
+
 import { compactNumber, decimalStr } from '../format'
+import { useCanManagePortal } from '../hooks'
 import {
   creditLimitReading,
   groupLabel,
@@ -9,7 +12,8 @@ import {
   limitSubject,
   limitWindow,
 } from '../limits'
-import { Card, Eyebrow, Meter, Mono } from '../primitives'
+import { RequestMoreModal } from '../modals/RequestMoreModal'
+import { Card, Eyebrow, LinkButton, Meter, Mono } from '../primitives'
 import { boundaryDay, boundaryMonth, dayTime } from '../walletFormat'
 
 import type { CreditLimitStatus, UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
@@ -20,6 +24,28 @@ const Resets = ({ limit }: { limit: UsageLimitStatus }) =>
       resets {boundaryDay(limit.resetsAt)}
     </span>
   ) : null
+
+/** A discreet "Request more" for a limit; hidden from a read-only link. */
+const RequestMore = ({ limit }: { limit: UsageLimitStatus }) => {
+  const canManage = useCanManagePortal()
+  const [open, setOpen] = useState(false)
+  if (!canManage) return null
+  return (
+    <>
+      <LinkButton onClick={() => setOpen(true)} style={{ fontSize: 12 }}>
+        Request more
+      </LinkButton>
+      {open && <RequestMoreModal limit={limit} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+const Aside = ({ limit }: { limit: UsageLimitStatus }) => (
+  <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10 }}>
+    <Resets limit={limit} />
+    <RequestMore limit={limit} />
+  </span>
+)
 
 const Unavailable = ({ limit }: { limit: UsageLimitStatus }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
@@ -97,7 +123,7 @@ export const LimitsCard = ({
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}
       >
         <Eyebrow>{single ? `Limits · ${limitSubject(single)}` : 'Limits'}</Eyebrow>
-        {single && <Resets limit={single} />}
+        {single && <Aside limit={single} />}
       </div>
       {single ? (
         <LimitRows limit={single} />
@@ -122,7 +148,7 @@ export const LimitsCard = ({
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--mtp-text-2)' }}>
                     {limitSubject(limit)}
                   </span>
-                  <Resets limit={limit} />
+                  <Aside limit={limit} />
                 </div>
                 <LimitRows limit={limit} />
               </div>
@@ -151,7 +177,7 @@ export const PlanLimitCard = ({ limit }: { limit: UsageLimitStatus }) => {
           {limit.name}
           {month ? ` · ${month}` : ''}
         </Eyebrow>
-        <Resets limit={limit} />
+        <Aside limit={limit} />
       </div>
       {limit.usageUnavailable ? (
         <Unavailable limit={limit} />

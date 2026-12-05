@@ -484,6 +484,20 @@ export interface ProductMedia {
   poster?: string
 }
 
+/** Features of our catalog asked for: a trial, or more of a limit. */
+export interface OwnFeatureRequest {
+  features: { code: string; value?: string; trialDays?: number }[]
+  message: string
+}
+
+/** Where the organization asks Meteroid for features: Cloud, or the instance's license issuer. */
+export interface OwnFeatureRequestChannel {
+  /** Whether requests go through it here; undefined while unknown. */
+  useAvailable: () => boolean | undefined
+  /** Sends a request; rejects with the reason it was refused. */
+  useSend: () => (request: OwnFeatureRequest) => Promise<unknown>
+}
+
 /**
  * A section of the sidebar's main navigation, outside Express organizations; hidden when no entry
  * is left. A section titled like a core folder (Billing, Catalog) adds its entries to that folder.
@@ -858,6 +872,8 @@ export interface SectionTab {
   beta?: boolean
   /** Whether the tab shows; shown when unset. */
   useVisible?: () => boolean
+  /** What waits on the caller there, shown beside the label when above zero. */
+  useCount?: () => number | undefined
 }
 
 export interface QuoteListTab {
@@ -1176,6 +1192,8 @@ export type Slots = {
   'layout.navMain': NavMainSection
   /** Pictures and short videos of our catalog's products, in the order shown. */
   'locked.productMedia': ProductMedia
+  /** Where "Request a trial" sends its request; the first available one is used. */
+  'locked.requestChannel': OwnFeatureRequestChannel
   /** Entries of the sidebar footer, after the core entries. */
   'layout.navSecondary': NavSecondaryItem
   /** Tabs of the settings page, placed in their section. */

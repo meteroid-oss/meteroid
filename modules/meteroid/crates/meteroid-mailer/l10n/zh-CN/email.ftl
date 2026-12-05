@@ -183,6 +183,14 @@ cancellation-received = 取消申请受理时间
 cancellation-received-at = { $date } { $time }（UTC）
 last-day-of-service = 服务最后一天
 
+feature-request-subject = 关于您向 { $company } 提交的请求的最新消息
+feature-request-accepted-heading = 您的请求已被接受
+feature-request-declined-heading = 关于您的请求的最新消息
+feature-request-features = 请求内容
+feature-request-status = 状态
+feature-request-status-accepted = 已接受
+feature-request-status-declined = 已拒绝
+
 ## Expiring card (kind payment_method_expiring). $method is e.g. "Visa •••• 4242", $date a long localized date.
 payment-method-expiring-subject = 您在{ $company }的付款方式即将过期
 payment-method-expiring-heading = 您的银行卡即将过期

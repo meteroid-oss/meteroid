@@ -4,8 +4,8 @@ use crate::errors::{StoreError, StoreErrorReport};
 use crate::payment_reminders::{Audience, SendWindow};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CreditNoteId, CreditOperationId, CustomerId, CustomerPaymentMethodId, InvoiceId,
-    InvoicingEntityId, PaymentReminderSequenceId, PaymentTransactionId, SpendLimitId,
+    CreditNoteId, CreditOperationId, CustomerId, CustomerPaymentMethodId, FeatureRequestId,
+    InvoiceId, InvoicingEntityId, PaymentReminderSequenceId, PaymentTransactionId, SpendLimitId,
     SubscriptionId, WalletId,
 };
 use diesel_models::email_kind_audience::EmailKindAudienceRow;
@@ -67,6 +67,8 @@ pub enum EmailKind {
     TrialEnded,
     /// A subscription moves to new prices on a set date.
     PriceChangeNotice,
+    /// A feature request answered, with the operator's message: sent only when they choose to.
+    FeatureRequestResolved,
 }
 
 impl EmailKind {
@@ -94,7 +96,13 @@ impl EmailKind {
 
     /// Reminders target audiences through their sequences instead of a "Send to" rule.
     pub fn takes_audience_rule(&self) -> bool {
-        !matches!(self, Self::PaymentReminder)
+        !matches!(self, Self::PaymentReminder | Self::FeatureRequestResolved)
+    }
+
+    /// Written and sent by an operator, one at a time: neither the kind's switch nor its audience
+    /// rule holds it back.
+    pub fn operator_sent(&self) -> bool {
+        matches!(self, Self::FeatureRequestResolved)
     }
 
     /// A quote, a wallet or a subscription has no invoice: its rule may only use customer-level
@@ -116,6 +124,7 @@ impl EmailKind {
                 | Self::TrialStarted
                 | Self::TrialEnded
                 | Self::PriceChangeNotice
+                | Self::FeatureRequestResolved
         )
     }
 
@@ -448,6 +457,11 @@ pub enum EmailContext {
         ended_on: chrono::NaiveDate,
         outcome: TrialEndedOutcome,
     },
+    /// The request's status, features and the operator's message are read when it is built.
+    FeatureRequestResolved {
+        customer_id: CustomerId,
+        feature_request_id: FeatureRequestId,
+    },
     /// Monthly amounts before tax: recent average billed vs the same usage on the new prices.
     PriceChangeNotice {
         customer_id: CustomerId,
@@ -566,7 +580,7 @@ impl EmailContext {
             | Self::TrialEnding { .. }
             | Self::TrialStarted { .. }
             | Self::TrialEnded { .. } => None,
-            Self::PriceChangeNotice { .. } => None,
+            Self::PriceChangeNotice { .. } | Self::FeatureRequestResolved { .. } => None,
         }
     }
 
@@ -583,7 +597,8 @@ impl EmailContext {
             | Self::TrialEnding { customer_id, .. }
             | Self::TrialStarted { customer_id, .. }
             | Self::TrialEnded { customer_id, .. } => Some(*customer_id),
-            Self::PriceChangeNotice { customer_id, .. } => Some(*customer_id),
+            Self::PriceChangeNotice { customer_id, .. }
+            | Self::FeatureRequestResolved { customer_id, .. } => Some(*customer_id),
             _ => None,
         }
     }
@@ -662,7 +677,13 @@ mod tests {
         let without_rule: Vec<EmailKind> = EmailKind::iter()
             .filter(|k| !k.takes_audience_rule())
             .collect();
-        assert_eq!(without_rule, vec![EmailKind::PaymentReminder]);
+        assert_eq!(
+            without_rule,
+            vec![
+                EmailKind::PaymentReminder,
+                EmailKind::FeatureRequestResolved
+            ]
+        );
     }
 
     #[test]

@@ -159,6 +159,9 @@ id_type!(WorkflowId, "wfl_");
 id_type!(WorkflowVersionId, "wfv_");
 id_type!(WorkflowRunId, "wfr_");
 id_type!(WorkflowStepRunId, "wfs_");
+// A customer asking for features, a trial or more of a limit; one item per feature.
+id_type!(FeatureRequestId, "freq_");
+id_type!(FeatureRequestItemId, "freqi_");
 
 #[derive(Debug)]
 pub struct IdError(pub(crate) String);

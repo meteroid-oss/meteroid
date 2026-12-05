@@ -201,6 +201,12 @@ pub enum Body {
         received_at: NaiveDateTime,
         last_day: NaiveDate,
     },
+    /// A feature request answered: the operator's message, verbatim, and the features asked for.
+    FeatureRequestResolved {
+        accepted: bool,
+        features: Vec<String>,
+        message: String,
+    },
     /// The card a subscription is charged on expires on `expires_on`; the link updates it.
     PaymentMethodExpiring {
         method: String,
@@ -1136,6 +1142,39 @@ pub fn render(
                 render_layout(lang, subject, None, header, footer, &l10n, content)?,
             )
         }
+        Body::FeatureRequestResolved {
+            accepted,
+            features,
+            message,
+        } => {
+            let content = WalletNoticeContent {
+                heading: if accepted {
+                    l10n.feature_request_accepted_heading().to_string()
+                } else {
+                    l10n.feature_request_declined_heading().to_string()
+                },
+                intro: message,
+                summary: SummaryBoxTemplate {
+                    hero: None,
+                    rows: vec![
+                        row(l10n.feature_request_features(), features.join(", ")),
+                        row(
+                            l10n.feature_request_status(),
+                            if accepted {
+                                l10n.feature_request_status_accepted().to_string()
+                            } else {
+                                l10n.feature_request_status_declined().to_string()
+                            },
+                        ),
+                    ],
+                },
+            };
+            let subject = l10n.feature_request_subject(company).to_string();
+            (
+                subject.clone(),
+                render_layout(lang, subject, None, header, footer, &l10n, content)?,
+            )
+        }
         Body::RenewalReminder {
             plan_name,
             date,
@@ -1880,6 +1919,14 @@ mod tests {
             ),
             ("subscription_cancelled", subscription_cancelled()),
             (
+                "feature_request_resolved",
+                Body::FeatureRequestResolved {
+                    accepted: true,
+                    features: vec!["SSO".into(), "Seats".into()],
+                    message: "SSO is on for your account, with 25 seats until March.".into(),
+                },
+            ),
+            (
                 "payment_method_expiring",
                 Body::PaymentMethodExpiring {
                     method: "Visa •••• 4242".into(),
@@ -2063,6 +2110,7 @@ mod tests {
                 );
                 if !kind.starts_with("quote_")
                     && kind != "subscription_cancelled"
+                    && kind != "feature_request_resolved"
                     && !kind.starts_with("renewal_reminder")
                     && kind != "price_change_notice"
                 {
@@ -2134,6 +2182,7 @@ mod tests {
                         (l10n.auto_top_up_suspended_heading(), None)
                     }
                     "subscription_cancelled" => (l10n.subscription_cancelled_heading(), None),
+                    "feature_request_resolved" => (l10n.feature_request_accepted_heading(), None),
                     "payment_method_expiring" => (
                         l10n.payment_method_expiring_heading(),
                         Some(l10n.update_card()),

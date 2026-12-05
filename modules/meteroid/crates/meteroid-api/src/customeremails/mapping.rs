@@ -43,6 +43,7 @@ pub fn kind_to_proto(kind: EmailKind) -> server::EmailKind {
         EmailKind::TrialStarted => server::EmailKind::TrialStarted,
         EmailKind::TrialEnded => server::EmailKind::TrialEnded,
         EmailKind::PriceChangeNotice => server::EmailKind::PriceChangeNotice,
+        EmailKind::FeatureRequestResolved => server::EmailKind::FeatureRequestResolved,
     }
 }
 
@@ -71,6 +72,7 @@ pub fn kind_from_proto(raw: i32) -> Result<EmailKind, Status> {
         server::EmailKind::TrialStarted => Ok(EmailKind::TrialStarted),
         server::EmailKind::TrialEnded => Ok(EmailKind::TrialEnded),
         server::EmailKind::PriceChangeNotice => Ok(EmailKind::PriceChangeNotice),
+        server::EmailKind::FeatureRequestResolved => Ok(EmailKind::FeatureRequestResolved),
     }
 }
 
@@ -117,6 +119,7 @@ pub fn settings_to_proto(
 ) -> Result<server::EmailSettings, Status> {
     let locales = customer_enabled_locales(entity);
     let kinds = EmailKind::iter()
+        .filter(|kind| !kind.operator_sent())
         .map(|kind| {
             let audience = audiences
                 .iter()

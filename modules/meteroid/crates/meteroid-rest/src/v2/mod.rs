@@ -32,6 +32,7 @@ pub mod envelope;
 pub mod events;
 pub mod examples;
 pub mod extract;
+pub mod feature_requests;
 pub mod features;
 pub mod idempotency;
 pub mod ids;
@@ -92,6 +93,7 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("rate_cards", rate_cards::routes()),
         ("add_ons", add_ons::routes()),
         ("features", features::routes()),
+        ("feature_requests", feature_requests::routes()),
         ("entitlements", entitlements::routes()),
         ("resource_types", resource_types::routes()),
         ("coupons", coupons::routes()),
@@ -172,6 +174,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Add-ons", description = "A charge sold beside a plan."),
         (name = "Features", description = "What a customer may use (a flag, a limit, a value), its policy and the level it applies per, granted by its defaults, plan versions, add-ons, products, subscriptions and customer overrides."),
         (name = "Entitlements", description = "What a customer may use: its snapshot, the check (the call to make before serving a feature), usage counted by your app, a customer's overrides and a subscription's entitlements; and any row giving a feature a value, whoever it belongs to, with its history (an edit keeps the row's id and adds a version)."),
+        (name = "Feature requests", description = "A customer asking for features, a trial of them or more of a limit: from the dashboard, the API, your app, the portal or a self-hosted installation. Accepting one may grant customer overrides; the customer is emailed only with `notify_customer`."),
         (name = "Resources", description = "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_external_id}/resources`, tagged here too."),
         (name = "Coupons", description = "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer (Enterprise): for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."),
         (name = "Credit units", description = "Denominations usage is priced and credit granted in instead of money, each with its selling price per currency."),

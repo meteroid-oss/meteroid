@@ -27,6 +27,7 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
             "ListInvoices",
             "ListLicenses",
             "ListUsageLimits",
+            "ListFeatureRequests",
         ],
     ),
     (

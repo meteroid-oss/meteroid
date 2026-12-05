@@ -10,6 +10,7 @@ import {
 import {
   clearAllPortalTokens,
   clearPortalToken,
+  managesCustomerPortal,
   opensCustomerPortal,
   pagePortalToken,
   portalTokenResource,
@@ -187,5 +188,17 @@ describe('opensCustomerPortal', () => {
     expect(opensCustomerPortal(jwt({ Customer: 'cus_1' }, []))).toBe(false)
     expect(opensCustomerPortal(jwt({ Invoice: 'inv_1' }))).toBe(false)
     expect(opensCustomerPortal('not-a-jwt')).toBe(false)
+  })
+})
+
+describe('managesCustomerPortal', () => {
+  it('is a token without restricting scopes, or with manage', () => {
+    expect(managesCustomerPortal(jwt({ Customer: 'cus_1' }))).toBe(true)
+    expect(managesCustomerPortal(jwt({ Customer: 'cus_1' }, ['read', 'manage']))).toBe(true)
+  })
+
+  it('is false for a read-only token', () => {
+    expect(managesCustomerPortal(jwt({ Customer: 'cus_1' }, ['read']))).toBe(false)
+    expect(managesCustomerPortal(jwt({ Customer: 'cus_1' }, ['payment_methods']))).toBe(false)
   })
 })

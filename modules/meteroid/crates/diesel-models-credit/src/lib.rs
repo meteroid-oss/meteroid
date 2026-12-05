@@ -10,5 +10,6 @@ use diesel_models_core::{
 pub mod customer_credit;
 pub mod entitlement_app_counts;
 pub mod entitlements;
+pub mod feature_requests;
 pub mod payment_reversal_movements;
 pub mod query;

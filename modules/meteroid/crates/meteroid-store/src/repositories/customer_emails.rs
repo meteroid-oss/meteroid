@@ -1352,7 +1352,8 @@ impl CustomerEmailsInterface for Store {
                     | EmailContext::TrialEnding { customer_id, .. }
                     | EmailContext::TrialStarted { customer_id, .. }
                     | EmailContext::TrialEnded { customer_id, .. }
-                    | EmailContext::PriceChangeNotice { customer_id, .. } => {
+                    | EmailContext::PriceChangeNotice { customer_id, .. }
+                    | EmailContext::FeatureRequestResolved { customer_id, .. } => {
                         let customer = CustomerRow::find_by_id(conn, customer_id, &tenant_id)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
@@ -1526,7 +1527,8 @@ impl CustomerEmailsInterface for Store {
                     | EmailContext::TrialEnding { customer_id, .. }
                     | EmailContext::TrialStarted { customer_id, .. }
                     | EmailContext::TrialEnded { customer_id, .. }
-                    | EmailContext::PriceChangeNotice { customer_id, .. } => {
+                    | EmailContext::PriceChangeNotice { customer_id, .. }
+                    | EmailContext::FeatureRequestResolved { customer_id, .. } => {
                         CustomerRow::find_by_id(conn, customer_id, &tenant_id)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?

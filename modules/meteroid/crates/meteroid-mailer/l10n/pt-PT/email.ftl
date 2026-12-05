@@ -183,6 +183,14 @@ cancellation-received = Cancelamento recebido em
 cancellation-received-at = { $date } às { $time } UTC
 last-day-of-service = Último dia de serviço
 
+feature-request-subject = Novidades sobre o seu pedido à { $company }
+feature-request-accepted-heading = O seu pedido foi aceite
+feature-request-declined-heading = Novidades sobre o seu pedido
+feature-request-features = Pedido
+feature-request-status = Estado
+feature-request-status-accepted = Aceite
+feature-request-status-declined = Recusado
+
 ## Cartão a expirar (tipo payment_method_expiring). $method p. ex. "Visa •••• 4242", $date uma data longa localizada.
 payment-method-expiring-subject = O seu método de pagamento para { $company } expira em breve
 payment-method-expiring-heading = O seu cartão expira em breve

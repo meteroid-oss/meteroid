@@ -191,6 +191,14 @@ cancellation-received = 解約受付日時
 cancellation-received-at = { $date } { $time }（UTC）
 last-day-of-service = サービス最終日
 
+feature-request-subject = { $company }へのリクエストに関するお知らせ
+feature-request-accepted-heading = リクエストが承認されました
+feature-request-declined-heading = リクエストに関するお知らせ
+feature-request-features = リクエスト内容
+feature-request-status = ステータス
+feature-request-status-accepted = 承認済み
+feature-request-status-declined = 却下
+
 ## Expiring card (kind payment_method_expiring). $method is e.g. "Visa •••• 4242", $date a long localized date.
 payment-method-expiring-subject = { $company }にご登録のお支払い方法の有効期限が近づいています
 payment-method-expiring-heading = ご登録のカードの有効期限が近づいています

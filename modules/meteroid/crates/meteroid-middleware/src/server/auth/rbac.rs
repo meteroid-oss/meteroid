@@ -127,9 +127,10 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
     let method = sm.method.as_str();
     Some(match short_service(sm) {
         // ---- customer records ----
-        "CustomersService" | "SpendLimitsService" | "ResourcesService" => {
-            rw(method, CustomersRead, CustomersManage)
-        }
+        "CustomersService"
+        | "SpendLimitsService"
+        | "ResourcesService"
+        | "FeatureRequestsService" => rw(method, CustomersRead, CustomersManage),
 
         // ---- billing operations, split per sub-area ----
         "SubscriptionsService"

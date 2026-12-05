@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useContext, useMemo } from 'react'
 
 import { slotItems } from '@/edition'
-import { pagePortalToken } from '@/features/auth/portalToken'
+import { managesCustomerPortal, pagePortalToken } from '@/features/auth/portalToken'
 import { portalCheckoutHref } from '@/features/checkout/utils/checkoutRedirect'
 import { useQuery } from '@/lib/connectrpc'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import {
   getCustomerPortalOverview,
+  listFeatureRequests,
   listInvoices,
   listLicenses,
   listUsageLimits,
@@ -61,6 +62,11 @@ export const usePortalToken = (): string => {
   return useMemo(() => pagePortalToken(window.location) ?? '', [])
 }
 
+/** Whether the page's token may act, not only read: a read-only link hides the actions. */
+export const useCanManagePortal = (): boolean => managesCustomerPortal(usePortalToken())
+
+export const useFeatureRequests = () => useQuery(listFeatureRequests, {}, { retry: false })
+
 /** Map the invoicing-entity fields on the overview to portal branding. */
 export const brandingFromOverview = (overview?: CustomerPortalOverview): PortalBranding => ({
   companyName: overview?.invoicingEntityName,
@@ -90,6 +96,7 @@ const PORTAL_QUERY_SCHEMAS: DescMethodUnary[] = [
   getCreditOverview,
   listLedger,
   listUsageLimits,
+  listFeatureRequests,
 ]
 
 /** Stale after a change, but not refetched: the open preview is of the change just made. */

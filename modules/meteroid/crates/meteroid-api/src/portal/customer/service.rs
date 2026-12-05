@@ -4,18 +4,24 @@ use crate::portal::customer::PortalCustomerServiceComponents;
 use crate::portal::customer::error::PortalCustomerApiError;
 use crate::portal::pricing::subscription_plan_price;
 use crate::wallets::mapping::timestamp;
-use common_domain::ids::LicenseId;
+use common_domain::actor::Actor;
+use common_domain::ids::{FeatureId, LicenseId};
 use common_grpc::middleware::server::auth::RequestExt;
 use common_utils::integers::ToNonNegativeU64;
 use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 use meteroid_domain::PaginationRequest;
 use meteroid_domain::enums::SubscriptionStatusEnum;
+use meteroid_domain::feature_requests::{
+    FeatureRequest, FeatureRequestItemNew, FeatureRequestListFilter, FeatureRequestNew,
+    FeatureRequestSource, FeatureRequestStatus, RequestTarget,
+};
 use meteroid_domain::portal_credit::{PortalLimitOrigin, PortalPlanInputs};
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_server::PortalCustomerService;
 use meteroid_grpc::meteroid::portal::customer::v1::*;
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::CreditUnitsInterface;
+use meteroid_store::repositories::FeatureRequestsInterface;
 use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
@@ -494,4 +500,111 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 .collect(),
         }))
     }
+    #[tracing::instrument(skip_all)]
+    async fn request_features(
+        &self,
+        request: Request<RequestFeaturesRequest>,
+    ) -> Result<Response<RequestFeaturesResponse>, Status> {
+        let tenant = request.tenant()?;
+        let customer_id = request.portal_resource()?.customer()?;
+        let req = request.into_inner();
+        let items = req
+            .features
+            .into_iter()
+            .map(|f| {
+                Ok(FeatureRequestItemNew {
+                    target: RequestTarget::Feature(FeatureId::from_proto(f.feature_id)?),
+                    requested_value: f.value,
+                    trial_days: f.trial_days,
+                })
+            })
+            .collect::<Result<Vec<_>, Status>>()?;
+        let created = self
+            .store
+            .create_feature_request(
+                &Actor::Customer { id: customer_id },
+                tenant,
+                FeatureRequestNew {
+                    customer_id,
+                    subscription_id: None,
+                    resource_id: None,
+                    license_id: None,
+                    source: FeatureRequestSource::Portal,
+                    message: req.message,
+                    requested_by: req.requested_by,
+                    items,
+                },
+            )
+            .await
+            .map_err(Into::<PortalCustomerApiError>::into)?;
+        let request = portal_feature_requests(&self.store, tenant, vec![created])
+            .await?
+            .pop();
+        Ok(Response::new(RequestFeaturesResponse { request }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn list_feature_requests(
+        &self,
+        request: Request<ListFeatureRequestsRequest>,
+    ) -> Result<Response<ListFeatureRequestsResponse>, Status> {
+        let tenant = request.tenant()?;
+        let customer_id = request.portal_resource()?.customer()?;
+        let listed = self
+            .store
+            .list_feature_requests(
+                tenant,
+                FeatureRequestListFilter {
+                    customer_id: Some(customer_id),
+                    ..FeatureRequestListFilter::default()
+                },
+                20,
+            )
+            .await
+            .map_err(Into::<PortalCustomerApiError>::into)?;
+        Ok(Response::new(ListFeatureRequestsResponse {
+            requests: portal_feature_requests(&self.store, tenant, listed).await?,
+        }))
+    }
+}
+
+async fn portal_feature_requests(
+    store: &meteroid_store::Store,
+    tenant_id: common_domain::ids::TenantId,
+    requests: Vec<FeatureRequest>,
+) -> Result<Vec<PortalFeatureRequest>, Status> {
+    let targets: Vec<_> = requests
+        .iter()
+        .flat_map(|r| r.items.iter().map(|i| i.target))
+        .collect();
+    let names = store
+        .feature_request_names(tenant_id, &targets)
+        .await
+        .map_err(Into::<PortalCustomerApiError>::into)?;
+    Ok(requests
+        .into_iter()
+        .map(|request| PortalFeatureRequest {
+            id: request.id.as_proto(),
+            status: match request.status {
+                FeatureRequestStatus::Open => PortalFeatureRequestStatus::Open,
+                FeatureRequestStatus::Accepted => PortalFeatureRequestStatus::Accepted,
+                FeatureRequestStatus::Declined => PortalFeatureRequestStatus::Declined,
+            }
+            .into(),
+            message: request.message,
+            items: request
+                .items
+                .into_iter()
+                .map(|item| PortalFeatureRequestItem {
+                    name: names.name(item.target),
+                    feature_id: item.feature_id().map(|id| id.as_proto()),
+                    value: item.requested_value,
+                    trial_days: item.trial_days,
+                })
+                .collect(),
+            reply: request.customer_message,
+            created_at: Some(timestamp(request.created_at)),
+            resolved_at: request.resolved_at.map(timestamp),
+        })
+        .collect())
 }

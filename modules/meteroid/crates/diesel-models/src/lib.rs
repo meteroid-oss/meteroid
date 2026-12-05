@@ -18,7 +18,8 @@ pub use diesel_models_core::{
     outbox_event, pgmq, plan_versions, production_revenue, renewals,
 };
 pub use diesel_models_credit::{
-    customer_credit, entitlement_app_counts, entitlements, payment_reversal_movements,
+    customer_credit, entitlement_app_counts, entitlements, feature_requests,
+    payment_reversal_movements,
 };
 pub use diesel_models_dunning::{
     invoice_carry_forward, payment_reminders, replay_holds, slot_transactions,
@@ -68,7 +69,8 @@ pub mod query {
     pub use diesel_models_credit::query::{
         credit_inputs, credit_reversal_sweep, credit_rules, credit_usage, customer_credit,
         customer_credit_activity, customer_credit_operation, entitlement_app_counts,
-        entitlement_reads, entitlements, feature_filters, payment_reversal_movements,
+        entitlement_reads, entitlements, feature_filters, feature_requests,
+        payment_reversal_movements,
     };
     pub use diesel_models_dunning::query::{
         invoice_claims_moved, lifecycle_notices, one_off_passes, payment_reminders,

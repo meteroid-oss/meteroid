@@ -10,6 +10,7 @@ use crate::enums::FeeTypeEnum;
 use crate::enums::{BillingPeriodEnum, InvoiceStatusEnum, PlanStatusEnum, PlanTypeEnum};
 use crate::enums::{CreditNoteStatus, DeclineKind};
 use crate::errors::{StoreError, StoreErrorReport};
+pub use crate::feature_requests::FeatureRequestEvent;
 use crate::invoice_lines::LineItem;
 use crate::invoices::TaxBreakdownItem;
 use crate::pgmq::{PgmqMessage, PgmqMessageNew};
@@ -131,6 +132,8 @@ pub enum OutboxEvent {
     EntitlementTooManyGroups(Box<TooManyGroupsEvent>),
     RetentionSessionCompleted(Box<RetentionSessionEvent>),
     RetentionContactRequested(Box<RetentionContactRequestedEvent>),
+    FeatureRequestCreated(Box<FeatureRequestEvent>),
+    FeatureRequestResolved(Box<FeatureRequestEvent>),
     SqlScheduledRunCompleted(Box<SqlScheduledRunEvent>),
     AlertTriggered(Box<AlertTriggeredEvent>),
     CustomerMilestoneReached(Box<CustomerMilestoneReachedEvent>),
@@ -229,6 +232,8 @@ pub enum EventType {
     EntitlementTooManyGroups,
     RetentionSessionCompleted,
     RetentionContactRequested,
+    FeatureRequestCreated,
+    FeatureRequestResolved,
     SqlScheduledRunCompleted,
     AlertTriggered,
     CustomerMilestoneReached,
@@ -326,6 +331,8 @@ impl OutboxEvent {
             OutboxEvent::EntitlementTooManyGroups(event) => event.id,
             OutboxEvent::RetentionSessionCompleted(event) => event.id,
             OutboxEvent::RetentionContactRequested(event) => event.id,
+            OutboxEvent::FeatureRequestCreated(event)
+            | OutboxEvent::FeatureRequestResolved(event) => event.id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.id,
             OutboxEvent::AlertTriggered(event) => event.id,
             OutboxEvent::CustomerMilestoneReached(event) => event.id,
@@ -419,6 +426,8 @@ impl OutboxEvent {
             OutboxEvent::EntitlementTooManyGroups(event) => event.tenant_id,
             OutboxEvent::RetentionSessionCompleted(event) => event.tenant_id,
             OutboxEvent::RetentionContactRequested(event) => event.tenant_id,
+            OutboxEvent::FeatureRequestCreated(event)
+            | OutboxEvent::FeatureRequestResolved(event) => event.tenant_id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.tenant_id,
             OutboxEvent::AlertTriggered(event) => event.tenant_id,
             OutboxEvent::CustomerMilestoneReached(event) => event.tenant_id,
@@ -517,6 +526,9 @@ impl OutboxEvent {
             // The subscription change an offer makes carries its own event.
             | OutboxEvent::RetentionSessionCompleted(_)
             | OutboxEvent::RetentionContactRequested(_)
+            // The overrides an acceptance grants bump the customer's inputs themselves.
+            | OutboxEvent::FeatureRequestCreated(_)
+            | OutboxEvent::FeatureRequestResolved(_)
             | OutboxEvent::SqlScheduledRunCompleted(_)
             | OutboxEvent::AlertTriggered(_) => None,
             OutboxEvent::CustomerMilestoneReached(event) => Some(event.customer_id),
@@ -565,6 +577,8 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(event) => Some(event.subscription_id),
             OutboxEvent::OfferApplied(event) => Some(event.subscription_id),
             OutboxEvent::RetentionContactRequested(event) => Some(event.subscription_id),
+            OutboxEvent::FeatureRequestCreated(event)
+            | OutboxEvent::FeatureRequestResolved(event) => event.subscription_id,
             OutboxEvent::OfferGrantEnded(event) => Some(event.subscription_id),
             OutboxEvent::SubscriptionPriceChangeScheduled(event)
             | OutboxEvent::SubscriptionPriceChangeApplied(event)
@@ -664,6 +678,8 @@ impl OutboxEvent {
                 .map_or_else(|| event.customer_id.as_uuid(), |id| id.as_uuid()),
             OutboxEvent::RetentionSessionCompleted(event) => event.session_id.as_uuid(),
             OutboxEvent::RetentionContactRequested(event) => event.session_id.as_uuid(),
+            OutboxEvent::FeatureRequestCreated(event)
+            | OutboxEvent::FeatureRequestResolved(event) => event.feature_request_id.as_uuid(),
             OutboxEvent::SqlScheduledRunCompleted(event) => event.saved_query_id.as_uuid(),
             OutboxEvent::AlertTriggered(event) => event.alert_id.as_uuid(),
             OutboxEvent::CustomerMilestoneReached(event) => event.customer_id.as_uuid(),
@@ -759,6 +775,9 @@ impl OutboxEvent {
             OutboxEvent::EntitlementTooManyGroups(_) => "Feature".to_string(),
             OutboxEvent::RetentionSessionCompleted(_) => "RetentionSession".to_string(),
             OutboxEvent::RetentionContactRequested(_) => "RetentionSession".to_string(),
+            OutboxEvent::FeatureRequestCreated(_) | OutboxEvent::FeatureRequestResolved(_) => {
+                "FeatureRequest".to_string()
+            }
             OutboxEvent::SqlScheduledRunCompleted(_) => "SqlSavedQuery".to_string(),
             OutboxEvent::AlertTriggered(_) => "AlertDefinition".to_string(),
             OutboxEvent::CustomerMilestoneReached(_) => "Customer".to_string(),
@@ -858,6 +877,8 @@ impl OutboxEvent {
             OutboxEvent::EntitlementTooManyGroups(_) => EventType::EntitlementTooManyGroups,
             OutboxEvent::RetentionSessionCompleted(_) => EventType::RetentionSessionCompleted,
             OutboxEvent::RetentionContactRequested(_) => EventType::RetentionContactRequested,
+            OutboxEvent::FeatureRequestCreated(_) => EventType::FeatureRequestCreated,
+            OutboxEvent::FeatureRequestResolved(_) => EventType::FeatureRequestResolved,
             OutboxEvent::SqlScheduledRunCompleted(_) => EventType::SqlScheduledRunCompleted,
             OutboxEvent::AlertTriggered(_) => EventType::AlertTriggered,
             OutboxEvent::CustomerMilestoneReached(_) => EventType::CustomerMilestoneReached,
@@ -1147,6 +1168,14 @@ impl OutboxEvent {
 
     pub fn retention_contact_requested(event: RetentionContactRequestedEvent) -> OutboxEvent {
         OutboxEvent::RetentionContactRequested(Box::new(event))
+    }
+
+    pub fn feature_request_created(event: FeatureRequestEvent) -> OutboxEvent {
+        OutboxEvent::FeatureRequestCreated(Box::new(event))
+    }
+
+    pub fn feature_request_resolved(event: FeatureRequestEvent) -> OutboxEvent {
+        OutboxEvent::FeatureRequestResolved(Box::new(event))
     }
 
     pub fn sql_scheduled_run_completed(event: SqlScheduledRunEvent) -> OutboxEvent {
@@ -1972,6 +2001,8 @@ impl EventType {
             | EventType::EntitlementTooManyGroups
             | EventType::RetentionSessionCompleted
             | EventType::RetentionContactRequested
+            | EventType::FeatureRequestCreated
+            | EventType::FeatureRequestResolved
             | EventType::SqlScheduledRunCompleted
             | EventType::AlertTriggered
             | EventType::CustomerMilestoneReached
@@ -2074,6 +2105,8 @@ impl EventType {
             EventType::EntitlementTooManyGroups => TooManyGroupsEvent::ENTITLEMENT_ROUTING_KEY,
             EventType::RetentionSessionCompleted => RetentionSessionEvent::ROUTING_KEY,
             EventType::RetentionContactRequested => RetentionContactRequestedEvent::ROUTING_KEY,
+            EventType::FeatureRequestCreated => FeatureRequestEvent::CREATED_ROUTING_KEY,
+            EventType::FeatureRequestResolved => FeatureRequestEvent::RESOLVED_ROUTING_KEY,
             EventType::SqlScheduledRunCompleted => SqlScheduledRunEvent::ROUTING_KEY,
             EventType::AlertTriggered => AlertTriggeredEvent::ROUTING_KEY,
             EventType::CustomerMilestoneReached => CustomerMilestoneReachedEvent::ROUTING_KEY,
@@ -2360,6 +2393,16 @@ mod credit_inputs_tests {
             EventType::RetentionContactRequested,
             false,
             "a notice: the subscription is kept unchanged",
+        ),
+        (
+            EventType::FeatureRequestCreated,
+            false,
+            "a notice: nothing is granted yet",
+        ),
+        (
+            EventType::FeatureRequestResolved,
+            false,
+            "the overrides it grants bump the inputs themselves",
         ),
         (
             EventType::SqlScheduledRunCompleted,

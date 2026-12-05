@@ -24,6 +24,7 @@ import {
   LogIn,
   Mail,
   MailQuestion,
+  MessageSquarePlus,
   MailX,
   OctagonX,
   PencilLine,
@@ -202,6 +203,17 @@ const SequenceLink = ({ id, name }: { id: string; name?: string }) => {
 const humanize = (value: unknown): string | undefined =>
   typeof value === 'string' ? value.replace(/_/g, ' ') : undefined
 
+const REQUEST_SOURCE: Record<string, string> = {
+  dashboard: 'dashboard',
+  api: 'API',
+  client: 'app',
+  portal: 'portal',
+  license: 'licensed installation',
+}
+
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+
 const optionalDateTime = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? parseAndFormatDateTime(value) : undefined
 
@@ -286,6 +298,37 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         icon: <LogIn className="h-4 w-4" />,
         title: <>{entityRef(entry, 'Customer', 'Customer')} signed in to the portal</>,
       }
+
+    case 'feature_request.created': {
+      const items = stringList(md.items)
+      return {
+        icon: <MessageSquarePlus className="h-4 w-4" />,
+        title: <>Requested {items.length > 0 ? items.join(', ') : 'features'}</>,
+        subtitle:
+          typeof md.source === 'string'
+            ? `From the ${REQUEST_SOURCE[md.source] ?? md.source}`
+            : undefined,
+      }
+    }
+    case 'feature_request.resolved': {
+      const accepted = md.status === 'accepted'
+      const granted = typeof md.granted === 'number' ? md.granted : 0
+      return {
+        icon: accepted ? (
+          <CheckCircle2 className="h-4 w-4 text-success" />
+        ) : (
+          <CircleX className="h-4 w-4 text-muted-foreground" />
+        ),
+        title: <>Feature request {accepted ? 'accepted' : 'declined'}</>,
+        subtitle:
+          [
+            accepted && `${granted} ${granted === 1 ? 'override' : 'overrides'} granted`,
+            typeof md.note === 'string' && md.note && `“${md.note}”`,
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
+      }
+    }
 
     case 'invoice.created':
       return {

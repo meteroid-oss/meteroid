@@ -18,6 +18,7 @@ pub const JWKS_PATH: &str = "/licensing/v1/jwks";
 pub const EVENTS_PATH: &str = "/licensing/v1/events";
 pub const CONFIRM_PATH: &str = "/licensing/v1/confirm";
 pub const REPORT_PATH: &str = "/licensing/v1/report";
+pub const REQUESTS_PATH: &str = "/licensing/v1/requests";
 /// Most events one [`UsageEventsRequest`] may carry.
 pub const MAX_USAGE_EVENTS: usize = 100;
 /// Most days one [`UsageReportRequest`] may carry.
@@ -149,6 +150,37 @@ pub struct CurrencyRevenue {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UsageReportResponse {}
+
+/// An installation asking its issuer for features, a trial or more of a limit: it lands, open,
+/// on the license's customer, whatever the installation claims.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeatureRequestRequest {
+    pub instance_id: String,
+    pub refresh_token: String,
+    pub sent_at: i64,
+    pub items: Vec<RequestedFeature>,
+    #[serde(default)]
+    pub message: String,
+    /// Who asked, on the installation (an email or a name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RequestedFeature {
+    /// The feature's code, as the license names it.
+    pub code: String,
+    /// A limit (a decimal or `unlimited`) or a value; none asks for access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_days: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeatureRequestResponse {
+    pub id: String,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UsageEventsResponse {

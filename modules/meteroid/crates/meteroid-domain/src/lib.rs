@@ -114,6 +114,7 @@ pub mod entitlements;
 pub mod entity_activity;
 pub mod entity_list_views;
 pub mod enums;
+pub mod feature_requests;
 pub mod filters;
 pub mod finance_exports;
 pub mod fx;

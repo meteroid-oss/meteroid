@@ -599,6 +599,12 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 requested_at: e.requested_at.into(),
             })
         }
+        OutboxEvent::FeatureRequestCreated(e) | OutboxEvent::FeatureRequestResolved(e) => {
+            resource_or_id(
+                crate::v2::feature_requests::render(reader, tenant_id, e.feature_request_id).await,
+                e.feature_request_id,
+            )
+        }
         OutboxEvent::AlertTriggered(e) => to_value(&AlertTriggeredEventData {
             alert: e.alert_id,
             name: e.name.clone(),
@@ -2234,6 +2240,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         }
         E::RetentionSessionCompleted => "RetentionSessionCompletedEventData",
         E::RetentionContactRequested => "RetentionContactRequestedEventData",
+        E::FeatureRequestCreated | E::FeatureRequestResolved => "FeatureRequest",
         E::SqlScheduledRunCompleted => "SqlScheduledRunCompletedEventData",
         E::AlertTriggered => "AlertTriggeredEventData",
         E::CustomerMilestoneReached => "CustomerMilestoneReachedEventData",
@@ -2269,6 +2276,7 @@ pub fn read_as(event: WebhookOutEventTypeEnum) -> Option<&'static str> {
         "Metric" => Some("GET /api/v2/metrics/{id_or_code}"),
         "Coupon" => Some("GET /api/v2/coupons/{id_or_code}"),
         "AddOn" => Some("GET /api/v2/add-ons/{id_or_code}"),
+        "FeatureRequest" => Some("GET /api/v2/feature-requests/{id}"),
         _ => None,
     }
 }

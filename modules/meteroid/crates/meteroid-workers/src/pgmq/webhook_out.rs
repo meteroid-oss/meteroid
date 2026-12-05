@@ -28,12 +28,12 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutAutoTopUpConsentChangedEvent, WebhookOutAutoTopUpEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerActivationEvent,
-    WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent,
-    WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent,
-    WebhookOutRenewalUpcomingEvent, WebhookOutRetentionContactRequestEvent,
-    WebhookOutRetentionSessionEvent, WebhookOutSpendLimitAlertEvent,
-    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
-    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutFeatureRequestEvent,
+    WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent,
+    WebhookOutPriceChangeEvent, WebhookOutRenewalUpcomingEvent,
+    WebhookOutRetentionContactRequestEvent, WebhookOutRetentionSessionEvent,
+    WebhookOutSpendLimitAlertEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
+    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -428,6 +428,12 @@ pub(crate) fn to_webhook_message(
             WebhookOutRetentionContactRequestEvent,
             e
         ),
+        OutboxEvent::FeatureRequestCreated(e) => {
+            typed!(FeatureRequestCreated, WebhookOutFeatureRequestEvent, e)
+        }
+        OutboxEvent::FeatureRequestResolved(e) => {
+            typed!(FeatureRequestResolved, WebhookOutFeatureRequestEvent, e)
+        }
         OutboxEvent::SqlScheduledRunCompleted(e) => {
             typed!(SqlScheduledRunCompleted, WebhookOutSqlScheduledRunEvent, e)
         }
@@ -1332,6 +1338,74 @@ mod tests {
         assert_eq!(payload["currency"], "EUR");
         assert!(payload["requested_at"].is_string());
         assert!(payload.get("comment").is_none(), "{payload}");
+    }
+
+    #[test]
+    fn a_resolved_feature_request_carries_the_granted_overrides() {
+        use common_domain::ids::{
+            BaseId, CustomerId, EntitlementId, FeatureId, FeatureRequestId, PlanId,
+        };
+        use meteroid_domain::feature_requests::{
+            FeatureRequestEvent, FeatureRequestEventItem, FeatureRequestSource,
+            FeatureRequestStatus, RequestTarget,
+        };
+        let feature_request_id = FeatureRequestId::new();
+        let customer_id = CustomerId::new();
+        let entitlement_id = EntitlementId::new();
+        let plan_id = PlanId::new();
+        let event = OutboxEvent::feature_request_resolved(FeatureRequestEvent {
+            id: FeatureRequestEvent::event_id(feature_request_id, true),
+            tenant_id: TenantId::new(),
+            feature_request_id,
+            customer_id,
+            subscription_id: None,
+            source: FeatureRequestSource::Portal,
+            status: FeatureRequestStatus::Accepted,
+            message: "We need more seats".to_owned(),
+            requested_by: Some("ops@acme.test".to_owned()),
+            items: vec![
+                FeatureRequestEventItem {
+                    target: RequestTarget::Feature(FeatureId::new()),
+                    code: "seats".to_owned(),
+                    name: "Seats".to_owned(),
+                    requested_value: Some("50".to_owned()),
+                    trial_days: Some(14),
+                    entitlement_id: Some(entitlement_id),
+                },
+                FeatureRequestEventItem {
+                    target: RequestTarget::Plan(plan_id),
+                    code: "pro".to_owned(),
+                    name: "Pro".to_owned(),
+                    requested_value: None,
+                    trial_days: None,
+                    entitlement_id: None,
+                },
+            ],
+            resolution_note: None,
+            occurred_at: chrono::DateTime::<chrono::Utc>::default(),
+        });
+        let message = to_webhook_message(event)
+            .expect("webhook-enabled")
+            .expect("serialized");
+        assert_eq!(message.event_type, "feature_request.resolved");
+        let payload = message.payload;
+        assert_eq!(
+            payload["feature_request_id"],
+            feature_request_id.to_string()
+        );
+        assert_eq!(payload["customer_id"], customer_id.to_string());
+        assert_eq!(payload["source"], "portal");
+        assert_eq!(payload["status"], "accepted");
+        assert_eq!(payload["items"][0]["kind"], "feature");
+        assert_eq!(payload["items"][0]["code"], "seats");
+        assert_eq!(payload["items"][1]["kind"], "plan");
+        assert_eq!(payload["items"][1]["target_id"], plan_id.as_base62());
+        assert_eq!(payload["items"][0]["requested_value"], "50");
+        assert_eq!(
+            payload["items"][0]["entitlement_id"],
+            entitlement_id.to_string()
+        );
+        assert!(payload.get("subscription_id").is_none(), "{payload}");
     }
 }
 

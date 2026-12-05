@@ -29,7 +29,7 @@ export const LockedState = ({
       <PanelEmptyState
         icon={LockIcon}
         title={product?.name ?? label}
-        action={<RequestTrialButton product={product} />}
+        action={<RequestTrialButton product={product} features={gates} />}
       />
     </div>
   )

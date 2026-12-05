@@ -183,6 +183,14 @@ cancellation-received = Opzegging ontvangen op
 cancellation-received-at = { $date } om { $time } UTC
 last-day-of-service = Laatste dag van de dienstverlening
 
+feature-request-subject = Nieuws over uw aanvraag bij { $company }
+feature-request-accepted-heading = Uw aanvraag is geaccepteerd
+feature-request-declined-heading = Nieuws over uw aanvraag
+feature-request-features = Aangevraagd
+feature-request-status = Status
+feature-request-status-accepted = Geaccepteerd
+feature-request-status-declined = Afgewezen
+
 ## Verlopende kaart (type payment_method_expiring). $method bijv. "Visa •••• 4242", $date een lange gelokaliseerde datum.
 payment-method-expiring-subject = Je betaalmethode voor { $company } verloopt binnenkort
 payment-method-expiring-heading = Je kaart verloopt binnenkort

@@ -20,6 +20,9 @@ pub enum Requirement {
     Unrestricted,
 }
 
+/// Accepting a feature request grants the customer overrides.
+const FEATURE_REQUEST_ACCEPT: &[ApiResource] = &[ApiResource::Customers, ApiResource::Entitlements];
+
 /// A portal token acts for the customer on their subscriptions and payments too.
 const PORTAL_TOKEN: &[ApiResource] = &[
     ApiResource::Customers,
@@ -154,6 +157,10 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
         "invoicing-entities" => resource(ApiResource::Invoices),
         // The adoption chase list reads customers, like a customer's own adoption.
         "adoption" => resource(ApiResource::Customers),
+        "feature-requests" if segments.get(2) == Some(&"accept") => {
+            Requirement::AllWrite(FEATURE_REQUEST_ACCEPT)
+        }
+        "feature-requests" => resource(ApiResource::Customers),
         t if CATALOG.contains(&t) => resource(ApiResource::Catalog),
         "usage" | "events" => resource(ApiResource::Usage),
         "entitlements" | "licenses" | "licensing" => resource(ApiResource::Entitlements),
@@ -189,6 +196,22 @@ mod tests {
         assert_eq!(
             needs(Method::GET, "/api/v2/invoicing-entities/ive_1"),
             (Invoices, false)
+        );
+    }
+
+    #[test]
+    fn accepting_a_feature_request_grants_overrides() {
+        assert_eq!(
+            needs(Method::GET, "/api/v2/feature-requests"),
+            (Customers, false)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/feature-requests/freq_1/decline"),
+            (Customers, true)
+        );
+        assert_eq!(
+            requirement(&Method::POST, "/api/v2/feature-requests/freq_1/accept"),
+            Requirement::AllWrite(FEATURE_REQUEST_ACCEPT)
         );
     }
 

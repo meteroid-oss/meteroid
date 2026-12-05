@@ -945,6 +945,7 @@ async fn test_rest_client_api() {
             "/api/client/v1/entitlements",
             "/api/client/v1/entitlements/check",
             "/api/client/v1/entitlements/{feature}/check",
+            "/api/client/v1/feature-requests",
             "/api/client/v1/pricing-pages/{family}",
             "/api/client/v1/subscriptions",
         ]

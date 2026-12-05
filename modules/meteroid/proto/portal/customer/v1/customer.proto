@@ -48,6 +48,31 @@ message ListUsageLimitsResponse {
   repeated CreditLimitStatus credit_limits = 2;
 }
 
+message PortalRequestedFeature {
+  string feature_id = 1;
+  // A limit (a decimal or `unlimited`) or a value; unset asks for access.
+  optional string value = 2;
+  optional int32 trial_days = 3;
+}
+
+message RequestFeaturesRequest {
+  repeated PortalRequestedFeature features = 1;
+  string message = 2;
+  // Who asked (an email or a name).
+  optional string requested_by = 3;
+}
+
+message RequestFeaturesResponse {
+  PortalFeatureRequest request = 1;
+}
+
+message ListFeatureRequestsRequest {}
+
+message ListFeatureRequestsResponse {
+  // Newest first, at most 20.
+  repeated PortalFeatureRequest requests = 1;
+}
+
 service PortalCustomerService {
   rpc GetCustomerPortalOverview(GetCustomerPortalOverviewRequest) returns (GetCustomerPortalOverviewResponse);
   rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse);
@@ -55,4 +80,7 @@ service PortalCustomerService {
   rpc GetLicenseActivationCode(GetLicenseActivationCodeRequest) returns (GetLicenseActivationCodeResponse);
   // The entitlement limits, from the plan or set for the account, that cap the customer's usage.
   rpc ListUsageLimits(ListUsageLimitsRequest) returns (ListUsageLimitsResponse);
+  // Asks the merchant for features, a trial or more of a limit.
+  rpc RequestFeatures(RequestFeaturesRequest) returns (RequestFeaturesResponse);
+  rpc ListFeatureRequests(ListFeatureRequestsRequest) returns (ListFeatureRequestsResponse);
 }

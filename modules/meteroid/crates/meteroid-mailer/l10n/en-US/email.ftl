@@ -183,6 +183,15 @@ cancellation-received = Cancellation received
 cancellation-received-at = { $date } at { $time } UTC
 last-day-of-service = Last day of service
 
+## Feature request answered (kind feature_request_resolved); the operator's message is the intro.
+feature-request-subject = An update on your { $company } request
+feature-request-accepted-heading = Your request was accepted
+feature-request-declined-heading = An update on your request
+feature-request-features = Requested
+feature-request-status = Status
+feature-request-status-accepted = Accepted
+feature-request-status-declined = Declined
+
 ## Expiring card (kind payment_method_expiring). $method is e.g. "Visa •••• 4242", $date a long localized date.
 payment-method-expiring-subject = Your payment method for { $company } expires soon
 payment-method-expiring-heading = Your card expires soon

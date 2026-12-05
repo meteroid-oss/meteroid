@@ -2,6 +2,7 @@ import { RouteObject } from 'react-router'
 
 import { StandardOnly } from '@/components/StandardOnly'
 import { TenantPageLayout } from '@/components/layouts'
+import { FeatureRequestsPage } from '@/features/feature-requests/FeatureRequestsPage'
 import { Customer, Customers } from '@/pages/tenants/customer'
 import { Wallets } from '@/pages/tenants/wallets'
 
@@ -30,6 +31,15 @@ export const customersRoutes: RouteObject = {
             </TenantPageLayout>
           ),
           handle: { title: 'Wallets' },
+        },
+        {
+          path: 'feature-requests',
+          element: (
+            <TenantPageLayout>
+              <FeatureRequestsPage />
+            </TenantPageLayout>
+          ),
+          handle: { title: 'Feature requests' },
         },
       ],
     },

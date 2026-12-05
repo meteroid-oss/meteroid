@@ -321,6 +321,15 @@ pub enum ActivityType {
     #[serde(rename = "customer.logged_in")]
     CustomerPortalLoggedIn,
 
+    /// On the customer: `metadata` is `{ "feature_request_id", "source", "status", "features" }`.
+    #[strum(serialize = "feature_request.created")]
+    #[serde(rename = "feature_request.created")]
+    FeatureRequestCreated,
+    /// On the customer: as created, with `note` and the overrides granted (`granted`).
+    #[strum(serialize = "feature_request.resolved")]
+    #[serde(rename = "feature_request.resolved")]
+    FeatureRequestResolved,
+
     #[strum(serialize = "quote.published")]
     #[serde(rename = "quote.published")]
     QuotePublished,
@@ -924,9 +933,42 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::CustomerSignalRaised(_)
             | OutboxEvent::CustomerSignalEscalated(_)
             | OutboxEvent::CustomerSignalResolved(_) => return None,
+            OutboxEvent::FeatureRequestCreated(e) => feature_request_activity(
+                ActivityType::FeatureRequestCreated,
+                e,
+            ),
+            OutboxEvent::FeatureRequestResolved(e) => feature_request_activity(
+                ActivityType::FeatureRequestResolved,
+                e,
+            ),
         };
         Some(activity)
     }
+}
+
+fn feature_request_activity(
+    activity_type: ActivityType,
+    event: &crate::feature_requests::FeatureRequestEvent,
+) -> Activity {
+    let names: Vec<&str> = event.items.iter().map(|item| item.name.as_str()).collect();
+    let granted = event
+        .items
+        .iter()
+        .filter(|item| item.entitlement_id.is_some())
+        .count();
+    Activity::new(
+        activity_type,
+        EntityType::Customer,
+        event.customer_id.as_uuid(),
+    )
+    .with_metadata(serde_json::json!({
+        "feature_request_id": event.feature_request_id.as_base62(),
+        "source": event.source,
+        "status": event.status,
+        "items": names,
+        "note": event.resolution_note,
+        "granted": granted,
+    }))
 }
 
 #[derive(Debug, Clone, o2o)]

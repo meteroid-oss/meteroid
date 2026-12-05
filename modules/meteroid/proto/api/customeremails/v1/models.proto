@@ -33,6 +33,8 @@ enum EmailKind {
   TRIAL_ENDED = 19;
   // A subscription moves to new prices on a set date.
   PRICE_CHANGE_NOTICE = 20;
+  // The operator's answer to a feature request, sent only when they write one: no setting.
+  FEATURE_REQUEST_RESOLVED = 21;
 }
 
 enum EmailAudienceMode {

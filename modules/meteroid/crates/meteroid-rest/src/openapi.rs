@@ -326,6 +326,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutCheckoutPaymentKeptAsCreditEvent,
         WebhookOutRetentionSessionEvent,
         crate::webhooks::out_model::WebhookOutRetentionContactRequestEvent,
+        crate::webhooks::out_model::WebhookOutFeatureRequestEvent,
         WebhookOutSqlScheduledRunEvent,
         WebhookOutAlertTriggeredEvent,
         WebhookOutRenewalUpcomingEvent,
@@ -1494,6 +1495,44 @@ impl Modify for WebhooksAddon {
                     })
                     .expect("Failed to serialize webhook example")
                 }
+                WebhookOutEventGroupEnum::FeatureRequest => {
+                    use crate::webhooks::out_model::{
+                        WebhookOutFeatureRequestEvent, WebhookOutFeatureRequestEventData,
+                        WebhookOutFeatureRequestItem, WebhookOutFeatureRequestSource,
+                        WebhookOutFeatureRequestStatus,
+                    };
+                    let resolved = event == WebhookOutEventTypeEnum::FeatureRequestResolved;
+                    serde_json::to_value(WebhookOutFeatureRequestEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: WebhookOutFeatureRequestEventData {
+                            feature_request_id: Default::default(),
+                            customer_id: CustomerId::default(),
+                            subscription_id: None,
+                            source: WebhookOutFeatureRequestSource::Portal,
+                            status: if resolved {
+                                WebhookOutFeatureRequestStatus::Accepted
+                            } else {
+                                WebhookOutFeatureRequestStatus::Open
+                            },
+                            message: "We are onboarding a new team next month".to_string(),
+                            requested_by: Some("ops@acme.example".to_string()),
+                            items: vec![WebhookOutFeatureRequestItem {
+                                kind: crate::webhooks::out_model::WebhookOutFeatureRequestItemKind::Feature,
+                                target_id: "feat_6LpjDCKhqIWtQbWS7yfS9Z".to_string(),
+                                code: "seats".to_string(),
+                                name: "Seats".to_string(),
+                                requested_value: Some("50".to_string()),
+                                trial_days: None,
+                                entitlement_id: resolved.then(Default::default),
+                            }],
+                            resolution_note: None,
+                            occurred_at: Default::default(),
+                        },
+                        timestamp: Default::default(),
+                    })
+                    .expect("Failed to serialize webhook example")
+                }
                 WebhookOutEventGroupEnum::Sql => {
                     serde_json::to_value(WebhookOutSqlScheduledRunEvent {
                         id: EventId::default(),
@@ -2043,6 +2082,11 @@ mod tests {
                 Some(untagged::<coupons::model::CouponDiscount>),
             ),
             (
+                "CreateFeatureRequestItem",
+                "type",
+                Some(untagged::<crate::v2::feature_requests::CreateFeatureRequestItem>),
+            ),
+            (
                 "CreditExhaustedRule",
                 "type",
                 Some(untagged::<plans::model::CreditExhaustedRule>),
@@ -2053,6 +2097,7 @@ mod tests {
                 "type",
                 Some(untagged::<entitlements::model::EntitlementValue>),
             ),
+            ("FeatureRequestItem", "type", None),
             (
                 "FeatureType",
                 "type",

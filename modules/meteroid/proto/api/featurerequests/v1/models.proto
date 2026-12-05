@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package meteroid.api.featurerequests.v1;
+
+import "google/protobuf/timestamp.proto";
+import "api/entitlements/v1/models.proto";
+
+enum FeatureRequestStatus {
+  FEATURE_REQUEST_STATUS_UNSPECIFIED = 0;
+  FEATURE_REQUEST_STATUS_OPEN = 1;
+  FEATURE_REQUEST_STATUS_ACCEPTED = 2;
+  FEATURE_REQUEST_STATUS_DECLINED = 3;
+}
+
+enum FeatureRequestSource {
+  FEATURE_REQUEST_SOURCE_UNSPECIFIED = 0;
+  FEATURE_REQUEST_SOURCE_DASHBOARD = 1;
+  FEATURE_REQUEST_SOURCE_API = 2;
+  // The tenant's app, through the client API.
+  FEATURE_REQUEST_SOURCE_CLIENT = 3;
+  FEATURE_REQUEST_SOURCE_PORTAL = 4;
+  // A licensed self-hosted installation.
+  FEATURE_REQUEST_SOURCE_LICENSE = 5;
+}
+
+enum RequestTargetKind {
+  REQUEST_TARGET_KIND_UNSPECIFIED = 0;
+  REQUEST_TARGET_KIND_FEATURE = 1;
+  REQUEST_TARGET_KIND_PLAN = 2;
+  REQUEST_TARGET_KIND_ADD_ON = 3;
+  REQUEST_TARGET_KIND_PRODUCT = 4;
+}
+
+// What an item asks for: a feature, a plan, an add-on or a product, by id.
+message RequestTarget {
+  RequestTargetKind kind = 1;
+  string id = 2;
+}
+
+message FeatureRequestItem {
+  string id = 1;
+  RequestTarget target = 2;
+  string code = 3;
+  string name = 4;
+  // A feature's limit (a decimal or `unlimited`) or value; unset asks for access.
+  optional string requested_value = 5;
+  optional int32 trial_days = 6;
+  // The customer override accepting the request granted for this item.
+  optional string entitlement_id = 7;
+}
+
+message FeatureRequest {
+  string id = 1;
+  string customer_id = 2;
+  string customer_name = 3;
+  optional string subscription_id = 4;
+  optional string resource_id = 5;
+  optional string license_id = 6;
+  FeatureRequestSource source = 7;
+  FeatureRequestStatus status = 8;
+  string message = 9;
+  optional string requested_by = 10;
+  optional meteroid.api.entitlements.v1.Actor created_by = 11;
+  repeated FeatureRequestItem items = 12;
+  optional string resolution_note = 13;
+  optional google.protobuf.Timestamp resolved_at = 14;
+  optional meteroid.api.entitlements.v1.Actor resolved_by = 15;
+  // What the operator chose to email the customer, if anything.
+  optional string customer_message = 16;
+  optional google.protobuf.Timestamp customer_notified_at = 17;
+  google.protobuf.Timestamp created_at = 18;
+}
+
+message RequestDemand {
+  RequestTarget target = 1;
+  string code = 2;
+  string name = 3;
+  int64 open = 4;
+  int64 total = 5;
+  int64 customers = 6;
+}

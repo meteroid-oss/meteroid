@@ -43,6 +43,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "domains",
         "events",
         "eventinsights",
+        "featurerequests",
         "features",
         "financeexports",
         "instance",

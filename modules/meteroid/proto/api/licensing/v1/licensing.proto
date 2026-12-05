@@ -135,6 +135,26 @@ message ClearLapsedLicenseResponse {
   GetLicenseStatusResponse status = 1;
 }
 
+message RequestedLicenseFeature {
+  // The feature's code, as the license names it.
+  string code = 1;
+  // A limit (a decimal or `unlimited`) or a value; unset asks for access.
+  optional string value = 2;
+  optional int32 trial_days = 3;
+}
+
+// Asks the license's issuer for features, a trial or more of a limit.
+message RequestLicenseFeaturesRequest {
+  repeated RequestedLicenseFeature features = 1;
+  string message = 2;
+  // Only when no user is signed in: the signed-in user's email is recorded otherwise.
+  optional string requested_by = 3;
+}
+
+message RequestLicenseFeaturesResponse {
+  string request_id = 1;
+}
+
 // The instance's own license: activation against Meteroid, status and usage export.
 service LicensingService {
   rpc GetLicenseStatus(GetLicenseStatusRequest) returns (GetLicenseStatusResponse) {}
@@ -146,4 +166,5 @@ service LicensingService {
   rpc ClaimLicense(ClaimLicenseRequest) returns (ClaimLicenseResponse) {}
   rpc InstallLicense(InstallLicenseRequest) returns (InstallLicenseResponse) {}
   rpc ClearLapsedLicense(ClearLapsedLicenseRequest) returns (ClearLapsedLicenseResponse) {}
+  rpc RequestLicenseFeatures(RequestLicenseFeaturesRequest) returns (RequestLicenseFeaturesResponse) {}
 }

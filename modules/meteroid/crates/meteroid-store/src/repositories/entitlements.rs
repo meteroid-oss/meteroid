@@ -1038,6 +1038,52 @@ fn duplicate() -> Report<StoreError> {
 }
 
 /// Refuses rows another open row, or an earlier one of them, overlaps.
+/// The rows `create_entitlements` writes on one owner, checked against their features; written
+/// by [`insert_entitlement_rows_tx`].
+pub(crate) async fn prepare_entitlement_rows(
+    conn: &mut PgConn,
+    actor: &Actor,
+    tenant_id: TenantId,
+    entity: EntitlementEntityId,
+    resource_id: Option<ResourceId>,
+    specs: Vec<EntitlementSpec>,
+) -> StoreResult<Vec<EntitlementRowNew>> {
+    let owner = CheckedOwner::check(conn, tenant_id, entity).await?;
+    let mut rows = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let feature = feature_of(conn, spec.feature_id, tenant_id).await?;
+        rows.push(
+            new_row(
+                conn,
+                tenant_id,
+                &feature,
+                owner,
+                resource_id,
+                spec,
+                Some(actor),
+                None,
+            )
+            .await?,
+        );
+    }
+    Ok(rows)
+}
+
+/// Inside a `transaction_bumping_tenants`: the rows and the tenants to bump.
+pub(crate) async fn insert_entitlement_rows_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    entity: EntitlementEntityId,
+    rows: &[EntitlementRowNew],
+) -> StoreResult<(Vec<EntitlementRow>, Vec<TenantId>)> {
+    let entity_type = EntitlementEntityTypeEnum::from(&entity);
+    let owner =
+        InputsOwner::of_entitlement(conn, tenant_id, &entity_type, entity.as_uuid()).await?;
+    ensure_no_overlap(conn, rows).await?;
+    let inserted = EntitlementRowNew::insert_batch(rows, conn).await?;
+    Ok((inserted, owner.bump(conn).await?))
+}
+
 async fn ensure_no_overlap(conn: &mut PgConn, rows: &[EntitlementRowNew]) -> StoreResult<()> {
     let mut rows = rows.to_vec();
     rows.sort_by_cached_key(EntitlementRowNew::lock_key);
@@ -1669,38 +1715,13 @@ impl EntitlementsInterface for Store {
     ) -> StoreResult<Vec<Entitlement>> {
         let rows = {
             let mut conn = self.get_conn().await?;
-            let owner = CheckedOwner::check(&mut conn, tenant_id, entity).await?;
-            let mut rows = Vec::with_capacity(specs.len());
-            for spec in specs {
-                let feature = feature_of(&mut conn, spec.feature_id, tenant_id).await?;
-                rows.push(
-                    new_row(
-                        &mut conn,
-                        tenant_id,
-                        &feature,
-                        owner,
-                        resource_id,
-                        spec,
-                        Some(actor),
-                        None,
-                    )
-                    .await?,
-                );
-            }
-            rows
+            prepare_entitlement_rows(&mut conn, actor, tenant_id, entity, resource_id, specs)
+                .await?
         };
-        let (entity_type, entity_id) = (EntitlementEntityTypeEnum::from(&entity), entity.as_uuid());
         let inserted = self
             .transaction_bumping_tenants(|conn| {
-                async move {
-                    let owner =
-                        InputsOwner::of_entitlement(conn, tenant_id, &entity_type, entity_id)
-                            .await?;
-                    ensure_no_overlap(conn, &rows).await?;
-                    let inserted = EntitlementRowNew::insert_batch(&rows, conn).await?;
-                    Ok((inserted, owner.bump(conn).await?))
-                }
-                .scope_boxed()
+                async move { insert_entitlement_rows_tx(conn, tenant_id, entity, &rows).await }
+                    .scope_boxed()
             })
             .await?;
         inserted.into_iter().map(TryInto::try_into).collect()

@@ -1421,3 +1421,23 @@ pub enum WorkflowStepStatusEnum {
     Failed,
     Skipped,
 }
+
+#[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[ExistingTypePath = "crate::schema::sql_types::FeatureRequestStatusEnum"]
+#[DbValueStyle = "SCREAMING_SNAKE_CASE"]
+pub enum FeatureRequestStatusEnum {
+    Open,
+    Accepted,
+    Declined,
+}
+
+#[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[ExistingTypePath = "crate::schema::sql_types::FeatureRequestSourceEnum"]
+#[DbValueStyle = "SCREAMING_SNAKE_CASE"]
+pub enum FeatureRequestSourceEnum {
+    Dashboard,
+    Api,
+    Client,
+    Portal,
+    License,
+}

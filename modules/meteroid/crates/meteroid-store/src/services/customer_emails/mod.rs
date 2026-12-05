@@ -39,6 +39,7 @@ use meteroid_mailer::render::{
 use meteroid_mailer::service::SenderCtx;
 use uuid::Uuid;
 
+mod feature_requests;
 pub(crate) mod trials;
 
 pub type PayLink<'a> = &'a (dyn Fn(InvoiceId) -> StoreResult<String> + Send + Sync);
@@ -536,7 +537,8 @@ impl Services {
             | EmailContext::TrialEnding { customer_id, .. }
             | EmailContext::TrialStarted { customer_id, .. }
             | EmailContext::TrialEnded { customer_id, .. }
-            | EmailContext::PriceChangeNotice { customer_id, .. } => {
+            | EmailContext::PriceChangeNotice { customer_id, .. }
+            | EmailContext::FeatureRequestResolved { customer_id, .. } => {
                 Ok(customer_target(*customer_id))
             }
             other => {
@@ -1248,6 +1250,18 @@ impl Services {
                 uplift_percent: uplift_percent.map(|p| p.normalize().to_string()),
             },
             (
+                EmailKind::FeatureRequestResolved,
+                EmailContext::FeatureRequestResolved {
+                    feature_request_id, ..
+                },
+            ) => match self
+                .feature_request_body(tenant_id, *feature_request_id)
+                .await?
+            {
+                Some(body) => body,
+                None => return Ok(BuildOutcome::Skip(SkipReason::NotApplicable, target)),
+            },
+            (
                 EmailKind::TrialEnding | EmailKind::TrialStarted | EmailKind::TrialEnded,
                 EmailContext::TrialEnding { .. }
                 | EmailContext::TrialStarted { .. }
@@ -1322,10 +1336,11 @@ impl Services {
         let settings = self.store.get_email_settings(tenant_id, entity.id).await?;
         let recipients = recipients(&customer);
         if build != Build::Preview {
-            if !settings.is_enabled(kind) {
+            if !kind.operator_sent() && !settings.is_enabled(kind) {
                 return Ok(BuildOutcome::Skip(SkipReason::KindDisabled, target));
             }
             if build.applies_audience()
+                && kind.takes_audience_rule()
                 && self
                     .store
                     .email_audience_suppresses(
@@ -1665,6 +1680,15 @@ impl Services {
                 },
                 vec![],
             ),
+            EmailKind::FeatureRequestResolved => (
+                Subject::Fixed,
+                Body::FeatureRequestResolved {
+                    accepted: true,
+                    features: vec!["SSO".to_string(), "Seats".to_string()],
+                    message: "SSO is now on for your account.".to_string(),
+                },
+                vec![],
+            ),
             EmailKind::SubscriptionCancelled => (
                 Subject::Fixed,
                 Body::SubscriptionCancelled {
@@ -1825,6 +1849,7 @@ fn context_name(context: &EmailContext) -> &'static str {
         EmailContext::TrialStarted { .. } => "trial_started",
         EmailContext::TrialEnded { .. } => "trial_ended",
         EmailContext::PriceChangeNotice { .. } => "price_change_notice",
+        EmailContext::FeatureRequestResolved { .. } => "feature_request_resolved",
     }
 }
 

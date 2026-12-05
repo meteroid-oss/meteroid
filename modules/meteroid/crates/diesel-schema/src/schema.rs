@@ -198,6 +198,14 @@ pub mod sql_types {
     pub struct FeatureLimitCountedByEnum;
 
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "FeatureRequestSourceEnum"))]
+    pub struct FeatureRequestSourceEnum;
+
+    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "FeatureRequestStatusEnum"))]
+    pub struct FeatureRequestStatusEnum;
+
+    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "FeatureStatusEnum"))]
     pub struct FeatureStatusEnum;
 
@@ -2016,6 +2024,52 @@ diesel::table! {
     feature_quantity_limit (feature_id) {
         feature_id -> Uuid,
         managed_quantity_id -> Uuid,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::FeatureRequestSourceEnum;
+    use super::sql_types::ActorTypeEnum;
+    use super::sql_types::FeatureRequestStatusEnum;
+
+    feature_request (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        subscription_id -> Nullable<Uuid>,
+        resource_id -> Nullable<Uuid>,
+        license_id -> Nullable<Uuid>,
+        source -> FeatureRequestSourceEnum,
+        message -> Text,
+        requested_by -> Nullable<Text>,
+        created_by -> Nullable<Uuid>,
+        created_by_kind -> Nullable<ActorTypeEnum>,
+        status -> FeatureRequestStatusEnum,
+        resolution_note -> Nullable<Text>,
+        resolved_at -> Nullable<Timestamptz>,
+        resolved_by -> Nullable<Uuid>,
+        resolved_by_kind -> Nullable<ActorTypeEnum>,
+        customer_message -> Nullable<Text>,
+        customer_notified_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    feature_request_item (id) {
+        id -> Uuid,
+        feature_request_id -> Uuid,
+        tenant_id -> Uuid,
+        feature_id -> Nullable<Uuid>,
+        plan_id -> Nullable<Uuid>,
+        add_on_id -> Nullable<Uuid>,
+        product_id -> Nullable<Uuid>,
+        position -> Int2,
+        requested_value -> Nullable<Text>,
+        trial_days -> Nullable<Int4>,
+        entitlement_id -> Nullable<Uuid>,
     }
 }
 
@@ -5697,6 +5751,16 @@ diesel::joinable!(feature -> resource_type (level_resource_type_id));
 diesel::joinable!(feature -> tenant (tenant_id));
 diesel::joinable!(feature_quantity_limit -> feature (feature_id));
 diesel::joinable!(feature_quantity_limit -> managed_quantity (managed_quantity_id));
+diesel::joinable!(feature_request -> customer (customer_id));
+diesel::joinable!(feature_request -> issued_license (license_id));
+diesel::joinable!(feature_request -> subscription (subscription_id));
+diesel::joinable!(feature_request -> tenant (tenant_id));
+diesel::joinable!(feature_request_item -> add_on (add_on_id));
+diesel::joinable!(feature_request_item -> feature (feature_id));
+diesel::joinable!(feature_request_item -> feature_request (feature_request_id));
+diesel::joinable!(feature_request_item -> plan (plan_id));
+diesel::joinable!(feature_request_item -> product (product_id));
+diesel::joinable!(feature_request_item -> tenant (tenant_id));
 diesel::joinable!(invoice -> customer (customer_id));
 diesel::joinable!(invoice -> invoicing_entity (invoicing_entity_id));
 diesel::joinable!(invoice -> plan_version (plan_version_id));

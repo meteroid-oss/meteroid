@@ -322,6 +322,8 @@ pub const NOT_COPIED: &[&str] = &[
     "customer_credit_purchase",
     "customer_credit_unrecovered",
     "customer_payment_method",
+    "feature_request",
+    "feature_request_item",
     "payment_method_expiry_notice",
     "offer_application",
     "offer_application_item",

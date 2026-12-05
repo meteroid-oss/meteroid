@@ -16,8 +16,8 @@ use crate::products::model::ProductFeeTypeEnum;
 use crate::subscriptions::model::SubscriptionStatusEnum;
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AddOnId, AlertId, BaseId, CheckoutSessionId, CouponId, OfferGrantId, OfferId, PlanVersionId,
-    PriceId, UserId,
+    AddOnId, AlertId, BaseId, CheckoutSessionId, CouponId, EntitlementId, FeatureRequestId,
+    OfferGrantId, OfferId, PlanVersionId, PriceId, UserId,
 };
 use common_domain::ids::{
     BillableMetricId, CreditGrantId, CreditNoteId, CustomerId, EventId, FeatureId, InvoiceId,
@@ -29,6 +29,9 @@ use meteroid_domain::activation_events::{
     CustomerActivatedEvent, CustomerActivationStalledEvent, CustomerMilestoneReachedEvent,
 };
 use meteroid_domain::alert_events::AlertTriggeredEvent;
+use meteroid_domain::feature_requests::{
+    FeatureRequestEvent, FeatureRequestSource, FeatureRequestStatus, RequestTarget,
+};
 use meteroid_domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, CheckoutPaymentKeptAsCreditEvent, CouponEvent,
     CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
@@ -1816,6 +1819,141 @@ impl From<RetentionContactRequestedEvent> for WebhookOutRetentionContactRequestE
 }
 
 #[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = FeatureRequestStatus)]
+pub enum WebhookOutFeatureRequestStatus {
+    Open,
+    Accepted,
+    Declined,
+}
+
+/// Where a feature request was made: the dashboard, the API, your app through the client API,
+/// the customer portal, or a licensed self-hosted installation.
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = FeatureRequestSource)]
+pub enum WebhookOutFeatureRequestSource {
+    Dashboard,
+    Api,
+    Client,
+    Portal,
+    License,
+}
+
+impl From<FeatureRequestStatus> for WebhookOutFeatureRequestStatus {
+    fn from(status: FeatureRequestStatus) -> Self {
+        match status {
+            FeatureRequestStatus::Open => Self::Open,
+            FeatureRequestStatus::Accepted => Self::Accepted,
+            FeatureRequestStatus::Declined => Self::Declined,
+        }
+    }
+}
+
+impl From<FeatureRequestSource> for WebhookOutFeatureRequestSource {
+    fn from(source: FeatureRequestSource) -> Self {
+        match source {
+            FeatureRequestSource::Dashboard => Self::Dashboard,
+            FeatureRequestSource::Api => Self::Api,
+            FeatureRequestSource::Client => Self::Client,
+            FeatureRequestSource::Portal => Self::Portal,
+            FeatureRequestSource::License => Self::License,
+        }
+    }
+}
+
+/// One thing a request asks for: a feature (with the value asked for: a limit, `unlimited` or a
+/// value; none asks for access), a plan, an add-on or a product; once accepted, the customer
+/// override granted for a feature.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = FeatureRequestEventItem)]
+pub struct WebhookOutFeatureRequestItem {
+    pub kind: WebhookOutFeatureRequestItemKind,
+    /// The feature's, plan's, add-on's or product's id.
+    pub target_id: String,
+    pub code: String,
+    pub name: String,
+    pub requested_value: Option<String>,
+    pub trial_days: Option<i32>,
+    #[serde(serialize_with = "string_serde_opt::serialize")]
+    #[schema(value_type = Option<String>)]
+    pub entitlement_id: Option<EntitlementId>,
+}
+
+/// What an item asks for.
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = FeatureRequestItemKind)]
+pub enum WebhookOutFeatureRequestItemKind {
+    Feature,
+    Plan,
+    AddOn,
+    Product,
+}
+
+impl From<RequestTarget> for WebhookOutFeatureRequestItemKind {
+    fn from(target: RequestTarget) -> Self {
+        match target {
+            RequestTarget::Feature(_) => Self::Feature,
+            RequestTarget::Plan(_) => Self::Plan,
+            RequestTarget::AddOn(_) => Self::AddOn,
+            RequestTarget::Product(_) => Self::Product,
+        }
+    }
+}
+
+/// A customer asked for features, or the request was accepted or declined.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = FeatureRequestEventData)]
+pub struct WebhookOutFeatureRequestEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub feature_request_id: FeatureRequestId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    #[serde(serialize_with = "string_serde_opt::serialize")]
+    #[schema(value_type = Option<String>)]
+    pub subscription_id: Option<SubscriptionId>,
+    pub source: WebhookOutFeatureRequestSource,
+    pub status: WebhookOutFeatureRequestStatus,
+    pub message: String,
+    pub requested_by: Option<String>,
+    pub items: Vec<WebhookOutFeatureRequestItem>,
+    pub resolution_note: Option<String>,
+    pub occurred_at: ApiDateTime,
+}
+
+impl From<FeatureRequestEvent> for WebhookOutFeatureRequestEventData {
+    fn from(event: FeatureRequestEvent) -> Self {
+        Self {
+            feature_request_id: event.feature_request_id,
+            customer_id: event.customer_id,
+            subscription_id: event.subscription_id,
+            source: event.source.into(),
+            status: event.status.into(),
+            message: event.message,
+            requested_by: event.requested_by,
+            items: event
+                .items
+                .into_iter()
+                .map(|item| WebhookOutFeatureRequestItem {
+                    kind: item.target.into(),
+                    target_id: item.target.id_string(),
+                    code: item.code,
+                    name: item.name,
+                    requested_value: item.requested_value,
+                    trial_days: item.trial_days,
+                    entitlement_id: item.entitlement_id,
+                })
+                .collect(),
+            resolution_note: event.resolution_note,
+            occurred_at: event.occurred_at.into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(as = RenewalMode)]
 pub enum WebhookOutRenewalMode {
@@ -2392,6 +2530,7 @@ wallet_webhook_event!(
         as RetentionSessionWebhookEvent,
     WebhookOutRetentionContactRequestEvent(WebhookOutRetentionContactRequestEventData)
         as RetentionContactRequestWebhookEvent,
+    WebhookOutFeatureRequestEvent(WebhookOutFeatureRequestEventData) as FeatureRequestWebhookEvent,
     WebhookOutSqlScheduledRunEvent(WebhookOutSqlScheduledRunEventData)
         as SqlScheduledRunWebhookEvent,
     WebhookOutAlertTriggeredEvent(WebhookOutAlertTriggeredEventData) as AlertTriggeredWebhookEvent,
@@ -2841,6 +2980,12 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "retention.contact_requested")]
     #[serde(rename = "retention.contact_requested")]
     RetentionContactRequested,
+    #[strum(serialize = "feature_request.created")]
+    #[serde(rename = "feature_request.created")]
+    FeatureRequestCreated,
+    #[strum(serialize = "feature_request.resolved")]
+    #[serde(rename = "feature_request.resolved")]
+    FeatureRequestResolved,
     #[strum(serialize = "sql.scheduled_run.completed")]
     #[serde(rename = "sql.scheduled_run.completed")]
     SqlScheduledRunCompleted,
@@ -3014,6 +3159,9 @@ pub enum WebhookOutEventGroupEnum {
     /// cancelled.
     #[strum(serialize = "retention")]
     Retention,
+    /// A customer asking for features, a trial or more of a limit, and the answer.
+    #[strum(serialize = "feature_request")]
+    FeatureRequest,
     /// A customer's activation: milestones reached, activated, stalled.
     #[strum(serialize = "customer_activation")]
     CustomerActivation,
@@ -3058,6 +3206,7 @@ impl WebhookOutEventGroupEnum {
             WebhookOutEventGroupEnum::SpendLimit => "SpendLimitAlertWebhookEvent",
             WebhookOutEventGroupEnum::Checkout => "CheckoutPaymentKeptAsCreditEvent",
             WebhookOutEventGroupEnum::Retention => "RetentionSessionWebhookEvent",
+            WebhookOutEventGroupEnum::FeatureRequest => "FeatureRequestWebhookEvent",
             WebhookOutEventGroupEnum::Sql => "SqlScheduledRunWebhookEvent",
             WebhookOutEventGroupEnum::Alert => "AlertTriggeredWebhookEvent",
             WebhookOutEventGroupEnum::CustomerActivation => "CustomerActivationWebhookEvent",
@@ -3200,6 +3349,10 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::RetentionSessionCompleted
             | WebhookOutEventTypeEnum::RetentionContactRequested => {
                 WebhookOutEventGroupEnum::Retention
+            }
+            WebhookOutEventTypeEnum::FeatureRequestCreated
+            | WebhookOutEventTypeEnum::FeatureRequestResolved => {
+                WebhookOutEventGroupEnum::FeatureRequest
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => WebhookOutEventGroupEnum::Sql,
             WebhookOutEventTypeEnum::AlertTriggered => WebhookOutEventGroupEnum::Alert,
@@ -3464,6 +3617,14 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::RetentionContactRequested => {
                 "A customer in the portal cancel flow asked to be contacted instead of cancelling: the subscription is kept"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::FeatureRequestCreated => {
+                "A customer asked for features, a trial or more of a limit: from the dashboard, the API, your app, the portal or a self-hosted installation"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::FeatureRequestResolved => {
+                "A feature request was accepted, with the customer overrides it granted, or declined"
                     .to_string()
             }
             WebhookOutEventTypeEnum::CustomerMilestoneReached => {

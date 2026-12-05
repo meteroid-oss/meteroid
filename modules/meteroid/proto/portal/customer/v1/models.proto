@@ -163,3 +163,30 @@ message PortalLicense {
   optional string last_refreshed_at = 6;
   string created_at = 7;
 }
+
+enum PortalFeatureRequestStatus {
+  PORTAL_FEATURE_REQUEST_STATUS_UNSPECIFIED = 0;
+  PORTAL_FEATURE_REQUEST_STATUS_OPEN = 1;
+  PORTAL_FEATURE_REQUEST_STATUS_ACCEPTED = 2;
+  PORTAL_FEATURE_REQUEST_STATUS_DECLINED = 3;
+}
+
+// One thing asked for: a feature (with its id), a plan, an add-on or a product.
+message PortalFeatureRequestItem {
+  optional string feature_id = 1;
+  string name = 2;
+  optional string value = 3;
+  optional int32 trial_days = 4;
+}
+
+// A request as its customer reads it; the merchant's internal note never shows.
+message PortalFeatureRequest {
+  string id = 1;
+  PortalFeatureRequestStatus status = 2;
+  string message = 3;
+  repeated PortalFeatureRequestItem items = 4;
+  // What the merchant wrote back, if anything.
+  optional string reply = 5;
+  google.protobuf.Timestamp created_at = 6;
+  optional google.protobuf.Timestamp resolved_at = 7;
+}

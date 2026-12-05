@@ -189,6 +189,12 @@ pub mod meteroid {
             }
         }
 
+        pub mod featurerequests {
+            pub mod v1 {
+                tonic::include_proto!("meteroid.api.featurerequests.v1");
+            }
+        }
+
         pub mod renewals {
             pub mod v1 {
                 tonic::include_proto!("meteroid.api.renewals.v1");

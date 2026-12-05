@@ -132,3 +132,10 @@ export const opensCustomerPortal = (token: string): boolean => {
   if (scopes === undefined || scopes === null) return true
   return Array.isArray(scopes) && scopes.some(scope => scope === 'read' || scope === 'manage')
 }
+
+/** A customer token that may act in the portal, not only read it: no `scopes`, or `manage`. */
+export const managesCustomerPortal = (token: string): boolean => {
+  const scopes = portalClaims(token)?.scopes
+  if (scopes === undefined || scopes === null) return true
+  return Array.isArray(scopes) && scopes.includes('manage')
+}
