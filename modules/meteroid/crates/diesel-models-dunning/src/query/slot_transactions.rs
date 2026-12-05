@@ -444,11 +444,12 @@ impl SlotTransactionRow {
             .into_db_result()
     }
 
+    /// Withdraws a change still to take effect; None when there is no such change.
     pub async fn delete_transaction(
         conn: &mut PgConn,
         tenant_id: common_domain::ids::TenantId,
         transaction_id: common_domain::ids::SlotTransactionId,
-    ) -> DbResult<()> {
+    ) -> DbResult<Option<SlotTransactionRow>> {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
@@ -466,15 +467,48 @@ impl SlotTransactionRow {
                         .filter(subscription::id.eq(slot_transaction::subscription_id))
                         .filter(subscription::tenant_id.eq(tenant_id)),
                 )),
-        );
+        )
+        .returning(SlotTransactionRow::as_returning());
 
         let query = crate::debug_sql(query);
 
         query
-            .execute(conn)
+            .get_result(conn)
             .await
-            .map(|_| ())
+            .optional()
             .attach("Error while deleting slot transaction")
+            .into_db_result()
+    }
+
+    /// The seat changes of the subscription that waited for a renewal (written ahead of their
+    /// instant, no payment awaited) and took effect in `(after, by]`, in their order.
+    pub async fn waited_changes_in_force(
+        conn: &mut PgConn,
+        subscription_uid: SubscriptionId,
+        after: NaiveDateTime,
+        by: NaiveDateTime,
+    ) -> DbResult<Vec<SlotTransactionRow>> {
+        use crate::enums::SlotTransactionStatusEnum;
+        use crate::schema::slot_transaction;
+        use diesel::prelude::*;
+        use diesel_models_core::run::RunQueryDsl;
+
+        slot_transaction::table
+            .filter(slot_transaction::subscription_id.eq(subscription_uid))
+            .filter(slot_transaction::status.eq(SlotTransactionStatusEnum::Active))
+            .filter(slot_transaction::delta.ne(0))
+            .filter(slot_transaction::invoice_id.is_null())
+            .filter(slot_transaction::effective_at.gt(slot_transaction::transaction_at))
+            .filter(slot_transaction::effective_at.gt(after))
+            .filter(slot_transaction::effective_at.le(by))
+            .order((
+                slot_transaction::effective_at,
+                slot_transaction::transaction_at,
+            ))
+            .select(SlotTransactionRow::as_select())
+            .load(conn)
+            .await
+            .attach("Error while listing the seat changes that took effect")
             .into_db_result()
     }
 }

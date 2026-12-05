@@ -1,3 +1,4 @@
+use crate::repositories::customer_payment_methods::discard_card_declined_on_first_payment_tx;
 use crate::repositories::purchase_links::checkout_accepts_coupon_codes_tx;
 use crate::services::Services;
 use crate::services::payment::process_payment::{ChargeAnswer, CheckoutChargeClaim};
@@ -594,10 +595,13 @@ impl Services {
             .store
             .transaction(|conn| {
                 async move {
-                    answer
+                    let recorded = answer
                         .patch_unsent(conn, tenant_id, declined.transaction_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                    if let Some(row) = &recorded {
+                        discard_card_declined_on_first_payment_tx(conn, row).await?;
+                    }
                     CheckoutSessionRow::reopen_after_failed_payment(
                         conn,
                         tenant_id,

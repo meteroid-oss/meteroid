@@ -1032,6 +1032,7 @@ impl Services {
                 armed.origin.customer_initiated(),
             )
             .await;
+        let declined_by_provider = result.is_ok();
         let (reason, decline_kind) = match result {
             Ok(intent) if armed.origin.accepts(&intent) => {
                 return self
@@ -1057,6 +1058,9 @@ impl Services {
         let reason = truncate_error(reason);
         self.fail_armed_purchase(&armed, reason.clone(), decline_kind)
             .await?;
+        if declined_by_provider {
+            self.discard_card_declined_by_purchase(&armed).await?;
+        }
         Ok(PurchaseCharge::Declined(reason))
     }
 
@@ -1135,6 +1139,25 @@ impl Services {
             currency: armed.currency,
             credit_minor: armed.credit_minor,
         })
+    }
+
+    async fn discard_card_declined_by_purchase(&self, armed: &ArmedPurchase) -> StoreResult<()> {
+        let (tenant_id, payment_transaction_id) = (armed.tenant_id, armed.payment_transaction_id);
+        self.store
+            .transaction(move |conn| {
+                async move {
+                    let payment =
+                        PaymentTransactionRow::get_by_id(conn, payment_transaction_id, tenant_id)
+                            .await?;
+                    crate::repositories::customer_payment_methods::discard_card_declined_on_first_payment_tx(
+                        conn, &payment,
+                    )
+                    .await?;
+                    Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
     }
 
     async fn fail_armed_purchase(

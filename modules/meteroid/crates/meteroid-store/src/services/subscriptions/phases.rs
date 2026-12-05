@@ -1456,15 +1456,20 @@ pub(crate) fn is_phase_row(
             .is_some_and(|product| row.id == added_root(subscription_id, product))
 }
 
-/// A lineage's fee before any phase priced it: its latest row no phase wrote (R-146). Terms are
-/// absolute over it, so a fee a phase leaves out bills it again.
-fn baseline_of(
+/// A lineage's fee before any phase priced it: its latest row no phase or dated discount wrote
+/// (R-146). Terms are absolute over it, so a fee a phase leaves out bills it again.
+fn baseline_of<'a>(
     subscription_id: SubscriptionId,
-    rows: &[SubscriptionComponentRow],
+    rows: &'a [SubscriptionComponentRow],
     lineage: SubscriptionPriceComponentId,
-) -> Option<&SubscriptionComponentRow> {
+    discounts: &crate::services::subscriptions::timeline_items::DiscountRows,
+) -> Option<&'a SubscriptionComponentRow> {
     rows.iter()
-        .filter(|row| lineage_of(row) == lineage && !is_phase_row(subscription_id, row))
+        .filter(|row| {
+            lineage_of(row) == lineage
+                && !is_phase_row(subscription_id, row)
+                && !discounts.contains(&row.id)
+        })
         .max_by_key(|row| row.effective_from)
 }
 
@@ -1617,9 +1622,16 @@ pub(in crate::services) async fn write_phase_as_tx(
         subscription_id,
     )
     .await?;
+    let discount_rows = crate::services::subscriptions::timeline_items::discount_rows_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+    )
+    .await?;
+    let baseline = |lineage| baseline_of(subscription_id, &rows, lineage, &discount_rows);
     let refuse_discounted = |lineage: SubscriptionPriceComponentId, name: &str| match discounted
         .iter()
-        .find(|d| d.lineage == lineage)
+        .find(|d| d.lineage == lineage && d.until > start)
     {
         Some(discount) => Err(invalid(format!(
             "{name} is discounted until {}: a phase cannot price it before the discount ends",
@@ -1850,10 +1862,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                     let lineage = lineage_of(row);
                     stated.insert(lineage);
                     if !matches!(pricing, PhasePricing::Removed) {
-                        reopened.push((
-                            baseline_of(subscription_id, &rows, lineage).unwrap_or(row),
-                            pricing,
-                        ));
+                        reopened.push((baseline(lineage).unwrap_or(row), pricing));
                     }
                 } else if replay {
                     inactive.push(component.label());
@@ -1876,7 +1885,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                     {
                         continue;
                     }
-                    let base = baseline_of(subscription_id, &rows, lineage).unwrap_or(row);
+                    let base = baseline(lineage).unwrap_or(row);
                     reopened.push((base, PhasePricing::Kept));
                 }
             }
@@ -1912,10 +1921,12 @@ pub(in crate::services) async fn write_phase_as_tx(
                 }
             }
             for row in &open {
-                if is_phase_row(subscription_id, row)
+                // A discount's end restores the row before it, a phase's or not: it bills its
+                // baseline again unless this phase prices it.
+                if (is_phase_row(subscription_id, row) || discount_rows.restored.contains(&row.id))
                     && !targets.iter().any(|(target, _)| target.id == row.id)
                 {
-                    if baseline_of(subscription_id, &rows, lineage_of(row)).is_some() {
+                    if baseline(lineage_of(row)).is_some() {
                         targets.push((row, PhasePricing::Kept));
                     } else {
                         // Added by an earlier phase and not restated: it ends here.
@@ -1927,7 +1938,7 @@ pub(in crate::services) async fn write_phase_as_tx(
 
             for (row, pricing) in targets {
                 let lineage = lineage_of(row);
-                let base = baseline_of(subscription_id, &rows, lineage).unwrap_or(row);
+                let base = baseline(lineage).unwrap_or(row);
                 let base_fee = fee_of(base)?;
                 if matches!(pricing, PhasePricing::Removed) {
                     refuse_discounted(lineage, &row.name)?;

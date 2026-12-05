@@ -33,6 +33,16 @@ export const formatQuantity = (quantity: string | number) => {
     : String(quantity)
 }
 
+/** `+7.8%`, `−13.1%`, `0%`. */
+export const signedPct = (value: number | undefined) => {
+  if (value === undefined) return ''
+  const pct = value * 100
+  if (Math.abs(pct) < 0.05) return '0%'
+  const shown =
+    Math.abs(pct) >= 100 ? Math.round(Math.abs(pct)).toString() : Math.abs(pct).toFixed(1)
+  return `${pct > 0 ? '+' : '−'}${shown}%`
+}
+
 export const plural = (n: number, unit: string) => (n === 1 ? `1 ${unit}` : `${n} ${unit}s`)
 
 /** Server instants are naive UTC. */

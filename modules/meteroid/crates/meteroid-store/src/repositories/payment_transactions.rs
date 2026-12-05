@@ -416,6 +416,13 @@ impl PaymentTransactionInterface for Store {
             .transaction_with(conn, |conn| {
                 async move {
                     let updated_transaction = patch.update(conn).await?;
+                    if status_changed {
+                        crate::repositories::customer_payment_methods::discard_card_declined_on_first_payment_tx(
+                            conn,
+                            &updated_transaction,
+                        )
+                        .await?;
+                    }
 
                     if enters_authentication
                         && updated_transaction.initiated_by_customer_id.is_none()

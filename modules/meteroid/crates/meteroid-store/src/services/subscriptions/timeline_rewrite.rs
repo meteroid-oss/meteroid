@@ -68,6 +68,11 @@ impl Lifted {
             .min()
     }
 
+    /// The lifted item `id` left out of the replay: removed with its changes.
+    pub fn forget_item(&mut self, id: uuid::Uuid) {
+        self.items.retain(|item| item.row.id != id);
+    }
+
     /// The lifted phases, which the caller writes again itself (set_phases replaces them).
     pub fn take_phases(&mut self) -> Vec<SubscriptionPhase> {
         std::mem::take(&mut self.phases)

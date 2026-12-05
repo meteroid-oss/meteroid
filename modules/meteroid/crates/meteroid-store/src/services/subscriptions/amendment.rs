@@ -292,6 +292,7 @@ impl Services {
                     days_remaining,
                     days_in_period,
                     pack_changes: Vec::new(),
+                    due_now: None,
                 }
             });
 

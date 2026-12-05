@@ -149,7 +149,7 @@ impl Services {
                     let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
                         .await?;
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    remove_item_tx(conn, tenant_id, subscription_id, item_id).await?;
+                    remove_item_tx(self, conn, actor, tenant_id, subscription_id, item_id).await?;
                     self.derive_state_tx(
                         conn,
                         actor,
@@ -168,8 +168,10 @@ impl Services {
 
 /// Removes a timeline item inside the caller's transaction: what of it is still to come,
 /// newest first; refused once a discount or free add-on has started.
-pub(crate) async fn remove_item_tx(
+pub(in crate::services) async fn remove_item_tx(
+    services: &Services,
     conn: &mut PgConn,
+    actor: &Actor,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -194,8 +196,68 @@ pub(crate) async fn remove_item_tx(
             item.until_date
         )));
     }
+    if item.kind == ITEM_DISCOUNT && changed_after(conn, subscription_id, &item).await? {
+        // A phase closes the row its end restores: the timeline from its start is written again.
+        let mut lifted = crate::services::subscriptions::timeline_rewrite::lift_tx(
+            conn,
+            tenant_id,
+            subscription_id,
+            item.start_date,
+        )
+        .await?;
+        lifted.forget_item(item.id);
+        db(SubscriptionTimelineItemRow::withdraw(conn, item.id).await)?;
+        crate::services::subscriptions::timeline_rewrite::replay_tx(services, conn, actor, lifted)
+            .await?;
+        return Ok(());
+    }
     withdraw_item_tx(conn, tenant_id, &item, "Timeline item removed").await?;
     Ok(())
+}
+
+/// Whether a later change closes the row the discount's end restores.
+async fn changed_after(
+    conn: &mut PgConn,
+    subscription_id: SubscriptionId,
+    item: &SubscriptionTimelineItemRow,
+) -> StoreResult<bool> {
+    let restored = discount_row_id(subscription_id, item.id, "end");
+    Ok(
+        db(SubscriptionComponentRow::list_fact_rows(conn, subscription_id).await)?
+            .iter()
+            .any(|row| row.id == restored && row.effective_to.is_some()),
+    )
+}
+
+/// The rows dated discounts write: those at a discount's price, and those its end restores.
+pub(crate) async fn discount_rows_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<DiscountRows> {
+    let mut rows = DiscountRows::default();
+    for item in db(SubscriptionTimelineItemRow::list_live(conn, &tenant_id, subscription_id).await)?
+        .into_iter()
+        .filter(|item| item.kind == ITEM_DISCOUNT)
+    {
+        rows.discounted
+            .insert(discount_row_id(subscription_id, item.id, "start"));
+        rows.restored
+            .insert(discount_row_id(subscription_id, item.id, "end"));
+    }
+    Ok(rows)
+}
+
+#[derive(Default)]
+pub(crate) struct DiscountRows {
+    pub discounted: std::collections::HashSet<SubscriptionPriceComponentId>,
+    pub restored: std::collections::HashSet<SubscriptionPriceComponentId>,
+}
+
+impl DiscountRows {
+    pub(crate) fn contains(&self, id: &SubscriptionPriceComponentId) -> bool {
+        self.discounted.contains(id) || self.restored.contains(id)
+    }
 }
 
 pub(crate) async fn list_items_tx(
@@ -656,8 +718,8 @@ fn discount_row_id(
 }
 
 /// The fee's row from `start` at `percent` off, then its row in force before from `until`.
-/// Nothing else may change the fee meanwhile: its only row reaching past today is the one in
-/// force, open-ended, and the guards keep it so until the discount ends (R-149).
+/// Nothing else may change the fee meanwhile: it ends by the fee's next change, a phase's,
+/// written again after it, and the guards keep it so until the discount ends (R-149).
 pub(in crate::services) async fn write_discount_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -718,15 +780,58 @@ pub(in crate::services) async fn write_discount_tx(
         .filter(|row| row.lineage_id.unwrap_or(row.id) == lineage)
         .filter(|row| row.effective_to.is_none_or(|to| to > today))
         .collect();
-    let current = match ahead.as_slice() {
-        [row] if row.effective_to.is_none() && row.effective_from <= today => *row,
-        [] => return Err(invalid(format!("{} has ended", named.name))),
+    let in_force: Vec<&SubscriptionComponentRow> = ahead
+        .iter()
+        .copied()
+        .filter(|row| row.effective_from <= today)
+        .collect();
+    let current = match (in_force.as_slice(), ahead.as_slice()) {
+        ([row], _) => *row,
+        (_, []) => return Err(invalid(format!("{} has ended", named.name))),
         _ => {
             return Err(invalid(format!(
                 "{} has a change still to come: a discount starts from its price in force",
                 named.name
             )));
         }
+    };
+    if let Some(running) = discounts_to_end_tx(conn, tenant_id, subscription_id)
+        .await?
+        .into_iter()
+        .find(|discount| discount.lineage == lineage)
+    {
+        return Err(invalid(format!(
+            "{} is discounted until {} already: one discount of a charge at a time",
+            named.name, running.until
+        )));
+    }
+    // The fee's next change, a phase's: the discount ends by it, the timeline after written again.
+    let lifted = match current.effective_to {
+        None => None,
+        Some(next) if input.start_date >= next => {
+            return Err(invalid(format!(
+                "{} changes on {next}, before the discount starts: a discount takes the price in \
+                 force today. Give it from {next} in Edit schedule, as that phase's price or \
+                 promotion",
+                current.name
+            )));
+        }
+        Some(next) if input.until > next => {
+            return Err(invalid(format!(
+                "{} changes on {next}, inside the discount: end the discount on or before \
+                 {next}, or add it as a phase discount in Edit schedule",
+                current.name
+            )));
+        }
+        Some(next) => Some(
+            crate::services::subscriptions::timeline_rewrite::lift_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                next,
+            )
+            .await?,
+        ),
     };
     let fee: SubscriptionFee = crate::services::subscriptions::phases::RowFees::on(
         conn,
@@ -841,5 +946,30 @@ pub(in crate::services) async fn write_discount_tx(
     }
     .insert(conn)
     .await)?;
+    if let Some(lifted) = lifted {
+        replay_unchanged_tx(services, conn, actor, lifted).await?;
+    }
     DatedDiscount::try_from(row)
+}
+
+/// The timeline lifted for a discount written again: refused if that changes any of it.
+async fn replay_unchanged_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    lifted: crate::services::subscriptions::timeline_rewrite::Lifted,
+) -> StoreResult<()> {
+    let entries =
+        crate::services::subscriptions::timeline_rewrite::replay_tx(services, conn, actor, lifted)
+            .await?;
+    match entries
+        .iter()
+        .find(|entry| entry.effect != meteroid_domain::subscription_phases::RewriteEffect::Kept)
+    {
+        Some(entry) => Err(invalid(format!(
+            "the discount would change {} on {}",
+            entry.label, entry.on
+        ))),
+        None => Ok(()),
+    }
 }

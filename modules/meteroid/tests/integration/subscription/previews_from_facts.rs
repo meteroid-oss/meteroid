@@ -14,7 +14,7 @@ use meteroid_domain::subscription_add_ons::{
 use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_domain::subscription_changes::{ChangeDocument, PlanChangeMode};
+use meteroid_domain::subscription_changes::{ChangeDocument, DueNow, PlanChangeMode};
 use meteroid_domain::{CreateCheckoutSession, Invoice, SlotUpgradeBillingMode};
 use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
@@ -331,6 +331,160 @@ async fn a_plan_change_in_a_free_trial_previews_its_opening_invoice(#[future] te
     assert_eq!(
         (opening.billing_period_start, opening.subtotal),
         (jan(8), 3_900)
+    );
+}
+
+/// Moves `sub_id` to Pro on `on` as the portal does: what its preview states is due now, after
+/// asserting it is the checkout's quote and what the adjustment invoice then bills.
+async fn upgrade_to_pro_due(env: &TestEnv, sub_id: SubscriptionId, on: NaiveDate) -> DueNow {
+    env.set_now(at(on));
+    let quote = env
+        .services()
+        .compute_plan_change_checkout_invoice(sub_id, TENANT_ID, PLAN_VERSION_PRO_ID, on)
+        .await
+        .expect("the checkout's quote");
+    let preview = env
+        .services()
+        .preview_plan_change(
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            Some(PlanChangeMode::Immediate),
+        )
+        .await
+        .expect("the preview");
+    let due = preview
+        .proration
+        .and_then(|summary| summary.due_now)
+        .expect("what the change bills now");
+    assert_eq!(
+        due,
+        DueNow::from(&quote),
+        "the preview is the checkout's quote"
+    );
+    let applied = env
+        .services()
+        .apply_plan_change_immediate_at(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            on,
+        )
+        .await
+        .expect("the change");
+    let adjustment = invoice(
+        env,
+        sub_id,
+        applied
+            .adjustment_invoice_id
+            .expect("an adjustment invoice"),
+    )
+    .await;
+    assert_eq!(
+        (
+            adjustment.subtotal,
+            adjustment.tax_amount,
+            adjustment.total,
+            adjustment.applied_credits,
+            adjustment.amount_due
+        ),
+        (
+            due.subtotal_cents,
+            due.tax_cents,
+            due.total_cents,
+            due.applied_credits_cents,
+            due.amount_due_cents
+        ),
+        "the adjustment bills what the preview states"
+    );
+    due
+}
+
+/// Starter and a 3.00 add-on from Jan 1, both paid, moved to Pro on Jan 16, 16 of 31 days left:
+/// Pro's stubs bill 6400, and the unused days, Starter's 2013 and the add-on's 300 × 16/31 =
+/// 154.84 → 155, go back to the balance, which pays 2168 of them: 4232 due, not 6400.
+/// Rules: R-078, R-079
+#[rstest]
+#[tokio::test]
+async fn an_upgrade_preview_states_what_its_checkout_charges(#[future] test_env: TestEnv) {
+    use meteroid_domain::enums::InvoicePaymentStatus;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.set_now(at(jan(1)));
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(jan(1))
+        .on_start()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    let support = create_rate_addon(&env, "Support", 300).await;
+    env.services()
+        .apply_amendment_immediate_at(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            add_on_amendment(support),
+            jan(1),
+        )
+        .await
+        .expect("the add-on");
+    env.run_outbox_and_orchestration().await;
+    let paid = env.get_invoices(sub_id).await;
+    assert!(
+        paid.iter()
+            .all(|invoice| invoice.payment_status == InvoicePaymentStatus::Paid),
+        "Starter and the add-on are paid"
+    );
+
+    let due = upgrade_to_pro_due(&env, sub_id, jan(16)).await;
+    assert_eq!(
+        (
+            due.subtotal_cents,
+            due.total_cents,
+            due.applied_credits_cents,
+            due.amount_due_cents
+        ),
+        (6_400, 6_400, 2_168, 4_232)
+    );
+}
+
+/// A French consumer's Starter from Apr 1, unpaid, moved to Pro on Apr 17, 14 of 30 days left:
+/// Pro's stubs, 9900 × 14/30 = 4620 and 2500 × 14/30 = 1166.67 → 1167, bill 20% VAT, 924 and
+/// 233: 6944 due, not 5787. The unused days cancel what Starter's invoice still owes.
+/// Rules: R-079
+#[rstest]
+#[tokio::test]
+async fn an_upgrade_preview_states_its_tax(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    crate::test_mrr_tax_inclusive::enable_eu_vat(&env).await;
+    let customer_id = crate::test_mrr_tax_inclusive::create_french_consumer(&env).await;
+    env.set_now(at(apr(1)));
+    let sub_id = subscription()
+        .customer(customer_id)
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(apr(1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+
+    let due = upgrade_to_pro_due(&env, sub_id, apr(17)).await;
+    assert_eq!(
+        (
+            due.subtotal_cents,
+            due.tax_cents,
+            due.total_cents,
+            due.applied_credits_cents,
+            due.amount_due_cents
+        ),
+        (5_787, 1_157, 6_944, 0, 6_944)
     );
 }
 

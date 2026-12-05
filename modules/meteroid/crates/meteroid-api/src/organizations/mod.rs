@@ -20,7 +20,6 @@ pub struct OrganizationsServiceComponents {
     /// current-org bootstrap read-only instead of 500ing on the membership check.
     support_grants: Option<SharedSupportGrantReader>,
     sandboxes: Arc<dyn Sandboxes>,
-    max_organizations_per_user: u32,
 }
 
 pub fn service(
@@ -28,13 +27,11 @@ pub fn service(
     feature_resolver: Arc<dyn Entitlements>,
     support_grants: Option<SharedSupportGrantReader>,
     sandboxes: Arc<dyn Sandboxes>,
-    max_organizations_per_user: u32,
 ) -> OrganizationsServiceServer<OrganizationsServiceComponents> {
     OrganizationsServiceServer::new(OrganizationsServiceComponents {
         store,
         feature_resolver,
         support_grants,
         sandboxes,
-        max_organizations_per_user,
     })
 }

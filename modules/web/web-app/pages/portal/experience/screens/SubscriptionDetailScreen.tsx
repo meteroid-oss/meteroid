@@ -808,6 +808,12 @@ const CommitmentsCard = ({
                       capacityUnit(c, currency)
                     )}
               </span>
+              {isSeats && c.scheduled && (
+                <span style={{ fontSize: 12, color: 'var(--mtp-text-2)' }}>
+                  Goes to {Number(c.scheduled.count)}
+                  {c.unit ? ` ${c.unit}` : ''} on <strong>{date(c.scheduled.effectiveDate)}</strong>
+                </span>
+              )}
             </div>
             {!isSeats && c.levels.length > 1 && changeLevels === PortalAccess.ASK_TEAM ? (
               <AskTeam to="change level" />

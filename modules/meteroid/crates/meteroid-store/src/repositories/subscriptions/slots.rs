@@ -1,5 +1,6 @@
 #![allow(clippy::too_many_arguments)]
 
+use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::store::{PgConn, Store};
 use chrono::NaiveTime;
 use common_domain::ids::SlotTransactionId;
@@ -9,6 +10,7 @@ use diesel_models::managed_quantities::ManagedQuantityRow;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::{SlotForTransaction, SlotTransactionStatusEnum};
 use meteroid_store_macros::with_conn_delegate;
@@ -36,11 +38,13 @@ pub trait SubscriptionSlotsInterface {
         status: Option<SlotTransactionStatusEnum>,
     ) -> StoreResult<Vec<SlotTransactionRow>>;
 
+    /// Withdraws a seat change still to take effect, recording it against `actor`.
     #[delegated]
     async fn cancel_slot_transaction(
         &self,
         tenant_id: TenantId,
         transaction_id: SlotTransactionId,
+        actor: Actor,
     ) -> StoreResult<()>;
 }
 
@@ -275,7 +279,9 @@ impl SubscriptionSlotsInterface for Store {
         conn: &mut PgConn,
         tenant_id: TenantId,
         transaction_id: SlotTransactionId,
+        actor: Actor,
     ) -> StoreResult<()> {
+        let actor = &actor;
         self.transaction_with(conn, |conn| {
             async move {
                 let Some(subscription_id) =
@@ -284,8 +290,25 @@ impl SubscriptionSlotsInterface for Store {
                     return Ok(());
                 };
                 let lock = SubscriptionRow::lock_customer_of(conn, subscription_id).await?;
-                SlotTransactionRow::delete_transaction(conn, tenant_id, transaction_id).await?;
+                let withdrawn =
+                    SlotTransactionRow::delete_transaction(conn, tenant_id, transaction_id).await?;
                 diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
+                if let Some(withdrawn) = withdrawn.filter(|row| row.delta != 0) {
+                    let activity = Activity::new(
+                        ActivityType::SubscriptionSlotsChangeCancelled,
+                        EntityType::Subscription,
+                        subscription_id.as_uuid(),
+                    )
+                    .with_metadata(serde_json::json!({
+                        "from": withdrawn.prev_active_slots,
+                        "to": withdrawn.prev_active_slots + withdrawn.delta,
+                        "delta": withdrawn.delta,
+                        "effective_date": withdrawn.effective_at.date().to_string(),
+                    }))
+                    .agg_customer(lock.customer_id());
+                    self.record_tx(conn, tenant_id, actor, AuditInput::Activity(activity))
+                        .await?;
+                }
                 Ok(())
             }
             .scope_boxed()

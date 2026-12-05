@@ -4812,3 +4812,91 @@ async fn test_plan_change_to_trial_plan_no_trial_applied(#[future] test_env: Tes
         .with_context("renewal at PaidFreeTrial rate")
         .has_total(4900);
 }
+
+// =============================================================================
+// VERSION MOVE AMOUNTS
+// =============================================================================
+
+/// A plan of one monthly fee, priced `v1` cents on its version 1 and `v2` on its version 2.
+async fn seed_two_versions(env: &TestEnv, v1: i64, v2: i64) -> (PlanVersionId, PlanVersionId) {
+    let (plan, v1_id, v2_id) = (PlanId::new(), PlanVersionId::new(), PlanVersionId::new());
+    let fee = |cents: i64| {
+        SeedComp::rate(
+            PriceComponentId::new(),
+            "Platform Fee",
+            PRODUCT_PLATFORM_FEE_ID,
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            Decimal::new(cents, 2),
+        )
+    };
+    let mut conn = env.conn().await;
+    PlanSeed::new(plan, "Basic", v1_id)
+        .components(vec![fee(v1)])
+        .seed(&mut conn)
+        .await
+        .unwrap();
+    PlanSeed::seed_version(&mut conn, plan, v2_id, 2, "EUR", &[fee(v2)])
+        .await
+        .unwrap();
+    (v1_id, v2_id)
+}
+
+/// A move to v2 scheduled by hand at renewal carries a month's amount on v1 and on v2,
+/// coupons taken off.
+#[rstest]
+#[case::list_prices(None, 1000, 1200)]
+#[case::with_a_coupon(Some(20), 800, 960)]
+#[tokio::test]
+async fn a_version_move_carries_its_amounts_before_and_after(
+    #[future] test_env: TestEnv,
+    #[case] percent_off: Option<u32>,
+    #[case] current: i64,
+    #[case] new: i64,
+) {
+    let env = test_env.await;
+    let (v1, v2) = seed_two_versions(&env, 1000, 1200).await;
+    let mut builder = subscription()
+        .plan_version(v1)
+        .start_date(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap())
+        .on_start()
+        .no_trial();
+    if let Some(percent) = percent_off {
+        builder = builder.coupon(env.create_percentage_coupon("MOVE20", percent).await);
+    }
+    let sub_id = builder.create(env.services()).await;
+
+    let event = env
+        .services()
+        .schedule_plan_change(
+            common_domain::actor::Actor::System,
+            sub_id,
+            TENANT_ID,
+            v2,
+            vec![],
+        )
+        .await
+        .expect("schedule_plan_change failed");
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .expect("subscription details");
+    let amounts = env
+        .services()
+        .version_move_amounts(&details)
+        .await
+        .expect("version move amounts");
+
+    assert_eq!(
+        amounts,
+        vec![(
+            event.id,
+            meteroid_domain::timeline::VersionMoveAmounts {
+                current,
+                new,
+                period_months: 1,
+            }
+        )]
+    );
+}

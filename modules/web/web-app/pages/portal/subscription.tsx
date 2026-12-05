@@ -46,6 +46,7 @@ import {
   appliesOn,
   isDue,
   packLineView,
+  planChangeDue,
   priceChangeText,
   priceChangeTitle,
 } from './experience/format'
@@ -71,6 +72,7 @@ import type {
   AvailablePlan,
   AvailableOption,
   ComponentFee,
+  DueNow,
   PortalUpcomingInvoice,
   PriceChangeLine,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
@@ -946,6 +948,7 @@ function PlanChangeView({
             creditsTotalCents: bigint
             chargesTotalCents: bigint
             netAmountCents: bigint
+            dueNow?: DueNow
             prorationFactor: number
             daysRemaining: number
             daysInPeriod: number
@@ -1113,11 +1116,14 @@ function PlanChangeView({
                   </p>
                   {!downgradeBlocked && appliesNow && preview.preview.proration && (
                     <p className="mt-1.5 text-xs text-gray-500">
-                      A prorated adjustment of{' '}
+                      A prorated adjustment will be billed:{' '}
                       <span className="font-medium tabular-nums">
-                        {formatCurrency(Number(preview.preview.proration.netAmountCents), currency)}
+                        {formatCurrency(
+                          planChangeDue(preview.preview.proration).dueToday,
+                          currency
+                        )}
                       </span>{' '}
-                      will be billed.
+                      due today.
                     </p>
                   )}
                   {!downgradeBlocked &&

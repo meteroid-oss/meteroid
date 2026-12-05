@@ -18,6 +18,7 @@ use diesel_models::enums::{
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::plans::PlanRow;
 use diesel_models::query::billing_controller::CreditLapses;
+use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscription_facts::{ENDING_CANCEL, SubscriptionEndingRow};
@@ -496,6 +497,7 @@ impl Services {
                 .await?;
         }
         let amended = self.record_amendments_tx(conn, &row, now).await?;
+        self.record_waited_seat_changes_tx(conn, &row, now).await?;
         let plan_version = derived.plan_version.unwrap_or(row.plan_version_id);
         let cadence = derived
             .cadence
@@ -1393,6 +1395,86 @@ impl Services {
             crate::services::subscriptions::terms::renewed_tx(self, conn, change).await?;
         }
         Ok(amended)
+    }
+
+    /// The Switch row and activity of each seat change that waited for a renewal of the stored
+    /// period and took effect by `at`, once; `units_changed` when one did.
+    async fn record_waited_seat_changes_tx(
+        &self,
+        conn: &mut PgConn,
+        row: &SubscriptionRow,
+        at: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        let waited = db(SlotTransactionRow::waited_changes_in_force(
+            conn,
+            row.id,
+            midnight(row.current_period_start).naive_utc(),
+            at.naive_utc(),
+        )
+        .await)?;
+        let mut changed = false;
+        for change in waited {
+            if db(SubscriptionEventRow::seat_change_applied(conn, row.id, change.id).await)? {
+                continue;
+            }
+            db(SubscriptionEventRow {
+                id: uuid::Uuid::now_v7(),
+                subscription_id: row.id,
+                event_type: SubscriptionEventType::Switch,
+                details: Some(serde_json::json!({
+                    "kind": "slots",
+                    "mode": "end_of_period",
+                    "event": change.id.as_uuid().to_string(),
+                })),
+                created_at: common_clock::now().naive_utc(),
+                mrr_delta: None,
+                bi_mrr_movement_log_id: None,
+                applies_to: change.effective_at.date(),
+            }
+            .insert(conn)
+            .await)?;
+            let to = db(SlotTransactionRow::fetch_active_slots(
+                conn,
+                row.tenant_id,
+                row.id,
+                change.managed_quantity_id,
+                change.effective_at,
+            )
+            .await)?
+            .unwrap_or(change.prev_active_slots + change.delta);
+            let activity = Activity::new(
+                ActivityType::SubscriptionSlotsChanged,
+                EntityType::Subscription,
+                row.id.as_uuid(),
+            )
+            .with_metadata(serde_json::json!({
+                "from": to - change.delta,
+                "to": to,
+                "delta": change.delta,
+                "applied": true,
+                "effective_date": change.effective_at.date().to_string(),
+            }))
+            .agg_customer(row.customer_id);
+            self.store
+                .record_tx(
+                    conn,
+                    row.tenant_id,
+                    &Actor::System,
+                    AuditInput::Activity(activity),
+                )
+                .await?;
+            changed = true;
+        }
+        if changed {
+            self.emit_subscription_updated_tx(
+                conn,
+                row.tenant_id,
+                row.id,
+                SubscriptionUpdateType::UnitsChanged,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// A plan transition's Switch row, signal and activity, once per (subscription, plan, day).

@@ -546,24 +546,37 @@ mod signup_production_tenant {
 async fn the_organizations_a_user_administers_count_against_their_cap() {
     use crate::data::ids::{ORGANIZATION_ID, USER_ID};
     use diesel_models::organizations::OrganizationRow;
-    use meteroid_store::repositories::organizations::OrganizationsInterface;
 
     helpers::init::logging();
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
     let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
-    let store = &setup.store;
-    let count = || store.count_organizations_administered_by(USER_ID);
-    let archive = |at: chrono::NaiveDateTime| async move {
-        let mut conn = store.get_conn().await.unwrap();
-        OrganizationRow::set_archived_at(&mut conn, ORGANIZATION_ID, at)
-            .await
-            .unwrap();
-    };
-
-    assert_eq!(count().await.unwrap(), 1);
+    let mut conn = setup.store.get_conn().await.unwrap();
     let now = chrono::Utc::now().naive_utc();
-    archive(now).await;
-    assert_eq!(count().await.unwrap(), 1, "deleted today, still counted");
-    archive(now - chrono::Duration::days(2)).await;
-    assert_eq!(count().await.unwrap(), 0);
+    let day_ago = now - chrono::Duration::days(1);
+
+    assert_eq!(
+        OrganizationRow::lock_and_count_administered_by(&mut conn, USER_ID, day_ago)
+            .await
+            .unwrap(),
+        1
+    );
+    OrganizationRow::set_archived_at(&mut conn, ORGANIZATION_ID, now)
+        .await
+        .unwrap();
+    assert_eq!(
+        OrganizationRow::lock_and_count_administered_by(&mut conn, USER_ID, day_ago)
+            .await
+            .unwrap(),
+        1,
+        "deleted today, still counted"
+    );
+    OrganizationRow::set_archived_at(&mut conn, ORGANIZATION_ID, now - chrono::Duration::days(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        OrganizationRow::lock_and_count_administered_by(&mut conn, USER_ID, day_ago)
+            .await
+            .unwrap(),
+        0
+    );
 }

@@ -595,7 +595,22 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 _ => None,
             })
             .collect();
+        let moves = self
+            .services
+            .version_move_amounts(&subscription)
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!("The version moves of {subscription_id} were not priced: {error:?}");
+                Vec::new()
+            });
         let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        for event in &mut subscription.pending_events {
+            if let Some((_, amounts)) = moves.iter().find(|(id, _)| id.as_proto() == event.id) {
+                event.current_amount = Some(amounts.current);
+                event.new_amount = Some(amounts.new);
+                event.amount_period_months = Some(amounts.period_months);
+            }
+        }
         // Where each price comes from, for display: a history that cannot be read leaves it unset.
         let sources: std::collections::HashMap<String, _> = match self
             .services
@@ -964,13 +979,14 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         request: Request<CancelSlotTransactionRequest>,
     ) -> Result<Response<CancelSlotTransactionResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
         let inner = request.into_inner();
 
         let transaction_id =
             common_domain::ids::SlotTransactionId::from_proto(inner.transaction_id)?;
 
         self.store
-            .cancel_slot_transaction(tenant_id, transaction_id)
+            .cancel_slot_transaction(tenant_id, transaction_id, actor)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
 
@@ -1575,19 +1591,26 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
 
-        let new_plan_name = match &forecast.change {
+        let target = match &forecast.change {
             Some(UpcomingChange::PlanChange { plan_version_id }) => Some(
                 self.store
                     .get_plan_by_version_id(*plan_version_id, tenant_id)
                     .await
-                    .map_err(Into::<SubscriptionApiError>::into)?
-                    .plan
-                    .name,
+                    .map_err(Into::<SubscriptionApiError>::into)?,
             ),
             _ => None,
         };
-        let invoice =
-            mapping::upcoming::forecast_to_upcoming_proto(forecast, &details, new_plan_name)?;
+        let new_plan_version = target
+            .as_ref()
+            .filter(|target| target.plan.id == details.subscription.plan_id)
+            .and_then(|target| target.version.as_ref())
+            .and_then(|version| u32::try_from(version.version).ok());
+        let mut invoice = mapping::upcoming::forecast_to_upcoming_proto(
+            forecast,
+            &details,
+            target.map(|target| target.plan.name),
+        )?;
+        invoice.new_plan_version = new_plan_version;
 
         Ok(Response::new(GetUpcomingInvoiceResponse {
             invoice: Some(invoice),

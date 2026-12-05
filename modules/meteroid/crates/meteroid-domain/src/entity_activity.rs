@@ -400,6 +400,14 @@ pub enum ActivityType {
     #[strum(serialize = "subscription.slots_changed")]
     #[serde(rename = "subscription.slots_changed")]
     SubscriptionSlotsChanged,
+    /// A seat change waiting for the period's end: `subscription.slots_changed` follows once it
+    /// applies.
+    #[strum(serialize = "subscription.slots_change_scheduled")]
+    #[serde(rename = "subscription.slots_change_scheduled")]
+    SubscriptionSlotsChangeScheduled,
+    #[strum(serialize = "subscription.slots_change_cancelled")]
+    #[serde(rename = "subscription.slots_change_cancelled")]
+    SubscriptionSlotsChangeCancelled,
     /// A trial ending without a payment method could not cancel or switch as set: it was left
     /// awaiting payment.
     #[strum(serialize = "subscription.trial_end_action_failed")]

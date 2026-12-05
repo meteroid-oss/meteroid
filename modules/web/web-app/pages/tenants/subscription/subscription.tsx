@@ -862,6 +862,7 @@ export const Subscription = () => {
               <SubscriptionAttention
                 subscription={data}
                 pendingEvents={details.pendingEvents}
+                seatUnits={slotUnits}
                 wallets={wallets}
                 firstInvoiceAmount={trialing ? upcoming?.amountDue : undefined}
                 hasPaymentMethod={Boolean(currentPaymentMethod)}

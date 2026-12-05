@@ -45,9 +45,9 @@ use meteroid_domain::scheduled_events::{
     ComponentMapping, ScheduledEvent, ScheduledEventData, ScheduledEventNew,
 };
 use meteroid_domain::subscription_changes::{
-    AddedComponent, ChangeDirection, ImmediatePlanChangeResult, MatchedComponent, PlanChangeMode,
-    PlanChangeOutcome, PlanChangePreview, PlanChangePreviewExtended, PlanChangePreviewFull,
-    PreviewPart, ProrationSummary, RemovedComponent,
+    AddedComponent, ChangeDirection, DueNow, ImmediatePlanChangeResult, MatchedComponent,
+    PlanChangeMode, PlanChangeOutcome, PlanChangePreview, PlanChangePreviewExtended,
+    PlanChangePreviewFull, PreviewPart, ProrationSummary, RemovedComponent,
 };
 use meteroid_domain::subscription_changes::{PlanTarget, TargetPrice};
 use meteroid_domain::subscription_components::{
@@ -551,6 +551,8 @@ struct ImmediatePreview {
     charged: i64,
     credited: i64,
     incoming: Vec<meteroid_domain::subscription_changes::PackChange>,
+    outgoing: crate::services::subscriptions::plan_change_credit::OutgoingEstimate,
+    due: DueNow,
     outcome: PlanChangeOutcome,
 }
 
@@ -861,16 +863,13 @@ impl Services {
                     charged,
                     credited,
                     incoming,
+                    outgoing,
+                    due,
                     outcome,
                 } = previewed;
                 drop(conn);
-                let outgoing = if prepared.is_free_trial() {
-                    Default::default()
-                } else {
-                    self.estimate_outgoing_packs(&prepared, effective_date)
-                        .await?
-                };
-                let proration = prepared.proration_summary(charged, credited, incoming, &outgoing);
+                let proration =
+                    prepared.proration_summary(charged, credited, incoming, &outgoing, Some(due));
                 return Ok(PlanChangePreviewFull {
                     preview: PlanChangePreviewExtended {
                         preview: prepared.preview,
@@ -1015,53 +1014,63 @@ impl Services {
             let mut outcome = PlanChangeOutcome::default();
             // What the change bills and gives back: its rows laid over the facts at its date; a
             // change ending a free trial bills the new plan's first invoice.
-            let (charged, credited, incoming, renewal_overlay) = if prepared.is_free_trial() {
-                let first = self
-                    .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date)
-                    .await?;
-                let charged = (
-                    first.subtotal,
-                    0,
-                    pack_charges(&first.invoice_lines, prepared.precision),
-                    None,
-                );
-                if in_full {
-                    outcome.invoice = Some(first);
-                }
-                charged
-            } else {
-                let mut overlay = self
-                    .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
-                    .await?;
-                let documents = self
-                    .preview_change_documents(
-                        conn,
-                        &prepared.subscription_details,
-                        &overlay,
-                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
-                        Vec::new(),
+            let (charged, credited, incoming, outgoing, due, renewal_overlay) =
+                if prepared.is_free_trial() {
+                    let first = self
+                        .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date)
+                        .await?;
+                    let charged = (
+                        first.subtotal,
+                        0,
+                        pack_charges(&first.invoice_lines, prepared.precision),
+                        Default::default(),
+                        DueNow::from(&first),
+                        None,
+                    );
+                    if in_full {
+                        outcome.invoice = Some(first);
+                    }
+                    charged
+                } else {
+                    let mut overlay = self
+                        .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
+                        .await?;
+                    // The old packs' fees go on the notes, as the checkout's quote credits them.
+                    let outgoing = self
+                        .estimate_outgoing_packs_tx(conn, &prepared, effective_date)
+                        .await?;
+                    let documents = self
+                        .preview_change_documents(
+                            conn,
+                            &prepared.subscription_details,
+                            &overlay,
+                            Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                            outgoing.fee_credits(),
+                        )
+                        .await?;
+                    let incoming = documents
+                        .adjustment
+                        .as_ref()
+                        .map_or_else(Vec::new, |invoice| {
+                            pack_charges(&invoice.invoice_lines, prepared.precision)
+                        });
+                    if in_full {
+                        outcome.invoice = documents.adjustment.clone();
+                        outcome.credit_note = documents.credit_note.clone();
+                    }
+                    let due = DueNow::from(&documents.quote());
+                    // The renewal reads what the change's adjustment bills as issued, as it will
+                    // once the adjustment is written: over the same rows, so the charges match.
+                    overlay.billed = documents.billed;
+                    (
+                        documents.charged,
+                        documents.credited,
+                        incoming,
+                        outgoing,
+                        due,
+                        Some(overlay),
                     )
-                    .await?;
-                let incoming = documents
-                    .adjustment
-                    .as_ref()
-                    .map_or_else(Vec::new, |invoice| {
-                        pack_charges(&invoice.invoice_lines, prepared.precision)
-                    });
-                if in_full {
-                    outcome.invoice = documents.adjustment.clone();
-                    outcome.credit_note = documents.credit_note.clone();
-                }
-                // The renewal reads what the change's adjustment bills as issued, as it will
-                // once the adjustment is written: over the same rows, so the charges match.
-                overlay.billed = documents.billed;
-                (
-                    documents.charged,
-                    documents.credited,
-                    incoming,
-                    Some(overlay),
-                )
-            };
+                };
             if in_full {
                 if rewrites_period {
                     outcome.invoice = None;
@@ -1086,6 +1095,8 @@ impl Services {
                 charged,
                 credited,
                 incoming,
+                outgoing,
+                due,
                 outcome,
             })
         })
@@ -2399,6 +2410,7 @@ impl PreparedPlanChange {
         credited: i64,
         incoming: Vec<meteroid_domain::subscription_changes::PackChange>,
         outgoing: &crate::services::subscriptions::plan_change_credit::OutgoingEstimate,
+        due_now: Option<DueNow>,
     ) -> ProrationSummary {
         // The credits as the notes would issue them: the fees' unused time and the packs', net.
         let pack_credits: i64 = outgoing.packs.iter().map(|pack| pack.fee_credit).sum();
@@ -2423,6 +2435,7 @@ impl PreparedPlanChange {
             days_remaining: (period_end - self.change_date).num_days().max(0) as u32,
             days_in_period: (period_end - period_start).num_days().max(0) as u32,
             pack_changes,
+            due_now,
         }
     }
 

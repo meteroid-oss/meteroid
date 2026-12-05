@@ -259,13 +259,22 @@ const SavedMandatePanel: React.FC<{
   )
 }
 
+/** What the wrapper gives an embedded panel: its rail, and how a new method declined by its first
+ *  payment (and so not kept) is replaced. */
+type EmbeddedPanelProps = PaymentPanelProps & {
+  activeConnectionId: string
+  activeConnectionType: 'card' | 'directDebit'
+  /** The new method was declined and not kept: the provider's setup must start over. */
+  onNewMethodDiscarded?: (error: string) => void
+  /** The error to show when the panel mounts again after a discarded method. */
+  initialError?: string
+}
+
 /** Provider-agnostic body of the embedded flow. The provider supplies the fields for a new method
  *  and the confirm step that turns them into an external payment method id; saved methods, submit
  *  and error handling are shared. */
 const PaymentPanelInner: React.FC<
-  PaymentPanelProps & {
-    activeConnectionId: string
-    activeConnectionType: 'card' | 'directDebit'
+  EmbeddedPanelProps & {
     newMethodFields: React.ReactNode
     /** Confirms the new method with the provider; resolves to its external id. */
     confirmNewMethod: () => Promise<string>
@@ -288,9 +297,13 @@ const PaymentPanelInner: React.FC<
   providerNotReady,
   newMethodKey,
   showPoweredBy,
+  onNewMethodDiscarded,
+  initialError,
 }) => {
-  const [paymentState, setPaymentState] = useState<PaymentState>(PaymentState.INITIAL)
-  const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [paymentState, setPaymentState] = useState<PaymentState>(
+    initialError ? PaymentState.ERROR : PaymentState.INITIAL
+  )
+  const [paymentError, setPaymentError] = useState<string | null>(initialError ?? null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodSelection | null>(
     null
   )
@@ -298,10 +311,25 @@ const PaymentPanelInner: React.FC<
   // customer dismisses the 3DS challenge), we must not re-run confirmSetup on
   // the now-consumed intent; remember the attached method and reuse it on retry.
   const [attachedPaymentMethodId, setAttachedPaymentMethodId] = useState<string | null>(null)
+  // A first payment declined on the new method removes it: the refreshed list tells.
+  const [declinedNewMethod, setDeclinedNewMethod] = useState<{
+    id: string
+    error: string
+  } | null>(null)
 
   useEffect(() => {
     setAttachedPaymentMethodId(null)
   }, [newMethodKey])
+
+  useEffect(() => {
+    if (!declinedNewMethod) return
+    setDeclinedNewMethod(null)
+    if (!paymentMethods.some(m => m.id === declinedNewMethod.id)) {
+      setAttachedPaymentMethodId(null)
+      onNewMethodDiscarded?.(declinedNewMethod.error)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentMethods])
 
   const addPaymentMethodMutation = useMutation(addPaymentMethod)
 
@@ -334,6 +362,7 @@ const PaymentPanelInner: React.FC<
 
     setPaymentState(PaymentState.PROCESSING)
     setPaymentError(null)
+    let newMethodId: string | null = null
 
     try {
       if (selectedPaymentMethod.type === 'saved') {
@@ -368,13 +397,19 @@ const PaymentPanelInner: React.FC<
           onPaymentMethodAttached?.()
         }
 
+        newMethodId = paymentMethodId
         await onPaymentSubmit(paymentMethodId)
         setPaymentState(PaymentState.SUCCESS)
       }
     } catch (err) {
       console.error('Payment error:', err)
-      setPaymentError(errorText(err, 'An error occurred during payment processing'))
+      const error = errorText(err, 'An error occurred during payment processing')
+      setPaymentError(error)
       setPaymentState(PaymentState.ERROR)
+      if (newMethodId && onPaymentMethodAttached) {
+        setDeclinedNewMethod({ id: newMethodId, error })
+        onPaymentMethodAttached()
+      }
     }
   }
 
@@ -527,9 +562,7 @@ const PaymentPanelInner: React.FC<
 
 /** Stripe binding of the embedded flow: Elements collects the card, the SetupIntent confirm yields
  *  the attached payment method id. */
-const StripePaymentPanel: React.FC<
-  PaymentPanelProps & { activeConnectionId: string; activeConnectionType: 'card' | 'directDebit' }
-> = props => {
+const StripePaymentPanel: React.FC<EmbeddedPanelProps> = props => {
   const stripe = useStripe()
   const elements = useElements()
   const { customer } = props
@@ -574,9 +607,7 @@ const StripePaymentPanel: React.FC<
 /** Mock binding of the embedded flow (dev only): the chosen test scenario becomes the external
  *  payment method id, no instrument details are collected, and the backend reads the intended
  *  outcome back out of it. Remounted per tab by the caller. */
-const MockPaymentPanel: React.FC<
-  PaymentPanelProps & { activeConnectionId: string; activeConnectionType: 'card' | 'directDebit' }
-> = props => {
+const MockPaymentPanel: React.FC<EmbeddedPanelProps> = props => {
   const rail = props.activeConnectionType
   const { scenarioId, setScenarioId, confirmNewMethod } = useMockScenario(rail)
 
@@ -617,6 +648,7 @@ export const PaymentPanel: React.FC<PaymentPanelProps> = props => {
           ? 'card'
           : 'directDebit'
   )
+  const [discardedMethodError, setDiscardedMethodError] = useState<string>()
 
   // PaymentPanel is not under PortalThemeProvider; it receives the surrounding
   // pane's resolved theme so the Stripe Elements match it exactly.
@@ -681,6 +713,19 @@ export const PaymentPanel: React.FC<PaymentPanelProps> = props => {
     },
     { enabled: !!activeConnectionId && !hostedCheckoutDD }
   )
+
+  // A Stripe SetupIntent is confirmed once: a card not kept needs a new one, and new Elements.
+  const refetchSetupIntent = setupIntentQuery.refetch
+  const replaceDiscardedMethod = useCallback(
+    (error: string) => {
+      setDiscardedMethodError(error)
+      void refetchSetupIntent()
+    },
+    [refetchSetupIntent]
+  )
+  useEffect(() => {
+    setDiscardedMethodError(undefined)
+  }, [activeTab])
 
   const intent = setupIntentQuery.data?.setupIntent
   const intentSecret = intent?.intentSecret
@@ -863,6 +908,8 @@ export const PaymentPanel: React.FC<PaymentPanelProps> = props => {
           {...props}
           activeConnectionId={connectionId}
           activeConnectionType={activeTab}
+          onNewMethodDiscarded={replaceDiscardedMethod}
+          initialError={discardedMethodError}
         />
       </Elements>
     )

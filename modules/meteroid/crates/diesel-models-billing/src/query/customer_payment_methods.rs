@@ -312,6 +312,55 @@ impl CustomerPaymentMethodRow {
             .into_db_result()
     }
 
+    /// Archives a card added and saved for a payment (at most the window's hours before it
+    /// started) that was declined, unless it has ever paid or has a charge in flight.
+    pub async fn archive_card_declined_before_paying(
+        conn: &mut PgConn,
+        tenant_uid: TenantId,
+        payment_method_id: CustomerPaymentMethodId,
+        payment_started_at: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<bool> {
+        use crate::enums::{PaymentMethodTypeEnum, PaymentStatusEnum};
+        use crate::schema::customer_payment_method::dsl as cpm;
+        use crate::schema::payment_transaction::dsl as pt;
+        use diesel::dsl::{exists, not};
+        use diesel_models_core::run::RunQueryDsl;
+
+        let paid_or_in_flight = pt::payment_transaction
+            .filter(pt::tenant_id.eq(tenant_uid))
+            .filter(pt::payment_method_id.eq(payment_method_id))
+            .filter(pt::status.eq_any([
+                PaymentStatusEnum::Settled,
+                PaymentStatusEnum::Refunded,
+                PaymentStatusEnum::Pending,
+                PaymentStatusEnum::Ready,
+            ]));
+        let window_start =
+            payment_started_at - chrono::Duration::hours(i64::from(SAVED_FOR_PAYMENT_WINDOW_HOURS));
+        let now = common_clock::now().naive_utc();
+        let query = diesel::update(cpm::customer_payment_method)
+            .filter(cpm::tenant_id.eq(tenant_uid))
+            .filter(cpm::id.eq(payment_method_id))
+            .filter(cpm::archived_at.is_null())
+            .filter(cpm::payment_method_type.eq(PaymentMethodTypeEnum::Card))
+            .filter(cpm::created_at.gt(window_start.naive_utc()))
+            .filter(cpm::saved_for_payment_at.gt(window_start))
+            .filter(not(exists(paid_or_in_flight)))
+            .set((
+                cpm::archived_at.eq(now),
+                cpm::updated_at.eq(now),
+                cpm::saved_for_payment_at.eq(None::<chrono::DateTime<chrono::Utc>>),
+            ));
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .map(|archived| archived > 0)
+            .attach("Error while archiving a card declined before it paid")
+            .into_db_result()
+    }
+
     /// Clears the mark a settled payment consumes; true when set at most the window's hours before
     /// the payment started, not settled: a direct debit settles days later, while a card saved for
     /// a payment that failed weeks ago is an older card.

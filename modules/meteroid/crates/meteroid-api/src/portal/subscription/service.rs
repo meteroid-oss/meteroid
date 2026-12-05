@@ -218,6 +218,15 @@ fn map_proration_summary(
             .iter()
             .map(crate::subscriptions::mapping::plan_change::pack_change_to_grpc)
             .collect(),
+        due_now: summary.due_now.map(|due| DueNow {
+            subtotal_cents: due.subtotal_cents,
+            discount_cents: due.discount_cents,
+            promotional_credits_cents: due.promotional_credits_cents,
+            tax_cents: due.tax_cents,
+            total_cents: due.total_cents,
+            applied_credits_cents: due.applied_credits_cents,
+            amount_due_cents: due.amount_due_cents,
+        }),
     }
 }
 
@@ -269,6 +278,7 @@ fn map_slot_quantity_preview(
             days_remaining: preview.days_remaining.max(0) as u32,
             days_in_period: preview.days_total.max(0) as u32,
             pack_changes: Vec::new(),
+            due_now: None,
         })
     } else {
         None
@@ -1671,6 +1681,19 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                         None => *initial_slots as i64,
                     };
 
+                    let scheduled = match quantity_id {
+                        Some(quantity) => {
+                            scheduled_seats(
+                                &self.store,
+                                tenant_id,
+                                subscription_id,
+                                *quantity,
+                                current,
+                            )
+                            .await?
+                        }
+                        None => None,
+                    };
                     components.push(AdjustableComponent {
                         component_id: price_component_id.as_proto(),
                         name: component.name.clone(),
@@ -1683,6 +1706,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                         unit_fee: Some(map_fee(&component.fee, &component.period)),
                         levels: vec![],
                         add_on_id: None,
+                        scheduled,
                     });
                 }
                 SubscriptionFee::Capacity {
@@ -1729,6 +1753,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                             })
                             .collect(),
                         add_on_id: None,
+                        scheduled: None,
                     });
                 }
                 _ => continue,
@@ -1758,6 +1783,9 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 .await
                 .map(|v| v as i64)
                 .unwrap_or(*initial_slots as i64);
+            let scheduled =
+                scheduled_seats(&self.store, tenant_id, subscription_id, *quantity, current)
+                    .await?;
             components.push(AdjustableComponent {
                 component_id: String::new(),
                 name: add_on.name.clone(),
@@ -1770,6 +1798,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 unit_fee: Some(map_fee(&add_on.fee, &add_on.period)),
                 levels: vec![],
                 add_on_id: Some(add_on.add_on_id.as_proto()),
+                scheduled,
             });
         }
 
@@ -3303,6 +3332,44 @@ fn portal_trial_to_proto(
             due_date: invoice.due_at.map(|at| at.date().as_proto()),
         }),
     }
+}
+
+/// The count the seat changes of `quantity` waiting for their day (a decrease at the period's
+/// end) leave from the last of them, and that day; None when none waits.
+async fn scheduled_seats(
+    store: &meteroid_store::Store,
+    tenant_id: common_domain::ids::TenantId,
+    subscription_id: SubscriptionId,
+    quantity: common_domain::ids::ManagedQuantityId,
+    current: i64,
+) -> Result<Option<ScheduledSeats>, Status> {
+    use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
+
+    let now = common_clock::now().naive_utc();
+    let last = store
+        .list_slot_transactions(
+            tenant_id,
+            subscription_id,
+            Some(quantity),
+            Some(meteroid_domain::SlotTransactionStatusEnum::Active),
+        )
+        .await
+        .map_err(Into::<PortalSubscriptionApiError>::into)?
+        .into_iter()
+        .filter(|row| row.delta != 0 && row.invoice_id.is_none() && row.effective_at > now)
+        .map(|row| row.effective_at)
+        .max();
+    let Some(at) = last else {
+        return Ok(None);
+    };
+    let count = store
+        .get_active_slots_value(tenant_id, subscription_id, quantity, Some(at))
+        .await
+        .map_err(Into::<PortalSubscriptionApiError>::into)? as i64;
+    Ok((count != current).then(|| ScheduledSeats {
+        count,
+        effective_date: at.date().as_proto(),
+    }))
 }
 
 #[cfg(test)]

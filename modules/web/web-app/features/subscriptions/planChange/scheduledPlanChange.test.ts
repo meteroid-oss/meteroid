@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  monthlyChangeText,
   planChangeItem,
   planChangeLabel,
   planChangeTarget,
@@ -31,5 +32,25 @@ describe('scheduled plan change', () => {
   it('falls back when the target is not described', () => {
     expect(planChangeTarget({ newPlanId: 'plan_pro' }, 'plan_pro').name).toBe('a new version')
     expect(planChangeLabel({}, 'plan_pro')).toBe('Changes to a new plan')
+  })
+})
+
+describe('a version move priced', () => {
+  const priced = { ...toV2, currentAmount: 3000n, newAmount: 3600n, amountPeriodMonths: 3 }
+
+  it('says its amounts a month, with the change', () => {
+    expect(planChangeTitle(priced, 'plan_pro', 'Jan 4', 'EUR')).toBe(
+      'Moves to v2 on Jan 4 (€10 → €12 a month, +20.0%)'
+    )
+    expect(monthlyChangeText(1000n, 1200n, 1, 'EUR')).toBe('€10 → €12 a month, +20.0%')
+    expect(monthlyChangeText(0n, 1200n, 1, 'EUR')).toBe('€0 → €12 a month')
+  })
+
+  it('reads as the version alone when its amounts are unknown', () => {
+    expect(planChangeTitle(toV2, 'plan_pro', 'Jan 4', 'EUR')).toBe('Moves to v2 on Jan 4')
+    expect(planChangeTitle(priced, 'plan_pro', 'Jan 4')).toBe('Moves to v2 on Jan 4')
+    expect(planChangeTitle({ ...priced, ...toScale }, 'plan_pro', 'Jan 4', 'EUR')).toBe(
+      'Plan change to Scale scheduled for Jan 4'
+    )
   })
 })

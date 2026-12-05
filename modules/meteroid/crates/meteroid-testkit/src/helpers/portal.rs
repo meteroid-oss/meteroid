@@ -1,5 +1,6 @@
 //! What customers may do in the portal: the tenant's account settings, a plan's default policy
 //! and a subscription's own changes over its policy.
+use common_domain::actor::Actor;
 use common_domain::ids::{PlanId, PortalPolicyId, SubscriptionId, TenantId};
 use meteroid_domain::portal_policy::{
     AccessMap, AccountAction, IncreasePayment, PortalAccess, PortalAction, PortalAssignment,
@@ -83,6 +84,7 @@ pub async fn subscription_overrides(
 ) {
     store
         .save_subscription_portal(
+            &Actor::System,
             tenant_id,
             subscription_id,
             PortalAssignment {

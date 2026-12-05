@@ -78,11 +78,6 @@ pub struct Config {
     #[envconfig(from = "ENABLE_MULTI_ORGANIZATION", default = "false")]
     pub multi_organization_enabled: bool,
 
-    // Organizations a user can admin, those deleted in the last day included: each comes with a
-    // seeded sandbox. 0 for no limit.
-    #[envconfig(from = "MAX_ORGANIZATIONS_PER_USER", default = "10")]
-    pub max_organizations_per_user: u32,
-
     #[envconfig(
         from = "SECRETS_CRYPT_KEY",
         default = "00000000000000000000000000000000"
@@ -107,9 +102,10 @@ pub struct Config {
     #[envconfig(from = "ORGANIZATION_INVITE_TTL_DAYS", default = "7")]
     pub invite_ttl_days: u32,
 
-    /// The organizations a user may create (invitations to others aside); unset: no limit.
-    #[envconfig(from = "ORGANIZATIONS_PER_USER")]
-    pub organizations_per_user: Option<u32>,
+    /// The organizations a user may admin, those deleted in the last day included: each comes
+    /// with a seeded sandbox. 0 for no limit; users of the exempt domains have none.
+    #[envconfig(from = "ORGANIZATIONS_PER_USER", default = "10")]
+    pub organizations_per_user: u32,
 
     /// Email domains whose users the organization limit doesn't apply to, comma separated.
     #[envconfig(from = "ORGANIZATION_LIMIT_EXEMPT_DOMAINS")]
@@ -225,7 +221,7 @@ impl Config {
 
     pub fn organization_limits(&self) -> meteroid_store::store::OrganizationLimits {
         meteroid_store::store::OrganizationLimits {
-            per_user: self.organizations_per_user,
+            per_user: (self.organizations_per_user > 0).then_some(self.organizations_per_user),
             exempt_domains: self
                 .organization_limit_exempt_domains
                 .clone()

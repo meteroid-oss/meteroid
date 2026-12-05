@@ -271,6 +271,10 @@ message PendingScheduledEvent {
   // The plan and version number of `new_plan_version_id`: another version of the same plan is a version move.
   optional string new_plan_id = 10;
   optional uint32 new_plan_version = 11;
+  // A version move's recurring amount of a period, usage aside, before and from it; unset when unknown.
+  optional int64 current_amount = 12;
+  optional int64 new_amount = 13;
+  optional uint32 amount_period_months = 14;
 }
 
 // What a change does to a subscription's timeline: each phase, dated add-on or discount and

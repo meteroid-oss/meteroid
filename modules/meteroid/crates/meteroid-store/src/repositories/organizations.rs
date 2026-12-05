@@ -102,8 +102,6 @@ pub trait OrganizationsInterface {
 
     async fn list_organizations_for_user(&self, user_id: UserId) -> StoreResult<Vec<Organization>>;
 
-    /// Organizations the user is an admin of, those deleted within the last day included.
-    async fn count_organizations_administered_by(&self, user_id: UserId) -> StoreResult<i64>;
     async fn get_organization_by_id(&self, id: OrganizationId) -> StoreResult<Organization>;
     async fn get_organization_by_tenant_id(&self, id: &TenantId) -> StoreResult<Organization>;
     async fn get_organizations_with_tenants_by_id(
@@ -910,14 +908,6 @@ impl OrganizationsInterface for Store {
         Ok(())
     }
 
-    async fn count_organizations_administered_by(&self, user_id: UserId) -> StoreResult<i64> {
-        let mut conn = self.get_conn().await?;
-        let archived_after = common_clock::now().naive_utc() - chrono::Duration::days(1);
-        OrganizationRow::count_administered_by_user(&mut conn, user_id, archived_after)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)
-    }
-
     async fn list_organizations_for_user(&self, user_id: UserId) -> StoreResult<Vec<Organization>> {
         let mut conn = self.get_conn().await?;
 
@@ -1271,12 +1261,14 @@ async fn refuse_organization_limit(
     let Some(limit) = limits.for_email(&user.email) else {
         return Ok(());
     };
-    let created = OrganizationRow::lock_and_count_created_by(conn, user_id)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    if created >= i64::from(limit) {
+    let archived_after = common_clock::now().naive_utc() - chrono::Duration::days(1);
+    let administered =
+        OrganizationRow::lock_and_count_administered_by(conn, user_id, archived_after)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    if administered >= i64::from(limit) {
         return Err(Report::new(StoreError::FailedPrecondition(format!(
-            "You can create up to {limit} organizations; you can still join others by invitation"
+            "You can be the admin of at most {limit} organizations; you can still join others by invitation"
         ))));
     }
     Ok(())

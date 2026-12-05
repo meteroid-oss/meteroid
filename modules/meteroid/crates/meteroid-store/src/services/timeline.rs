@@ -7,9 +7,12 @@ use billing_core::evaluate::{Charge, Evaluation};
 use billing_core::facts::FeeFact;
 use billing_core::issued::IssuedLine;
 use chrono::{Months, NaiveDate, NaiveTime};
-use common_domain::ids::{AddOnId, SubscriptionAddOnId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    AddOnId, ScheduledEventId, SubscriptionAddOnId, SubscriptionId, TenantId,
+};
 use error_stack::Report;
-use meteroid_domain::timeline::{ProjectedInvoice, ProjectedLine, Projection};
+use meteroid_domain::enums::ScheduledEventTypeEnum;
+use meteroid_domain::timeline::{ProjectedInvoice, ProjectedLine, Projection, VersionMoveAmounts};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::services::Services;
@@ -29,6 +32,70 @@ impl Services {
     ) -> StoreResult<Projection> {
         let mut conn = self.store.get_conn().await?;
         project_tx(&mut conn, tenant_id, subscription_id, months).await
+    }
+}
+
+impl Services {
+    /// For each pending move to another version of the subscription's plan, its period's
+    /// recurring amount before and from the move: none when usage alone bills or a period is missing.
+    pub(in crate::services) async fn version_move_amounts(
+        &self,
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> StoreResult<Vec<(ScheduledEventId, VersionMoveAmounts)>> {
+        let sub = &details.subscription;
+        let months = sub.period.as_months();
+        let started = sub.billing_start_date.unwrap_or(sub.start_date);
+        let moves: Vec<(ScheduledEventId, NaiveDate, NaiveDate)> = details
+            .pending_events
+            .iter()
+            .filter(|event| {
+                event.event_type == ScheduledEventTypeEnum::ApplyPlanChange
+                    && event.new_plan_id == Some(sub.plan_id)
+                    && event.new_plan_version_id != Some(sub.plan_version_id)
+            })
+            .filter_map(|event| {
+                let before = event
+                    .scheduled_date
+                    .checked_sub_months(Months::new(months))?;
+                (before >= started).then_some((event.id, before, event.scheduled_date))
+            })
+            .collect();
+        let (Some(from), Some(last)) = (
+            moves.iter().map(|(_, before, _)| *before).min(),
+            moves.iter().map(|(_, _, on)| *on).max(),
+        ) else {
+            return Ok(Vec::new());
+        };
+        let Some(until) = last.checked_add_months(Months::new(months)) else {
+            return Ok(Vec::new());
+        };
+        let mut conn = self.store.get_conn().await?;
+        let projection = value_tx(&mut conn, sub.tenant_id, sub.id, from, until).await?;
+        Ok(moves
+            .into_iter()
+            .filter_map(|(id, before, on)| {
+                let current = projection.period_amount(before, months)?;
+                let new = projection.period_amount(on, months)?;
+                (current > 0 || new > 0).then_some((
+                    id,
+                    VersionMoveAmounts {
+                        current,
+                        new,
+                        period_months: months,
+                    },
+                ))
+            })
+            .collect())
+    }
+}
+
+impl crate::services::ServicesEdge {
+    /// [`Services::version_move_amounts`].
+    pub async fn version_move_amounts(
+        &self,
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> StoreResult<Vec<(ScheduledEventId, VersionMoveAmounts)>> {
+        self.services.version_move_amounts(details).await
     }
 }
 

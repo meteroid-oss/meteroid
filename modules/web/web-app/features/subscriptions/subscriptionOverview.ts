@@ -234,7 +234,7 @@ export const nextInvoiceAmount = (
 
 /** The next invoice's title, and what it bills after: an ending's final invoice, or a scheduled change. */
 export const nextInvoiceTitle = (
-  invoice: { change: UpcomingInvoiceChange; newPlanName?: string },
+  invoice: { change: UpcomingInvoiceChange; newPlanName?: string; newPlanVersion?: number },
   trialing: boolean
 ): { title: string; after?: string } => {
   switch (invoice.change) {
@@ -243,9 +243,12 @@ export const nextInvoiceTitle = (
     case UpcomingInvoiceChange.PLAN_CHANGE:
       return {
         title: 'Next invoice',
-        after: invoice.newPlanName
-          ? `after the change to ${invoice.newPlanName}`
-          : 'after the plan change',
+        after:
+          invoice.newPlanVersion !== undefined
+            ? `after the move to v${invoice.newPlanVersion}`
+            : invoice.newPlanName
+              ? `after the change to ${invoice.newPlanName}`
+              : 'after the plan change',
       }
     case UpcomingInvoiceChange.AMENDMENT:
       return { title: 'Next invoice', after: 'after the scheduled changes' }

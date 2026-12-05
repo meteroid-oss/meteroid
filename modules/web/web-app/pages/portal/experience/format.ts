@@ -22,6 +22,7 @@ import type {
   ComponentFee,
   PendingEvent,
   PriceChangeLine,
+  ProrationSummary,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 
 /** Format an integer amount of minor units in its currency, at the currency's own precision. */
@@ -351,6 +352,29 @@ const portalUnitNames = (unit: SubscriptionFee_FeeCreditUnit) => ({
   pluralName: unit.pluralName || 'credits',
   precision: unit.precision,
 })
+
+/**
+ * What confirming a plan change bills now, in minor units: the server's quote of its invoice, as
+ * the checkout charges it. `credit` is the unused time credited back on a credit note.
+ */
+export const planChangeDue = (
+  proration: Pick<ProrationSummary, 'creditsTotalCents' | 'chargesTotalCents' | 'dueNow'> | undefined
+) => {
+  const due = proration?.dueNow
+  const credit = proration ? Math.max(0, -Number(proration.creditsTotalCents)) : 0
+  if (!due) {
+    const charges = proration ? Math.max(0, Number(proration.chargesTotalCents)) : 0
+    return { charges, discount: 0, tax: 0, appliedCredits: 0, dueToday: charges, credit }
+  }
+  return {
+    charges: Number(due.subtotalCents),
+    discount: Number(due.discountCents + due.promotionalCreditsCents),
+    tax: Number(due.taxCents),
+    appliedCredits: Number(due.appliedCreditsCents),
+    dueToday: Math.max(0, Number(due.amountDueCents)),
+    credit,
+  }
+}
 
 /** A plan-change credit pack line, in the customer's words. */
 export const packLineView = (line: PlanChangePackLine, currency: string) => {

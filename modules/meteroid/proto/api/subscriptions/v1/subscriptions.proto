@@ -578,6 +578,8 @@ message UpcomingInvoice {
   string charge_date = 24;
   // Nothing will be invoiced: a subscription that never activated ends without an invoice.
   bool not_invoiced = 25;
+  // The version a plan change moves to, when it is another version of the subscription's plan.
+  optional uint32 new_plan_version = 26;
 }
 
 enum UpcomingInvoiceChange {

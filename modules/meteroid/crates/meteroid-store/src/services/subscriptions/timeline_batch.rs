@@ -118,8 +118,15 @@ impl Services {
                     .await?;
                 }
                 TimelineOp::RemoveItem(item_id) => {
-                    timeline_items::remove_item_tx(conn, tenant_id, subscription_id, *item_id)
-                        .await?;
+                    timeline_items::remove_item_tx(
+                        self,
+                        conn,
+                        actor,
+                        tenant_id,
+                        subscription_id,
+                        *item_id,
+                    )
+                    .await?;
                 }
                 TimelineOp::SetTerm(input) => {
                     terms::set_term_tx(self, conn, actor, tenant_id, subscription_id, input)

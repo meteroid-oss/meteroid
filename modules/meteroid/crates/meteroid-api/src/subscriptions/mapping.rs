@@ -615,6 +615,9 @@ pub mod subscriptions {
             timeline: event.timeline,
             new_plan_id: event.new_plan_id.map(|id| id.as_proto()),
             new_plan_version: event.new_plan_version.and_then(|v| u32::try_from(v).ok()),
+            current_amount: None,
+            new_amount: None,
+            amount_period_months: None,
         }
     }
 
@@ -1869,6 +1872,7 @@ pub mod upcoming {
             new_plan_name: None,
             charge_date,
             not_invoiced: false,
+            new_plan_version: None,
         }
     }
 
@@ -1990,6 +1994,7 @@ pub mod upcoming {
             new_plan_name: None,
             charge_date: invoice_date.as_proto(),
             not_invoiced: false,
+            new_plan_version: None,
         }
     }
 

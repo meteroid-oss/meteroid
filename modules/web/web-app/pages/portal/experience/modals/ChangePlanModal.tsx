@@ -9,7 +9,14 @@ import { ChangeDirection } from '@/rpc/portal/subscription/v1/subscription_pb'
 
 import { Contact } from '../Contact'
 import { PeriodToggle } from '../PeriodToggle'
-import { appliedMessage, appliesOn, feeLabel, money, packLineView } from '../format'
+import {
+  appliedMessage,
+  appliesOn,
+  feeLabel,
+  money,
+  packLineView,
+  planChangeDue,
+} from '../format'
 import {
   plansOffered,
   usePortalOverview,
@@ -170,8 +177,8 @@ export const ChangePlanModal = ({
 
   // Billed on an adjustment invoice; the unused time comes back on a credit note, never netted.
   const proration = preview?.proration
-  const dueToday = proration ? Math.max(0, Number(proration.chargesTotalCents)) : 0
-  const credit = proration ? Math.max(0, -Number(proration.creditsTotalCents)) : 0
+  const { charges, discount, tax, appliedCredits, dueToday, credit } = planChangeDue(proration)
+  const onlyCredited = charges === 0 && dueToday === 0 && credit > 0
 
   return (
     <Modal open onClose={onClose} maxWidth={860}>
@@ -409,18 +416,20 @@ export const ChangePlanModal = ({
             ))}
             {!teamArranged && proration && (
               <>
-                {proration.daysInPeriod > 0 && dueToday > 0 && (
+                {proration.daysInPeriod > 0 && charges > 0 && (
                   <Line
                     label={`Prorated · ${proration.daysRemaining}/${proration.daysInPeriod} days`}
-                    value={money(dueToday, currency)}
+                    value={money(charges, currency)}
                     accent
                   />
                 )}
-                {credit > 0 && (
+                {discount > 0 && <Line label="Discount" value={`−${money(discount, currency)}`} />}
+                {tax > 0 && <Line label="Tax" value={money(tax, currency)} />}
+                {appliedCredits > 0 && (
                   <Line
-                    label={`Unused time on ${sm.subscription?.planName ?? 'your plan'}`}
-                    hint="Credited to your next invoice"
-                    value={`−${money(credit, currency)}`}
+                    label="Credits applied"
+                    hint="From your account balance"
+                    value={`−${money(appliedCredits, currency)}`}
                   />
                 )}
                 {proration.packChanges.map((line, idx) => {
@@ -457,11 +466,17 @@ export const ChangePlanModal = ({
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
                 <span style={{ fontSize: 12, color: 'var(--mtp-text-2)' }}>
-                  {dueToday === 0 && credit > 0 ? 'Credited to next invoice' : 'Due today'}
+                  {onlyCredited ? 'Credited back' : 'Due today'}
                 </span>
                 <Mono style={{ fontSize: 21, fontWeight: 600, letterSpacing: '-0.02em' }}>
-                  {money(dueToday === 0 && credit > 0 ? credit : dueToday, currency)}
+                  {money(onlyCredited ? credit : dueToday, currency)}
                 </Mono>
+                {!onlyCredited && credit > 0 && (
+                  <span style={{ fontSize: 11.5, color: 'var(--mtp-text-3)' }}>
+                    {money(credit, currency)} unused time on{' '}
+                    {sm.subscription?.planName ?? 'your plan'} credited back on a credit note
+                  </span>
+                )}
               </div>
             )}
             <div style={{ display: 'flex', gap: 9 }}>

@@ -474,6 +474,25 @@ pub(crate) struct OutgoingEstimate {
     pub packs: Vec<OutgoingPack>,
 }
 
+impl OutgoingEstimate {
+    /// The packs' fees as the change's notes credit them.
+    pub(crate) fn fee_credits(&self) -> Vec<(InvoiceId, CreditLineItem)> {
+        self.packs
+            .iter()
+            .filter(|pack| pack.fee_credit > 0)
+            .map(|pack| {
+                (
+                    pack.invoice_id,
+                    CreditLineItem::Amount {
+                        local_id: pack.line_local_id.clone(),
+                        amount_cents: pack.fee_credit,
+                    },
+                )
+            })
+            .collect()
+    }
+}
+
 /// The lines a plan change already credited, with how much: the notes its switches recorded.
 #[derive(Debug, Default)]
 struct Settled {
@@ -1383,11 +1402,12 @@ impl Services {
         Ok(notes)
     }
 
-    /// The old packs' credit as a preview reads it: the ending's settlement of the usage up to the
-    /// change folded in memory over the grants as they stand, writing nothing. Metering is read
-    /// outside any transaction.
-    pub(crate) async fn estimate_outgoing_packs(
+    /// The old packs' credit as a preview reads it, on `conn`: the ending's settlement of the usage
+    /// up to the change folded in memory over the grants as they stand, writing nothing. Metering
+    /// is the caller's: served, or read between passes.
+    pub(crate) async fn estimate_outgoing_packs_tx(
         &self,
+        conn: &mut PgConn,
         prepared: &PreparedPlanChange,
         change_date: NaiveDate,
     ) -> StoreResult<OutgoingEstimate> {
@@ -1397,9 +1417,8 @@ impl Services {
         else {
             return Ok(OutgoingEstimate::default());
         };
-        let mut conn = self.store.get_conn().await?;
         let packs = self
-            .preview_outgoing_packs(&mut conn, self.usage_client.as_ref(), &scope, &ending)
+            .preview_outgoing_packs(conn, self.usage_client.as_ref(), &scope, &ending)
             .await?;
         Ok(OutgoingEstimate { packs })
     }
@@ -1413,28 +1432,10 @@ impl Services {
         prepared: &PreparedPlanChange,
         change_date: NaiveDate,
     ) -> StoreResult<Vec<(InvoiceId, CreditLineItem)>> {
-        let ending = Ending::of_change(prepared, change_date);
-        let Some(scope) =
-            EndingScope::of_subscription(&prepared.subscription_details.subscription, &ending)
-        else {
-            return Ok(Vec::new());
-        };
-        let packs = self
-            .preview_outgoing_packs(conn, self.usage_client.as_ref(), &scope, &ending)
-            .await?;
-        Ok(packs
-            .into_iter()
-            .filter(|pack| pack.fee_credit > 0)
-            .map(|pack| {
-                (
-                    pack.invoice_id,
-                    CreditLineItem::Amount {
-                        local_id: pack.line_local_id,
-                        amount_cents: pack.fee_credit,
-                    },
-                )
-            })
-            .collect())
+        Ok(self
+            .estimate_outgoing_packs_tx(conn, prepared, change_date)
+            .await?
+            .fee_credits())
     }
 
     /// The metering an immediate plan change reads, read outside any transaction or lock: the

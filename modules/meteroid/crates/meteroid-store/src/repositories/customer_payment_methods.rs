@@ -10,6 +10,8 @@ use diesel_models::customer_payment_methods::{
 };
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::PaymentMethodTypeEnum as DieselPaymentMethodTypeEnum;
+use diesel_models::enums::{DeclineKindEnum, PaymentStatusEnum};
+use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::query::credit_inputs;
 use meteroid_domain::StoreResult;
 use meteroid_domain::customer_payment_methods::CustomerPaymentMethod;
@@ -26,6 +28,7 @@ pub trait CustomerPaymentMethodsInterface {
         connection_id: &CustomerConnectionId,
     ) -> StoreResult<Vec<CustomerPaymentMethod>>;
 
+    /// The customer's live methods: an archived one can no longer be charged.
     async fn list_payment_methods_by_customer(
         &self,
         tenant_id: &TenantId,
@@ -110,6 +113,7 @@ impl CustomerPaymentMethodsInterface for Store {
                 .await
                 .map_err(|err| StoreError::DatabaseError(err.error))?
                 .into_iter()
+                .filter(|method| method.archived_at.is_none())
                 .map(Into::into)
                 .collect();
 
@@ -536,4 +540,70 @@ impl Store {
             None => Ok(ResolvedPaymentMethod::NotConfigured),
         }
     }
+}
+
+/// A card the customer saved to pay with is not kept when that payment is declined, as a provider
+/// keeps no card whose first payment failed. Only an on-session attempt decides, never a renewal.
+pub(crate) async fn discard_card_declined_on_first_payment_tx(
+    conn: &mut crate::store::PgConn,
+    payment: &PaymentTransactionRow,
+) -> StoreResult<bool> {
+    let declined = matches!(
+        payment.status,
+        PaymentStatusEnum::Failed | PaymentStatusEnum::Cancelled
+    ) && payment.decline_kind != Some(DeclineKindEnum::Unconfirmed);
+    let on_session =
+        payment.initiated_by_customer_id.is_some() || payment.checkout_session_id.is_some();
+    match payment.payment_method_id {
+        Some(method_id) if declined && on_session => {
+            discard_card_declined_before_paying_tx(
+                conn,
+                payment.tenant_id,
+                method_id,
+                payment.created_at,
+            )
+            .await
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Archives the card if it was saved for a payment started at `payment_started_at` and never paid.
+pub(crate) async fn discard_card_declined_before_paying_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    payment_method_id: CustomerPaymentMethodId,
+    payment_started_at: chrono::DateTime<chrono::Utc>,
+) -> StoreResult<bool> {
+    let method = CustomerPaymentMethodRow::get_by_id(conn, &tenant_id, &payment_method_id)
+        .await
+        .map_err(|err| StoreError::DatabaseError(err.error))?;
+    if method.archived_at.is_some() || method.saved_for_payment_at.is_none() {
+        return Ok(false);
+    }
+    let Some(lock) = CustomerRow::lock_many(conn, tenant_id, &[method.customer_id])
+        .await
+        .map_err(|err| StoreError::DatabaseError(err.error))?
+        .pop()
+    else {
+        return Ok(false);
+    };
+    let archived = CustomerPaymentMethodRow::archive_card_declined_before_paying(
+        conn,
+        tenant_id,
+        payment_method_id,
+        payment_started_at,
+    )
+    .await
+    .map_err(|err| StoreError::DatabaseError(err.error))?;
+    if archived {
+        log::info!("Card {payment_method_id} was declined before it ever paid: not kept");
+        CustomerRow::clear_current_payment_method(conn, tenant_id, &payment_method_id)
+            .await
+            .map_err(|err| StoreError::DatabaseError(err.error))?;
+        credit_inputs::bump_customer(conn, &lock)
+            .await
+            .map_err(|err| StoreError::DatabaseError(err.error))?;
+    }
+    Ok(archived)
 }

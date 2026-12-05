@@ -333,8 +333,8 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   // Handle the hosted-checkout return once, on mount. On `ok` activation is
   // entirely backend-driven, so we only OBSERVE: poll until the session
   // reports completed, then navigate to success. On any other outcome show
-  // the inline error and keep the payment form usable — a card saved by a
-  // declined first charge is offered for retry.
+  // the inline error and keep the payment form usable for a retry — a card
+  // declined on its first charge is not kept, so the customer enters one again.
   useEffect(() => {
     const ret = hostedReturn
     if (!ret) return

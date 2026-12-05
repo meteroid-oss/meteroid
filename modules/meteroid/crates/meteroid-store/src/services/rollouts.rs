@@ -187,14 +187,14 @@ impl RolloutEngine {
             };
         };
         let months = draft.proposal.period_months;
-        draft.before = period_amount(before, draft.proposal.effective, months);
-        draft.after = period_amount(&after, draft.proposal.effective, months);
+        draft.before = before.period_amount(draft.proposal.effective, months);
+        draft.after = after.period_amount(draft.proposal.effective, months);
         draft.proposal.before = draft.before;
         draft.proposal.after = draft.after;
         draft.proposal.after_first_step = draft
             .proposal
             .ramp_from
-            .and_then(|from| period_amount(&after, from, months));
+            .and_then(|from| after.period_amount(from, months));
         Ok(Ok(draft))
     }
 
@@ -1521,43 +1521,6 @@ fn usage_rebilled(
     })
 }
 
-/// The recurring amount billed for the period starting `from`, coupons taken off: each line of
-/// a period starting in `[from, from + months)` net of its invoice's discount share.
-fn period_amount(projection: &Projection, from: NaiveDate, months: u32) -> Option<i64> {
-    if projection.until < add_months(from, months) {
-        return None;
-    }
-    let until = add_months(from, months.max(1));
-    let mut total = Decimal::ZERO;
-    for invoice in &projection.invoices {
-        let gross: i64 = invoice
-            .lines
-            .iter()
-            .filter(|line| !line.commitment)
-            .map(|line| line.amount)
-            .sum();
-        let in_period: i64 = invoice
-            .lines
-            .iter()
-            .filter(|line| !line.commitment && line.from >= from && line.from < until)
-            .map(|line| line.amount)
-            .sum();
-        if in_period == 0 {
-            continue;
-        }
-        let net = if gross > 0 {
-            Decimal::from(in_period) * Decimal::from(invoice.total) / Decimal::from(gross)
-        } else {
-            Decimal::from(in_period)
-        };
-        total += net;
-    }
-    i64::try_from(
-        total.round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero),
-    )
-    .ok()
-}
-
 /// Why a version move changes the subscription's option, when it does: what it held is not sold
 /// in its currency on the new version, so it moves to the option billing on the same period, else
 /// to the new version's first.
@@ -1720,52 +1683,9 @@ mod tests {
         let unknown = usage_proposal(lineage, LineChange::Repriced, None, None);
         assert_eq!(usage_rebilled(&lines, &lineages, &unknown, 2), None);
     }
-    use meteroid_domain::timeline::{ProjectedInvoice, ProjectedLine};
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
-    }
-
-    fn line(from: NaiveDate, amount: i64) -> ProjectedLine {
-        ProjectedLine {
-            name: "Platform".into(),
-            from,
-            until: add_months(from, 1),
-            amount,
-            commitment: false,
-        }
-    }
-
-    #[test]
-    fn a_period_s_amount_is_net_of_its_invoice_s_discount() {
-        let projection = Projection {
-            until: d(2027, 4, 1),
-            invoices: vec![
-                ProjectedInvoice {
-                    on: d(2027, 1, 1),
-                    lines: vec![line(d(2026, 12, 1), 3000), line(d(2027, 1, 1), 10000)],
-                    discount: 6500,
-                    total: 6500,
-                    committed_total: 6500,
-                },
-                ProjectedInvoice {
-                    on: d(2027, 2, 1),
-                    lines: vec![line(d(2027, 2, 1), 10000)],
-                    discount: 0,
-                    total: 10000,
-                    committed_total: 10000,
-                },
-            ],
-            total: 16500,
-            committed_total: 16500,
-        };
-        assert_eq!(period_amount(&projection, d(2027, 1, 1), 1), Some(5000));
-        assert_eq!(period_amount(&projection, d(2027, 2, 1), 1), Some(10000));
-        assert_eq!(
-            period_amount(&projection, d(2027, 4, 1), 1),
-            None,
-            "past the projection"
-        );
     }
 
     #[test]

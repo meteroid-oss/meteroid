@@ -6,6 +6,7 @@ import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_
 import {
   ComponentFeeSchema,
   PriceChangeLineSchema,
+  ProrationSummarySchema,
   type ComponentFee,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 
@@ -14,6 +15,7 @@ import {
   money,
   moneyStr,
   nextPayment,
+  planChangeDue,
   priceChangeText,
   priceChangeTitle,
   rateStr,
@@ -222,5 +224,53 @@ describe('priceChangeText', () => {
     expect(priceChangeTitle({ scheduledDate: '2027-02-01', newPlanName: 'Growth' })).toBe(
       'From Feb 1, 2027, your prices change: your plan becomes Growth'
     )
+  })
+})
+
+describe('planChangeDue', () => {
+  // A 15.00 plan and a 3.00 add-on credited back, the add-on's paid 3.00 paying part of 50.00.
+  const proration = (dueNow?: MessageInitShape<typeof ProrationSummarySchema>['dueNow']) =>
+    create(ProrationSummarySchema, {
+      chargesTotalCents: 5000n,
+      creditsTotalCents: -1800n,
+      dueNow,
+    })
+
+  it('is due what the checkout charges, not the prorated charges', () => {
+    const due = planChangeDue(
+      proration({
+        subtotalCents: 5000n,
+        totalCents: 5000n,
+        appliedCreditsCents: 300n,
+        amountDueCents: 4700n,
+      })
+    )
+    expect(due).toEqual({
+      charges: 5000,
+      discount: 0,
+      tax: 0,
+      appliedCredits: 300,
+      dueToday: 4700,
+      credit: 1800,
+    })
+  })
+
+  it('counts the tax and the discounts the invoice takes', () => {
+    const due = planChangeDue(
+      proration({
+        subtotalCents: 5000n,
+        discountCents: 500n,
+        promotionalCreditsCents: 100n,
+        taxCents: 880n,
+        totalCents: 5280n,
+        amountDueCents: 5280n,
+      })
+    )
+    expect([due.discount, due.tax, due.dueToday]).toEqual([600, 880, 5280])
+  })
+
+  it('falls back to the prorated charges without a quote', () => {
+    expect(planChangeDue(proration()).dueToday).toBe(5000)
+    expect(planChangeDue(undefined).dueToday).toBe(0)
   })
 })

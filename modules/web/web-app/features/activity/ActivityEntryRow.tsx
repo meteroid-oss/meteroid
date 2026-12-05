@@ -48,7 +48,7 @@ import { EmailPreviewDialog } from '@/features/customer-emails/EmailPreviewDialo
 import { offsetPill } from '@/features/customer-emails/offsetPill'
 import { skipReason } from '@/features/customer-emails/skipReasons'
 import { useBasePath } from '@/hooks/useBasePath'
-import { parseAndFormatDateTime } from '@/lib/utils/date'
+import { parseAndFormatDate, parseAndFormatDateTime } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { listActivity } from '@/rpc/api/activity/v1/activity-ActivityFeedService_connectquery'
 import { listEntityActivity } from '@/rpc/api/activity/v1/activity-ActivityService_connectquery'
@@ -1139,6 +1139,36 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         ),
         subtitle:
           !applied && delta !== undefined ? `pending ${delta > 0 ? '+' : ''}${delta}` : undefined,
+      }
+    }
+    case 'subscription.slots_change_scheduled': {
+      const from = typeof md.from === 'number' ? md.from : undefined
+      const to = typeof md.to === 'number' ? md.to : undefined
+      const on = typeof md.effective_date === 'string' ? md.effective_date : undefined
+      return {
+        icon: <Users className="h-4 w-4" />,
+        title: (
+          <>
+            {entityRef(entry, 'Subscription on', 'Subscription')} seats will go{' '}
+            {from !== undefined && to !== undefined ? `from ${from} to ${to}` : 'down'}
+            {on ? ` on ${parseAndFormatDate(on)}` : ' at the end of the period'}
+          </>
+        ),
+      }
+    }
+    case 'subscription.slots_change_cancelled': {
+      const from = typeof md.from === 'number' ? md.from : undefined
+      const to = typeof md.to === 'number' ? md.to : undefined
+      const on = typeof md.effective_date === 'string' ? md.effective_date : undefined
+      return {
+        icon: <XCircle className="h-4 w-4 text-warning" />,
+        title: (
+          <>
+            {entityRef(entry, 'Subscription on', 'Subscription')} seat change
+            {from !== undefined && to !== undefined ? ` ${from} → ${to}` : ''} cancelled
+          </>
+        ),
+        subtitle: on ? `was scheduled for ${parseAndFormatDate(on)}` : undefined,
       }
     }
 

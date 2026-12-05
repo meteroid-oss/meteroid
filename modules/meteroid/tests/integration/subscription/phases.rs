@@ -829,7 +829,10 @@ async fn a_dated_discount_excludes_other_prices_of_its_fee(#[future] test_env: T
         day(6, 1),
     )
     .await;
-    assert!(format!("{:?}", again.expect_err("one at a time")).contains("still to come"));
+    assert!(
+        format!("{:?}", again.expect_err("one at a time"))
+            .contains("one discount of a charge at a time")
+    );
     let phased = set_phases(&env, starter.sub_id, ramp(&starter)).await;
     assert!(format!("{:?}", phased.expect_err("discounted")).contains("discounted until"));
     // Removing the discounted fee would drop its discount with it (R-162).
@@ -899,18 +902,35 @@ async fn a_dated_discount_excludes_other_prices_of_its_fee(#[future] test_env: T
     );
 }
 
-/// A phase pricing a fee still to start keeps a discount of it out.
+/// A discount takes the price in force today: one across the fee's next price change, or after
+/// it, is refused, saying how to give it instead.
 /// Rules: R-149
 #[rstest]
 #[tokio::test]
-async fn a_phased_fee_takes_no_discount(#[future] test_env: TestEnv) {
+async fn a_phased_fee_takes_no_discount_across_its_change(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
     set_phases(&env, starter.sub_id, ramp(&starter))
         .await
         .expect("phases set");
-    let discounted = discount(
+    let across = discount(
+        &env,
+        starter.sub_id,
+        starter.platform,
+        dec!(20),
+        day(2, 1),
+        day(4, 1),
+    )
+    .await;
+    let across = format!("{:?}", across.expect_err("across Year 2"));
+    assert!(
+        across.contains("changes on 2024-03-01, inside the discount")
+            && across.contains("on or before 2024-03-01")
+            && across.contains("Edit schedule"),
+        "{across}"
+    );
+    let after = discount(
         &env,
         starter.sub_id,
         starter.platform,
@@ -919,7 +939,123 @@ async fn a_phased_fee_takes_no_discount(#[future] test_env: TestEnv) {
         day(7, 1),
     )
     .await;
-    assert!(format!("{:?}", discounted.expect_err("phased")).contains("still to come"));
+    assert!(format!("{:?}", after.expect_err("phased")).contains("before the discount starts"));
+    assert_eq!(pending_phase_changes(&env, starter.sub_id).await.len(), 2);
+}
+
+async fn seats_of(env: &TestEnv, sub_id: SubscriptionId) -> SubscriptionPriceComponentId {
+    env.get_subscription_components(sub_id)
+        .await
+        .into_iter()
+        .find(|row| row.name == "Seats")
+        .expect("seats")
+        .id
+}
+
+/// A launch discount before a ramp's price change: 20 % off the platform in February, written
+/// before the ramp; half off seats in March and April, written over it, the timeline after it
+/// written again. Removed before its start, a discount gives the phase its fee back.
+/// Rules: R-149, R-162
+#[rstest]
+#[tokio::test]
+async fn a_dated_discount_ends_by_the_next_price_change(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let seats = seats_of(&env, starter.sub_id).await;
+    discount(
+        &env,
+        starter.sub_id,
+        starter.platform,
+        dec!(20),
+        day(2, 1),
+        day(3, 1),
+    )
+    .await
+    .expect("20 % off in February");
+    set_phases(&env, starter.sub_id, ramp(&starter))
+        .await
+        .expect("a ramp from the discount's end");
+
+    let removed = discount(&env, starter.sub_id, seats, dec!(50), day(2, 1), day(4, 1))
+        .await
+        .expect("half off seats until Year 3's floor");
+    env.services()
+        .remove_timeline_item(Actor::System, TENANT_ID, starter.sub_id, removed.id)
+        .await
+        .expect("removed before its start");
+    discount(&env, starter.sub_id, seats, dec!(50), day(3, 1), day(5, 1))
+        .await
+        .expect("half off seats in March and April");
+    assert_eq!(pending_phase_changes(&env, starter.sub_id).await.len(), 6);
+    super::phases_rewrite::assert_timeline_replays(&env, starter.sub_id).await;
+
+    env.run_until(day(6, 2)).await;
+    assert_eq!(
+        documents(&env, starter.sub_id).await,
+        vec![
+            "Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 2900",
+            "Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 1000",
+            "Recurring 2024-02-01: Platform Fee 2024-02-01..2024-03-01 2320",
+            "Recurring 2024-02-01: Seats 2024-02-01..2024-03-01 1000",
+            "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 3190",
+            "Recurring 2024-03-01: Seats 2024-03-01..2024-04-01 500",
+            "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 3190",
+            "Recurring 2024-04-01: Seats 2024-04-01..2024-05-01 500",
+            "Recurring 2024-05-01: Platform Fee 2024-05-01..2024-06-01 3509",
+            "Recurring 2024-05-01: Seats 2024-05-01..2024-06-01 3000",
+            "Recurring 2024-06-01: Platform Fee 2024-06-01..2024-07-01 3509",
+            "Recurring 2024-06-01: Seats 2024-06-01..2024-07-01 3000",
+        ]
+    );
+    assert!(pending_phase_changes(&env, starter.sub_id).await.is_empty());
+}
+
+/// A discount of a phase's price, inside that phase: 20 % off Year 2's 31.90 in April, then
+/// Year 3, which leaves the platform out, bills its 29.00 again.
+/// Rules: R-149, R-146
+#[rstest]
+#[tokio::test]
+async fn a_discount_of_a_phase_price_ends_on_the_next_phase(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let mut phases = ramp(&starter);
+    phases[1].terms.components.clear();
+    set_phases(&env, starter.sub_id, phases)
+        .await
+        .expect("Year 2 priced, Year 3 at the platform's own price");
+    env.run_until(day(3, 2)).await;
+
+    let in_year_2 = discount(
+        &env,
+        starter.sub_id,
+        starter.platform,
+        dec!(20),
+        day(4, 1),
+        day(5, 1),
+    )
+    .await
+    .expect("20 % off Year 2's price in April");
+    assert_eq!(in_year_2.terms.name.as_deref(), Some("Platform Fee"));
+    super::phases_rewrite::assert_timeline_replays(&env, starter.sub_id).await;
+
+    env.run_until(day(6, 2)).await;
+    assert_eq!(
+        documents(&env, starter.sub_id)
+            .await
+            .into_iter()
+            .filter(|line| line.contains("Platform Fee"))
+            .collect::<Vec<_>>(),
+        vec![
+            "Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 2900",
+            "Recurring 2024-02-01: Platform Fee 2024-02-01..2024-03-01 2900",
+            "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 3190",
+            "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 2552",
+            "Recurring 2024-05-01: Platform Fee 2024-05-01..2024-06-01 2900",
+            "Recurring 2024-06-01: Platform Fee 2024-06-01..2024-07-01 2900",
+        ]
+    );
 }
 
 /// Boundaries past the evaluate horizon stay on their day: a phase in August, a discount from
@@ -1992,7 +2128,10 @@ async fn a_refused_edit_rolls_its_whole_batch_back(#[future] test_env: TestEnv) 
         }),
     ])
     .await;
-    assert!(format!("{:?}", phased_discount.expect_err("phased")).contains("still to come"));
+    assert!(
+        format!("{:?}", phased_discount.expect_err("phased"))
+            .contains("before the discount starts")
+    );
 
     assert!(
         env.services()

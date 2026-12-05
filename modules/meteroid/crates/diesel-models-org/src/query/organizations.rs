@@ -25,16 +25,14 @@ impl OrganizationRowNew {
     }
 }
 
-#[derive(diesel::QueryableByName)]
-struct CreatedCount {
-    #[diesel(sql_type = diesel::sql_types::BigInt)]
-    n: i64,
-}
-
 impl OrganizationRow {
-    /// The live organizations `user_id` created, counted with the user's row locked until the
+    /// The organizations `user_id` administers, counted with the user's row locked until the
     /// transaction ends: two creations can't both pass on one count.
-    pub async fn lock_and_count_created_by(conn: &mut PgConn, user_id: UserId) -> DbResult<i64> {
+    pub async fn lock_and_count_administered_by(
+        conn: &mut PgConn,
+        user_id: UserId,
+        archived_after: chrono::NaiveDateTime,
+    ) -> DbResult<i64> {
         use common_domain::ids::BaseId;
         use diesel_models_core::run::RunQueryDsl;
 
@@ -44,15 +42,7 @@ impl OrganizationRow {
             .await
             .attach("Error while locking the user")
             .into_db_result()?;
-        diesel::sql_query(
-            "SELECT count(*) AS n FROM organization WHERE created_by = $1 AND archived_at IS NULL",
-        )
-        .bind::<diesel::sql_types::Uuid, _>(user_id.as_uuid())
-        .get_result::<CreatedCount>(conn)
-        .await
-        .map(|row| row.n)
-        .attach("Error while counting the organizations a user created")
-        .into_db_result()
+        Self::count_administered_by_user(conn, user_id, archived_after).await
     }
 
     pub async fn exists(conn: &mut PgConn) -> DbResult<bool> {

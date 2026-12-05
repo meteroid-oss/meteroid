@@ -17,7 +17,9 @@ use crate::adapters::payment::error::{HostedSetupFailed, HostedSetupPending};
 use crate::adapters::payment::{PaymentConnector, initialize_payment_connector};
 use crate::repositories::InvoiceInterface;
 use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
-use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+use crate::repositories::customer_payment_methods::{
+    CustomerPaymentMethodsInterface, discard_card_declined_before_paying_tx,
+};
 use crate::repositories::payment_transactions::PaymentTransactionInterface;
 use crate::services::Services;
 use common_domain::ids::{
@@ -51,7 +53,7 @@ pub enum HostedSetupOutcome {
     InvoiceCharged(CustomerPaymentMethod),
     /// Card saved and the checkout's first payment accepted; subscription materialized.
     CheckoutActivated(CustomerPaymentMethod),
-    /// Card saved but the first charge was declined; retryable with the saved card.
+    /// The first charge was declined: a card saved for it is not kept, an older one is.
     PaymentFailed {
         payment_method: CustomerPaymentMethod,
         code: Option<String>,
@@ -252,7 +254,7 @@ impl Services {
             .await?;
         }
 
-        if let Some(invoice_id_str) = invoice_to_charge {
+        let outcome = if let Some(invoice_id_str) = invoice_to_charge {
             self.settle_invoice_after_hosted_setup(
                 tenant_id,
                 customer_id,
@@ -278,7 +280,25 @@ impl Services {
             .await
         } else {
             Ok(HostedSetupOutcome::MethodSaved(payment_method))
+        }?;
+        if let HostedSetupOutcome::PaymentFailed { payment_method, .. } = &outcome {
+            let payment_method_id = payment_method.id;
+            self.store
+                .transaction(|conn| {
+                    async move {
+                        discard_card_declined_before_paying_tx(
+                            conn,
+                            tenant_id,
+                            payment_method_id,
+                            common_clock::now(),
+                        )
+                        .await
+                    }
+                    .scope_boxed()
+                })
+                .await?;
         }
+        Ok(outcome)
     }
 
     /// Settle (or, legacy-only, charge) the invoice the setup was made for.

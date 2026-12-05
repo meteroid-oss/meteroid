@@ -560,6 +560,17 @@ async fn portal_add_card(
     CustomerPaymentMethodId::parse_base62(&method.id).expect("method id")
 }
 
+async fn archived(env: &TestEnv, method: CustomerPaymentMethodId) -> bool {
+    let mut conn = env.conn().await;
+    diesel_models::customer_payment_methods::CustomerPaymentMethodRow::get_by_id(
+        &mut conn, &TENANT_ID, &method,
+    )
+    .await
+    .expect("method")
+    .archived_at
+    .is_some()
+}
+
 async fn saved_for_payment(env: &TestEnv, method: CustomerPaymentMethodId) -> bool {
     let mut conn = env.conn().await;
     diesel_models::customer_payment_methods::CustomerPaymentMethodRow::get_by_id(
@@ -619,7 +630,7 @@ async fn paying_with_an_older_saved_card_keeps_the_default(#[future] test_env: T
 }
 
 /// A card saved in the portal to pay an invoice becomes the default once that payment settles; a
-/// declined one never does. A card added in the portal settings is the default at once.
+/// declined one is not kept. A card added in the portal settings is the default at once.
 #[rstest]
 #[tokio::test]
 async fn a_card_saved_to_pay_an_invoice_becomes_the_default_once_it_pays(
@@ -655,6 +666,7 @@ async fn a_card_saved_to_pay_an_invoice_becomes_the_default_once_it_pays(
         Some(CUST_UBER_PAYMENT_METHOD_ID),
         "a declined card never becomes the default"
     );
+    assert!(archived(&env, declined_card).await, "nor is it kept");
 
     set_mock_charge_behavior(env.pool(), MockChargeBehavior::Succeeded).await;
     let new_card = portal_add_card(
@@ -787,13 +799,34 @@ async fn a_card_saved_to_pay_whose_webhook_came_first_becomes_the_default_once_i
     assert_eq!(default_method(&env, CUST_UBER_ID).await, Some(reported));
 }
 
-/// A card counts as saved for a payment for a day: a retry with it in the same session replaces
-/// the default, but one saved for a payment that failed and paying weeks later only fills one.
+/// A card counts as saved for a payment for a day: one declined is not kept, the card entered
+/// again pays and replaces the default, but one whose mark is weeks old only fills one.
 #[rstest]
 #[tokio::test]
 async fn a_card_saved_to_pay_counts_as_new_for_a_day(#[future] test_env: TestEnv) {
     let env = test_env.await;
     let (_, invoice_id) = env.unpaid_card_invoice().await;
+    let declined = portal_add_card(
+        &env,
+        ResourceAccess::Invoice(invoice_id),
+        "mock_pm_uber_declined",
+        true,
+    )
+    .await;
+    set_mock_charge_behavior(env.pool(), MockChargeBehavior::Failed).await;
+    let _declined = env
+        .services()
+        .complete_invoice_payment(TENANT_ID, invoice_id, declined, true, None)
+        .await;
+    env.run_outbox_and_orchestration().await;
+    set_mock_charge_behavior(env.pool(), MockChargeBehavior::Succeeded).await;
+    assert!(
+        env.services()
+            .complete_invoice_payment(TENANT_ID, invoice_id, declined, true, None)
+            .await
+            .is_err(),
+        "a card declined on its first payment is not kept"
+    );
     let retried = portal_add_card(
         &env,
         ResourceAccess::Invoice(invoice_id),
@@ -801,13 +834,6 @@ async fn a_card_saved_to_pay_counts_as_new_for_a_day(#[future] test_env: TestEnv
         true,
     )
     .await;
-    set_mock_charge_behavior(env.pool(), MockChargeBehavior::Failed).await;
-    let _declined = env
-        .services()
-        .complete_invoice_payment(TENANT_ID, invoice_id, retried, true, None)
-        .await;
-    env.run_outbox_and_orchestration().await;
-    set_mock_charge_behavior(env.pool(), MockChargeBehavior::Succeeded).await;
     let (paid, _) = env
         .services()
         .complete_invoice_payment(TENANT_ID, invoice_id, retried, true, None)

@@ -214,6 +214,12 @@ describe('nextInvoiceTitle', () => {
     expect(
       nextInvoiceTitle({ change: UpcomingInvoiceChange.PLAN_CHANGE, newPlanName: 'Scale' }, false)
     ).toEqual({ title: 'Next invoice', after: 'after the change to Scale' })
+    expect(
+      nextInvoiceTitle(
+        { change: UpcomingInvoiceChange.PLAN_CHANGE, newPlanName: 'Pro', newPlanVersion: 2 },
+        false
+      )
+    ).toEqual({ title: 'Next invoice', after: 'after the move to v2' })
     expect(nextInvoiceTitle({ change: UpcomingInvoiceChange.NONE }, true)).toEqual({
       title: 'First invoice',
     })

@@ -72,6 +72,8 @@ export const KNOWN_ACTIVITY_TYPES = [
   'subscription.plan_changed',
   'subscription.amendment_scheduled',
   'subscription.slots_changed',
+  'subscription.slots_change_scheduled',
+  'subscription.slots_change_cancelled',
   'subscription.amendment_cancelled',
   'subscription.amended',
   'subscription.trial_end_action_failed',

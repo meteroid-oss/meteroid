@@ -108,9 +108,9 @@ spec:
             - name: ENABLE_MULTI_ORGANIZATION
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.api.config.organizationsPerUser }}
+            {{- if hasKey .Values.api.config "organizationsPerUser" }}
             - name: ORGANIZATIONS_PER_USER
-              value: {{ . | quote }}
+              value: {{ .Values.api.config.organizationsPerUser | quote }}
             {{- end }}
             {{- with .Values.api.config.organizationLimitExemptDomains }}
             - name: ORGANIZATION_LIMIT_EXEMPT_DOMAINS

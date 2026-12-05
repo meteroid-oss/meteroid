@@ -55,6 +55,21 @@ message ProrationSummary {
   int64 arrears_charge_cents = 7;
   // Credit packs the change bills, and what it does to the old packs' credit.
   repeated meteroid.api.subscriptions.v1.PlanChangePackLine pack_changes = 8;
+  // What confirming a plan change charges now, as its checkout does; unset for other changes.
+  optional DueNow due_now = 9;
+}
+
+// The document an immediate plan change bills on: its adjustment invoice, or the new plan's
+// opening invoice when it ends a free trial.
+message DueNow {
+  int64 subtotal_cents = 1; // before coupons, credits and tax
+  int64 discount_cents = 2; // coupons and discounts
+  int64 promotional_credits_cents = 3;
+  int64 tax_cents = 4;
+  int64 total_cents = 5;
+  // The customer's credit drawn, the unused time the change's notes return to the balance among it.
+  int64 applied_credits_cents = 6;
+  int64 amount_due_cents = 7;
 }
 
 message PendingEvent {
@@ -519,6 +534,13 @@ message AdjustableComponent {
   // Seats charged by an add-on of the subscription: `component_id` is then empty. Charges
   // counting one quantity share its count and are listed once.
   optional string add_on_id = 11;
+  // Seats: a change waiting for the period's end (a decrease), the count it leaves from then.
+  optional ScheduledSeats scheduled = 12;
+}
+
+message ScheduledSeats {
+  int64 count = 1;
+  string effective_date = 2;
 }
 
 // A level of a usage-levels charge: `included` units for `fee`, overage above them.

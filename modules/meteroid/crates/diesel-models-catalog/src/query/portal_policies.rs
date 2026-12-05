@@ -245,6 +245,8 @@ pub struct SubscriptionPortalContext {
     pub plan_policy_id: Option<PortalPolicyId>,
     #[diesel(sql_type = Bool)]
     pub plan_sales_led: bool,
+    #[diesel(sql_type = Uuid)]
+    pub customer_id: CustomerId,
 }
 
 pub async fn subscription_portal_context(
@@ -254,7 +256,8 @@ pub async fn subscription_portal_context(
 ) -> DbResult<Option<SubscriptionPortalContext>> {
     diesel::sql_query(
         "SELECT spa.portal_policy_id AS own_policy_id, spa.actions AS overrides,
-                ppp.portal_policy_id AS plan_policy_id, p.pricing_sales_led AS plan_sales_led
+                ppp.portal_policy_id AS plan_policy_id, p.pricing_sales_led AS plan_sales_led,
+                s.customer_id
          FROM subscription s
          JOIN plan_version pv ON pv.id = s.plan_version_id
          JOIN plan p ON p.id = pv.plan_id

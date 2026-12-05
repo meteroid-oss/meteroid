@@ -14,12 +14,14 @@ use diesel_models::query::portal_policies::{
 };
 use error_stack::Report;
 use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::portal_policy::{
     AccountAction, AccountActions, Action, BuiltInPortalPolicy, IncreasePayment, NamedPortalPolicy,
     PortalAccount, PortalAccountSettings, PortalActions, PortalAssignment, PortalChoice,
     PortalPolicy, PortalPolicyUse,
 };
+use scoped_futures::ScopedFutureExt;
 
 const MAX_POLICIES: usize = 50;
 const MAX_NAME: usize = 100;
@@ -171,6 +173,20 @@ fn duplicate_name(report: Report<StoreError>, name: &str) -> Report<StoreError> 
     } else {
         report
     }
+}
+
+/// None: the subscription follows its default.
+async fn policy_name(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    policy_id: Option<PortalPolicyId>,
+) -> StoreResult<Option<String>> {
+    let Some(id) = policy_id else {
+        return Ok(None);
+    };
+    Ok(NamedPortalPolicyRow::find(conn, tenant_id, id)
+        .await?
+        .map(|row| row.name))
 }
 
 /// Writes `assignment` as `subscription_id`'s: none at all clears it. For use in the transaction
@@ -345,8 +361,10 @@ pub trait PortalPoliciesInterface {
         assignment: &PortalAssignment,
     ) -> StoreResult<()>;
 
+    /// Recorded in the subscription's activity when it changes.
     async fn save_subscription_portal(
         &self,
+        actor: &Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         assignment: PortalAssignment,
@@ -589,18 +607,51 @@ impl PortalPoliciesInterface for Store {
 
     async fn save_subscription_portal(
         &self,
+        actor: &Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         assignment: PortalAssignment,
     ) -> StoreResult<PortalChoice> {
-        {
-            let mut conn = self.get_conn().await?;
-            subscription_portal_context(&mut conn, tenant_id, subscription_id)
-                .await?
-                .ok_or_else(|| not_found("subscription"))?;
-            assign_subscription_portal_tx(&mut conn, tenant_id, subscription_id, &assignment)
-                .await?;
-        }
+        self.transaction(|conn| {
+            async move {
+                let context = subscription_portal_context(conn, tenant_id, subscription_id)
+                    .await?
+                    .ok_or_else(|| not_found("subscription"))?;
+                assign_subscription_portal_tx(conn, tenant_id, subscription_id, &assignment)
+                    .await?;
+                let before_overrides = context
+                    .overrides
+                    .map(PortalActions::try_from)
+                    .transpose()?
+                    .unwrap_or_default();
+                let mut changes = Vec::new();
+                if context.own_policy_id != assignment.policy_id {
+                    changes.push(serde_json::json!({
+                        "field": "portal_policy",
+                        "from": policy_name(conn, tenant_id, context.own_policy_id).await?,
+                        "to": policy_name(conn, tenant_id, assignment.policy_id).await?,
+                    }));
+                }
+                if before_overrides != assignment.overrides {
+                    changes.push(serde_json::json!({ "field": "portal_overrides" }));
+                }
+                if changes.is_empty() {
+                    return Ok(());
+                }
+                let activity = Activity::new(
+                    ActivityType::EntityUpdated,
+                    EntityType::Subscription,
+                    subscription_id.as_uuid(),
+                )
+                .agg_customer(context.customer_id)
+                .with_metadata(serde_json::json!({ "changes": changes }));
+                self.internal
+                    .record_audit_tx(conn, tenant_id, actor, AuditInput::Activity(activity))
+                    .await
+            }
+            .scope_boxed()
+        })
+        .await?;
         self.subscription_portal(tenant_id, subscription_id).await
     }
 

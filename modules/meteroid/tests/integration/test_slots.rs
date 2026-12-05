@@ -7,7 +7,7 @@ use crate::data::ids::*;
 use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
-use common_domain::ids::{PriceComponentId, SubscriptionId};
+use common_domain::ids::{BaseId, PriceComponentId, SubscriptionId};
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
 use meteroid_domain::prices::Pricing;
@@ -565,6 +565,166 @@ async fn seat_policies_date_a_change_and_a_target_count_is_reached() {
 }
 
 /// What the seat lines of January bill, net of the notes crediting them, in cents.
+/// A decrease at the period's end is recorded as scheduled with its day, and as a change of
+/// seats only once the renewal applies it, once however often the subscription steps.
+#[tokio::test]
+async fn a_seat_decrease_waiting_for_the_renewal_is_scheduled_then_recorded_once_applied() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup = meteroid_it::container::start_meteroid_with_clients(
+        postgres_connection_string,
+        SeedLevel::PLANS,
+        Arc::new(MockUsageClient::noop()),
+        Arc::new(MockMailerService::new()),
+    )
+    .await;
+    let (services, store) = (setup.services.clone(), setup.store.clone());
+    common_clock::test::set(at_noon(2024, 1, 15));
+
+    let (subscription_id, slot_component_id) =
+        create_subscription_with_slots(&services, Decimal::from(10), Some(0), Some(100), 2).await;
+    services
+        .update_subscription_slots_for_test(
+            TENANT_ID,
+            subscription_id,
+            slot_component_id,
+            -1,
+            SlotUpgradeBillingMode::Optimistic,
+            None,
+        )
+        .await
+        .expect("the decrease");
+
+    let activities = seat_activities(&store, subscription_id).await;
+    let scheduled = activities
+        .iter()
+        .find(|(kind, _)| kind == "subscription.slots_change_scheduled")
+        .expect("the decrease recorded as scheduled");
+    assert_eq!(scheduled.1["from"], 2);
+    assert_eq!(scheduled.1["to"], 1);
+    assert_eq!(scheduled.1["effective_date"], "2024-02-01");
+    assert!(
+        !activities
+            .iter()
+            .any(|(kind, _)| kind == "subscription.slots_changed"),
+        "no change of seats before the renewal: {activities:?}"
+    );
+
+    common_clock::test::set(at_noon(2024, 2, 1));
+    services.run_subscription_steps().await.unwrap();
+    services.run_subscription_steps().await.unwrap();
+
+    let applied: Vec<serde_json::Value> = seat_activities(&store, subscription_id)
+        .await
+        .into_iter()
+        .filter(|(kind, _)| kind == "subscription.slots_changed")
+        .map(|(_, metadata)| metadata)
+        .collect();
+    assert_eq!(applied.len(), 1, "recorded once applied: {applied:?}");
+    assert_eq!(applied[0]["from"], 2);
+    assert_eq!(applied[0]["to"], 1);
+    assert_eq!(applied[0]["applied"], true);
+    assert_eq!(applied[0]["effective_date"], "2024-02-01");
+}
+
+/// A scheduled seat change withdrawn before its day is recorded as cancelled, and never as
+/// applied: the seats stay.
+#[tokio::test]
+async fn a_scheduled_seat_change_cancelled_is_recorded_and_never_applies() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup = meteroid_it::container::start_meteroid_with_clients(
+        postgres_connection_string,
+        SeedLevel::PLANS,
+        Arc::new(MockUsageClient::noop()),
+        Arc::new(MockMailerService::new()),
+    )
+    .await;
+    let (services, store) = (setup.services.clone(), setup.store.clone());
+    common_clock::test::set(at_noon(2024, 1, 15));
+
+    let (subscription_id, slot_component_id) =
+        create_subscription_with_slots(&services, Decimal::from(10), Some(0), Some(100), 2).await;
+    services
+        .update_subscription_slots_for_test(
+            TENANT_ID,
+            subscription_id,
+            slot_component_id,
+            -1,
+            SlotUpgradeBillingMode::Optimistic,
+            None,
+        )
+        .await
+        .expect("the decrease");
+    let waiting = store
+        .list_slot_transactions(TENANT_ID, subscription_id, Some(QUANTITY_SEATS_ID), None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.delta == -1)
+        .expect("the waiting decrease");
+    store
+        .cancel_slot_transaction(TENANT_ID, waiting.id, common_domain::actor::Actor::System)
+        .await
+        .expect("the cancellation");
+
+    let cancelled = seat_activities(&store, subscription_id)
+        .await
+        .into_iter()
+        .find(|(kind, _)| kind == "subscription.slots_change_cancelled")
+        .expect("the cancellation recorded");
+    assert_eq!(cancelled.1["from"], 2);
+    assert_eq!(cancelled.1["to"], 1);
+    assert_eq!(cancelled.1["effective_date"], "2024-02-01");
+
+    common_clock::test::set(at_noon(2024, 2, 1));
+    services.run_subscription_steps().await.unwrap();
+    assert!(
+        !seat_activities(&store, subscription_id)
+            .await
+            .iter()
+            .any(|(kind, _)| kind == "subscription.slots_changed"),
+        "a cancelled change never applies"
+    );
+    let seats = store
+        .get_active_slots_value(TENANT_ID, subscription_id, QUANTITY_SEATS_ID, None)
+        .await
+        .unwrap();
+    assert_eq!(seats, 2);
+}
+
+fn at_noon(year: i32, month: u32, day: u32) -> chrono::DateTime<chrono::Utc> {
+    NaiveDate::from_ymd_opt(year, month, day)
+        .unwrap()
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_utc()
+}
+
+/// The subscription's seat activities, as (type, metadata).
+async fn seat_activities(
+    store: &Store,
+    subscription_id: SubscriptionId,
+) -> Vec<(String, serde_json::Value)> {
+    let mut conn = store.get_conn().await.unwrap();
+    diesel_models::entity_activity::EntityActivityRow::list_by_entity(
+        &mut conn,
+        TENANT_ID,
+        "subscription",
+        subscription_id.as_uuid(),
+        None,
+        100,
+    )
+    .await
+    .expect("activities")
+    .into_iter()
+    .filter(|row| row.activity_type.starts_with("subscription.slots"))
+    .map(|row| (row.activity_type, row.metadata.unwrap_or_default()))
+    .collect()
+}
+
 async fn january_seats_net(store: &Store, subscription_id: SubscriptionId) -> i64 {
     use meteroid_store::repositories::CreditNoteInterface;
     let january = |start: NaiveDate| start < NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();

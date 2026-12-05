@@ -185,7 +185,8 @@ api:
   config:
     # Connections per pod; keep replicas x pool under Postgres' max_connections
     pgPoolMaxSize: 5
-    # The organizations a user may create (invitations aside); unset: no limit.
+    # The organizations a user may admin, those deleted in the last day included.
+    # Unset: 10; 0: no limit.
     # organizationsPerUser: 3
     # Email domains the limit doesn't apply to, comma separated.
     # organizationLimitExemptDomains: "meteroid.com"

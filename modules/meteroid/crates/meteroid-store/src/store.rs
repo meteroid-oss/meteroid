@@ -50,7 +50,7 @@ pub struct Settings {
     pub organization_limits: OrganizationLimits,
 }
 
-/// The organizations one user may create; invitations to others are not counted.
+/// The organizations one user may admin, those deleted in the last day included.
 #[derive(Clone, Debug, Default)]
 pub struct OrganizationLimits {
     /// `None`: no limit.

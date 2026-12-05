@@ -130,6 +130,24 @@ impl SubscriptionEventRow {
         subscription_uid: SubscriptionId,
         event: common_domain::ids::ScheduledEventId,
     ) -> DbResult<bool> {
+        Self::switch_of(conn, subscription_uid, event.as_uuid()).await
+    }
+
+    /// Whether the seat change `transaction`, waiting for a renewal, has its Switch row: its
+    /// taking effect was recorded.
+    pub async fn seat_change_applied(
+        conn: &mut PgConn,
+        subscription_uid: SubscriptionId,
+        transaction: common_domain::ids::SlotTransactionId,
+    ) -> DbResult<bool> {
+        Self::switch_of(conn, subscription_uid, transaction.as_uuid()).await
+    }
+
+    async fn switch_of(
+        conn: &mut PgConn,
+        subscription_uid: SubscriptionId,
+        event: uuid::Uuid,
+    ) -> DbResult<bool> {
         use crate::schema::subscription_event::dsl::{
             event_type, subscription_event, subscription_id,
         };
@@ -141,13 +159,12 @@ impl SubscriptionEventRow {
                 .filter(subscription_id.eq(subscription_uid))
                 .filter(event_type.eq(SubscriptionEventType::Switch))
                 .filter(diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
-                    "details ->> 'event' = '{}'",
-                    event.as_uuid()
+                    "details ->> 'event' = '{event}'"
                 ))),
         ))
         .get_result(conn)
         .await
-        .attach("Error while looking for an amendment's switch")
+        .attach("Error while looking for a change's switch")
         .into_db_result()
     }
 

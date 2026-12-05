@@ -106,6 +106,36 @@ pub struct ProrationSummary {
     /// the fee credited back for it.
     #[serde(default)]
     pub pack_changes: Vec<PackChange>,
+    /// What paying for the change settles now, as its checkout charges it; None when not priced.
+    #[serde(default)]
+    pub due_now: Option<DueNow>,
+}
+
+/// The totals of the document an immediate change bills on: taxed, its coupons applied, and the
+/// customer's credit drawn, what the change's notes return to the balance among it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DueNow {
+    pub subtotal_cents: i64,
+    pub discount_cents: i64,
+    pub promotional_credits_cents: i64,
+    pub tax_cents: i64,
+    pub total_cents: i64,
+    pub applied_credits_cents: i64,
+    pub amount_due_cents: i64,
+}
+
+impl From<&ComputedInvoiceContent> for DueNow {
+    fn from(content: &ComputedInvoiceContent) -> Self {
+        DueNow {
+            subtotal_cents: content.subtotal,
+            discount_cents: content.discount,
+            promotional_credits_cents: content.promotional_credits,
+            tax_cents: content.tax_amount,
+            total_cents: content.total,
+            applied_credits_cents: content.applied_credits,
+            amount_due_cents: content.amount_due,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -293,11 +293,10 @@ impl Services {
                     }
                 };
 
-                // Deferred billing modes (OnInvoicePaid / optimistic-pending) apply the slot
-                // change only once the upgrade invoice is paid; those emit at activation time
-                // (`activate_pending_slot_transactions`) instead, so the payload reflects the
-                // real slot count. Emit here only when the change is already active.
-                if result.slots_active {
+                // A change paid later, or waiting for the period's end, is in force only then:
+                // `units_changed` goes out on payment (`activate_pending_slot_transactions`) or
+                // with the renewal's step (`record_waited_seat_changes_tx`).
+                if result.slots_active && !deferred {
                     services
                         .emit_subscription_updated_tx(
                             conn,
@@ -308,21 +307,34 @@ impl Services {
                         .await?;
                 }
 
-                // Audit the requested seat change against the acting user. Pending
-                // (checkout/on-paid) and deferred (downgrade) modes activate later;
-                // `applied` distinguishes an immediate change from a booked one.
-                let activity = Activity::new(
-                    ActivityType::SubscriptionSlotsChanged,
-                    EntityType::Subscription,
-                    subscription_id.as_uuid(),
-                )
-                .with_metadata(serde_json::json!({
-                    "from": result.new_slot_count - result.delta_applied,
-                    "to": result.new_slot_count,
-                    "delta": result.delta_applied,
-                    "mode": format!("{billing_mode:?}"),
-                    "applied": result.slots_active,
-                }))
+                let from = result.new_slot_count - result.delta_applied;
+                let activity = if deferred {
+                    Activity::new(
+                        ActivityType::SubscriptionSlotsChangeScheduled,
+                        EntityType::Subscription,
+                        subscription_id.as_uuid(),
+                    )
+                    .with_metadata(serde_json::json!({
+                        "from": from,
+                        "to": result.new_slot_count,
+                        "delta": result.delta_applied,
+                        "effective_date": period_end.to_string(),
+                    }))
+                } else {
+                    // `applied` false: bought, awaiting its payment.
+                    Activity::new(
+                        ActivityType::SubscriptionSlotsChanged,
+                        EntityType::Subscription,
+                        subscription_id.as_uuid(),
+                    )
+                    .with_metadata(serde_json::json!({
+                        "from": from,
+                        "to": result.new_slot_count,
+                        "delta": result.delta_applied,
+                        "mode": format!("{billing_mode:?}"),
+                        "applied": result.slots_active,
+                    }))
+                }
                 .agg_customer(customer_id);
                 services
                     .store

@@ -24,6 +24,7 @@ mod subscription {
     mod credit_unit_resolution;
     mod credit_unit_wallets;
     mod currency_checkout;
+    mod declined_first_payment;
     mod dimension_rates_metric;
     mod final_invoice;
     mod grant_end;

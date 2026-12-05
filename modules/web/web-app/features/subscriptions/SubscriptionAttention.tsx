@@ -1,20 +1,35 @@
-import { useMutation } from '@connectrpc/connect-query'
+import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connect-query'
 import { Alert, Button } from '@md/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { CalendarClock } from 'lucide-react'
 import { type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { CopyToClipboardButton } from '@/components/CopyToClipboard'
 import { Slot, slotItems } from '@/edition'
+import { invalidateSubscriptionBilling } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import { planChangeTitle } from '@/features/subscriptions/planChange/scheduledPlanChange'
 import { plural } from '@/features/subscriptions/subscriptionOverview'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { parseAndFormatDate, parseAndFormatDateTime } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
-import { ScheduledEventType, SubscriptionStatus } from '@/rpc/api/subscriptions/v1/models_pb'
-import { cancelScheduledEvent } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
+import { listEntityActivity } from '@/rpc/api/activity/v1/activity-ActivityService_connectquery'
+import {
+  ScheduledEventType,
+  SlotTransactionStatus,
+  SubscriptionStatus,
+} from '@/rpc/api/subscriptions/v1/models_pb'
+import {
+  cancelScheduledEvent,
+  cancelSlotTransaction,
+  listSlotTransactions,
+} from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
-import type { PendingScheduledEvent, Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
+import type {
+  PendingScheduledEvent,
+  SlotTransaction,
+  Subscription,
+} from '@/rpc/api/subscriptions/v1/models_pb'
 import type { Wallet } from '@/rpc/api/wallets/v1/models_pb'
 
 export type BandVariant = 'default' | 'warning' | 'destructive'
@@ -49,12 +64,15 @@ export const Band = ({
 
 const scheduledEventLabel = (
   event: PendingScheduledEvent,
-  planId: string
+  subscription: Pick<Subscription, 'planId' | 'currency'>
 ): { title: string; variant: BandVariant } => {
   const on = parseAndFormatDate(event.scheduledDate)
   switch (event.eventType) {
     case ScheduledEventType.PLAN_CHANGE:
-      return { title: planChangeTitle(event, planId, on), variant: 'default' }
+      return {
+        title: planChangeTitle(event, subscription.planId, on, subscription.currency),
+        variant: 'default',
+      }
     case ScheduledEventType.CANCEL:
       return {
         title: `Cancellation scheduled for ${on}${event.cancelReason ? ` (${event.cancelReason})` : ''}`,
@@ -77,14 +95,12 @@ const cancelLabel: Partial<Record<ScheduledEventType, string>> = {
 
 const ScheduledEventBanner = ({
   event,
-  subscriptionId,
-  planId,
+  subscription,
   canManage,
   onCancelled,
 }: {
   event: PendingScheduledEvent
-  subscriptionId: string
-  planId: string
+  subscription: Subscription
   canManage: boolean
   onCancelled: () => void
 }) => {
@@ -99,7 +115,7 @@ const ScheduledEventBanner = ({
     },
     onError: (error: Error) => toast.error(`Failed to cancel: ${error.message}`),
   })
-  const { title, variant } = scheduledEventLabel(event, planId)
+  const { title, variant } = scheduledEventLabel(event, subscription)
   const summary =
     event.eventType === ScheduledEventType.AMENDMENT ? event.amendmentSummary : undefined
   const lines = summary
@@ -128,7 +144,9 @@ const ScheduledEventBanner = ({
             size="sm"
             variant="outline"
             disabled={cancelMutation.isPending}
-            onClick={() => cancelMutation.mutate({ eventId: event.id, subscriptionId })}
+            onClick={() =>
+              cancelMutation.mutate({ eventId: event.id, subscriptionId: subscription.id })
+            }
           >
             {cancelLabel[event.eventType] ?? 'Cancel scheduled event'}
           </Button>
@@ -146,9 +164,66 @@ const ScheduledEventBanner = ({
   )
 }
 
+/** A seat change waiting for its day (a decrease at the period's end, an increase next period). */
+const isScheduledSeatChange = (t: SlotTransaction, now: Date) =>
+  t.delta !== 0 &&
+  t.status === SlotTransactionStatus.SLOT_ACTIVE &&
+  !t.invoiceId &&
+  !!t.effectiveAt &&
+  new Date(t.effectiveAt) > now
+
+const ScheduledSeatChangeBanner = ({
+  change,
+  unit,
+  subscriptionId,
+  canManage,
+}: {
+  change: SlotTransaction
+  unit: string
+  subscriptionId: string
+  canManage: boolean
+}) => {
+  const queryClient = useQueryClient()
+  const cancelMutation = useMutation(cancelSlotTransaction, {
+    onSuccess: () => {
+      toast.success('Seat change cancelled')
+      void invalidateSubscriptionBilling(queryClient, subscriptionId)
+      void queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: listEntityActivity, cardinality: undefined }),
+      })
+    },
+    onError: (error: Error) => toast.error(`Failed to cancel: ${error.message}`),
+  })
+  return (
+    <Band
+      variant="default"
+      title={
+        <span className="inline-flex items-center gap-2">
+          <CalendarClock className="h-4 w-4 shrink-0" />
+          {`Change of ${unit} from ${change.prevActiveSlots} to ${change.newActiveSlots} scheduled for ${parseAndFormatDate(change.effectiveAt)}`}
+        </span>
+      }
+      actions={
+        canManage && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={cancelMutation.isPending}
+            onClick={() => cancelMutation.mutate({ transactionId: change.id })}
+          >
+            Cancel change
+          </Button>
+        )
+      }
+    />
+  )
+}
+
 export type AttentionProps = {
   subscription: Subscription
   pendingEvents: PendingScheduledEvent[]
+  /** The seat quantities its charges count, to name their scheduled changes. */
+  seatUnits: { unit: string; quantityId?: string }[]
   wallets: Wallet[]
   firstInvoiceAmount?: bigint
   hasPaymentMethod: boolean
@@ -164,6 +239,7 @@ export type AttentionProps = {
 export const SubscriptionAttention = ({
   subscription: data,
   pendingEvents,
+  seatUnits,
   wallets,
   firstInvoiceAmount,
   hasPaymentMethod,
@@ -182,6 +258,15 @@ export const SubscriptionAttention = ({
       item.useToldEventIds({ subscription: data, pendingEvents })
     )
   )
+  const seatLedger = useQuery(
+    listSlotTransactions,
+    { subscriptionId: data.id },
+    { enabled: seatUnits.length > 0 }
+  )
+  const now = new Date()
+  const scheduledSeatChanges = (seatLedger.data?.transactions ?? [])
+    .filter(t => isScheduledSeatChange(t, now))
+    .sort((a, b) => a.effectiveAt.localeCompare(b.effectiveAt))
 
   if (data.checkoutUrl && data.status === SubscriptionStatus.PENDING) {
     bands.push(
@@ -224,13 +309,26 @@ export const SubscriptionAttention = ({
         <ScheduledEventBanner
           key={`event-${event.id}`}
           event={event}
-          subscriptionId={data.id}
-          planId={data.planId}
+          subscription={data}
           canManage={canManageSubscription}
           onCancelled={onRefetch}
         />
       )
     )
+
+  scheduledSeatChanges.forEach(change =>
+    bands.push(
+      <ScheduledSeatChangeBanner
+        key={`seats-${change.id}`}
+        change={change}
+        unit={
+          seatUnits.find(s => s.quantityId === change.quantityId)?.unit ?? (change.unit || 'seats')
+        }
+        subscriptionId={data.id}
+        canManage={canManageSubscription}
+      />
+    )
+  )
 
   if (
     data.status === SubscriptionStatus.TRIALING &&
