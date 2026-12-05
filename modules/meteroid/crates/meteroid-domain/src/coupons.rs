@@ -406,11 +406,22 @@ impl CouponDiscount {
         i64::try_from(minor).ok()
     }
 
-    /// Percentage and fixed discounts are checked where they are parsed.
+    /// A percentage and a fixed amount are checked where they are parsed; a fixed discount's
+    /// currency here, as invoices read its amount at that currency's exponent (R-001).
     pub fn validate(&self) -> Result<(), StoreError> {
         let invalid = |message: &str| Err(StoreError::InvalidArgument(message.to_owned()));
         match self {
-            CouponDiscount::Percentage(_) | CouponDiscount::Fixed { .. } => {}
+            CouponDiscount::Percentage(_) => {}
+            CouponDiscount::Fixed { currency, .. } => {
+                if crate::constants::Currencies::resolve_currency_precision(currency).is_none() {
+                    return invalid("a fixed discount must be in a supported currency");
+                }
+                if currency.trim() != currency || currency.to_uppercase() != *currency {
+                    return invalid(
+                        "a fixed discount's currency must be an uppercase ISO 4217 code",
+                    );
+                }
+            }
             CouponDiscount::Credit {
                 currency,
                 amount,
@@ -919,5 +930,18 @@ mod tests {
         assert_eq!(discount.shape(), CouponShape::Discount);
         discount.code = grant_code(discount.id);
         assert_eq!(discount.shape(), CouponShape::GrantDefinition);
+    }
+
+    /// Rules: R-001
+    #[test]
+    fn a_fixed_discount_is_refused_in_a_currency_with_no_known_exponent() {
+        let fixed = |currency: &str| CouponDiscount::Fixed {
+            currency: currency.to_owned(),
+            amount: Decimal::from(10),
+        };
+        assert!(fixed("JPY").validate().is_ok());
+        for currency in ["XYZ", "eur", " EUR", ""] {
+            assert!(fixed(currency).validate().is_err(), "{currency:?} accepted");
+        }
     }
 }

@@ -12,54 +12,42 @@ use common_utils::integers::ToNonNegativeU64;
 /// subtotal (R-070); `None` where the line keeps the taxable amount it has.
 pub fn distribute_discount(subtotals: &[i64], discount: u64) -> Vec<Option<i64>> {
     let mut taxable: Vec<Option<i64>> = vec![None; subtotals.len()];
-    if subtotals.is_empty() || discount == 0 {
+    if discount == 0 {
         return taxable;
     }
 
-    // Calculate total excluding VAT (only positive amounts)
-    let total_excl_vat: u64 = subtotals
+    // In u128: `discount * subtotal` overflows u64 past ~1.8e19.
+    let total: u128 = subtotals
         .iter()
         .filter(|subtotal| **subtotal > 0)
-        .map(|subtotal| *subtotal as u64)
+        .map(|subtotal| *subtotal as u128)
         .sum();
-
-    if total_excl_vat == 0 {
+    if total == 0 {
         return taxable;
     }
+    let discount = u128::from(discount);
 
-    // First pass: distribute proportionally
     let mut remaining_discount = discount;
-
-    for (subtotal, taxable) in subtotals.iter().zip(taxable.iter_mut()) {
+    let mut remainders = Vec::new();
+    for (index, (subtotal, taxable)) in subtotals.iter().zip(taxable.iter_mut()).enumerate() {
         if *subtotal <= 0 {
             continue;
         }
-
-        let item_discount = (discount * *subtotal as u64) / total_excl_vat;
-        let amount_after_discount = subtotal - item_discount as i64;
-        *taxable = Some(amount_after_discount.max(0)); // Ensure non-negative
+        let exact = discount * *subtotal as u128;
+        let item_discount = exact / total;
+        let item_discount_minor = i64::try_from(item_discount).unwrap_or(i64::MAX);
+        *taxable = Some(subtotal.saturating_sub(item_discount_minor).max(0));
         remaining_discount = remaining_discount.saturating_sub(item_discount);
+        remainders.push((index, exact % total));
     }
 
-    // Second pass: distribute remainder
-    if remaining_discount > 0 {
-        let mut remainders: Vec<_> = subtotals
-            .iter()
-            .zip(taxable.iter_mut())
-            .filter(|(subtotal, _)| **subtotal > 0)
-            .map(|(subtotal, taxable)| {
-                let exact_discount = (discount * subtotal.to_non_negative_u64()) % total_excl_vat;
-                (taxable, exact_discount)
-            })
-            .collect();
-
-        remainders.sort_by_key(|(_, remainder)| std::cmp::Reverse(*remainder));
-
-        // Distribute remaining
-        for (taxable, _) in remainders.iter_mut().take(remaining_discount as usize) {
-            if let Some(amount) = taxable.as_mut() {
-                *amount = (*amount - 1).max(0); // Ensure non-negative
-            }
+    remainders.sort_by_key(|(_, remainder)| std::cmp::Reverse(*remainder));
+    for (index, _) in remainders
+        .into_iter()
+        .take(usize::try_from(remaining_discount).unwrap_or(usize::MAX))
+    {
+        if let Some(amount) = taxable[index].as_mut() {
+            *amount = (*amount - 1).max(0);
         }
     }
 
@@ -833,6 +821,20 @@ mod tests {
             vec![Some(900), None, None]
         );
         assert_eq!(distribute_discount(&[1000], 0), vec![None]);
+    }
+
+    /// Rules: R-070
+    #[test]
+    fn a_spread_past_u64_products_stays_exact() {
+        let subtotals = [4_000_000_000_000, 6_000_000_000_001];
+        let taxable = spread(&subtotals, 5_000_000_000_000);
+        assert_eq!(taxable, vec![2_000_000_000_000, 3_000_000_000_001]);
+
+        let half = i64::MAX / 2;
+        assert_eq!(
+            spread(&[i64::MAX, i64::MAX], i64::MAX as u64),
+            vec![half, half + 1]
+        );
     }
 
     fn day(month: u32) -> Option<NaiveDate> {

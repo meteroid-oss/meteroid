@@ -9,6 +9,7 @@ use error_stack::Report;
 use crate::store::PgConn;
 use billing_core::assembly::discount as core;
 use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
 use meteroid_domain::coupons::{AppliedCouponsDiscount, CouponDiscount};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::portal_credit::PortalDiscount;
@@ -32,7 +33,8 @@ pub fn distribute_discount(line_items: Vec<LineItem>, discount: u64) -> Vec<Line
 }
 
 /// A coupon as `billing_core` reads it on an invoice in `currency` of a subscription to `plan`;
-/// a fixed amount in its amount there, at its currency's exponent (KW-02).
+/// a fixed amount in its amount there, at its currency's exponent, none in a currency of no known
+/// exponent (R-001).
 fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>) -> core::Coupon {
     core::Coupon {
         coupon_id: coupon.coupon.id,
@@ -47,14 +49,16 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
             Some(CouponDiscount::Percentage(percentage)) => {
                 core::CouponValue::Percentage(*percentage)
             }
-            Some(CouponDiscount::Fixed { amount, currency }) => core::CouponValue::Fixed {
-                amount: *amount,
-                currency: currency.clone(),
-                // todo domain should use Currency type instead of string
-                exponent: meteroid_money::iso::find(currency)
-                    .unwrap_or(meteroid_money::iso::USD)
-                    .exponent as u8,
-            },
+            Some(CouponDiscount::Fixed { amount, currency }) => {
+                match Currencies::resolve_currency_precision(currency) {
+                    Some(exponent) => core::CouponValue::Fixed {
+                        amount: *amount,
+                        currency: currency.clone(),
+                        exponent,
+                    },
+                    None => core::CouponValue::Credit,
+                }
+            }
             // No discount of its own (a code giving an offer, never applied: I39): nothing off.
             Some(CouponDiscount::Credit { .. }) | None => core::CouponValue::Credit,
         },
