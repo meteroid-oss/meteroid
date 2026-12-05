@@ -627,9 +627,19 @@ impl PlansService for PlanServiceComponents {
             .iter()
             .map(PlanId::from_proto)
             .collect::<Result<Vec<_>, _>>()?;
+        let expected = req
+            .expected
+            .map(|ladder| {
+                ladder
+                    .plan_ids
+                    .iter()
+                    .map(PlanId::from_proto)
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
 
         self.store
-            .set_self_serve_ladder(actor, tenant_id, product_family_id, plan_ids)
+            .set_self_serve_ladder(actor, tenant_id, product_family_id, plan_ids, expected)
             .await
             .map_err(Into::<PlanApiError>::into)?;
 

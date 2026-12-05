@@ -638,8 +638,13 @@ async fn price_components_come_with_their_products_and_metrics() {
     assert_eq!(metric_ids, vec![METRIC_BANDWIDTH.as_proto()]);
 }
 
-#[tokio::test]
-async fn the_self_serve_ladder_orders_a_product_lines_plans() {
+/// Three draft plans of the default product line: Starter, Team and Business.
+async fn ladder_fixture() -> (
+    meteroid_it::container::MeteroidSetup,
+    meteroid_it::clients::AllClients,
+    String,
+    [String; 3],
+) {
     helpers::init::logging();
     let postgres_connection_string =
         meteroid_it::container::create_seeded_test_database(SeedLevel::PRODUCT).await;
@@ -678,7 +683,6 @@ async fn the_self_serve_ladder_orders_a_product_lines_plans() {
             .unwrap();
         ids.push(plan.id);
     }
-    let (starter, team, business) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
     let family = clients
         .plans
         .clone()
@@ -693,20 +697,44 @@ async fn the_self_serve_ladder_orders_a_product_lines_plans() {
         .into_inner()
         .plans
         .into_iter()
-        .find(|p| p.id == starter)
+        .find(|p| p.id == ids[0])
         .unwrap()
         .product_family_local_id;
+    let ids: [String; 3] = ids.try_into().unwrap();
+    (setup, clients, family, ids)
+}
+
+async fn set_ladder(
+    clients: &meteroid_it::clients::AllClients,
+    family: &str,
+    plan_ids: &[&String],
+    expected: Option<&[&String]>,
+) -> Result<(), tonic::Status> {
+    let ids = |ids: &[&String]| ids.iter().map(|id| (*id).clone()).collect::<Vec<_>>();
+    clients
+        .plans
+        .clone()
+        .set_self_serve_ladder(api::plans::v1::SetSelfServeLadderRequest {
+            product_family_local_id: family.to_string(),
+            plan_ids: ids(plan_ids),
+            expected: expected.map(|expected| api::plans::v1::SelfServeLadder {
+                plan_ids: ids(expected),
+            }),
+        })
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn the_self_serve_ladder_orders_a_product_lines_plans() {
+    let (_setup, clients, family, [starter, team, business]) = ladder_fixture().await;
 
     let ladder = |plan_ids: Vec<String>| {
-        let mut plans = clients.plans.clone();
+        let clients = &clients;
         let family = family.clone();
         async move {
-            plans
-                .set_self_serve_ladder(api::plans::v1::SetSelfServeLadderRequest {
-                    product_family_local_id: family.clone(),
-                    plan_ids,
-                })
-                .await
+            let plan_ids = plan_ids.iter().collect::<Vec<_>>();
+            set_ladder(clients, &family, &plan_ids, None).await
         }
     };
     let ranks = || {
@@ -761,6 +789,85 @@ async fn the_self_serve_ladder_orders_a_product_lines_plans() {
     );
     let archived = ladder(vec![business.clone()]).await.unwrap_err();
     assert_eq!(archived.code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_ladder_saved_from_a_stale_read_is_refused() {
+    let (_setup, clients, family, [starter, team, business]) = ladder_fixture().await;
+    let ranks = || async {
+        let mut plans = clients
+            .plans
+            .clone()
+            .list_plans(api::plans::v1::ListPlansRequest {
+                product_family_local_id: Some(family.clone()),
+                order_by: None,
+                pagination: None,
+                filters: None,
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .plans
+            .into_iter()
+            .filter_map(|p| p.self_service_rank.map(|rank| (rank, p.id)))
+            .collect::<Vec<_>>();
+        plans.sort();
+        plans.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+
+    set_ladder(&clients, &family, &[&starter], Some(&[]))
+        .await
+        .unwrap();
+
+    // Both admins read [Starter]; the first offers Team, the second, still on that read, Business.
+    set_ladder(&clients, &family, &[&starter, &team], Some(&[&starter]))
+        .await
+        .unwrap();
+    let stale = set_ladder(&clients, &family, &[&starter, &business], Some(&[&starter]))
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code(), tonic::Code::Aborted);
+    assert_eq!(
+        ranks().await,
+        vec![starter.clone(), team.clone()],
+        "the refused save takes nothing off"
+    );
+
+    let reordered = set_ladder(
+        &clients,
+        &family,
+        &[&starter, &team],
+        Some(&[&team, &starter]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        reordered.code(),
+        tonic::Code::Aborted,
+        "the order counts too"
+    );
+
+    set_ladder(
+        &clients,
+        &family,
+        &[&starter, &team, &business],
+        Some(&[&starter, &team]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ranks().await,
+        vec![starter.clone(), team.clone(), business.clone()]
+    );
+
+    set_ladder(&clients, &family, &[&business], None)
+        .await
+        .unwrap();
+    assert_eq!(
+        ranks().await,
+        vec![business],
+        "without a read, the save is unconditional"
+    );
 }
 
 /// The page's counts match a per-plan count of its pending, trialing and active subscriptions.

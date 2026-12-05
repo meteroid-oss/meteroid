@@ -140,7 +140,10 @@ export const authInterceptor: Interceptor = next => async req => {
     const organizationSlug = params?.organizationSlug
     const tenantSlug = params?.tenantSlug
     const sessionToken = getSessionToken()
-    organizationSlug && req.header.append('x-md-context', `${organizationSlug}/${tenantSlug || ''}`)
+    // A request may pin its tenant, e.g. a save that outlives the page it was made on.
+    organizationSlug &&
+      !req.header.has('x-md-context') &&
+      req.header.append('x-md-context', `${organizationSlug}/${tenantSlug || ''}`)
     sessionToken && req.header.append('Authorization', `Bearer ${sessionToken}`)
   } else if (
     req.service.typeName.startsWith('meteroid.portal') &&

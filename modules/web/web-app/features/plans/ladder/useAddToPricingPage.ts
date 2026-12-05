@@ -1,4 +1,4 @@
-import { ConnectError } from '@connectrpc/connect'
+import { Code, ConnectError } from '@connectrpc/connect'
 import {
   createConnectQueryKey,
   createQueryOptions,
@@ -11,14 +11,14 @@ import { toast } from 'sonner'
 
 import { ladderOf } from '@/features/plans/ladder/ladderOrder'
 import { PlanOverview } from '@/rpc/api/plans/v1/models_pb'
-import {
-  listPlans,
-  setSelfServeLadder,
-} from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+import { listPlans, setSelfServeLadder } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { getPricingPage } from '@/rpc/api/pricingpage/v1/pricingpage-PricingPageService_connectquery'
 
 // A ladder is saved whole: the product line's every plan is read first, not the page shown.
 export const LADDER_PAGE_SIZE = 1000
+
+/** Why a ladder save was refused: it was made from a ladder changed since. */
+export const LADDER_CHANGED = 'The storefront changed meanwhile: review it and try again'
 
 /** Refetches what a ladder shows: the plans' ranks and the pricing page's cards. */
 export const invalidateLadder = (queryClient: QueryClient) =>
@@ -46,27 +46,32 @@ const useEditLadder = (edit: Edit, done: (plan: PlanOverview) => string, failed:
   return useCallback(
     async (plan: PlanOverview) => {
       try {
-        const { plans } = await queryClient.fetchQuery(
-          createQueryOptions(
+        const { plans } = await queryClient.fetchQuery({
+          ...createQueryOptions(
             listPlans,
             {
               productFamilyLocalId: plan.productFamilyLocalId,
               pagination: { page: 0, perPage: LADDER_PAGE_SIZE },
             },
             { transport }
-          )
-        )
+          ),
+          staleTime: 0,
+        })
+        const ladder = ladderOf(plans).map(p => p.id)
         await mutateAsync({
           productFamilyLocalId: plan.productFamilyLocalId,
-          planIds: edit(
-            ladderOf(plans).map(p => p.id),
-            plan
-          ),
+          planIds: edit(ladder, plan),
+          expected: { planIds: ladder },
         })
         await invalidateLadder(queryClient)
         toast.success(done(plan))
       } catch (error) {
-        toast.error((error instanceof ConnectError && error.rawMessage) || failed)
+        if (error instanceof ConnectError && error.code === Code.Aborted) {
+          await invalidateLadder(queryClient)
+          toast.error(LADDER_CHANGED)
+        } else {
+          toast.error((error instanceof ConnectError && error.rawMessage) || failed)
+        }
       }
     },
     [transport, queryClient, mutateAsync, edit, done, failed]

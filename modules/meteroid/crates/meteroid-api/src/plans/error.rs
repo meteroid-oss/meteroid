@@ -15,6 +15,10 @@ pub enum PlanApiError {
     #[code(NotFound)]
     NotFound(String),
 
+    #[error("{0}")]
+    #[code(Aborted)]
+    Conflict(String),
+
     #[error("Store error: {0}")]
     #[code(Internal)]
     StoreError(String, #[source] Box<dyn Error>),
@@ -30,6 +34,7 @@ impl From<Report<StoreError>> for PlanApiError {
             }
             // A version a plan doesn't have (a draft already published, an active one not yet).
             StoreError::ValueNotFound(message) => return PlanApiError::NotFound(message.clone()),
+            StoreError::Conflict(message) => return PlanApiError::Conflict(message.clone()),
             _ => {}
         }
         let err = Box::new(value.into_error());

@@ -186,13 +186,14 @@ pub trait PlansInterface {
     async fn unarchive_plan(&self, id: PlanId, auth_tenant_id: TenantId) -> StoreResult<()>;
 
     /// Ranks `plan_ids` 1..n on the product family's self-serve ladder; every other plan of the
-    /// family leaves it.
+    /// family leaves it. With `expected`, refused with `Conflict` unless the ladder still is that.
     async fn set_self_serve_ladder(
         &self,
         actor: Actor,
         tenant_id: TenantId,
         product_family_id: ProductFamilyId,
         plan_ids: Vec<PlanId>,
+        expected: Option<Vec<PlanId>>,
     ) -> StoreResult<()>;
 
     async fn list_self_service_plans(
@@ -1780,6 +1781,7 @@ impl PlansInterface for Store {
         tenant_id: TenantId,
         product_family_id: ProductFamilyId,
         plan_ids: Vec<PlanId>,
+        expected: Option<Vec<PlanId>>,
     ) -> StoreResult<()> {
         let mut seen = std::collections::HashSet::new();
         if let Some(duplicate) = plan_ids.iter().find(|id| !seen.insert(**id)) {
@@ -1791,10 +1793,19 @@ impl PlansInterface for Store {
         self.transaction(|conn| {
             let actor = &actor;
             let plan_ids = &plan_ids;
+            let expected = &expected;
             async move {
                 let family = PlanRow::lock_by_product_family(conn, product_family_id, tenant_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+
+                if let Some(expected) = expected
+                    && current_ladder(&family) != *expected
+                {
+                    return Err(Report::new(StoreError::Conflict(
+                        "The storefront changed meanwhile: review it and try again".to_string(),
+                    )));
+                }
 
                 for plan_id in plan_ids {
                     let Some(plan) = family.iter().find(|p| p.id == *plan_id) else {
@@ -2628,4 +2639,19 @@ async fn fill_offers(
         plan.unpriced = meteroid_domain::price_components::unpriced(&own);
     }
     Ok(())
+}
+
+/// The ladder as the storefront shows it: ranked plans that may hold a rank, tied ranks as
+/// `PlanRow::list_ladder` reads them.
+fn current_ladder(family: &[PlanRow]) -> Vec<PlanId> {
+    let mut ranked: Vec<&PlanRow> = family
+        .iter()
+        .filter(|plan| {
+            plan.self_service_rank.is_some()
+                && !matches!(plan.status, diesel_models::enums::PlanStatusEnum::Archived)
+                && !matches!(plan.plan_type, diesel_models::enums::PlanTypeEnum::Custom)
+        })
+        .collect();
+    ranked.sort_by_key(|plan| (plan.self_service_rank, plan.created_at, plan.id));
+    ranked.into_iter().map(|plan| plan.id).collect()
 }

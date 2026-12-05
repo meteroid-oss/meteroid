@@ -30,7 +30,7 @@ use crate::harness::{TestEnv, test_env};
 
 async fn ladder(env: &TestEnv, plans: Vec<PlanId>) {
     env.store()
-        .set_self_serve_ladder(Actor::System, TENANT_ID, PRODUCT_FAMILY_ID, plans)
+        .set_self_serve_ladder(Actor::System, TENANT_ID, PRODUCT_FAMILY_ID, plans, None)
         .await
         .expect("a ladder");
 }

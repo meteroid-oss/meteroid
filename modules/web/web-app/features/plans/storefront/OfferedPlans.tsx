@@ -20,7 +20,6 @@ import {
 } from 'lucide-react'
 import { ReactNode, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 
 import { SortableList } from '@/components/SortableList'
 import { canJoinLadder, ladderOf, whyOff } from '@/features/plans/ladder/ladderOrder'
@@ -42,7 +41,7 @@ const keyOf = (item: Item) => (item.kind === 'band' ? BAND : item.plan.id)
 
 interface Props {
   familyId: string
-  /** Every plan of the product line: a ladder is saved whole. */
+  /** Every plan of the product line: a ladder is saved whole, from the one shown. */
   plans: PlanOverview[]
   canEdit: boolean
   /** The currency and option prices show in, as the preview beside the list. */
@@ -63,7 +62,7 @@ interface Props {
  * A product line's ladder: the plans its pricing page and customer portal offer, in order, then
  * the plans it could offer, in one island. Drag a plan to reorder it, above the "Not on offer"
  * band to offer it, below to stop; click it to open its card beside the list. Every change saves
- * the whole order at once, as the ladder always has. The plans that can't be offered, and why,
+ * the whole order, refused if the ladder changed meanwhile. The plans that can't be offered, and why,
  * fold away in an island of their own.
  */
 export const OfferedPlans = ({
@@ -109,10 +108,7 @@ export const OfferedPlans = ({
   const notIn = (plan: PlanOverview) =>
     currency && !sellsIn(plan, currency) ? currency : undefined
 
-  const saveOrder = (order: string[], done?: string) => {
-    save(familyId, order)
-    if (done) toast.success(done)
-  }
+  const saveOrder = (order: string[], done?: string) => save(familyId, order, offeredIds, done)
   const name = (id: string) => plans.find(plan => plan.id === id)?.name
   const onReorder = (next: Item[]) => {
     const band = next.findIndex(item => item.kind === 'band')

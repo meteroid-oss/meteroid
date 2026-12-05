@@ -195,6 +195,12 @@ message ClearPlanMinimumCommitmentResponse {}
 message SetSelfServeLadderRequest {
   string product_family_local_id = 1;
   repeated string plan_ids = 2;
+  // The ladder the caller read, top to bottom. When set and the ladder changed since, the write
+  // is refused with ABORTED: the caller reads the ladder again. Unset: written unconditionally.
+  optional SelfServeLadder expected = 3;
+}
+message SelfServeLadder {
+  repeated string plan_ids = 1;
 }
 message SetSelfServeLadderResponse {}
 

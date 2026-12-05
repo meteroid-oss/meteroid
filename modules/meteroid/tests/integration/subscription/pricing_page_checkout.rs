@@ -81,6 +81,7 @@ async fn catalog(env: &TestEnv) -> Catalog {
             TENANT_ID,
             PRODUCT_FAMILY_ID,
             vec![pro, enterprise],
+            None,
         )
         .await
         .expect("a ladder");
