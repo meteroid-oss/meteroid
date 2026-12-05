@@ -72,6 +72,10 @@ import { useSubscriptionUsage } from '@/features/subscriptions/SubscriptionUsage
 import { UpdateSlotModal } from '@/features/subscriptions/UpdateSlotModal'
 import { invalidateSubscriptionBilling } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import {
+  planChangeLabel,
+  planChangeTarget,
+} from '@/features/subscriptions/planChange/scheduledPlanChange'
+import {
   issueDay,
   nextInvoiceAmount,
   nextInvoiceTitle,
@@ -190,7 +194,7 @@ const TermSection = ({
       )}
       {planChange && (
         <DetailRow
-          label={`Changes to ${planChange.newPlanName ?? 'a new plan'}`}
+          label={planChangeLabel(planChange, subscription.planId)}
           value={parseAndFormatDate(planChange.scheduledDate)}
         />
       )}
@@ -203,7 +207,7 @@ const TermSection = ({
         periodEnd && (
           <DetailRow
             label="Renews"
-            value={`${parseAndFormatDate(periodEnd)}${planChange ? ` · on ${planChange.newPlanName}` : ''}`}
+            value={`${parseAndFormatDate(periodEnd)}${planChange ? ` · on ${planChangeTarget(planChange, subscription.planId).name}` : ''}`}
           />
         )
       )}
@@ -575,9 +579,7 @@ export const Subscription = () => {
                 : data.currentPeriodEnd
                   ? {
                       key: 'term',
-                      label: planChange
-                        ? `Changes to ${planChange.newPlanName ?? 'a new plan'}`
-                        : 'Renews',
+                      label: planChange ? planChangeLabel(planChange, data.planId) : 'Renews',
                       value: formatShortDay(planChange?.scheduledDate ?? data.currentPeriodEnd),
                       meta: [
                         relative(planChange?.scheduledDate ?? data.currentPeriodEnd),

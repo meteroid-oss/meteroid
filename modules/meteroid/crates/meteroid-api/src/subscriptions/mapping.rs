@@ -613,6 +613,8 @@ pub mod subscriptions {
                 removed_add_on_names: s.removed_add_on_names,
             }),
             timeline: event.timeline,
+            new_plan_id: event.new_plan_id.map(|id| id.as_proto()),
+            new_plan_version: event.new_plan_version.and_then(|v| u32::try_from(v).ok()),
         }
     }
 

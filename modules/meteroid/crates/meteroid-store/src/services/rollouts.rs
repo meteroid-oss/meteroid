@@ -872,6 +872,7 @@ async fn plan(
     let mut ended_add_ons = Vec::new();
     let mut priced: Vec<PhaseComponent> = Vec::new();
     let mut target_plan = None;
+    let mut moves_to = None;
     let mut billed_every_months = None;
     let mut list_prices: Vec<(common_domain::ids::PriceComponentId, Option<Decimal>)> = Vec::new();
 
@@ -1022,6 +1023,12 @@ async fn plan(
                     "Usage is priced as the target lists it; the amounts leave usage aside.".into(),
                 );
             }
+            moves_to = Some(match &target_row.version {
+                Some(version) if target_row.plan.id == context.details.subscription.plan_id => {
+                    format!("v{}", version.version)
+                }
+                _ => target_row.plan.name.clone(),
+            });
             // Named, so the move applies in the option it was priced, planned and announced in.
             target_plan = Some(PhasePlan {
                 plan_version_id: *plan_version_id,
@@ -1131,10 +1138,7 @@ async fn plan(
     let label = match ask.change {
         RolloutChange::MoveTo { .. } => format!(
             "Move to {}",
-            target_plan
-                .as_ref()
-                .and_then(|p| p.name.clone())
-                .unwrap_or_else(|| context.plan_name.clone())
+            moves_to.unwrap_or_else(|| context.plan_name.clone())
         ),
         RolloutChange::Index { percent } if percent.is_sign_negative() => {
             format!("Indexation {percent} %")

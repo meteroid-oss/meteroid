@@ -5,7 +5,8 @@ import { type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { CopyToClipboardButton } from '@/components/CopyToClipboard'
-import { Slot } from '@/edition'
+import { Slot, slotItems } from '@/edition'
+import { planChangeTitle } from '@/features/subscriptions/planChange/scheduledPlanChange'
 import { plural } from '@/features/subscriptions/subscriptionOverview'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { parseAndFormatDate, parseAndFormatDateTime } from '@/lib/utils/date'
@@ -47,15 +48,13 @@ export const Band = ({
 )
 
 const scheduledEventLabel = (
-  event: PendingScheduledEvent
+  event: PendingScheduledEvent,
+  planId: string
 ): { title: string; variant: BandVariant } => {
   const on = parseAndFormatDate(event.scheduledDate)
   switch (event.eventType) {
     case ScheduledEventType.PLAN_CHANGE:
-      return {
-        title: `Plan change to ${event.newPlanName} scheduled for ${on}`,
-        variant: 'default',
-      }
+      return { title: planChangeTitle(event, planId, on), variant: 'default' }
     case ScheduledEventType.CANCEL:
       return {
         title: `Cancellation scheduled for ${on}${event.cancelReason ? ` (${event.cancelReason})` : ''}`,
@@ -79,11 +78,13 @@ const cancelLabel: Partial<Record<ScheduledEventType, string>> = {
 const ScheduledEventBanner = ({
   event,
   subscriptionId,
+  planId,
   canManage,
   onCancelled,
 }: {
   event: PendingScheduledEvent
   subscriptionId: string
+  planId: string
   canManage: boolean
   onCancelled: () => void
 }) => {
@@ -98,7 +99,7 @@ const ScheduledEventBanner = ({
     },
     onError: (error: Error) => toast.error(`Failed to cancel: ${error.message}`),
   })
-  const { title, variant } = scheduledEventLabel(event)
+  const { title, variant } = scheduledEventLabel(event, planId)
   const summary =
     event.eventType === ScheduledEventType.AMENDMENT ? event.amendmentSummary : undefined
   const lines = summary
@@ -175,6 +176,12 @@ export const SubscriptionAttention = ({
 }: AttentionProps) => {
   const money = (minor: bigint) => formatCurrency(minor, data.currency)
   const bands: ReactNode[] = []
+  // The module list is fixed at build time, so each render calls the same hooks in the same order.
+  const told = new Set(
+    slotItems('subscriptionDetail.toldEvents').flatMap(item =>
+      item.useToldEventIds({ subscription: data, pendingEvents })
+    )
+  )
 
   if (data.checkoutUrl && data.status === SubscriptionStatus.PENDING) {
     bands.push(
@@ -210,17 +217,20 @@ export const SubscriptionAttention = ({
     )
   }
 
-  pendingEvents.forEach(event =>
-    bands.push(
-      <ScheduledEventBanner
-        key={`event-${event.id}`}
-        event={event}
-        subscriptionId={data.id}
-        canManage={canManageSubscription}
-        onCancelled={onRefetch}
-      />
+  pendingEvents
+    .filter(event => !told.has(event.id))
+    .forEach(event =>
+      bands.push(
+        <ScheduledEventBanner
+          key={`event-${event.id}`}
+          event={event}
+          subscriptionId={data.id}
+          planId={data.planId}
+          canManage={canManageSubscription}
+          onCancelled={onRefetch}
+        />
+      )
     )
-  )
 
   if (
     data.status === SubscriptionStatus.TRIALING &&

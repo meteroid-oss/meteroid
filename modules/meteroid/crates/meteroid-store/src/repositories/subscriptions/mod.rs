@@ -1127,6 +1127,8 @@ impl Store {
                     scheduled_date: cancellation.at.date(),
                     new_plan_name: None,
                     new_plan_version_id: None,
+                    new_plan_id: None,
+                    new_plan_version: None,
                     new_plan_option: None,
                     cancel_reason: cancellation.reason,
                     customer_initiated: cancellation.actor_type
@@ -1144,6 +1146,8 @@ impl Store {
                     scheduled_date: event.scheduled_time.date(),
                     new_plan_name: None,
                     new_plan_version_id: None,
+                    new_plan_id: None,
+                    new_plan_version: None,
                     new_plan_option: None,
                     cancel_reason: None,
                     customer_initiated: event.created_by_customer,
@@ -1161,6 +1165,9 @@ impl Store {
                             PlanRow::get_with_version(conn, *new_plan_version_id, tenant_id)
                                 .await
                                 .map_err(Into::<Report<StoreError>>::into)?;
+                        pending.new_plan_id = Some(plan_with_version.plan.id);
+                        pending.new_plan_version =
+                            plan_with_version.version.as_ref().map(|v| v.version);
                         pending.new_plan_name = Some(plan_with_version.plan.name);
                         pending.new_plan_version_id = Some(*new_plan_version_id);
                         if let Some(option) = new_plan_option_id {

@@ -17,6 +17,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { slotItems } from '@/edition'
+import { planChangeItem } from '@/features/subscriptions/planChange/scheduledPlanChange'
 import { useQuery } from '@/lib/connectrpc'
 import { ScheduledEventType } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
@@ -189,7 +190,7 @@ export const CancelSubscriptionModal = ({
                     {pendingEvents.map(event => (
                       <li key={event.id}>
                         {event.eventType === ScheduledEventType.PLAN_CHANGE
-                          ? `Plan change to "${event.newPlanName}"`
+                          ? planChangeItem(event, subscription?.planId)
                           : event.eventType === ScheduledEventType.END_TRIAL
                             ? 'Trial end'
                             : 'Event'}

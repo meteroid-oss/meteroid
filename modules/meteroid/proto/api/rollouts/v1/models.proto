@@ -316,4 +316,9 @@ message SubscriptionRollout {
   string rollout_name = 2;
   RolloutStatus rollout_status = 3;
   RolloutSubscription row = 4;
+  // What it moves to, with no index: another version of the subscription's plan, or another plan.
+  optional string target_plan_version_id = 5;
+  optional string target_plan_id = 6;
+  optional string target_plan_name = 7;
+  optional uint32 target_version = 8;
 }

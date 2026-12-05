@@ -563,6 +563,8 @@ pub struct PendingScheduledEvent {
     pub scheduled_date: NaiveDate,
     pub new_plan_name: Option<String>,
     pub new_plan_version_id: Option<PlanVersionId>,
+    pub new_plan_id: Option<PlanId>,
+    pub new_plan_version: Option<i32>,
     /// The option of `new_plan_version_id` it moves to, by alias, when the change records it.
     pub new_plan_option: Option<String>,
     pub cancel_reason: Option<String>,

@@ -34,7 +34,7 @@ import type {
   PlanPhaseTemplateSchema,
   QuoteTerm,
 } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
-import type { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
+import type { PendingScheduledEvent, Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { PendingInvoiceCredit } from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 import type { Wallet, WalletStatus, WalletSummary } from '@/rpc/api/wallets/v1/models_pb'
 import type { Wallet as PortalWallet } from '@/rpc/portal/wallets/v1/models_pb'
@@ -369,6 +369,16 @@ export interface SubscriptionPhaseHooks {
   useCurrentPhase: (ctx: SubscriptionDetailContext) => CurrentPhase | undefined
   /** The contract's facts in the header, in place of the billing period's renewal; none without a term. */
   useContractFacts?: (ctx: SubscriptionDetailContext) => KeyFact[]
+}
+
+export interface SubscriptionEventsContext {
+  subscription: Subscription
+  pendingEvents: PendingScheduledEvent[]
+}
+
+/** The pending events a module's notice already tells of: the attention list shows no band of its own for them. */
+export interface SubscriptionToldEvents {
+  useToldEventIds: (ctx: SubscriptionEventsContext) => string[]
 }
 
 export interface NextInvoiceNoticeContext {
@@ -1199,6 +1209,7 @@ export type Slots = {
   'subscriptionDetail.actions': DetailAction<SubscriptionDetailContext>
   /** The subscription's phases, read by the core page; the first one is used. */
   'subscriptionDetail.phases': SubscriptionPhaseHooks
+  'subscriptionDetail.toldEvents': SubscriptionToldEvents
   'eventList.selectionActions': EventSelectionAction
   /** Notices of the help page, picked by `?topic=<id>`. */
   'help.topics': HelpTopic
