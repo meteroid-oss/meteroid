@@ -165,6 +165,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
   const rollouts = usePlanRolloutLinks()
   const live = overview?.activeVersion
   const subscriptions = overview?.subscriptionCount ?? 0
+  const onLive = live?.subscriptionCount ?? 0
   // Publishing over a version with subscriptions: their migration planned next, unless unticked.
   const migrating = !!rollouts && !!live && subscriptions > 0 && migrateAfter
 
@@ -345,8 +346,8 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
             {live
               ? `New subscriptions get${number ? ` v${number}` : ' this version'} and its prices.`
               : 'The plan becomes active and customers can subscribe to it. Later changes go into a new version.'}
-            {live && subscriptions > 0
-              ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
+            {live && onLive > 0
+              ? ` The ${onLive} ${onLive === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
               : ''}
           </p>
           {rollouts && live && subscriptions > 0 && (

@@ -95,4 +95,15 @@ describe('productRows', () => {
     const { groupOf } = productRows([item('a', api)], productOf, { force: true })
     expect(groupOf!(item('a', api))).toEqual({ key: 'p-api', label: 'API · 1' })
   })
+
+  it('leaves uncounted a group the list continues past', () => {
+    const items = [item('a', analytics), item('b', api), item('c', api), item('d')]
+    const { headerAt } = productRows(items, productOf, { continues: { before: true, after: true } })
+    expect([0, 1, 3].map(headerAt)).toEqual(['Analytics', 'API · 2', 'All products'])
+    const page = productRows([item('a', api), item('b', api)], productOf, {
+      force: true,
+      continues: { after: true },
+    })
+    expect(page.headerAt(0)).toBe('API')
+  })
 })

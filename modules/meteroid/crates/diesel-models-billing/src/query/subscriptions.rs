@@ -536,6 +536,27 @@ impl SubscriptionRow {
             .into_db_result()
     }
 
+    /// The subscription when it has not started yet.
+    pub async fn find_pending_by_id(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> DbResult<Option<SubscriptionRow>> {
+        use crate::enums::SubscriptionStatusEnum;
+        use crate::schema::subscription::dsl as s_dsl;
+
+        s_dsl::subscription
+            .filter(s_dsl::id.eq(subscription_id))
+            .filter(s_dsl::tenant_id.eq(tenant_id))
+            .filter(s_dsl::status.eq(SubscriptionStatusEnum::PendingActivation))
+            .select(SubscriptionRow::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while fetching a pending subscription")
+            .into_db_result()
+    }
+
     pub async fn find_active_by_customers(
         conn: &mut PgConn,
         tenant_id: TenantId,

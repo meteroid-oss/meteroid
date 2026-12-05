@@ -779,6 +779,8 @@ async fn test_plan_subscription_counts() {
         id: uuid::Uuid,
         #[diesel(sql_type = diesel::sql_types::BigInt)]
         count: i64,
+        #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::BigInt>)]
+        on_active: Option<i64>,
     }
 
     helpers::init::logging();
@@ -786,13 +788,18 @@ async fn test_plan_subscription_counts() {
     let setup = meteroid_it::container::start_meteroid(db, SeedLevel::SUBSCRIPTIONS).await;
     let store = &setup.store;
 
-    let expected: std::collections::HashMap<uuid::Uuid, i64> = {
+    let expected: std::collections::HashMap<uuid::Uuid, (i64, Option<i64>)> = {
         let mut conn = store.pool.get().await.unwrap();
         diesel::sql_query(
             "SELECT p.id, (SELECT COUNT(*) FROM subscription s
                            JOIN plan_version pv ON pv.id = s.plan_version_id
                            WHERE pv.plan_id = p.id
-                             AND s.status IN ('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE')) AS count
+                             AND s.status IN ('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE')) AS count,
+                    CASE WHEN p.active_version_id IS NOT NULL THEN
+                      (SELECT COUNT(*) FROM subscription s
+                       WHERE s.plan_version_id = p.active_version_id
+                         AND s.status IN ('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE'))
+                    END AS on_active
              FROM plan p WHERE p.tenant_id = $1",
         )
         .bind::<diesel::sql_types::Uuid, _>(TENANT_ID)
@@ -800,11 +807,11 @@ async fn test_plan_subscription_counts() {
         .await
         .unwrap()
         .into_iter()
-        .map(|row| (row.id, row.count))
+        .map(|row| (row.id, (row.count, row.on_active)))
         .collect()
     };
     assert!(
-        expected.values().any(|count| *count > 0),
+        expected.values().any(|(count, _)| *count > 0),
         "seed has active subscriptions"
     );
 
@@ -832,14 +839,19 @@ async fn test_plan_subscription_counts() {
     let listed = list().await;
     assert_eq!(listed.len(), expected.len());
     for plan in &listed {
+        let (count, on_active) = expected[&plan.id.as_uuid()];
+        assert_eq!(plan.subscription_count, Some(count), "{}", plan.name);
         assert_eq!(
-            plan.subscription_count,
-            Some(expected[&plan.id.as_uuid()]),
+            plan.active_version_subscription_count, on_active,
             "{}",
             plan.name
         );
         let overview = store.get_plan_overview(plan.id, TENANT_ID).await.unwrap();
         assert_eq!(overview.subscription_count, plan.subscription_count);
+        assert_eq!(
+            overview.active_version_subscription_count,
+            plan.active_version_subscription_count
+        );
     }
     let listed_total: i64 = listed.iter().filter_map(|p| p.subscription_count).sum();
     assert_eq!(

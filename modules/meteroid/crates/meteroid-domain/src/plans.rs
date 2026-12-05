@@ -213,6 +213,9 @@ pub struct PlanOverview {
     /// Its pending, trialing and active subscriptions; filled by `list_plans` and `get_plan_overview`.
     #[ghost({None})]
     pub subscription_count: Option<i64>,
+    /// Those of them on its active version; filled with `subscription_count`.
+    #[ghost({None})]
+    pub active_version_subscription_count: Option<i64>,
     pub self_service_rank: Option<i32>,
     pub issues_license: bool,
     #[from(crate::eligibility::Eligibility::from_row(~))]

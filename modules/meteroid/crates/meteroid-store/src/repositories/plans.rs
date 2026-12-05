@@ -2548,14 +2548,22 @@ async fn fill_subscription_counts(
     plans: &mut [PlanOverview],
 ) -> StoreResult<()> {
     let ids: Vec<PlanId> = plans.iter().map(|plan| plan.id).collect();
-    let counts: HashMap<PlanId, i64> =
+    let mut counts: HashMap<PlanId, i64> = HashMap::new();
+    let mut by_version: HashMap<PlanVersionId, i64> = HashMap::new();
+    for (plan_id, version_id, count) in
         PlanRowOverview::count_active_subscriptions(conn, tenant_id, &ids)
             .await
             .map_err(Into::<Report<StoreError>>::into)?
-            .into_iter()
-            .collect();
+    {
+        *counts.entry(plan_id).or_default() += count;
+        by_version.insert(version_id, count);
+    }
     for plan in plans {
         plan.subscription_count = Some(counts.get(&plan.id).copied().unwrap_or(0));
+        plan.active_version_subscription_count = plan
+            .active_version
+            .as_ref()
+            .map(|v| by_version.get(&v.id).copied().unwrap_or(0));
     }
     Ok(())
 }

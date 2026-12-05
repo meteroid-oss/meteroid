@@ -374,8 +374,8 @@ export interface SubscriptionPhaseHooks {
 export interface NextInvoiceNoticeContext {
   subscriptionId: string
   currency: string
-  /** The day the next invoice is issued (yyyy-MM-dd). */
-  issueDate: string
+  /** The next invoice's billing date (yyyy-MM-dd), before the grace period moves its issue. */
+  invoiceDate: string
 }
 
 export interface DetailTab<C> {

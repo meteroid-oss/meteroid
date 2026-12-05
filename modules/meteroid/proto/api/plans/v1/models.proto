@@ -301,6 +301,8 @@ message PlanOverview {
     uint32 version = 2;
     reserved 3;
     reserved "trial_duration_days";
+    // Those of the plan's `subscription_count` on this version.
+    uint32 subscription_count = 4;
   }
 }
 

@@ -52,7 +52,7 @@ pub async fn resolve_type_sites(
     features: &[FeatureId],
     now: DateTime<Utc>,
 ) -> StoreResult<TypeSites> {
-    let data = CustomerRows::load(conn, tenant_id, customer_id, Some(features), now).await?;
+    let data = CustomerRows::load(conn, tenant_id, customer_id, Some(features), None, now).await?;
     let subscribed: Vec<ResourceId> = data
         .subscriptions
         .iter()

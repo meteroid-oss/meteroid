@@ -48,8 +48,12 @@ export const FeaturesTable = ({
   const grouped = useMemo(() => {
     const page = withGroupsTogether(features ?? [])
     if (!groupByProduct) return { rows: page, groupOf: undefined }
-    return productRows(page, f => f.product, { force: totalItems > page.length })
-  }, [features, groupByProduct, totalItems])
+    const first = pagination.pageIndex * pagination.pageSize
+    return productRows(page, f => f.product, {
+      force: totalItems > page.length,
+      continues: { before: first > 0, after: first + page.length < totalItems },
+    })
+  }, [features, groupByProduct, totalItems, pagination.pageIndex, pagination.pageSize])
   const subGroupOf = useMemo(() => {
     const counts = new Map<string, number>()
     for (const f of features ?? []) {

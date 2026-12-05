@@ -1050,6 +1050,7 @@ export const Subscription = () => {
           <SidebarSeparator />
           <DetailSection title="Billing">
             <DetailRow label="Billing day" value={data.billingDayAnchor} />
+            <DetailRow label="Payment" value={paymentTerms} />
             <DetailRow
               label="Auto-advance invoices"
               value={data.autoAdvanceInvoices ? 'Yes' : 'No'}

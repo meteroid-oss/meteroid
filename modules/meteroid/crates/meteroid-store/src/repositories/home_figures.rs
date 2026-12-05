@@ -296,12 +296,11 @@ async fn overdue_figure(
     let tables = fx_tables(store, days.iter().copied(), reporting_currency).await?;
     let mut levels = Vec::with_capacity(days.len());
     for day in days {
-        let mut total = 0i64;
+        // Summed per currency, then converted once: the Needs attention card rounds the same way.
+        let mut unpaid_by_currency: BTreeMap<&str, i64> = BTreeMap::new();
         if day == window.to {
             for invoice in invoices.iter().filter(|i| i.overdue_today) {
-                if convertible(&tables, day, &invoice.currency) {
-                    total += convert(&tables, day, invoice.amount_due, &invoice.currency);
-                }
+                *unpaid_by_currency.entry(&invoice.currency).or_default() += invoice.amount_due;
             }
         } else {
             let start = day_start(day);
@@ -322,11 +321,16 @@ async fn overdue_figure(
                     .map(|(_, amount)| amount)
                     .sum();
                 let unpaid = invoice.amount_due + settled_after;
-                if unpaid > 0 && convertible(&tables, day, &invoice.currency) {
-                    total += convert(&tables, day, unpaid, &invoice.currency);
+                if unpaid > 0 {
+                    *unpaid_by_currency.entry(&invoice.currency).or_default() += unpaid;
                 }
             }
         }
+        let total: i64 = unpaid_by_currency
+            .into_iter()
+            .filter(|(currency, _)| convertible(&tables, day, currency))
+            .map(|(currency, unpaid)| convert(&tables, day, unpaid, currency))
+            .sum();
         levels.push(total);
     }
     let overdue_invoices = invoices.iter().filter(|i| i.overdue_today).count() as i64;

@@ -781,13 +781,13 @@ impl FullPlanRow {
 }
 
 impl PlanRowOverview {
-    /// Pending, trialing and active subscriptions per plan, whatever their version: the
+    /// Pending, trialing and active subscriptions per version of these plans: the
     /// subscriptions list's "active" default, as the dashboard counts them.
     pub async fn count_active_subscriptions(
         conn: &mut PgConn,
         tenant_id: TenantId,
         plan_ids: &[PlanId],
-    ) -> DbResult<Vec<(PlanId, i64)>> {
+    ) -> DbResult<Vec<(PlanId, PlanVersionId, i64)>> {
         use crate::enums::SubscriptionStatusEnum;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::subscription::dsl as s_dsl;
@@ -808,8 +808,8 @@ impl PlanRowOverview {
                 SubscriptionStatusEnum::TrialActive,
                 SubscriptionStatusEnum::Active,
             ]))
-            .group_by(pv_dsl::plan_id)
-            .select((pv_dsl::plan_id, count_star()));
+            .group_by((pv_dsl::plan_id, pv_dsl::id))
+            .select((pv_dsl::plan_id, pv_dsl::id, count_star()));
 
         let query = crate::debug_sql(query);
 

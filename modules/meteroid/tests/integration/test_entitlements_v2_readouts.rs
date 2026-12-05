@@ -248,6 +248,40 @@ async fn a_subscription_reads_the_deciding_value_and_its_own_grant() {
 }
 
 #[tokio::test]
+async fn a_subscription_not_started_yet_reads_what_its_plan_includes() {
+    let env = Env::new().await;
+    let api_calls = env.feature("api_calls", None).await;
+    env.include(PLAN_NOTION_ID, &api_calls, 10_000).await;
+    let pending = env
+        .subscribe(
+            PLAN_VERSION_NOTION_ID,
+            Utc::now().date_naive() + Days::new(10),
+            None,
+        )
+        .await;
+    diesel::sql_query(
+        "UPDATE subscription SET status = 'PENDING_ACTIVATION', activated_at = NULL,
+             current_period_start = start_date, current_period_end = NULL WHERE id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(pending.as_uuid())
+    .execute(&mut env.setup.store.get_conn().await.unwrap())
+    .await
+    .unwrap();
+
+    let resolved = env
+        .setup
+        .store
+        .subscription_entitlements(TENANT_ID, pending)
+        .await
+        .unwrap();
+    assert!(resolved.iter().any(|(e, _)| e.feature.id == api_calls.id));
+    assert_eq!(
+        limit_of(&env.readout(pending).await, &api_calls),
+        Some(Decimal::from(10_000))
+    );
+}
+
+#[tokio::test]
 async fn a_site_subscription_reads_its_site_and_a_customer_one_the_sites_without_their_own() {
     let env = Env::new().await;
     let sites = env.sites().await;

@@ -362,6 +362,9 @@ pub mod plans {
                 active_version: value.active_version.map(|v| ActiveVersionInfo {
                     id: v.id.as_proto(),
                     version: v.version as u32,
+                    subscription_count: value
+                        .active_version_subscription_count
+                        .map_or(0, |x| x as u32),
                 }),
                 subscription_count: value.subscription_count.map_or(0, |x| x as u32),
                 self_service_rank: value.self_service_rank,

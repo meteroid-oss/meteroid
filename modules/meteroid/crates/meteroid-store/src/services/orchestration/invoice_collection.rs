@@ -4,6 +4,7 @@ use crate::repositories::invoice_account::{self, is_issued};
 use crate::services::Services;
 use crate::services::orchestration::payment_transaction_failed::hard_declined_on;
 use billing_core::settlement::Charge;
+use chrono::{DateTime, Utc};
 use common_domain::ids::{InvoiceId, TenantId};
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use diesel_models::enums::{PaymentMethodTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
@@ -36,7 +37,7 @@ impl Services {
                 .into_iter()
                 .filter(|row| row.transaction.payment_type == PaymentTypeEnum::Payment)
                 .collect();
-        rows.sort_by_key(|row| row.transaction.created_at);
+        rows.sort_by_key(|row| occurred_at(&row.transaction));
         let mut collection = InvoiceCollection {
             attempts: rows.iter().map(attempt).collect(),
             ..InvoiceCollection::default()
@@ -104,9 +105,12 @@ impl Services {
                 }
                 (CollectionEnd::CancelsSubscription, _) if ended => (
                     CollectionEnd::CancelsSubscription,
-                    Some(last.transaction.created_at),
+                    Some(occurred_at(&last.transaction)),
                 ),
-                _ => (CollectionEnd::StaysDue, Some(last.transaction.created_at)),
+                _ => (
+                    CollectionEnd::StaysDue,
+                    Some(occurred_at(&last.transaction)),
+                ),
             });
         }
         Ok(collection)
@@ -140,11 +144,17 @@ async fn failures_on(
     Ok(u32::try_from(counted).unwrap_or(u32::MAX))
 }
 
+/// When the payment settled or failed, else when it was recorded: rows older than `created_at`
+/// carry the date that column was added.
+fn occurred_at(tx: &PaymentTransactionRow) -> DateTime<Utc> {
+    tx.processed_at.map_or(tx.created_at, |at| at.and_utc())
+}
+
 fn attempt(row: &PaymentTransactionWithMethodRow) -> CollectionAttempt {
     let tx = &row.transaction;
     CollectionAttempt {
         id: tx.id,
-        at: tx.created_at,
+        at: occurred_at(tx),
         outcome: match tx.status {
             PaymentStatusEnum::Settled => AttemptOutcome::Succeeded,
             PaymentStatusEnum::Failed => AttemptOutcome::Failed,

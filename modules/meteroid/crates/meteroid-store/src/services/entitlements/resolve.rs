@@ -191,6 +191,7 @@ impl CustomerRows {
         tenant_id: TenantId,
         customer_id: CustomerId,
         features: Option<&[FeatureId]>,
+        reading: Option<SubscriptionId>,
         now: DateTime<Utc>,
     ) -> StoreResult<Self> {
         let today = now.date_naive();
@@ -199,7 +200,14 @@ impl CustomerRows {
                 .await?
                 .created_at
                 .and_utc();
-        let subs = SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id).await?;
+        let mut subs =
+            SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id).await?;
+        // The readout of a subscription not started yet reads it as it will start.
+        if let Some(id) = reading
+            && !subs.iter().any(|s| s.id == id)
+        {
+            subs.extend(SubscriptionRow::find_pending_by_id(conn, tenant_id, id).await?);
+        }
         let sub_ids: Vec<SubscriptionId> = subs.iter().map(|s| s.id).collect();
         // The plan tier reads the plan in effect: a trial's trialing plan (ADR 0011 §3.9).
         let version_of = effective_plan_versions(conn, tenant_id, &subs, true).await?;
@@ -216,10 +224,15 @@ impl CustomerRows {
             )
         };
         let mut included = included.into_iter().into_group_map();
-        // Add-ons and components in force on each subscription's read day.
+        // Add-ons and components in force on each subscription's read day, its start before then.
         let read_days: HashMap<SubscriptionId, NaiveDate> = subs
             .iter()
-            .map(|s| (s.id, read_day(today, s.current_period_end)))
+            .map(|s| {
+                (
+                    s.id,
+                    read_day(today.max(s.start_date), s.current_period_end),
+                )
+            })
             .collect();
         let in_force =
             |subscription_id: &SubscriptionId, from: NaiveDate, to: Option<NaiveDate>| {
@@ -1160,7 +1173,20 @@ pub async fn resolve_customer(
     features: Option<&[FeatureId]>,
     now: DateTime<Utc>,
 ) -> StoreResult<ResolvedCustomer> {
-    let data = CustomerRows::load(conn, tenant_id, customer_id, features, now).await?;
+    resolve_customer_reading(conn, tenant_id, customer_id, resource, features, None, now).await
+}
+
+/// [`resolve_customer`] for `reading`'s readout, which includes it before it starts.
+pub(crate) async fn resolve_customer_reading(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    resource: Option<&ResolvedResource>,
+    features: Option<&[FeatureId]>,
+    reading: Option<SubscriptionId>,
+    now: DateTime<Utc>,
+) -> StoreResult<ResolvedCustomer> {
+    let data = CustomerRows::load(conn, tenant_id, customer_id, features, reading, now).await?;
     Ok(ResolvedCustomer {
         features: data
             .features

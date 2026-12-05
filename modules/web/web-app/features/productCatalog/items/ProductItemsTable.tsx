@@ -12,6 +12,7 @@ import { FC, useMemo } from 'react'
 
 import { Gate } from '@/components/Gate'
 import { StandardTable } from '@/components/table/StandardTable'
+import { metricUnitFromProto } from '@/features/billing/metrics/units'
 import { countsWords, priceWords } from '@/features/plans/canvas/billingWords'
 import { feeTypeToHuman } from '@/features/plans/pricecomponents/utils'
 import { protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
@@ -27,6 +28,12 @@ import type { OnChangeFn } from '@tanstack/react-table'
 const contextOf = (product: ProductMeta): ChargeContext => ({
   product,
   metric: product.metricName ? { name: product.metricName } : undefined,
+  unit: product.metricName
+    ? metricUnitFromProto({
+        unitLabel: product.metricUnitLabel,
+        unitConversionFactor: product.metricUnitConversionFactor,
+      })
+    : undefined,
 })
 
 /**

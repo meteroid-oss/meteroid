@@ -73,21 +73,32 @@ export type ProductRows<T> = {
 
 /**
  * Rows in group order with the header of each, for tables that insert a header row where the
- * group changes. `force` heads a single group too, e.g. one page of a longer list.
+ * group changes. `force` heads a single group too, e.g. one page of a longer list. Where the list
+ * `continues` past the items, the group at that edge may hold more: its header has no count.
  */
 export const productRows = <T>(
   items: readonly T[],
   productOf: (item: T) => ProductRefLike | undefined,
-  { force = false, ...options }: Options<T> & { force?: boolean } = {}
+  {
+    force = false,
+    continues = {},
+    ...options
+  }: Options<T> & { force?: boolean; continues?: { before?: boolean; after?: boolean } } = {}
 ): ProductRows<T> => {
   const groups = productGroups(items, productOf, options)
   if (groups.length === 0 || (groups.length === 1 && !force))
     return { rows: [...items], headerAt: () => undefined }
-  const labels = new Map(groups.map(g => [g.key, g.label]))
+  const keyAt = (i: number) => productOf(items[i])?.id ?? ''
+  const cut = new Set([
+    ...(continues.before ? [keyAt(0)] : []),
+    ...(continues.after ? [keyAt(items.length - 1)] : []),
+  ])
+  const labelOf = (group: ProductGroup<T>) => (cut.has(group.key) ? group.name : group.label)
+  const labels = new Map(groups.map(g => [g.key, labelOf(g)]))
   const starts = new Map<number, string>()
   let index = 0
   for (const group of groups) {
-    starts.set(index, group.label)
+    starts.set(index, labelOf(group))
     index += group.items.length
   }
   return {

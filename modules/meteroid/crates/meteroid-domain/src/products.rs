@@ -138,7 +138,7 @@ pub struct ProductWithLatestPrice {
 /// What the catalog list says of a product beyond itself.
 #[derive(Clone, Debug, Default)]
 pub struct ProductListFacts {
-    /// Its latest price in each currency.
+    /// Its latest catalog price in each currency.
     pub latest_prices: Vec<Price>,
     pub feature_count: i64,
     pub plan_count: i64,

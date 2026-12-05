@@ -1,6 +1,6 @@
 //! A subscription's readout on v2 (ADR 0011 §3.7): each feature at the level it includes it,
 //! with the deciding subscription's value there, and its own grant when another one decides.
-use super::resolve::{UsageReading, resolve_customer, resolve_resource_input};
+use super::resolve::{UsageReading, resolve_customer_reading, resolve_resource_input};
 use super::snapshot::LevelRead;
 use super::tiers::any_resource;
 use super::winning;
@@ -100,12 +100,13 @@ pub(crate) async fn included_levels(
 ) -> StoreResult<Vec<IncludedLevel>> {
     let customer_id = subscription.customer_id;
     let resource = resource_of(conn, tenant_id, subscription).await?;
-    let resolved = resolve_customer(
+    let resolved = resolve_customer_reading(
         conn,
         tenant_id,
         customer_id,
         resource.as_ref().map(|(r, _)| r),
         None,
+        Some(subscription.id),
         now,
     )
     .await?;
@@ -131,12 +132,13 @@ pub(crate) async fn included_levels(
                 continue;
             };
             let any = any_resource(resource_type);
-            let on_any = resolve_customer(
+            let on_any = resolve_customer_reading(
                 conn,
                 tenant_id,
                 customer_id,
                 Some(&any),
                 Some(&features),
+                Some(subscription.id),
                 now,
             )
             .await?;

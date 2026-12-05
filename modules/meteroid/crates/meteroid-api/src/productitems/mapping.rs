@@ -1,4 +1,5 @@
 pub mod products {
+    use crate::billablemetrics::mapping::metric::unit_label_to_server;
     use crate::prices::mapping::prices::PriceWrapper;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 
@@ -56,6 +57,8 @@ pub mod products {
                 metric_name: None,
                 fee_structure: None,
                 charge_structures: vec![],
+                metric_unit_conversion_factor: None,
+                metric_unit_label: None,
             })
         }
     }
@@ -77,7 +80,7 @@ pub mod products {
     pub fn product_list_row(
         product: domain::Product,
         facts: Option<domain::ProductListFacts>,
-        metric_name: Option<String>,
+        metric: Option<domain::BillableMetric>,
     ) -> ProductMeta {
         let facts = facts.unwrap_or_default();
         let single = domain::products::single_structure(&facts.charge_structures).cloned();
@@ -96,7 +99,11 @@ pub mod products {
                 .collect(),
             feature_count: u32::try_from(facts.feature_count).unwrap_or(u32::MAX),
             plan_count: u32::try_from(facts.plan_count).unwrap_or(u32::MAX),
-            metric_name,
+            metric_unit_conversion_factor: metric.as_ref().and_then(|m| m.unit_conversion_factor),
+            metric_unit_label: metric
+                .as_ref()
+                .and_then(|m| unit_label_to_server(m.unit_singular.clone(), m.unit_plural.clone())),
+            metric_name: metric.map(|m| m.name),
             ..ProductMetaWrapper::from(product).0
         }
     }

@@ -378,7 +378,7 @@ export const SubscriptionNextInvoice = ({
                 name="subscriptionDetail.nextInvoiceNotice"
                 subscriptionId={subscription.id}
                 currency={currency}
-                issueDate={issueDay(invoice)}
+                invoiceDate={invoice.invoiceDate}
               />
             </div>
           </div>

@@ -195,7 +195,8 @@ impl PriceRow {
             .into_db_result()
     }
 
-    /// The latest price of each product in each of its currencies.
+    /// The latest catalog price of each product in each of its currencies: one set for a single
+    /// subscription or plan is not the product's.
     pub async fn latest_per_currency_by_product_ids(
         conn: &mut PgConn,
         product_ids: &[ProductId],
@@ -211,6 +212,7 @@ impl PriceRow {
         let query = p_dsl::price
             .filter(p_dsl::product_id.eq_any(product_ids))
             .filter(p_dsl::tenant_id.eq(tenant_id))
+            .filter(p_dsl::catalog.eq(true))
             .filter(p_dsl::archived_at.is_null())
             .filter(p_dsl::supersedes.is_null())
             .distinct_on((p_dsl::product_id, p_dsl::currency))

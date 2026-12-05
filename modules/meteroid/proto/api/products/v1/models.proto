@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package meteroid.api.products.v1;
 
+import "api/billablemetrics/v1/models.proto";
 import "api/prices/v1/models.proto";
 
 message Product {
@@ -43,6 +44,9 @@ message ProductMeta {
   optional meteroid.api.prices.v1.FeeStructure fee_structure = 15;
   // Every distinct way the charges (plan charges and add-ons) using it bill it.
   repeated meteroid.api.prices.v1.FeeStructure charge_structures = 16;
+  // The unit of `metric_name`'s metric: its prices' quantities are in units of the factor.
+  optional int32 metric_unit_conversion_factor = 17;
+  optional meteroid.api.billablemetrics.v1.MetricUnitLabel metric_unit_label = 18;
 }
 
 message ProductWithPrice {

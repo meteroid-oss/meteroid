@@ -310,7 +310,8 @@ impl Store {
                     stored_resource(&types, resource)
                 })
                 .collect::<StoreResult<Vec<_>>>()?;
-            let data = CustomerRows::load(&mut conn, tenant_id, customer_id, features, now).await?;
+            let data =
+                CustomerRows::load(&mut conn, tenant_id, customer_id, features, None, now).await?;
             (data, resources)
         };
 

@@ -217,13 +217,13 @@ impl ProductsService for ProductServiceComponents {
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .collect();
-        let metric_names: std::collections::HashMap<BillableMetricId, String> = self
+        let metrics: std::collections::HashMap<BillableMetricId, domain::BillableMetric> = self
             .store
             .find_billable_metrics_by_ids(&metric_ids, tenant_id)
             .await
             .map_err(Into::<ProductApiError>::into)?
             .into_iter()
-            .map(|m| (m.id, m.name))
+            .map(|m| (m.id, m))
             .collect();
 
         let response = SearchProductsResponse {
@@ -235,11 +235,11 @@ impl ProductsService for ProductServiceComponents {
                 .into_iter()
                 .map(|product| {
                     let facts = facts.remove(&product.id);
-                    let metric_name = facts
+                    let metric = facts
                         .as_ref()
                         .and_then(|f| metric_of(&f.charge_structures))
-                        .and_then(|id| metric_names.get(&id).cloned());
-                    product_list_row(product, facts, metric_name)
+                        .and_then(|id| metrics.get(&id).cloned());
+                    product_list_row(product, facts, metric)
                 })
                 .collect::<Vec<_>>(),
         };

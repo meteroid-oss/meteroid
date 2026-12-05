@@ -108,6 +108,7 @@ export const SandboxUpgradePrompt = () => {
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Not now</AlertDialogCancel>
           <AlertDialogAction
+            variant="destructive"
             disabled={pending}
             onClick={event => {
               // Stays open while regenerating; the new sandbox's page replaces it.

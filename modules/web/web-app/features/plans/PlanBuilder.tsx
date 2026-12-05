@@ -247,7 +247,7 @@ const usePlanContext = () => {
   ).data?.page
 
   const live = overview?.activeVersion
-  const subscriptions = overview?.subscriptionCount ?? 0
+  const subscriptions = live?.subscriptionCount ?? 0
   const isLive = !!version && live?.version === version.version
   if (!version) return undefined
   if (isDraft) {

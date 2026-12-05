@@ -376,3 +376,62 @@ async fn product_usage_lists_live_plan_versions_and_add_ons() {
         .expect("an unknown product's usage");
     assert!(unused.plans.is_empty() && unused.add_ons.is_empty());
 }
+
+/// The catalog list shows a product's catalog prices, never one set for a subscription or plan.
+#[tokio::test]
+async fn product_list_facts_show_catalog_prices_only() {
+    use diesel_models::prices::PriceRowNew;
+
+    let env = test_env().await;
+    let store = env.store();
+    let product = store
+        .create_product(
+            Actor::System,
+            ProductNew {
+                name: "Seats".to_string(),
+                description: None,
+                tenant_id: TENANT_ID,
+                family_id: PRODUCT_FAMILY_ID,
+                catalog: true,
+                tax_category_id: None,
+                icon: None,
+                color: None,
+            },
+        )
+        .await
+        .expect("a product")
+        .id;
+    let price = |currency: &str, rate, catalog| PriceRowNew {
+        id: PriceId::new(),
+        product_id: product,
+        cadence: DieselBillingPeriodEnum::Monthly,
+        currency: currency.to_string(),
+        pricing: serde_json::to_value(Pricing::Rate { rate }).unwrap(),
+        tenant_id: TENANT_ID,
+        catalog,
+        credit_unit_id: None,
+        credit_unit_rate: None,
+    };
+    let mut conn = env.conn().await;
+    for row in [
+        price("EUR", dec!(10), true),
+        price("EUR", dec!(0), false),
+        price("AED", dec!(270.97), false),
+    ] {
+        row.insert(&mut conn).await.expect("a price");
+    }
+
+    let facts = store
+        .product_list_facts(TENANT_ID, &[product])
+        .await
+        .expect("the list facts");
+    let prices: Vec<_> = facts[&product]
+        .latest_prices
+        .iter()
+        .map(|p| (p.currency.as_str(), &p.pricing))
+        .collect();
+    assert!(
+        matches!(prices[..], [("EUR", Pricing::Rate { rate })] if *rate == dec!(10)),
+        "{prices:?}"
+    );
+}
