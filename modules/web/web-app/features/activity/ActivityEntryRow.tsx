@@ -187,12 +187,12 @@ function entityTypeLabel(entityType: string): string {
   }
 }
 
-// Sequences have no page of their own: link to the sequence sheet in the settings tab.
+// Sequences have no page of their own: link to the sequence sheet in Payment recovery.
 const SequenceLink = ({ id, name }: { id: string; name?: string }) => {
   const basePath = useBasePath()
   return (
     <Link
-      to={`${basePath}/settings/emails?view=reminders&sequence=${id}`}
+      to={`${basePath}/retention/recovery?view=setup&sequence=${id}`}
       className="text-foreground underline-offset-2 hover:underline"
     >
       {name ? `Reminder sequence "${name}"` : 'Reminder sequence'}

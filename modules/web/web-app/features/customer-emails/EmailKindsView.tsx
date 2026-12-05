@@ -4,11 +4,13 @@ import { Badge, Button, cn, Switch } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, Users } from 'lucide-react'
 import { ReactNode, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { slotItems } from '@/edition'
 import { SettingsRowGroup } from '@/features/settings/components/SettingsSection'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
+import { useBasePath } from '@/hooks/useBasePath'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
 import {
@@ -29,7 +31,7 @@ interface EmailKindMeta {
   description: string
   editableCopy: boolean
   attachesDocument: boolean
-  /** Sent on the schedule a module's view edits: listed only when one does. */
+  /** Sent on the schedule a module's page edits: listed only when one does. */
   scheduled?: boolean
   /** Sent by a module only: listed only when one declares it. */
   sentByModule?: boolean
@@ -346,8 +348,8 @@ const KindChips = ({
   </>
 )
 
-const scheduleViewOf = (kind: EmailKind) =>
-  slotItems('customerEmails.views').find(view => view.schedules === kind)
+const scheduleOf = (kind: EmailKind) =>
+  slotItems('customerEmails.schedules').find(schedule => schedule.kind === kind)
 
 const listedGroups = () => {
   const moduleKinds = slotItems('customerEmails.kinds')
@@ -355,14 +357,15 @@ const listedGroups = () => {
     ...group,
     kinds: group.kinds.filter(
       meta =>
-        (!meta.scheduled || scheduleViewOf(meta.kind)) &&
+        (!meta.scheduled || scheduleOf(meta.kind)) &&
         (!meta.sentByModule || moduleKinds.includes(meta.kind))
     ),
   })).filter(group => group.kinds.length > 0 || (group.placeholders?.length ?? 0) > 0)
 }
 
-export const EmailKindsView = ({ onOpenView }: { onOpenView: (view: string) => void }) => {
+export const EmailKindsView = () => {
   const queryClient = useQueryClient()
+  const basePath = useBasePath()
   const groups = listedGroups()
   const { selectedEntityId: entityId, currentEntity } = useInvoicingEntity()
   const { has } = usePermissions()
@@ -439,9 +442,9 @@ export const EmailKindsView = ({ onOpenView }: { onOpenView: (view: string) => v
               {group.kinds.map(meta => {
                 const serverInfo = kindInfo(meta.kind)
                 const info = serverInfo ?? meta
-                const view = scheduleViewOf(meta.kind)
-                const scheduleView =
-                  view && (!view.permission || has(view.permission)) ? view : undefined
+                const found = scheduleOf(meta.kind)
+                const schedule =
+                  found && (!found.permission || has(found.permission)) ? found : undefined
                 return (
                   <KindRow
                     key={meta.kind}
@@ -463,17 +466,12 @@ export const EmailKindsView = ({ onOpenView }: { onOpenView: (view: string) => v
                     selected={selectedKind === meta.kind}
                     onSelect={() => setSelectedKind(meta.kind)}
                   >
-                    {scheduleView && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        hasIcon
-                        className="h-7 text-[13px]"
-                        onClick={() => onOpenView(scheduleView.value)}
-                      >
-                        <CalendarClock size={13} />
-                        Edit schedule
+                    {schedule && (
+                      <Button variant="ghost" size="sm" hasIcon className="h-7 text-[13px]" asChild>
+                        <Link to={`${basePath}/${schedule.path}`}>
+                          <CalendarClock size={13} />
+                          Edit schedule
+                        </Link>
                       </Button>
                     )}
                     <Switch

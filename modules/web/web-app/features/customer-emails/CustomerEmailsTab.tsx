@@ -2,11 +2,9 @@ import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@md/ui'
 import { Maximize2Icon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 
-import { placeAfter, slotItems } from '@/edition'
 import { InvoicingEntitySelect } from '@/features/settings/components/InvoicingEntitySelect'
 import { SettingsSection } from '@/features/settings/components/SettingsSection'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
-import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from '@/hooks/useQueryState'
 
 import { DeliveryView } from './DeliveryView'
@@ -25,38 +23,24 @@ export const CustomerEmailsTab = () => {
   const [requestedView, setView] = useQueryState('view', 'emails', { replace: true })
   const [fullscreen, setFullscreen] = useState(false)
 
-  const { has } = usePermissions()
-  const moduleViews = slotItems('customerEmails.views').filter(
-    view => !view.permission || has(view.permission)
-  )
-  const tabList = placeAfter<{ value: string; label: string; after?: string }>(
-    CORE_VIEWS,
-    moduleViews,
-    v => v.value
-  )
-  const view = tabList.some(v => v.value === requestedView) ? requestedView : 'emails'
+  const view = CORE_VIEWS.some(v => v.value === requestedView) ? requestedView : 'emails'
   const customization = useEntitlement(entitlementCodes.CUSTOMER_EMAILS)
 
   const views = (
     <Tabs value={view} onValueChange={setView} className="w-full">
       <TabsList variant="underline" className="w-full">
-        {tabList.map(v => (
+        {CORE_VIEWS.map(v => (
           <TabsTrigger key={v.value} value={v.value}>
             {v.label}
           </TabsTrigger>
         ))}
       </TabsList>
       <TabsContent value="emails" className="mt-5">
-        <EmailKindsView onOpenView={setView} />
+        <EmailKindsView />
       </TabsContent>
       <TabsContent value="general" className="mt-5">
         <SenderView />
       </TabsContent>
-      {moduleViews.map(({ value, Content }) => (
-        <TabsContent key={value} value={value} className="mt-5">
-          <Content />
-        </TabsContent>
-      ))}
       <TabsContent value="activity" className="mt-5">
         <SentEmailsView />
       </TabsContent>
@@ -105,7 +89,7 @@ export const CustomerEmailsTab = () => {
       <DeliveryView />
       <SettingsSection
         title="Customer emails"
-        description="What your customers receive, who it comes from, and when reminders go out."
+        description="What your customers receive and who it comes from."
         action={
           <div className="flex items-center gap-2">
             <InvoicingEntitySelect />

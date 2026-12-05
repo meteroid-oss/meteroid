@@ -589,17 +589,13 @@ export interface InvoiceDetailContext {
   invoiceId: string
 }
 
-/** A view of the customer emails settings, placed among the core views. */
-export interface CustomerEmailsView {
-  value: string
-  label: string
-  /** The core view this one follows; by default it ends the views. */
-  after?: string
-  /** The email kind whose schedule the view edits: the Emails view lists the kind only then, linking here. */
-  schedules?: EmailKind
-  /** Read permission the view requires; every member sees it when unset. */
+/** Where a module edits the schedule of an email kind: the Emails view lists the kind only then. */
+export interface CustomerEmailSchedule {
+  kind: EmailKind
+  /** Tenant-relative path of the page that edits it. */
+  path: string
+  /** Read permission the page requires; the kind is listed without its link otherwise. */
   permission?: string
-  Content: ComponentType
 }
 
 export interface WalletContext {
@@ -1244,8 +1240,7 @@ export type Slots = {
   'eventList.selectionActions': EventSelectionAction
   /** Notices of the help page, picked by `?topic=<id>`. */
   'help.topics': HelpTopic
-  /** Views of the customer emails settings, each after the core view it names. */
-  'customerEmails.views': CustomerEmailsView
+  'customerEmails.schedules': CustomerEmailSchedule
   /** Email kinds a module sends: the Emails view lists them only then. */
   'customerEmails.kinds': EmailKind
   /** Queries refreshed with the wallet queries whenever credit changes. */
