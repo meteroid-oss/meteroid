@@ -267,103 +267,279 @@ impl<T: ClusterName> AsyncMigrate for ClusterMigration<T> {
     }
 }
 
-/// Waits for the cluster-wide lock `name`, taken over after 60s from a holder that died.
+/// How long a cluster-wide lock is held for, and waited for.
+#[derive(Clone, Copy, Debug)]
+struct LockTiming {
+    /// How often the holder renews the lock while it works.
+    renew_every: Duration,
+    /// A lock not renewed for this long belongs to a holder that died: a waiter takes it over.
+    lease: Duration,
+    /// How long a process waits for a lock whose holder keeps renewing it, before giving up.
+    wait_limit: Duration,
+    poll_every: Duration,
+}
+
+impl Default for LockTiming {
+    fn default() -> Self {
+        Self {
+            renew_every: Duration::from_secs(10),
+            lease: Duration::from_secs(60),
+            wait_limit: Duration::from_secs(30 * 60),
+            poll_every: Duration::from_millis(250),
+        }
+    }
+}
+
+/// Waits for the cluster-wide lock `name`. Its holder renews it while it works, however long
+/// that takes; a waiter takes it over only once it has gone a lease without renewal.
 pub async fn lock(
     client: Client,
     name: &str,
     cluster: &str,
 ) -> Result<ClickhouseLockHandle, MigrationError> {
-    let lock = ClickhouseLock::new(client, name).with_cluster(cluster);
+    lock_with(client, name, cluster, LockTiming::default()).await
+}
+
+async fn lock_with(
+    client: Client,
+    name: &str,
+    cluster: &str,
+    timing: LockTiming,
+) -> Result<ClickhouseLockHandle, MigrationError> {
+    let lock = ClickhouseLock {
+        table: format!("_lock_{name}"),
+        cluster: cluster.to_string(),
+        owner: uuid::Uuid::new_v4().simple().to_string(),
+        client,
+    };
     let start = Instant::now();
     loop {
-        if let Some(handle) = lock.try_lock().await? {
-            return Ok(handle);
+        // Read before creating: a failed `CREATE … ON CLUSTER` is a task in the cluster's DDL
+        // queue, and a waiter must not add one every poll.
+        let created = match lock.state(&lock.table).await? {
+            None => lock.create(&lock.table).await?,
+            Some(holder) if holder.idle >= timing.lease => {
+                lock.take_over(&holder, timing.lease).await?;
+                continue;
+            }
+            Some(_) => false,
+        };
+        if created {
+            return Ok(ClickhouseLockHandle::held(lock, timing.renew_every));
         }
-        sleep(Duration::from_millis(250)).await;
-        if start.elapsed() > Duration::from_secs(60) {
-            lock.reset().await?;
+        if start.elapsed() > timing.wait_limit {
+            return Err(MigrationError::Execution(format!(
+                "Gave up waiting for the lock {} after {:?}: its holder is still working",
+                lock.table, timing.wait_limit
+            )));
         }
+        sleep(timing.poll_every).await;
     }
 }
 
+/// A lock table: its comment names the process holding it, and its metadata time is when the
+/// holder last renewed it. Every name in the statements below comes from code (the lock's
+/// name) or is a hex id, never from input.
 #[derive(Clone)]
 struct ClickhouseLock {
-    name: String,
-    cluster_str: String,
+    table: String,
+    cluster: String,
+    /// Hex, so it can name a table.
+    owner: String,
     client: Client,
+}
+
+struct Holder {
+    owner: String,
+    idle: Duration,
+}
+
+impl ClickhouseLock {
+    /// Creates `table` naming this process. False when it already exists.
+    async fn create(&self, table: &str) -> Result<bool, MigrationError> {
+        let query = format!(
+            "CREATE TABLE {table} ON CLUSTER '{}' (i Int64) ENGINE = Null COMMENT '{}'",
+            self.cluster, self.owner
+        );
+        match self.client.query(&query).execute().await {
+            Ok(_) => Ok(true),
+            Err(e) if e.to_string().contains("already exists") => Ok(false),
+            Err(e) => Err(MigrationError::Execution(format!(
+                "Failed to create the lock table {table}: {e}"
+            ))),
+        }
+    }
+
+    /// Who created or last renewed `table`, and how long ago by the server's clock. Reads
+    /// one row of this node's `system.tables`, by database and name.
+    async fn state(&self, table: &str) -> Result<Option<Holder>, MigrationError> {
+        let row = self
+            .client
+            .query(
+                "SELECT comment, toUInt64(greatest(0, dateDiff('second', metadata_modification_time, now()))) \
+                 FROM system.tables WHERE database = currentDatabase() AND name = ?",
+            )
+            .bind(table)
+            .with_setting("max_execution_time", "10")
+            .fetch_optional::<(String, u64)>()
+            .await
+            .map_err(|e| {
+                MigrationError::Execution(format!("Failed to read the lock table {table}: {e}"))
+            })?;
+        Ok(row.map(|(owner, idle)| Holder {
+            owner,
+            idle: Duration::from_secs(idle),
+        }))
+    }
+
+    async fn drop_table(&self, table: &str) -> Result<(), MigrationError> {
+        let query = format!(
+            "DROP TABLE IF EXISTS {table} ON CLUSTER '{}' SYNC",
+            self.cluster
+        );
+        self.client.query(&query).execute().await.map_err(|e| {
+            MigrationError::Execution(format!("Failed to drop the lock table {table}: {e}"))
+        })
+    }
+
+    async fn is_held_by(&self, owner: &str) -> Result<bool, MigrationError> {
+        Ok(self
+            .state(&self.table)
+            .await?
+            .is_some_and(|h| h.owner == owner))
+    }
+
+    /// Drops the lock if `owner` still holds it, so a process never drops a lock another one
+    /// took after it.
+    async fn drop_if_owned_by(&self, owner: &str) -> Result<(), MigrationError> {
+        if self.is_held_by(owner).await? {
+            self.drop_table(&self.table).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes the lock away from a holder that stopped renewing it. Waiters notice together:
+    /// only the one that creates the holder's takeover ticket drops the lock, so no other
+    /// waiter's late drop can remove the lock taken after it.
+    async fn take_over(&self, stale: &Holder, lease: Duration) -> Result<(), MigrationError> {
+        let stale_owner: String = stale
+            .owner
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
+        let ticket = format!("{}_takeover_{stale_owner}", self.table);
+        if !self.create(&ticket).await? {
+            // A waiter that died while taking over leaves its ticket: cleared after a lease.
+            if let Some(left) = self.state(&ticket).await?
+                && left.idle >= lease
+            {
+                self.drop_table(&ticket).await?;
+            }
+            return Ok(());
+        }
+        log::warn!(
+            "Taking over the lock {}: its holder has not renewed it for {:?}",
+            self.table,
+            stale.idle
+        );
+        let released = self.drop_if_owned_by(&stale.owner).await;
+        let cleared = self.drop_table(&ticket).await;
+        released.and(cleared)
+    }
+
+    /// Updates the lock's metadata time. False once another process holds it. Does not wait
+    /// for the replicas to apply it: one that is down would otherwise hold the renewal past
+    /// the lease, and the live ones still record it.
+    async fn renew(&self) -> Result<bool, MigrationError> {
+        if !self.is_held_by(&self.owner).await? {
+            return Ok(false);
+        }
+        let query = format!(
+            "ALTER TABLE {} ON CLUSTER '{}' MODIFY COMMENT '{}'",
+            self.table, self.cluster, self.owner
+        );
+        self.client
+            .query(&query)
+            .with_setting("distributed_ddl_task_timeout", "0")
+            .execute()
+            .await
+            .map_err(|e| {
+                MigrationError::Execution(format!("Failed to renew the lock {}: {e}", self.table))
+            })?;
+        Ok(true)
+    }
 }
 
 pub struct ClickhouseLockHandle {
     lock: Option<ClickhouseLock>,
+    renewal: Option<Renewal>,
 }
 
-impl ClickhouseLock {
-    fn new(client: Client, name: impl AsRef<str>) -> Self {
-        Self {
-            name: name.as_ref().to_string(),
-            client,
-            cluster_str: String::new(),
-        }
-    }
+/// The task renewing a held lock, stopped between two renewals, never during one.
+struct Renewal {
+    stop: tokio::sync::watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
 
-    fn with_cluster(mut self, cluster: impl AsRef<str>) -> Self {
-        self.cluster_str = format!(" ON CLUSTER '{}'", cluster.as_ref());
-        self
-    }
-
-    async fn try_lock(&self) -> Result<Option<ClickhouseLockHandle>, MigrationError> {
-        let query = format!(
-            "CREATE TABLE _lock_{}{} (i Int64) ENGINE=Null",
-            self.name, self.cluster_str
-        );
-
-        match self.client.query(&query).execute().await {
-            Ok(_) => Ok(Some(ClickhouseLockHandle {
-                lock: Some(self.clone()),
-            })),
-            Err(e) => {
-                let error = e.to_string();
-                if error.contains("already exists") {
-                    Ok(None)
-                } else {
-                    Err(MigrationError::Execution(format!(
-                        "Failed to acquire lock: {}",
-                        error
-                    )))
+impl Renewal {
+    fn start(lock: ClickhouseLock, every: Duration) -> Self {
+        let (stop, mut stopped) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(async move {
+            loop {
+                // Ends the wait early once stopped (or once the handle is gone).
+                if tokio::time::timeout(every, stopped.changed()).await.is_ok() {
+                    return;
+                }
+                match lock.renew().await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        log::error!("Lost the lock {}: another process took it over", lock.table);
+                        return;
+                    }
+                    Err(e) => log::warn!("{e}"),
                 }
             }
-        }
+        });
+        Self { stop, task }
     }
 
-    async fn reset(&self) -> Result<(), MigrationError> {
-        let query = format!(
-            "DROP TABLE IF EXISTS _lock_{}{} SYNC",
-            self.name, self.cluster_str
-        );
-        self.client
-            .query(&query)
-            .execute()
-            .await
-            .map_err(|e| MigrationError::Execution(format!("Failed to reset lock: {}", e)))?;
-        Ok(())
+    /// Returns once the last renewal is sent, so a release that follows comes after it.
+    async fn stop(self) {
+        let _ = self.stop.send(true);
+        let _ = self.task.await;
     }
 }
 
 impl ClickhouseLockHandle {
-    pub async fn unlock(mut self) -> Result<(), MigrationError> {
-        if let Some(lock) = self.lock.take() {
-            lock.reset().await?;
+    fn held(lock: ClickhouseLock, renew_every: Duration) -> Self {
+        Self {
+            renewal: Some(Renewal::start(lock.clone(), renew_every)),
+            lock: Some(lock),
         }
-        Ok(())
+    }
+
+    pub async fn unlock(mut self) -> Result<(), MigrationError> {
+        if let Some(renewal) = self.renewal.take() {
+            renewal.stop().await;
+        }
+        match self.lock.take() {
+            Some(lock) => lock.drop_if_owned_by(&lock.owner).await,
+            None => Ok(()),
+        }
     }
 }
 
+/// A handle dropped without `unlock` (an error on the way) still releases the lock.
 impl Drop for ClickhouseLockHandle {
     fn drop(&mut self) {
+        let renewal = self.renewal.take();
         if let Some(lock) = self.lock.take() {
             tokio::spawn(async move {
-                if let Err(e) = lock.reset().await {
-                    log::error!("Failed to reset lock {}: {:?}", lock.name, e);
+                if let Some(renewal) = renewal {
+                    renewal.stop().await;
+                }
+                if let Err(e) = lock.drop_if_owned_by(&lock.owner).await {
+                    log::error!("{e}");
                 }
             });
         }
