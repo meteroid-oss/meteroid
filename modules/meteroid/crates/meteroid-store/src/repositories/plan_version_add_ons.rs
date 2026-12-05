@@ -54,6 +54,19 @@ impl PlanVersionAddOnInterface for Store {
             PlanVersionRow::find_by_id_and_tenant_id(&mut conn, new.plan_version_id, new.tenant_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
+        // A free plan sells no add-on: every add-on is priced (ADR-0028).
+        let plan = diesel_models::plans::PlanRow::get_with_version(
+            &mut conn,
+            new.plan_version_id,
+            new.tenant_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        if plan.plan.plan_type == diesel_models::enums::PlanTypeEnum::Free {
+            return Err(Report::new(StoreError::InvalidArgument(
+                "A free plan sells no add-on: make the plan paid first".to_owned(),
+            )));
+        }
         // The add-on shares a currency with the version; a subscription in one the add-on has
         // no price in is refused it.
         let mut addon_price_ids = AddOnPriceRow::list_by_add_on_ids(&mut conn, &[add_on.id])

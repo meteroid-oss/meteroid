@@ -84,6 +84,8 @@ pub struct Plan {
     #[serde(with = "string_serde")]
     pub version_id: PlanVersionId,
     pub version: i32,
+    /// Unused for a plan that bills nothing (free, or nothing priced): it is sold in every
+    /// currency.
     pub currency: Currency,
     /// The plan's amounts are quoted tax-included ("9.99 incl. VAT"): tax is carved out of
     /// them at invoice time instead of being added on top, so the customer pays the quoted

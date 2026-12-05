@@ -597,6 +597,8 @@ impl PlanRow {
 }
 
 impl FullPlanRow {
+    /// `free_versions`: the active versions billing nothing (ADR-0028), which a currency filter
+    /// keeps whatever the currency.
     pub async fn list(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -604,6 +606,7 @@ impl FullPlanRow {
         filters: PlanFilters,
         pagination: PaginationRequest,
         order_by: Option<&str>,
+        free_versions: &[PlanVersionId],
     ) -> DbResult<PaginatedVec<FullPlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
@@ -638,7 +641,8 @@ impl FullPlanRow {
             query = query.filter(
                 pv_dsl::currency
                     .eq(currency)
-                    .or(pv_dsl::id.eq_any(offering)),
+                    .or(pv_dsl::id.eq_any(offering))
+                    .or(pv_dsl::id.eq_any(free_versions.to_vec())),
             );
         }
 
@@ -908,6 +912,7 @@ impl PlanRowOverview {
             .into_db_result()
     }
 
+    /// `free_versions`: as `FullPlanRow::list` reads them.
     pub async fn list(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -915,6 +920,7 @@ impl PlanRowOverview {
         filters: PlanFilters,
         pagination: PaginationRequest,
         order_by: Option<&str>,
+        free_versions: &[PlanVersionId],
     ) -> DbResult<PaginatedVec<PlanRowOverview>> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version;
@@ -987,7 +993,10 @@ impl PlanRowOverview {
                     .eq(currency)
                     .or(active_version_alias
                         .field(plan_version::id)
-                        .eq_any(offering)),
+                        .eq_any(offering))
+                    .or(active_version_alias
+                        .field(plan_version::id)
+                        .eq_any(free_versions.to_vec())),
             );
         }
 
@@ -1230,22 +1239,157 @@ async fn versions_priced_in(
         .into_db_result()
 }
 
+/// An active version that may bill nothing (ADR-0028, R-211): one row with neither `pricing` nor
+/// `legacy_fee` when SQL proves it, else one row per price or legacy fee SQL cannot read.
+#[derive(diesel::QueryableByName, Debug, Clone)]
+pub struct VersionBillingNothingRow {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    pub version_id: PlanVersionId,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub currency: String,
+    /// A linked price's `pricing` whose amounts SQL does not read (seats, usage, a model).
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Jsonb>)]
+    pub pricing: Option<serde_json::Value>,
+    /// The legacy fee of a charge without a linked price.
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Jsonb>)]
+    pub legacy_fee: Option<serde_json::Value>,
+}
+
+/// A decimal stored as a JSON number or string SQL casts safely.
+const NUMERIC_OK: &str = "(jsonb_typeof({v}) = 'number' OR (jsonb_typeof({v}) = 'string' \
+                          AND ({v} #>> '{}') ~ '^-?[0-9]+(\\.[0-9]+)?$'))";
+
+fn numeric_ok(value: &str) -> String {
+    NUMERIC_OK.replace("{v}", value)
+}
+
+impl PlanRow {
+    /// The tenant's active versions of plans not archived that may bill nothing by their content,
+    /// whatever the plan's type: no minimum, and no linked price SQL reads as money (a positive
+    /// rate, capacity or unit price, any credit pack). What SQL cannot read is returned for the
+    /// caller to judge (`VersionBillingNothingRow`). Prices are read as `price_components_of`
+    /// attaches them (the tenant's, archived included); a legacy fee only on a charge without one.
+    pub async fn list_active_versions_billing_nothing(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+    ) -> DbResult<Vec<VersionBillingNothingRow>> {
+        use diesel_models_core::run::RunQueryDsl;
+
+        let positive = |field: &str| format!("(pr.pricing ->> '{field}')::numeric > 0");
+        let ok = |field: &str| numeric_ok(&format!("pr.pricing -> '{field}'"));
+        let no_model =
+            "(pr.pricing -> 'model' IS NULL OR jsonb_typeof(pr.pricing -> 'model') = 'null')";
+        let class = format!(
+            "CASE
+               WHEN pr.pricing ->> 'type' = 'Credit' THEN 'money'
+               WHEN pr.pricing ->> 'type' = 'Rate' AND {rate_ok} THEN
+                 CASE WHEN {rate} THEN 'money' ELSE 'zero' END
+               WHEN pr.pricing ->> 'type' = 'Capacity' AND {cap_ok} AND {over_ok} THEN
+                 CASE WHEN {rate} OR {over} THEN 'money' ELSE 'zero' END
+               WHEN pr.pricing ->> 'type' IN ('OneTime', 'ExtraRecurring') AND {no_model}
+                    AND {unit_ok} THEN
+                 CASE WHEN {unit} THEN 'money' ELSE 'zero' END
+               ELSE 'unknown'
+             END",
+            rate_ok = ok("rate"),
+            cap_ok = ok("rate"),
+            over_ok = ok("overage_rate"),
+            unit_ok = ok("unit_price"),
+            rate = positive("rate"),
+            over = positive("overage_rate"),
+            unit = positive("unit_price"),
+        );
+        let query = format!(
+            "WITH version AS (
+                 SELECT pv.id AS version_id, pv.currency
+                 FROM plan p
+                 JOIN plan_version pv ON pv.id = p.active_version_id
+                 WHERE p.tenant_id = $1 AND p.status <> 'ARCHIVED'
+             ),
+             minimum AS (
+                 SELECT DISTINCT a.plan_version_id
+                 FROM plan_version_adjustment a
+                 JOIN version v ON v.version_id = a.plan_version_id
+                 WHERE a.kind = 'MINIMUM'
+             ),
+             priced AS (
+                 SELECT DISTINCT pc.plan_version_id, pc.id AS component_id, pr.id AS price_id,
+                        pr.pricing, {class} AS class
+                 FROM price_component pc
+                 JOIN version v ON v.version_id = pc.plan_version_id
+                 JOIN plan_component_price l ON l.plan_component_id = pc.id
+                 JOIN price pr ON pr.id = l.price_id AND pr.tenant_id = $1
+             ),
+             priced_component AS (
+                 SELECT DISTINCT component_id FROM priced
+             ),
+             legacy AS (
+                 SELECT pc.plan_version_id, pc.legacy_fee
+                 FROM price_component pc
+                 JOIN version v ON v.version_id = pc.plan_version_id
+                 LEFT JOIN priced_component k ON k.component_id = pc.id
+                 WHERE k.component_id IS NULL AND pc.legacy_fee IS NOT NULL
+             ),
+             money AS (
+                 SELECT plan_version_id FROM priced GROUP BY plan_version_id
+                 HAVING bool_or(class = 'money')
+             ),
+             candidate AS (
+                 SELECT v.version_id, v.currency
+                 FROM version v
+                 LEFT JOIN minimum m ON m.plan_version_id = v.version_id
+                 LEFT JOIN money x ON x.plan_version_id = v.version_id
+                 WHERE m.plan_version_id IS NULL AND x.plan_version_id IS NULL
+             ),
+             unread AS (
+                 SELECT DISTINCT p.plan_version_id, p.pricing
+                 FROM priced p
+                 WHERE p.class = 'unknown'
+             ),
+             unread_version AS (
+                 SELECT plan_version_id FROM unread
+                 UNION
+                 SELECT plan_version_id FROM legacy
+             )
+             SELECT c.version_id, c.currency, NULL::jsonb AS pricing, NULL::jsonb AS legacy_fee
+             FROM candidate c
+             LEFT JOIN unread_version u ON u.plan_version_id = c.version_id
+             WHERE u.plan_version_id IS NULL
+             UNION ALL
+             SELECT c.version_id, c.currency, u.pricing, NULL::jsonb
+             FROM candidate c
+             JOIN unread u ON u.plan_version_id = c.version_id
+             UNION ALL
+             SELECT c.version_id, c.currency, NULL::jsonb, l.legacy_fee
+             FROM candidate c
+             JOIN legacy l ON l.plan_version_id = c.version_id"
+        );
+        diesel::sql_query(query)
+            .bind::<diesel::sql_types::Uuid, _>(tenant_id)
+            .load(conn)
+            .await
+            .attach("Error while listing the active versions billing nothing")
+            .into_db_result()
+    }
+}
+
 impl SelfServicePlanRow {
+    /// Sold in `currency` (none: in any, for a subscription whose currency is not fixed), or
+    /// billing nothing (`free_versions`, ADR-0028).
     pub async fn list_self_service_plans(
         conn: &mut PgConn,
         tenant_id: TenantId,
         product_family_id: ProductFamilyId,
-        currency: &str,
+        currency: Option<&str>,
         exclude_plan_id: PlanId,
         with_sales_led: bool,
+        free_versions: &[PlanVersionId],
     ) -> DbResult<Vec<SelfServicePlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use diesel_models_core::run::RunQueryDsl;
 
-        let offering = versions_priced_in(conn, tenant_id, currency).await?;
-
-        let query = p_dsl::plan
+        let mut query = p_dsl::plan
             .inner_join(pv_dsl::plan_version.on(pv_dsl::id.nullable().eq(p_dsl::active_version_id)))
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .filter(p_dsl::product_family_id.eq(product_family_id))
@@ -1261,11 +1405,17 @@ impl SelfServicePlanRow {
                     )),
             )
             .filter(p_dsl::id.ne(exclude_plan_id))
-            .filter(
+            .into_boxed();
+        if let Some(currency) = currency {
+            let offering = versions_priced_in(conn, tenant_id, currency).await?;
+            query = query.filter(
                 pv_dsl::currency
-                    .eq(currency)
-                    .or(pv_dsl::id.eq_any(offering)),
-            )
+                    .eq(currency.to_owned())
+                    .or(pv_dsl::id.eq_any(offering))
+                    .or(pv_dsl::id.eq_any(free_versions.to_vec())),
+            );
+        }
+        let query = query
             .order((
                 p_dsl::self_service_rank.asc(),
                 p_dsl::created_at.asc(),
@@ -1320,5 +1470,31 @@ impl PlanMrrRow {
         .await
         .attach("Error while reading plans MRR")
         .into_db_result()
+    }
+}
+
+impl PlanRow {
+    /// Turns a typed Free plan into a Standard one (ADR-0028), the only change of a plan's type;
+    /// 0 when it is not Free.
+    pub async fn make_paid(conn: &mut PgConn, id: PlanId, tenant_id: TenantId) -> DbResult<usize> {
+        use crate::schema::plan::dsl as p_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = diesel::update(p_dsl::plan)
+            .filter(p_dsl::id.eq(id))
+            .filter(p_dsl::tenant_id.eq(tenant_id))
+            .filter(p_dsl::plan_type.eq(PlanTypeEnum::Free))
+            .set((
+                p_dsl::plan_type.eq(PlanTypeEnum::Standard),
+                p_dsl::updated_at.eq(common_clock::now().naive_utc()),
+            ));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while making a plan paid")
+            .into_db_result()
     }
 }

@@ -76,3 +76,30 @@ describe('newSubscriptionSale', () => {
     expect(sale).toEqual({ option: standard, currency: 'USD' })
   })
 })
+
+describe('newSubscriptionSale of a plan billing nothing (ADR-0028)', () => {
+  const free = { tenantCurrency: 'CHF', addsCharge: false }
+
+  it('sells in the customer currency, whatever the plan is priced in', () => {
+    const sale = newSubscriptionSale(options, [seat], {
+      customerCurrency: 'eur',
+      planCurrency: 'USD',
+      handle: 'standard',
+      free,
+    })
+    expect(sale).toEqual({ option: standard, currency: 'EUR' })
+  })
+
+  it('sells a customer without a currency provisionally in the tenant currency', () => {
+    const sale = newSubscriptionSale(options, [], { planCurrency: 'USD', free })
+    expect(sale).toEqual({ option: standard, currency: 'CHF', provisional: true })
+  })
+
+  it('sells in the plan currency when the subscription adds a charge', () => {
+    const sale = newSubscriptionSale(options, [], {
+      planCurrency: 'USD',
+      free: { ...free, addsCharge: true },
+    })
+    expect(sale).toEqual({ option: standard, currency: 'USD' })
+  })
+})

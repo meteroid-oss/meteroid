@@ -1399,6 +1399,9 @@ pub struct SubscriptionEvent {
     pub customer_name: String,
     pub billing_day_anchor: u16,
     pub currency: String,
+    /// Absent from events written before ADR-0028.
+    #[serde(default)]
+    pub currency_provisional: bool,
     pub trial_duration: Option<u32>,
     pub start_date: NaiveDate,
     pub end_date: Option<NaiveDate>,

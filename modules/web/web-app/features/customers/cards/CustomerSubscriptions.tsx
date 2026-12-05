@@ -167,10 +167,15 @@ const SubscriptionRow = ({ subscription: s }: { subscription: Subscription }) =>
         </div>
         {/* The MRR and the chevron, centred on the row's height. */}
         <div className="flex shrink-0 items-center gap-2 text-sm">
-          <span className="tabular-nums text-foreground">
-            {formatMoney(Number(s.mrrCents), s.currency)}
-            <span className="text-xs text-muted-foreground"> MRR</span>
-          </span>
+          {/* Billing nothing, its currency is not set yet (ADR-0028). */}
+          {s.currencyProvisional ? (
+            <span className="text-muted-foreground">Free</span>
+          ) : (
+            <span className="tabular-nums text-foreground">
+              {formatMoney(Number(s.mrrCents), s.currency)}
+              <span className="text-xs text-muted-foreground"> MRR</span>
+            </span>
+          )}
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </div>
       </Link>

@@ -102,6 +102,8 @@ END $$"#;
 const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS sold_via TEXT;
+    ALTER TABLE subscription ADD COLUMN IF NOT EXISTS currency_provisional BOOLEAN NOT NULL
+        DEFAULT FALSE;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS trial_offer_id UUID;
     ALTER TABLE subscription_trial ADD COLUMN IF NOT EXISTS trial_plan_id UUID,
         ADD COLUMN IF NOT EXISTS trial_offer_id UUID,

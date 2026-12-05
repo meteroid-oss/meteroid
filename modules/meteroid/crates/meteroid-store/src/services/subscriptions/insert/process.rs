@@ -150,6 +150,8 @@ pub struct DetailedSubscription {
     coupons: Vec<Coupon>,
     pub customer: Customer,
     currency: Currency,
+    /// Its currency is provisional (`SubscriptionCurrency::provisional`), unless it bills.
+    currency_provisional: bool,
     /// The plan option bought.
     plan_option_id: Option<common_domain::ids::PlanOptionId>,
     pub slot_transactions: Vec<SlotTransactionNewInternal>,
@@ -400,6 +402,7 @@ impl Services {
                 coupons: coupons_resolved,
                 customer: customer.clone(),
                 currency,
+                currency_provisional: sold_in.provisional,
                 plan_option_id: sold_in.option.as_ref().map(|option| option.id),
                 slot_transactions,
                 pending_materializations,
@@ -432,7 +435,7 @@ impl Services {
             .ok_or(Report::new(StoreError::InsertError))
             .attach("Customer not found")?;
 
-        let plan = context
+        context
             .plans
             .iter()
             .find(|p| p.version_id == subscription.plan_version_id)
@@ -440,14 +443,14 @@ impl Services {
                 "Plan id not found".to_string(),
             )))?;
 
-        let subscription_currency = &plan.currency.clone();
-        let plan_option_id = context
+        let sold_in = context
             .currencies
             .first()
-            .and_then(|sold_in| sold_in.option.as_ref())
-            .map(|option| option.id);
+            .ok_or(Report::new(StoreError::InsertError))
+            .attach("Missing currency of the quote")?;
+        let plan_option_id = sold_in.option.as_ref().map(|option| option.id);
 
-        let currency = Currencies::resolve_currency(subscription_currency)
+        let currency = Currencies::resolve_currency(&sold_in.currency)
             .ok_or(StoreError::InsertError)
             .attach("Failed to resolve currency")?
             .clone();
@@ -472,6 +475,7 @@ impl Services {
             coupons,
             customer: customer.clone(),
             currency,
+            currency_provisional: sold_in.provisional,
             plan_option_id,
             slot_transactions,
             pending_materializations: vec![], // Quotes have pre-resolved products/prices
@@ -769,6 +773,13 @@ impl Services {
             imported_at,
             tax_inclusive_rate: sub.tax_inclusive_rate,
             currency: sub.currency.code,
+            // A phase written ahead that bills fixes it when it applies (ADR-0028).
+            currency_provisional: sub.currency_provisional
+                && !sub.charges(
+                    context
+                        .minimums_by_plan_version
+                        .contains_key(&sub.subscription.plan_version_id),
+                ),
             plan_option_id: sub.plan_option_id,
         };
 
@@ -1386,8 +1397,10 @@ impl Services {
                         &locks.iter().collect::<Vec<_>>(),
                     )
                     .await?;
+                    // A provisional currency is never adopted (ADR-0028).
                     let sold: std::collections::BTreeSet<_> = owned_subscriptions
                         .iter()
+                        .filter(|row| !row.currency_provisional)
                         .map(|row| (row.customer_id.as_uuid(), row.currency.as_str()))
                         .collect();
                     for (customer_id, currency) in sold {
@@ -1402,6 +1415,23 @@ impl Services {
                             currency,
                         )
                         .await?;
+                    }
+                    // One billing nothing takes the currency its customer holds by now, and
+                    // stays provisional (ADR-0028).
+                    for row in owned_subscriptions
+                        .iter_mut()
+                        .filter(|row| row.currency_provisional)
+                    {
+                        if let Some(held) = diesel_models::customers::CustomerRow::find_by_id(
+                            conn,
+                            &row.customer_id,
+                            &tenant_id,
+                        )
+                        .await?
+                        .currency
+                        {
+                            row.currency = held.trim().to_ascii_uppercase();
+                        }
                     }
                     let metric_ids = processed
                         .iter()

@@ -225,6 +225,8 @@ pub struct Subscription {
     pub resource_id: Option<ResourceId>,
     /// How it was sold: SELF_SERVE, QUOTE, APP, API or IMPORT; `None` when unknown (ADR-0022 §4).
     pub sold_via: Option<String>,
+    /// Its currency follows its customer's, not fixed by it: it bills nothing (ADR-0028).
+    pub currency_provisional: bool,
 }
 
 pub enum CyclePosition {
@@ -328,6 +330,7 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
             tax_inclusive_rate: val.subscription.tax_inclusive_rate,
             resource_id: val.subscription.resource_id,
             sold_via: val.subscription.sold_via.clone(),
+            currency_provisional: val.subscription.currency_provisional,
         })
     }
 }
@@ -401,8 +404,9 @@ pub struct SubscriptionNewEnriched<'a> {
     /// The tax the plan's quoted prices carry, resolved against this customer in the
     /// context-gathering step. `None` for a tax-exclusive plan or an untaxed customer.
     pub tax_inclusive_rate: Option<rust_decimal::Decimal>,
-    /// The customer's.
+    /// The customer's, else a provisional one (`currency_provisional`).
     pub currency: &'a str,
+    pub currency_provisional: bool,
     /// The option bought, of the plan version.
     pub plan_option_id: Option<common_domain::ids::PlanOptionId>,
 }
@@ -475,6 +479,7 @@ impl SubscriptionNewEnriched<'_> {
             } else {
                 None
             },
+            currency_provisional: self.currency_provisional,
         })
     }
 }
@@ -519,6 +524,8 @@ pub enum CreationTerm {
 #[derive(Debug, Clone)]
 pub struct CreateSubscriptionFromQuote {
     pub subscription: SubscriptionNew,
+    /// The quote's: its plan's, or its customer's for a plan billing nothing (ADR-0028).
+    pub currency: String,
     /// The plan option the quote sold; none: the one whose cells hold its prices.
     pub option: Option<crate::plan_options::PlanOptionRef>,
     pub components: Vec<SubscriptionComponentNewInternal>,

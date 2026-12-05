@@ -8,7 +8,6 @@ use rust_decimal::Decimal;
 
 use crate::repositories::customers::CustomersInterface;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
-use crate::repositories::plans::PlansInterface;
 use crate::services::ServicesEdge;
 use crate::services::subscriptions::utils::{fee_period_total_cents, scale_fee};
 use meteroid_domain::StoreResult;
@@ -42,18 +41,9 @@ impl ServicesEdge {
         let started = quote.at_start();
         let quote = &started;
         let mut conn = self.store.get_conn().await?;
-        // The subscription bills in its plan's currency.
-        let currency = self
-            .store
-            .get_plan_by_version_id_with_conn(&mut conn, quote.quote.plan_version_id, tenant_id)
-            .await?
-            .version
-            .ok_or_else(|| {
-                Report::new(StoreError::ValueNotFound(
-                    "Plan version not found".to_string(),
-                ))
-            })?
-            .currency;
+        // The quote's currency, its subscription's: its plan's, or its customer's for a plan
+        // billing nothing (ADR-0028).
+        let currency = quote.quote.currency.clone();
         let precision = Currencies::resolve_currency_precision(&currency).ok_or_else(|| {
             Report::new(StoreError::InvalidArgument(format!(
                 "Unknown currency {currency}"

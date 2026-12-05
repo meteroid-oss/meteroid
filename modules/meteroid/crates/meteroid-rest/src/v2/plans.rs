@@ -252,7 +252,8 @@ pub struct PlanVersion {
     pub number: i32,
     /// Draft, active or superseded.
     pub status: VersionStatus,
-    /// The version's default currency: its minimum's, and what it is shown in first.
+    /// The version's default currency: its minimum's, and what it is shown in first. Unused
+    /// for a plan that bills nothing (free, or nothing priced): it is sold in every currency.
     pub currency: String,
     /// By position; the first is the default.
     pub options: Vec<PlanOption>,
@@ -513,7 +514,8 @@ pub struct PlanVersionSummary {
     pub number: i32,
     /// Draft, active or superseded.
     pub status: VersionStatus,
-    /// The version's default currency (ISO 4217).
+    /// The version's default currency (ISO 4217). Unused for a plan that bills nothing (free,
+    /// or nothing priced): it is sold in every currency.
     pub currency: String,
     /// When the version was first written, as a draft.
     pub created_at: ApiDateTime,

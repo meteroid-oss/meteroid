@@ -750,7 +750,7 @@ impl PurchaseLinks {
             .store
             .insert_customer_via(
                 Actor::System,
-                new_customer(buyer, &sold.pricing.currency),
+                new_customer(buyer, sold.customer_currency()),
                 tenant_id,
                 checkout_arrival(attribution),
             )
@@ -822,7 +822,7 @@ impl PurchaseLinks {
             self.store
                 .insert_customer_via(
                     Actor::System,
-                    new_customer(buyer, &sold.pricing.currency),
+                    new_customer(buyer, sold.customer_currency()),
                     tenant_id,
                     checkout_arrival(attribution),
                 )
@@ -1175,6 +1175,15 @@ struct SoldOption {
     pricing: OptionPricing,
     option_alias: String,
     option_name: String,
+    /// The plan bills nothing (`bills_nothing`): its buyer's currency is not set (ADR-0028).
+    free: bool,
+}
+
+impl SoldOption {
+    /// The currency the customer a purchase creates holds: none for a plan billing nothing.
+    fn customer_currency(&self) -> Option<&str> {
+        (!self.free).then_some(self.pricing.currency.as_str())
+    }
 }
 
 /// A sale sells its option (else the plan's default) in the currency a hosted checkout fixes
@@ -1202,6 +1211,10 @@ fn sold_option(
         pricing: OptionPricing::new(option.id, &currency),
         option_alias: option.alias.clone(),
         option_name: option.name.clone(),
+        free: meteroid_domain::price_components::bills_nothing(
+            components,
+            sale.version.minimum.is_some(),
+        ),
     })
 }
 
@@ -1249,14 +1262,14 @@ fn checkout_arrival(attribution: &std::collections::BTreeMap<String, String>) ->
     }
 }
 
-fn new_customer(buyer: &ValidatedBuyer, currency: &str) -> CustomerNew {
+fn new_customer(buyer: &ValidatedBuyer, currency: Option<&str>) -> CustomerNew {
     CustomerNew {
         name: buyer.name.clone(),
         alias: None,
         billing_email: Some(buyer.email.clone()),
         invoicing_emails: vec![buyer.email.clone()],
         phone: None,
-        currency: Some(currency.to_string()),
+        currency: currency.map(str::to_owned),
         billing_address: Some(buyer.address.clone()),
         shipping_address: None,
         invoicing_entity_id: None,

@@ -1,15 +1,11 @@
-import {
-  Badge,
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from '@md/ui'
+import { Badge, HoverCard, HoverCardContent, HoverCardTrigger } from '@md/ui'
 import { ArrowUpRightIcon } from 'lucide-react'
 import { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { ANY_CURRENCY } from '@/features/plans/currencies/PlanPrice'
 import { orderCurrencies } from '@/features/plans/currencies/priceCells'
-import { compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
+import { billsNothing, compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
 import { type Reading, readPrice } from '@/features/plans/storefront/priceReading'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
@@ -79,6 +75,7 @@ const PlanSummary = ({
     currency ?? reportingCurrency ?? ''
   )
   const unpriced = tenantCurrencies.filter(code => !sold.includes(code))
+  const free = billsNothing(plan)
   const reading = price ?? readPrice(plan, undefined, currency ?? sold[0], undefined)
   const status = STATUS[plan.planStatus]
   const trialDays = plan.trial?.terms?.durationDays
@@ -137,8 +134,8 @@ const PlanSummary = ({
             : '—'}
         </Fact>
         <Fact label="Sold in">
-          {sold.length ? sold.join(', ') : '—'}
-          {unpriced.length > 0 && (
+          {free ? ANY_CURRENCY : sold.length ? sold.join(', ') : '—'}
+          {!free && unpriced.length > 0 && (
             <span className="text-warning"> · not in {unpriced.join(', ')}</span>
           )}
         </Fact>

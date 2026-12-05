@@ -15,6 +15,8 @@ message CreateDraftPlanRequest {
   optional string description = 3;
   string product_family_local_id = 4;
   PlanType plan_type = 5;
+  // Blank: the tenant's. Ignored for a FREE plan, which has no currency (ADR-0028): the column
+  // takes the tenant's, and "Make it paid" sets the one it is sold in.
   string currency = 6;
   repeated meteroid.api.entitlements.v1.EntitlementSpec entitlements = 7;
   bool tax_inclusive = 8;
@@ -263,6 +265,17 @@ message SetPlanSoldForResponse {
   Plan plan = 1;
 }
 
+// Turns a FREE plan into a STANDARD one sold in `currency` (one of the tenant's), set on its
+// draft version, drafted from the active one when it has none. Refused for another plan type.
+message MakePlanPaidRequest {
+  string plan_id = 1;
+  string currency = 2;
+}
+message MakePlanPaidResponse {
+  // The plan with its draft version, to price in `currency`.
+  PlanWithVersion plan = 1;
+}
+
 service PlansService {
   rpc GetPlanOverview(GetPlanOverviewRequest) returns (GetPlanOverviewResponse) {}
   rpc GetPlanWithVersion(GetPlanWithVersionRequest) returns (GetPlanWithVersionResponse) {}
@@ -296,4 +309,5 @@ service PlansService {
   rpc RemovePlanOption(RemovePlanOptionRequest) returns (RemovePlanOptionResponse) {}
   rpc ReorderPlanOptions(ReorderPlanOptionsRequest) returns (ReorderPlanOptionsResponse) {}
   rpc SetPlanSoldFor(SetPlanSoldForRequest) returns (SetPlanSoldForResponse) {}
+  rpc MakePlanPaid(MakePlanPaidRequest) returns (MakePlanPaidResponse) {}
 }

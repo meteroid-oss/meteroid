@@ -22,6 +22,7 @@ import {
 } from '@/features/plans/currencies/priceCells'
 import { usePlanWithVersion } from '@/features/plans/hooks/usePlan'
 import { useQuery } from '@/lib/connectrpc'
+import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 
 import { PriceChip } from './ChargeRow'
@@ -35,7 +36,7 @@ import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 
 /** A published version's prices, one option and currency at a time; "View all" shows the grid. */
 export const LockedPrices = () => {
-  const { version } = usePlanWithVersion()
+  const { plan, version } = usePlanWithVersion()
   const [params, setParams] = useSearchParams()
   const [viewingAll, setViewingAll] = useState(false)
   const list = useQuery(
@@ -46,6 +47,8 @@ export const LockedPrices = () => {
     planVersionId: version?.id,
   })
   if (!version) return null
+  // A Free plan holds products without a price and has no currency (ADR-0028).
+  const isFree = plan?.planType === PlanType.FREE
   const components = list?.components ?? []
   const options: OptionLike[] = version.options
   const currencies = orderCurrencies(
@@ -71,9 +74,12 @@ export const LockedPrices = () => {
 
   return (
     <DetailSection
-      title="Products & pricing"
-      description="What subscribers on this plan pay, per option and currency."
+      title={isFree ? 'Products' : 'Products & pricing'}
+      description={
+        isFree ? undefined : 'What subscribers on this plan pay, per option and currency.'
+      }
       actions={
+        !isFree &&
         components.length > 0 &&
         options.length * currencies.length > 1 && (
           <Button variant="secondary" size="sm" onClick={() => setViewingAll(true)}>
@@ -85,7 +91,9 @@ export const LockedPrices = () => {
       {!list || !selected ? (
         <Skeleton className="h-24 w-full" />
       ) : components.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No charges: nothing is billed.</p>
+        <p className="text-sm text-muted-foreground">
+          {isFree ? 'No products' : 'No charges: nothing is billed.'}
+        </p>
       ) : (
         <>
           {(options.length > 1 || currencies.length > 1) && (

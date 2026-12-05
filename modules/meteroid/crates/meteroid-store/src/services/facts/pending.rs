@@ -369,7 +369,8 @@ async fn resolve_plan_change(
         )));
     }
     // A version sells other currencies through its prices, each named checked below. A charge
-    // named without a price, or a move naming no price at all, is in the version's currency.
+    // named without a price, or a move naming no price at all, is in the version's currency,
+    // unless the version bills nothing: it fits every currency (ADR-0028).
     let unpriced = mappings
         .iter()
         .any(|mapping| matches!(mapping, ComponentMapping::Added { price_id: None, .. }));
@@ -383,7 +384,15 @@ async fn resolve_plan_change(
                 }
         )
     });
-    if target.currency != sub.currency && (unpriced || !priced) {
+    if target.currency != sub.currency
+        && (unpriced || !priced)
+        && !crate::repositories::plans::version_bills_nothing_tx(
+            conn,
+            new_plan_version_id,
+            tenant_id,
+        )
+        .await?
+    {
         return Ok(Err(Unresolvable::OtherCurrency {
             subscription: sub.currency.clone(),
             target: target.currency,

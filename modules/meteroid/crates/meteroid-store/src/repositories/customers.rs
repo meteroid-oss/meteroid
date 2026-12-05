@@ -118,7 +118,9 @@ pub(crate) async fn ensure_currency_changeable(
     )))
 }
 
-/// The currency the locked customer bills in: its own, else `currency`, which it takes on.
+/// The currency the locked customer bills in: its own, else `currency`, which it takes on. Its
+/// provisional subscriptions take it either way (ADR-0028): one an older version set without
+/// them is caught up here.
 pub(crate) async fn adopt_customer_currency(
     conn: &mut PgConn,
     controls: &dyn CreditControlHooks,
@@ -130,11 +132,13 @@ pub(crate) async fn adopt_customer_currency(
         .await?
         .currency
     {
+        crate::services::subscriptions::provisional::align_tx(conn, lock, &held).await?;
         return Ok(held);
     }
     let held = CustomerRow::adopt_currency(conn, tenant_id, customer_id, currency)
         .await?
         .ok_or(StoreError::ValueNotFound("Customer not found".to_string()))?;
+    crate::services::subscriptions::provisional::align_tx(conn, lock, &held).await?;
     controls
         .wallet_price_changed(conn, &[lock], common_clock::now())
         .await?;
@@ -907,6 +911,11 @@ impl CustomersInterface for Store {
                             Some(currency),
                         )
                         .await?;
+                        // Unchanged too: one an older version set without them is caught up.
+                        crate::services::subscriptions::provisional::align_tx(
+                            conn, &lock, currency,
+                        )
+                        .await?;
                     }
                     let mut patch_model = patch_model;
                     let mut previous_props = None;
@@ -1248,6 +1257,13 @@ impl CustomersInterface for Store {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?
                         .ok_or(StoreError::ValueNotFound("Customer not found".to_string()))?;
+                    // Unchanged too: one an older version set without them is caught up.
+                    if let Some(currency) = updated.currency.as_deref() {
+                        crate::services::subscriptions::provisional::align_tx(
+                            conn, &lock, currency,
+                        )
+                        .await?;
+                    }
                     if updated.currency != previous_currency {
                         self.hooks
                             .credit
@@ -1920,7 +1936,17 @@ async fn bump_written_customers(
     let ids: Vec<CustomerId> = customers.iter().map(|customer| customer.id).collect();
     let locks = CustomerRow::lock_many(conn, tenant_id, &ids).await?;
     let locks: Vec<&CustomerLock> = locks.iter().collect();
-    // An upsert may change existing customers' currency.
+    // An upsert may set or change existing customers' currency: their provisional subscriptions
+    // take it (ADR-0028).
+    let provisional = SubscriptionRow::customers_with_provisional(conn, tenant_id, &ids).await?;
+    for customer in customers.iter().filter(|c| provisional.contains(&c.id)) {
+        if let (Some(currency), Some(lock)) = (
+            customer.currency.as_deref(),
+            locks.iter().find(|lock| lock.customer_id() == customer.id),
+        ) {
+            crate::services::subscriptions::provisional::align_tx(conn, lock, currency).await?;
+        }
+    }
     controls
         .wallet_price_changed(conn, &locks, common_clock::now())
         .await?;

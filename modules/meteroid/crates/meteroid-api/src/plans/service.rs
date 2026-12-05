@@ -3,7 +3,7 @@ use crate::entitlements::mapping::entitlement_spec_from_proto;
 use crate::plans::error::PlanApiError;
 use crate::plans::mapping::plans::{
     ListPlanVersionWrapper, PlanOverviewWrapper, PlanStatusWrapper, PlanTypeWrapper,
-    PlanVersionWrapper, PlanWithVersionWrapper, plan_option_to_proto,
+    PlanVersionWrapper, plan_option_to_proto,
 };
 use common_domain::ids::{PlanId, PlanOptionId, PlanVersionId, ProductFamilyId};
 use common_grpc::middleware::server::auth::RequestExt;
@@ -24,13 +24,14 @@ use meteroid_grpc::meteroid::api::plans::v1::{
     GetPlanVersionCreditRulesResponse, GetPlanWithVersionByVersionIdRequest,
     GetPlanWithVersionByVersionIdResponse, GetPlanWithVersionRequest, GetPlanWithVersionResponse,
     ListPlanVersionByIdRequest, ListPlanVersionByIdResponse, ListPlansRequest, ListPlansResponse,
-    PublishPlanVersionRequest, PublishPlanVersionResponse, RemovePlanOptionRequest,
-    RemovePlanOptionResponse, ReorderPlanOptionsRequest, ReorderPlanOptionsResponse,
-    SetPlanEligibilityRequest, SetPlanEligibilityResponse, SetPlanMinimumCommitmentRequest,
-    SetPlanMinimumCommitmentResponse, SetPlanSoldForRequest, SetPlanSoldForResponse,
-    SetSelfServeLadderRequest, SetSelfServeLadderResponse, UnarchivePlanRequest,
-    UnarchivePlanResponse, UpdateDraftPlanOverviewRequest, UpdateDraftPlanOverviewResponse,
-    UpdatePlanOptionRequest, UpdatePlanOptionResponse, UpdatePublishedPlanOverviewRequest,
+    MakePlanPaidRequest, MakePlanPaidResponse, PublishPlanVersionRequest,
+    PublishPlanVersionResponse, RemovePlanOptionRequest, RemovePlanOptionResponse,
+    ReorderPlanOptionsRequest, ReorderPlanOptionsResponse, SetPlanEligibilityRequest,
+    SetPlanEligibilityResponse, SetPlanMinimumCommitmentRequest, SetPlanMinimumCommitmentResponse,
+    SetPlanSoldForRequest, SetPlanSoldForResponse, SetSelfServeLadderRequest,
+    SetSelfServeLadderResponse, UnarchivePlanRequest, UnarchivePlanResponse,
+    UpdateDraftPlanOverviewRequest, UpdateDraftPlanOverviewResponse, UpdatePlanOptionRequest,
+    UpdatePlanOptionResponse, UpdatePublishedPlanOverviewRequest,
     UpdatePublishedPlanOverviewResponse, plans_service_server::PlansService,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
@@ -52,6 +53,7 @@ impl PlansService for PlanServiceComponents {
         let req = request.into_inner();
 
         let plan_type: domain::enums::PlanTypeEnum = PlanTypeWrapper(req.plan_type()).into();
+        let free = plan_type == domain::enums::PlanTypeEnum::Free;
 
         // hack, remove when default product family is revisited
         let pf_id = if req.product_family_local_id.to_lowercase().as_str() == "default" {
@@ -87,8 +89,8 @@ impl PlansService for PlanServiceComponents {
                 trial: None,
                 period_start_day: None,
                 net_terms: 0,
-                // Blank: the tenant's currency.
-                currency: Some(req.currency).filter(|c| !c.trim().is_empty()),
+                // Blank: the tenant's currency. A free plan has none (ADR-0028): the tenant's.
+                currency: Some(req.currency).filter(|c| !c.trim().is_empty() && !free),
                 billing_cycles: None,
                 entitlements,
                 tax_inclusive: req.tax_inclusive,
@@ -97,12 +99,20 @@ impl PlansService for PlanServiceComponents {
             price_components: vec![],
         };
 
-        let plan_details = self
+        let created = self
             .store
             .insert_plan(actor, plan_new)
             .await
-            .map(|x| PlanWithVersionWrapper::from(x).0)
             .map_err(Into::<PlanApiError>::into)?;
+        let plan_details = self
+            .with_effective_trial(
+                tenant_id,
+                domain::PlanWithVersion {
+                    plan: created.plan,
+                    version: Some(created.version),
+                },
+            )
+            .await?;
 
         Ok(Response::new(CreateDraftPlanResponse {
             plan: Some(plan_details),
@@ -300,8 +310,8 @@ impl PlansService for PlanServiceComponents {
                 },
             )
             .await
-            .map(|x| PlanWithVersionWrapper::from(x).0)
             .map_err(Into::<PlanApiError>::into)?;
+        let res = self.with_effective_trial(tenant_id, res).await?;
 
         Ok(Response::new(UpdateDraftPlanOverviewResponse {
             plan: Some(res),
@@ -776,5 +786,27 @@ impl PlansService for PlanServiceComponents {
         Ok(Response::new(SetPlanSoldForResponse {
             plan: Some(crate::plans::mapping::plans::plan_to_proto(plan)),
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn make_plan_paid(
+        &self,
+        request: Request<MakePlanPaidRequest>,
+    ) -> Result<Response<MakePlanPaidResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let req = request.into_inner();
+        let plan = self
+            .store
+            .make_plan_paid(
+                actor,
+                PlanId::from_proto(&req.plan_id)?,
+                tenant_id,
+                req.currency,
+            )
+            .await
+            .map_err(Into::<PlanApiError>::into)?;
+        let plan = self.with_effective_trial(tenant_id, plan).await?;
+        Ok(Response::new(MakePlanPaidResponse { plan: Some(plan) }))
     }
 }

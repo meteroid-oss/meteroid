@@ -5,6 +5,7 @@ import { Fragment, useEffect } from 'react'
 import { Wizard } from 'react-use-wizard'
 
 import PageHeading from '@/components/PageHeading/PageHeading'
+import { offerCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { useQuery } from '@/lib/connectrpc'
 import { StepConfirm } from '@/pages/tenants/subscription/changePlan/StepConfirm'
 import { StepReviewMapping } from '@/pages/tenants/subscription/changePlan/StepReviewMapping'
@@ -34,6 +35,7 @@ export const ChangePlanWizard = () => {
         currentPlanVersionId: subscription.planVersionId,
         currentPlanName: subscription.planName,
         currency: subscription.currency,
+        offerCurrency: subscriptionQuery.data && offerCurrencyOf(subscriptionQuery.data),
         currentOption: subscriptionQuery.data?.planOption?.alias,
       }))
     }

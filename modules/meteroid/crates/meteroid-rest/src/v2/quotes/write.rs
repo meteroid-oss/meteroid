@@ -177,17 +177,33 @@ async fn prepare(
         .await
         .map_err(not_found_at("/plan".to_owned(), "plan", &body.plan))?;
     let fp = published_version(state, tenant_id, plan_id, body.version, "").await?;
-    let currency = fp.version.currency.trim().to_ascii_uppercase();
+    // A plan billing nothing is quoted in its customer's currency, else the tenant's (ADR-0028).
+    let free = crate::v2::subscriptions::resolve::bills_nothing(&fp);
+    let currency = if free {
+        state
+            .services
+            .free_quote_currency(tenant_id, customer.id)
+            .await?
+    } else {
+        fp.version.currency.trim().to_ascii_uppercase()
+    };
     if let Some(sent) = body.currency.as_deref()
         && !sent.trim().eq_ignore_ascii_case(&currency)
     {
         return Err(Problem::field(
             "/currency",
             "invalid",
-            format!("A quote is in its plan's currency, {currency}"),
+            if free {
+                format!(
+                    "The plan bills nothing: a quote of it is in its customer's currency, else \
+                     the tenant's, {currency}"
+                )
+            } else {
+                format!("A quote is in its plan's currency, {currency}")
+            },
         ));
     }
-    // In the plan's currency, which must be the customer's when it has one (the store refuses).
+    // In the quote's currency, which must be the customer's when it has one (the store refuses).
     let in_plan_currency = meteroid_domain::Customer {
         currency: Some(currency.clone()),
         ..customer.clone()
@@ -208,6 +224,11 @@ async fn prepare(
             coupons: &body.coupons,
             // A quote redeems nothing: its subscription does, on conversion.
             redeemed: meteroid_store::services::CodeUse::Preview,
+            bills_beside: body.minimum.is_some()
+                || body
+                    .phases
+                    .as_deref()
+                    .is_some_and(|phases| !phases.is_empty()),
         },
     )
     .await?;
@@ -339,6 +360,7 @@ async fn prepare(
             quote_id,
             QuoteLinesAsked {
                 plan_version_id: fp.version.id,
+                customer_id: customer.id,
                 currency: currency.clone(),
                 option: purchase
                     .option
@@ -833,7 +855,8 @@ fn editable(status: QuoteStatusEnum, what: &str) -> Result<(), Problem> {
 /// A draft quote for the customer (its id or its external id) on a published version of a plan
 /// (by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,
 /// levels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)
-/// and contract `term` (Enterprise). A quote is in its plan's currency.
+/// and contract `term` (Enterprise). A quote is in its plan's currency; of a plan that bills
+/// nothing, in its customer's currency, else the tenant's.
 #[utoipa::path(
     post,
     tag = "Quotes",

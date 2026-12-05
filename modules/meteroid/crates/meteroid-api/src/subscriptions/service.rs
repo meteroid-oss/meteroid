@@ -603,7 +603,13 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 log::warn!("The version moves of {subscription_id} were not priced: {error:?}");
                 Vec::new()
             });
+        let plan_change_currency = self
+            .services
+            .plan_change_offer_currency(&subscription.subscription)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
         let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        subscription.plan_change_currency = plan_change_currency;
         for event in &mut subscription.pending_events {
             if let Some((_, amounts)) = moves.iter().find(|(id, _)| id.as_proto() == event.id) {
                 event.current_amount = Some(amounts.current);
@@ -1136,23 +1142,26 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         use meteroid_grpc::meteroid::api::subscriptions::v1::get_plan_change_option_response::Reason;
         let tenant_id = request.tenant()?;
         let inner = request.into_inner();
-        let chosen = self
+        let (currency, chosen) = self
             .services
             .plan_change_option_choice(
                 tenant_id,
                 SubscriptionId::from_proto(inner.subscription_id)?,
                 PlanVersionId::from_proto(inner.new_plan_version_id)?,
+                crate::plans::mapping::plans::option_ref_from_proto(inner.option),
             )
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
         let reason = match chosen.as_ref().map(|(_, choice)| *choice) {
             Some(OptionChoice::SamePeriod) => Reason::SamePeriod,
             Some(OptionChoice::First) => Reason::First,
-            Some(OptionChoice::Kept | OptionChoice::Named) | None => Reason::Kept,
+            Some(OptionChoice::Named) => Reason::Named,
+            Some(OptionChoice::Kept) | None => Reason::Kept,
         };
         Ok(Response::new(GetPlanChangeOptionResponse {
             alias: chosen.map(|(option, _)| option.alias),
             reason: reason as i32,
+            currency,
         }))
     }
 
@@ -1279,6 +1288,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             ),
             immediate_allowed: result.immediate_allowed,
             timeline,
+            currency: result.currency,
         }))
     }
 

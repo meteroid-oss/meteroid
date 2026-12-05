@@ -78,6 +78,17 @@ impl Services {
             .store
             .find_customer_by_id_with_conn(conn, session.customer_id, tenant_id)
             .await?;
+        let free = crate::services::subscriptions::currency::free_sale_tx(
+            conn,
+            tenant_id,
+            session.subscription_plan_version_id()?,
+            &price_components,
+            crate::services::subscriptions::currency::adds_charge(
+                session.components.as_ref(),
+                session.add_ons.as_ref(),
+            ),
+        )
+        .await?;
         let sold_in = SubscriptionCurrency::for_new_subscription(
             customer.currency.as_deref(),
             &plan_version.currency,
@@ -85,6 +96,7 @@ impl Services {
             &price_components,
             session.option_ref().as_ref(),
             &asked_cadences(session.components.as_ref()),
+            free,
         )?;
         sold_in.price_components(&mut price_components, |component| {
             replaced(session.components.as_ref(), component)
@@ -275,6 +287,7 @@ impl Services {
             tax_inclusive_rate: None,
             resource_id: session.resource_id,
             sold_via: None,
+            currency_provisional: sold_in.provisional,
         };
 
         let mut applied_coupons = Vec::new();
@@ -401,6 +414,21 @@ impl Services {
             .await?
             .remove(&sub.plan_version_id)
             .unwrap_or_default();
+        let free = crate::services::subscriptions::currency::free_sale_tx(
+            conn,
+            tenant_id,
+            sub.plan_version_id,
+            &price_components,
+            crate::services::subscriptions::currency::adds_charge(
+                create.price_components.as_ref(),
+                create.add_ons.as_ref(),
+            ) || create.minimum_override.is_some()
+                || create
+                    .phases
+                    .as_ref()
+                    .is_some_and(|phases| !phases.is_empty()),
+        )
+        .await?;
         let sold_in = SubscriptionCurrency::for_new_subscription(
             customer_currency.as_deref(),
             &version_currency,
@@ -408,6 +436,7 @@ impl Services {
             &price_components,
             create.option.as_ref(),
             &asked_cadences(create.price_components.as_ref()),
+            free,
         )?;
         sold_in.price_components(&mut price_components, |component| {
             replaced(create.price_components.as_ref(), component)
@@ -473,6 +502,7 @@ impl Services {
                 start,
                 subscription: sub,
                 offer_currency,
+                currency_provisional: sold_in.provisional,
                 plan_option,
                 components: subscription_components,
                 add_ons: subscription_add_ons,
@@ -498,6 +528,7 @@ impl Services {
             start,
             subscription: sub,
             offer_currency,
+            currency_provisional,
             plan_option,
             components: mut subscription_components,
             add_ons: subscription_add_ons,
@@ -673,6 +704,7 @@ impl Services {
             tax_inclusive_rate: None,
             resource_id: sub.resource_id,
             sold_via: None,
+            currency_provisional,
         };
 
         let mut applied_coupons = Vec::new();
@@ -1230,6 +1262,8 @@ struct PreviewedSubscription<'a> {
     subscription: &'a SubscriptionNew,
     /// The customer's; none: its plan version's.
     offer_currency: Option<String>,
+    /// The currency is provisional (`SubscriptionCurrency::provisional`).
+    currency_provisional: bool,
     /// The plan option bought.
     plan_option: Option<meteroid_domain::plan_options::PlanOption>,
     components: Vec<SubscriptionComponent>,

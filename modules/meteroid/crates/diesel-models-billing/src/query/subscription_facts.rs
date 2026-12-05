@@ -674,6 +674,30 @@ impl crate::subscription_components::SubscriptionComponentRow {
             .into_db_result()?;
         bounded(rows, "component rows")
     }
+
+    /// Points rows of `subscription_id` at other prices, in place: `(row, price)` pairs.
+    pub async fn set_prices(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        prices: &[(
+            common_domain::ids::SubscriptionPriceComponentId,
+            common_domain::ids::PriceId,
+        )],
+    ) -> DbResult<()> {
+        use crate::schema::subscription_component::dsl as c;
+
+        for (row, price) in prices {
+            diesel::update(c::subscription_component)
+                .filter(c::subscription_id.eq(subscription_id))
+                .filter(c::id.eq(*row))
+                .set(c::price_id.eq(Some(*price)))
+                .execute(conn)
+                .await
+                .attach("Error while pointing a component row at a price")
+                .into_db_result()?;
+        }
+        Ok(())
+    }
 }
 
 impl crate::subscription_add_ons::SubscriptionAddOnRow {
@@ -694,6 +718,30 @@ impl crate::subscription_add_ons::SubscriptionAddOnRow {
             .attach("Error while reading add-on rows")
             .into_db_result()?;
         bounded(rows, "add-on rows")
+    }
+
+    /// Points rows of `subscription_id` at other prices, in place: `(row, price)` pairs.
+    pub async fn set_prices(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        prices: &[(
+            common_domain::ids::SubscriptionAddOnId,
+            common_domain::ids::PriceId,
+        )],
+    ) -> DbResult<()> {
+        use crate::schema::subscription_add_on::dsl as a;
+
+        for (row, price) in prices {
+            diesel::update(a::subscription_add_on)
+                .filter(a::subscription_id.eq(subscription_id))
+                .filter(a::id.eq(*row))
+                .set(a::price_id.eq(Some(*price)))
+                .execute(conn)
+                .await
+                .attach("Error while pointing an add-on row at a price")
+                .into_db_result()?;
+        }
+        Ok(())
     }
 }
 

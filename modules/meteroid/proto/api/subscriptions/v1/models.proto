@@ -109,6 +109,9 @@ message Subscription {
   // Its contract term, in list responses; unset without one.
   optional ContractSummary contract = 52;
   ActivationCondition activation_condition = 53;
+  // It bills nothing and its currency is not fixed (ADR-0028): `currency` follows the
+  // customer's, the tenant's while the customer has none. Cleared once it bills.
+  bool currency_provisional = 54;
 }
 
 message SubscriptionTrialSummary {
@@ -222,6 +225,9 @@ message SubscriptionDetails {
   repeated string warnings = 11;
   // With `metric_not_attributed`: the codes of the metrics its resource never bills.
   repeated string metrics_not_attributed = 12;
+  // The currency plans a change may move to are sold in: its own, a provisional one's customer's;
+  // unset when that customer has none, any plan priced as a new subscription to it (ADR-0028).
+  optional string plan_change_currency = 13;
 }
 
 message SubscriptionMinimum {

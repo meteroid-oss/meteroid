@@ -3,7 +3,7 @@ use crate::services::Services;
 use crate::services::invoice_lines::invoice_lines::build_tax_engine;
 use crate::services::invoice_lines::tax_inputs::customer_for_tax;
 use crate::services::subscriptions::currency::{
-    SubscriptionCurrency, add_on_term, asked_cadences, plan_options_of,
+    FreeSale, SubscriptionCurrency, add_on_term, adds_charge, asked_cadences, plan_options_of,
 };
 use crate::services::subscriptions::utils::{
     blended_inclusive_rate, calculate_mrr, calculate_subscription_mrr_with_floor,
@@ -223,7 +223,19 @@ impl Services {
             load_plan_minimums_by_version(conn, &plan_version_ids).await?;
 
         let options = plan_options_of(conn, tenant_id, &plan_version_ids).await?;
-        let currencies = currencies_of(batch, &customers, &plans, &price_components, &options)?;
+        let tenant_currency = diesel_models::tenants::TenantRow::find_by_id(conn, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .reporting_currency;
+        let currencies = currencies_of(
+            batch,
+            &customers,
+            &plans,
+            &price_components,
+            &options,
+            &minimums_by_plan_version,
+            &tenant_currency,
+        )?;
         for (create, sold_in) in batch.iter().zip(&currencies) {
             crate::repositories::bank_accounts::check_transfer_account_tx(
                 conn,
@@ -719,16 +731,8 @@ impl Services {
         let minimums_by_plan_version =
             load_plan_minimums_by_version(conn, &plan_version_ids).await?;
 
-        // A quote is priced in its plan's currency.
-        let quoted_currency = plans
-            .iter()
-            .find(|p| p.version_id == params.subscription.plan_version_id)
-            .map(|p| p.currency.clone())
-            .ok_or_else(|| {
-                Report::new(StoreError::ValueNotFound("Plan id not found".to_string()))
-            })?;
         let option = quoted_option(conn, tenant_id, params).await?;
-        let currency = SubscriptionCurrency::with_option(&quoted_currency, option);
+        let currency = quoted_currency(conn, tenant_id, params, &customers, option).await?;
         crate::repositories::bank_accounts::check_transfer_account_tx(
             conn,
             tenant_id,
@@ -743,7 +747,7 @@ impl Services {
             .iter()
             .find(|p| p.version_id == params.subscription.plan_version_id)
             .filter(|plan| plan.tax_inclusive)
-            .and_then(|plan| {
+            .and_then(|_| {
                 let customer = customers
                     .iter()
                     .find(|c| c.id == params.subscription.customer_id)?;
@@ -756,11 +760,11 @@ impl Services {
                 );
                 Some(QuotedSubscription {
                     customer,
-                    currency: &plan.currency,
+                    currency: &currency.currency,
                     lines: quoted_lines(
                         &params.components,
                         &params.add_ons,
-                        &plan.currency,
+                        &currency.currency,
                         minimum.as_ref(),
                     ),
                     date: sub.billing_start_date.unwrap_or(sub.start_date),
@@ -1283,6 +1287,40 @@ fn quoted_lines(
     lines
 }
 
+/// A quote's subscription is sold in its currency. One billing nothing, of a plan billing nothing,
+/// is sold in its customer's currency as it stands at the conversion, else the quote's, and is
+/// provisional (ADR-0028): the customer may have adopted another since the quote was written.
+async fn quoted_currency(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    params: &CreateSubscriptionFromQuote,
+    customers: &[Customer],
+    option: Option<PlanOption>,
+) -> StoreResult<SubscriptionCurrency> {
+    let customer_currency = customers
+        .iter()
+        .find(|c| c.id == params.subscription.customer_id)
+        .and_then(|c| c.currency.as_deref());
+    let quoted_bills = params.components.iter().any(|c| c.fee.charges())
+        || params.add_ons.iter().any(|a| a.fee.charges())
+        || params.minimum_override.is_some();
+    if quoted_bills
+        || !crate::repositories::plans::version_bills_nothing_tx(
+            conn,
+            params.subscription.plan_version_id,
+            tenant_id,
+        )
+        .await?
+    {
+        return Ok(SubscriptionCurrency::with_option(&params.currency, option));
+    }
+    Ok(SubscriptionCurrency {
+        free: true,
+        provisional: true,
+        ..SubscriptionCurrency::with_option(customer_currency.unwrap_or(&params.currency), option)
+    })
+}
+
 /// The option a quote sold: the one it names, else (none named, or renamed since) the first whose
 /// cells hold every plan price it quotes, else the version's default.
 async fn quoted_option(
@@ -1328,6 +1366,15 @@ async fn quoted_option(
     Ok(options.into_iter().nth(found))
 }
 
+/// Whether the creation asks a charge of its own beside its plan's (`adds_charge`) or a minimum.
+/// Phases do not: one billing from the start prices its rows, which fix the currency at the
+/// insert (`DetailedSubscription::charges`); a later one fixes it as it is written or applies
+/// (ADR-0028).
+fn creation_adds_charge(create: &CreateSubscription) -> bool {
+    adds_charge(create.price_components.as_ref(), create.add_ons.as_ref())
+        || create.minimum_override.is_some()
+}
+
 /// The currency and option each subscription of `batch` is sold in (`for_new_subscription`).
 fn currencies_of(
     batch: &[CreateSubscription],
@@ -1335,6 +1382,8 @@ fn currencies_of(
     plans: &[PlanForSubscription],
     price_components: &HashMap<PlanVersionId, Vec<PriceComponent>>,
     options: &HashMap<PlanVersionId, Vec<PlanOption>>,
+    minimums: &HashMap<PlanVersionId, meteroid_domain::plan_minimums::PlanMinimum>,
+    tenant_currency: &str,
 ) -> StoreResult<Vec<SubscriptionCurrency>> {
     batch
         .iter()
@@ -1350,6 +1399,18 @@ fn currencies_of(
                 .iter()
                 .find(|c| c.id == sub.customer_id)
                 .ok_or_else(|| Report::new(StoreError::InsertError).attach("Customer not found"))?;
+            let components = price_components
+                .get(&sub.plan_version_id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let free = meteroid_domain::price_components::bills_nothing(
+                components,
+                minimums.contains_key(&sub.plan_version_id),
+            )
+            .then(|| FreeSale {
+                tenant_currency: tenant_currency.to_owned(),
+                adds_charge: creation_adds_charge(create),
+            });
             SubscriptionCurrency::for_new_subscription(
                 customer.currency.as_deref(),
                 &plan.currency,
@@ -1357,12 +1418,10 @@ fn currencies_of(
                     .get(&sub.plan_version_id)
                     .map(Vec::as_slice)
                     .unwrap_or_default(),
-                price_components
-                    .get(&sub.plan_version_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default(),
+                components,
                 create.option.as_ref(),
                 &asked_cadences(create.price_components.as_ref()),
+                free,
             )
         })
         .collect()

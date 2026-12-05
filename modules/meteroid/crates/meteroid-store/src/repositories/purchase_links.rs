@@ -529,7 +529,16 @@ impl PurchaseLinksInterface for Store {
         let components = self
             .list_price_components_with_conn(&mut conn, version.id, tenant_id)
             .await?;
-        let sold = sold_options(&version.options, &components, &currency);
+        // A plan billing nothing sells every option in any currency (ADR-0028).
+        let sold: Vec<&meteroid_domain::plan_options::PlanOption> =
+            if meteroid_domain::price_components::bills_nothing(
+                &components,
+                version.minimum.is_some(),
+            ) {
+                version.options.iter().collect()
+            } else {
+                sold_options(&version.options, &components, &currency)
+            };
         // Named, a hidden option is sold as anywhere; else the one its card shows.
         let option = match choice
             .option
@@ -1009,7 +1018,9 @@ impl Store {
         let components = self
             .list_price_components_with_conn(conn, version.id, version.tenant_id)
             .await?;
-        if components.iter().any(|c| !c.prices.is_empty())
+        // A plan billing nothing sells each option, in any currency (ADR-0028).
+        if !meteroid_domain::price_components::bills_nothing(&components, version.minimum.is_some())
+            && components.iter().any(|c| !c.prices.is_empty())
             && !priced_options(&version.options, &components)
                 .iter()
                 .any(|(_, id)| *id == option.id)

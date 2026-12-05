@@ -122,6 +122,7 @@ export const KindPicker = ({
   unavailable = [],
   hidden = [],
   extra = [],
+  aside,
   onPick,
 }: {
   kind?: ChargeKind
@@ -131,6 +132,8 @@ export const KindPicker = ({
   hidden?: ChargeKind[]
   /** Offered here beside the menu, e.g. "Credits" for an add-on. */
   extra?: ChargeKind[]
+  /** Beside the kinds, e.g. "Make it paid" on a Free plan. */
+  aside?: ReactNode
   onPick: (kind: ChargeKind) => void
 }) => {
   const menu = [...MENU_KINDS, ...extra].filter(option => !hidden.includes(option))
@@ -144,12 +147,15 @@ export const KindPicker = ({
   const locked = lock && menu.some(option => !kindOffered(option, lock))
   return (
     <FieldRow label="What it charges for">
-      <Segmented<ChargeKind>
-        label="What it charges for"
-        value={kind}
-        options={options}
-        onChange={next => next !== kind && onPick(next)}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented<ChargeKind>
+          label="What it charges for"
+          value={kind}
+          options={options}
+          onChange={next => next !== kind && onPick(next)}
+        />
+        {aside}
+      </div>
       {locked && lock && (
         <p className="text-[11px] text-muted-foreground">
           This charge bills as “{feeTypeToHuman(lock.feeType)}”: another kind is another charge.

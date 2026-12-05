@@ -271,6 +271,8 @@ async fn ensure_credit_allowed(
 struct PlanChangeAsk {
     id: SubscriptionId,
     details: SubscriptionDetails,
+    /// The currency the change is priced in.
+    currency: String,
     fp: FullPlan,
     target: PlanTarget,
     /// The option the new plan's charges are read in.
@@ -293,7 +295,6 @@ async fn plan_change_ask(
         .await
         .map_err(not_found_at("/plan".to_owned(), "plan", &body.plan))?;
     let fp = published_version(state, tenant_id, plan_id, body.version, "").await?;
-    let currency = details.subscription.currency.clone();
     let options = &fp.version.options;
     // The option named, else the one the store moves the subscription to (see
     // `plan_change_option`), named to it explicitly: the change, its levels and
@@ -308,6 +309,15 @@ async fn plan_change_ask(
             picked.and_then(|picked| options.iter().find(|option| option.id == picked.id))
         }
     };
+    // A provisional subscription leaving a plan that bills nothing is priced in another (ADR-0028).
+    let currency = state
+        .services
+        .plan_change_currency(
+            &details.subscription,
+            fp.version.id,
+            read_in.map(|option| PlanOptionRef::Id(option.id)).as_ref(),
+        )
+        .await?;
     let cells = cells(&fp, read_in, &currency);
 
     let mut params = Vec::new();
@@ -381,6 +391,7 @@ async fn plan_change_ask(
     Ok(PlanChangeAsk {
         id,
         details,
+        currency,
         fp,
         target,
         option_alias,
@@ -432,6 +443,7 @@ async fn charges_after(
     preview: &PlanChangePreview,
 ) -> Result<Vec<SubscriptionCharge>, Problem> {
     let sub = &ask.details.subscription;
+    let currency = &ask.currency;
     let mut sources = Vec::new();
     for matched in &preview.matched {
         sources.push(ChargeSource {
@@ -444,7 +456,7 @@ async fn charges_after(
                 &matched.new_fee,
                 matched.new_period,
                 sub.period,
-                &sub.currency,
+                currency,
             ),
         });
     }
@@ -464,7 +476,7 @@ async fn charges_after(
                     &added.fee,
                     added.period,
                     sub.period,
-                    &sub.currency,
+                    currency,
                 ),
             });
         }
@@ -521,9 +533,8 @@ pub async fn preview_plan_change(
         .await?
         .map(Into::into);
     let preview = &full.preview;
-    let currency = ask.details.subscription.currency.clone();
     let documents =
-        render::plan_change_documents(&state, tenant_id, &full.outcome, &currency).await?;
+        render::plan_change_documents(&state, tenant_id, &full.outcome, &preview.currency).await?;
     let change = AfterChange {
         plan: Some(PlanRef {
             id: ask.fp.plan.id,

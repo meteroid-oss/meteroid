@@ -4,7 +4,7 @@ use meteroid_domain::subscriptions::OnlineMethodsConfig;
 use meteroid_domain::subscriptions::PaymentSetupResult;
 use meteroid_domain::{
     InvoicingEntityProviderSensitive, PaymentMethodsConfig, SubscriptionActivationCondition,
-    charges_nothing,
+    needs_no_payment_method,
 };
 
 use super::context::SubscriptionCreationContext;
@@ -80,7 +80,7 @@ impl Services {
         }
     }
 
-    /// Priced at nothing, a plan is free whatever its type, unless the subscription adds a
+    /// Needs no payment method (`needs_no_payment_method`), unless the subscription adds a
     /// charge. A version without components (or a quote, which loads none) has no entry.
     pub(crate) fn bills_nothing(
         &self,
@@ -102,8 +102,11 @@ impl Services {
             .get(&version)
             .map_or(&[][..], Vec::as_slice);
         let plan_minimum = context.minimums_by_plan_version.contains_key(&version);
-        Ok(plan.plan_type == PlanTypeEnum::Free
-            || (charges_nothing(plan_components) && !detailed.charges(plan_minimum)))
+        Ok(needs_no_payment_method(
+            plan.plan_type == PlanTypeEnum::Free,
+            plan_components,
+            detailed.charges(plan_minimum),
+        ))
     }
 
     fn has_online_capability(

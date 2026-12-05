@@ -13,7 +13,7 @@ import { createDraftPlan, listPlans } from '@/rpc/api/plans/v1/plans-PlansServic
 export const PlanCreateInitModal = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  // A plan's prices name their currencies; the version keeps the account's as its fallback.
+  // A paid plan's prices name their currencies; the version keeps the account's as its fallback.
   const currency = useTenant().tenant?.reportingCurrency ?? ''
 
   const onCancel = () => navigate('..')
@@ -30,13 +30,14 @@ export const PlanCreateInitModal = () => {
 
   const handleSubmit = async (values: z.infer<typeof createPlanSchema>) => {
     try {
+      const free = values.pricing === 'free'
       const plan = await createPlanMutation.mutateAsync({
         name: values.planName,
         description: values.description,
-        // Free and sales-led are read from prices and where the plan is sold, not chosen here.
-        planType: PlanType.STANDARD,
+        // Sales-led is read from where the plan is sold; a Free plan has no currency (ADR-0028).
+        planType: free ? PlanType.FREE : PlanType.STANDARD,
         productFamilyLocalId: values.productFamilyLocalId,
-        currency,
+        currency: free ? '' : currency,
       })
 
       navigate(`../${plan.plan?.plan?.localId}/draft`)

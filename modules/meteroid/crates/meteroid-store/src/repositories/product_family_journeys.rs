@@ -13,7 +13,7 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::price_cells::{priced_options, resolve_option};
-use meteroid_domain::price_components::{PriceComponent, charges_nothing};
+use meteroid_domain::price_components::{PriceComponent, needs_no_payment_method};
 use meteroid_domain::product_family_journeys::{
     GetStarted, MAX_SIGNUP_URL_LENGTH, ProductFamilyJourney,
 };
@@ -88,8 +88,11 @@ impl ProductFamilyJourneysInterface for Store {
             let components = self
                 .list_price_components_with_conn(&mut conn, version.id, tenant_id)
                 .await?;
+            let has_minimum = crate::repositories::plans::load_plan_minimum(&mut conn, version.id)
+                .await?
+                .is_some();
             signup_ready(
-                plan.plan.plan_type,
+                plan.plan.plan_type.clone(),
                 crate::services::trials::resolve::starts_free_tx(
                     &mut conn,
                     tenant_id,
@@ -97,6 +100,7 @@ impl ProductFamilyJourneysInterface for Store {
                 )
                 .await?,
                 &components,
+                has_minimum,
             )
             .map_err(invalid)?;
             if let Some(alias) = signup_option.as_deref() {
@@ -109,8 +113,9 @@ impl ProductFamilyJourneysInterface for Store {
                 .remove(&version.id)
                 .unwrap_or_default();
                 let option = resolve_option(&options, Some(&PlanOptionRef::Alias(alias.into())))?;
-                // A plan with no price at all is free in every currency.
-                if components.iter().any(|c| !c.prices.is_empty())
+                // A plan billing nothing sells each option in every currency (ADR-0028).
+                if !meteroid_domain::price_components::bills_nothing(&components, has_minimum)
+                    && components.iter().any(|c| !c.prices.is_empty())
                     && !priced_options(&options, &components)
                         .iter()
                         .any(|(_, id)| *id == option.id)
@@ -205,14 +210,17 @@ pub(crate) async fn journey_tx(
     }
 }
 
-/// A new customer has no payment method: they start on a free plan (typed free, or priced at
-/// nothing), or on a trial billed nothing until it ends.
+/// A new customer has no payment method: they start on a plan needing none
+/// (`needs_no_payment_method`), or on a trial billed nothing until it ends.
 pub(crate) fn signup_ready(
     plan_type: PlanTypeEnum,
     free_trial: bool,
     components: &[PriceComponent],
+    has_minimum: bool,
 ) -> Result<(), &'static str> {
-    if plan_type == PlanTypeEnum::Free || charges_nothing(components) || free_trial {
+    if needs_no_payment_method(plan_type == PlanTypeEnum::Free, components, has_minimum)
+        || free_trial
+    {
         Ok(())
     } else {
         Err("Pick a free plan or one with a free trial: a new customer has no payment method yet")

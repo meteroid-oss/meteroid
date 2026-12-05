@@ -54,6 +54,7 @@ import {
   usePlanOverview,
   usePlanWithVersion,
 } from '@/features/plans/hooks/usePlan'
+import { billsNothing } from '@/features/plans/storefront/planPrice'
 import { ADD_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { PurchaseLinkDialog } from '@/features/purchase-links/PurchaseLinkDialog'
 import { UtmLinkDialog } from '@/features/purchase-links/UtmLinkDialog'
@@ -108,10 +109,12 @@ const PurchaseLinks = ({
 
   const query = useQuery(listPurchaseLinks, { planId, includeArchived })
   const links = query.data?.links ?? []
-  // The options the active version sells in some currency.
+  // The options the active version sells in some currency; every one when it bills nothing.
   const overview = usePlanOverview()
-  const options = (overview?.options ?? []).filter(option =>
-    overview?.pricedOptions.some(priced => priced.optionId === option.id)
+  const options = (overview?.options ?? []).filter(
+    option =>
+      !!overview &&
+      (billsNothing(overview) || overview.pricedOptions.some(p => p.optionId === option.id))
   )
   const optionName = (alias: string) =>
     overview?.options.find(option => option.alias === alias)?.name ?? alias
@@ -264,12 +267,8 @@ const PurchaseLinks = ({
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {link.startedCount}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {link.completedCount}
-                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{link.startedCount}</TableCell>
+                    <TableCell className="text-right tabular-nums">{link.completedCount}</TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
                       {parseAndFormatDate(link.createdAt)}
                     </TableCell>

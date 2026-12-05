@@ -109,20 +109,58 @@ pub fn option_named<'a>(
         })
 }
 
+/// A new subscription to a plan that bills nothing (ADR-0028), as the store sells it.
+pub struct FreeSale<'a> {
+    /// The tenant's currency: a customer without one is provisionally sold in it.
+    pub tenant_currency: &'a str,
+    /// The request asks a charge of its own (an add-on, an overridden or added charge, a minimum,
+    /// phases): it bills, in the plan's currency for a customer without one.
+    pub adds_charge: bool,
+}
+
+/// The tenant's currency, as the store's cache reads it.
+pub async fn reporting_currency(state: &AppState, tenant_id: TenantId) -> Result<String, Problem> {
+    use meteroid_store::repositories::TenantInterface;
+    Ok(state
+        .store
+        .find_tenant_by_id(tenant_id)
+        .await?
+        .tenant
+        .reporting_currency)
+}
+
+/// Whether `fp` bills nothing (`bills_nothing`): sold in every currency.
+pub fn bills_nothing(fp: &FullPlan) -> bool {
+    meteroid_domain::price_components::bills_nothing(
+        &fp.price_components,
+        fp.version.minimum.is_some(),
+    )
+}
+
 /// The currency and option a new subscription of `fp` is sold in, as the store picks them
 /// (`SubscriptionCurrency::for_new_subscription`): a customer with a currency only in it (the
 /// store refuses a plan not sold there); else, with an option named, the first of the plan's
 /// currency and the others the option sells; else the first of them some option sells, with its
-/// first such option.
+/// first such option. A plan billing nothing (`free`) is sold in the customer's currency, else
+/// in the tenant's (provisionally) or, asked a charge of its own, the plan's.
 pub fn sale(
     customer_currency: Option<&str>,
     fp: &FullPlan,
     named: Option<&PlanOption>,
+    free: Option<FreeSale<'_>>,
 ) -> (String, Option<PlanOption>) {
     let options = &fp.version.options;
     let components = &fp.price_components;
     let plan_currency = fp.version.currency.trim().to_ascii_uppercase();
     let held = customer_currency.map(|c| c.trim().to_ascii_uppercase());
+    if let Some(free) = free {
+        let currency = match held {
+            Some(held) => held,
+            None if free.adds_charge => plan_currency,
+            None => free.tenant_currency.trim().to_ascii_uppercase(),
+        };
+        return (currency, named.or_else(|| options.first()).cloned());
+    }
     if components.iter().all(|c| c.prices.is_empty()) || options.is_empty() {
         return (
             held.unwrap_or(plan_currency),

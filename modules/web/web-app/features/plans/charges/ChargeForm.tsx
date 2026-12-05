@@ -113,6 +113,8 @@ export interface ChargeFormProps {
   creditPack?: boolean
   /** Kinds not offered here, e.g. seats on an add-on. */
   hiddenKinds?: ChargeKind[]
+  /** Beside the kinds, e.g. "Make it paid" on a Free plan. */
+  kindAside?: ReactNode
   /** Between the kind picker and the fields: notes and warnings. */
   notice?: ReactNode | ((state: ChargeFormState) => ReactNode)
   submitLabel: string
@@ -155,6 +157,7 @@ export const ChargeForm = ({
   manyLevels = false,
   creditPack = false,
   hiddenKinds = [],
+  kindAside,
   notice,
   submitLabel,
   pending,
@@ -281,6 +284,7 @@ export const ChargeForm = ({
           ...hiddenKinds,
         ]}
         extra={creditPack ? ['credit'] : []}
+        aside={kindAside}
         onPick={pick}
       />
       {typeof notice === 'function' ? notice({ kind, values }) : notice}
@@ -442,6 +446,10 @@ export interface NewChargeFormProps {
   creditPack?: boolean
   /** Kinds not offered here, e.g. seats on an add-on. */
   hiddenKinds?: ChargeKind[]
+  /** Opens on "Included, no charge" (a Free plan's only kind). */
+  startsIncluded?: boolean
+  /** Beside the kinds, e.g. "Make it paid" on a Free plan. */
+  kindAside?: ReactNode
   namePlaceholder?: string
   submitLabel: string
   pending?: boolean
@@ -483,6 +491,8 @@ export const NewChargeForm = ({
   manyLevels = false,
   creditPack = false,
   hiddenKinds = [],
+  startsIncluded = false,
+  kindAside,
   namePlaceholder = 'e.g. API calls, Seats',
   submitLabel,
   pending,
@@ -578,6 +588,8 @@ export const NewChargeForm = ({
           manyLevels={manyLevels}
           creditPack={creditPack}
           hiddenKinds={hiddenKinds}
+          startsIncluded={startsIncluded}
+          kindAside={kindAside}
           notice={
             product && (
               <p className="text-xs text-muted-foreground">Reuses the product and its features.</p>

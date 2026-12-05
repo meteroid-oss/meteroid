@@ -338,11 +338,26 @@ async fn test_plan_change_rejects_draft_target(#[future] test_env: TestEnv) {
     assert!(result.is_err(), "should reject draft plan version");
 }
 
-/// Cannot change to plan with different currency.
+/// Cannot change to a plan billing in a different currency (one billing nothing fits every
+/// currency, ADR-0028).
 #[rstest]
 #[tokio::test]
 async fn test_plan_change_rejects_currency_mismatch(#[future] test_env: TestEnv) {
     let env = test_env.await;
+    let usd_version = PlanVersionId::new();
+    PlanSeed::new(PlanId::new(), "USD Pro", usd_version)
+        .currency("USD")
+        .components(vec![SeedComp::rate(
+            PriceComponentId::new(),
+            "Platform",
+            PRODUCT_PLATFORM_FEE_ID,
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            Decimal::new(2000, 2),
+        )])
+        .seed(&mut env.conn().await)
+        .await
+        .expect("a USD plan that bills");
 
     // Sub is on EUR plan (Starter)
     let sub_id = subscription()
@@ -359,7 +374,7 @@ async fn test_plan_change_rejects_currency_mismatch(#[future] test_env: TestEnv)
             common_domain::actor::Actor::System,
             sub_id,
             TENANT_ID,
-            PLAN_VERSION_USD_ID,
+            usd_version,
             vec![],
         )
         .await;

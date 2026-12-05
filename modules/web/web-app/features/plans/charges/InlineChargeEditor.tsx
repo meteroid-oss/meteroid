@@ -1,11 +1,9 @@
 import { Checkbox } from '@md/ui'
 import { useState } from 'react'
 
+import { MakePaidButton } from '@/features/plans/MakePlanPaidDialog'
 import { templateFor } from '@/features/plans/canvas/chargeFormat'
-import {
-  optionCell,
-  termFormValue,
-} from '@/features/plans/currencies/priceCells'
+import { optionCell, termFormValue } from '@/features/plans/currencies/priceCells'
 import { usePlanOverview } from '@/features/plans/hooks/usePlan'
 import { useComponentMetric } from '@/features/plans/pricecomponents/componentRefs'
 import { buildFeeStructure, buildPriceInputs } from '@/features/pricing/conversions'
@@ -16,6 +14,7 @@ import { useConfirmationModal } from 'providers/ConfirmationProvider'
 import { ChargeForm, useChargeLock } from './ChargeForm'
 import { ChargeNameInput, ContextChip } from './InlineChargeFields'
 import { chargeTarget, decompileCharge } from './compile'
+import { PRICED_KINDS } from './kinds'
 
 import type { ChargeFormResult, StoredCharge } from './ChargeForm'
 import type { ChargeMutations } from './useChargeMutations'
@@ -31,6 +30,8 @@ type Props = {
   options: OptionLike[]
   /** Opened on the cell every option shares: saving keeps it shared unless split. */
   merged: boolean
+  /** A Free plan: products without a price only, "Make it paid" in place of the priced kinds. */
+  free?: { onMakePaid: () => void }
   mutations: ChargeMutations
   onClose: () => void
 }
@@ -42,6 +43,7 @@ export const InlineChargeEditor = ({
   option,
   options,
   merged,
+  free,
   mutations,
   onClose,
 }: Props) => {
@@ -59,7 +61,8 @@ export const InlineChargeEditor = ({
   const [from] = useState(() => {
     if (cell.length) return undefined
     const sibling = options.find(o => optionCell(component, o.id, currency).length > 0)
-    if (sibling) return { prices: optionCell(component, sibling.id, currency), label: `${sibling.name} one` }
+    if (sibling)
+      return { prices: optionCell(component, sibling.id, currency), label: `${sibling.name} one` }
     const closest = templateFor(component.prices, currency, undefined)
     return closest ? { prices: [closest], label: `${closest.currency} one` } : undefined
   })
@@ -85,7 +88,11 @@ export const InlineChargeEditor = ({
   // The option names the price edited once the plan has several and the cell is its own.
   const own = options.length > 1 && !same
   const where = own ? `${option.name} ${currency}` : currency
-  const chip = own ? `${option.name} · ${currency}` : options.length > 1 ? `Every option · ${currency}` : currency
+  const chip = own
+    ? `${option.name} · ${currency}`
+    : options.length > 1
+      ? `Every option · ${currency}`
+      : currency
   const targets = same ? [] : [option.id]
 
   const restructure = async (
@@ -105,7 +112,8 @@ export const InlineChargeEditor = ({
       }
       confirm(() => void restructure([]).catch(() => undefined), {
         header: `Include ${trimmed} without a price`,
-        message: 'Its prices in every currency and option are removed. Its features stay with the plan.',
+        message:
+          'Its prices in every currency and option are removed. Its features stay with the plan.',
       })
       return
     }
@@ -167,7 +175,7 @@ export const InlineChargeEditor = ({
     <div className="space-y-4 bg-muted/30 px-4 py-4">
       <div className="flex items-end gap-3">
         <ChargeNameInput value={name} onChange={setName} autoFocus />
-        <ContextChip>{chip}</ContextChip>
+        <ContextChip>{free ? (options.length > 1 ? 'Every option' : 'Free') : chip}</ContextChip>
       </div>
       <ChargeForm
         currency={currency}
@@ -178,6 +186,8 @@ export const InlineChargeEditor = ({
         familyLocalId={familyLocalId}
         includable
         startsIncluded={wasIncluded}
+        hiddenKinds={free ? PRICED_KINDS : undefined}
+        kindAside={free && <MakePaidButton onClick={free.onMakePaid} />}
         manyLevels
         notice={({ kind }) => {
           const included = kind === 'included'
@@ -195,8 +205,12 @@ export const InlineChargeEditor = ({
                 </label>
               )}
               {from && !included && (
-                <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-                  No {where} price yet: starting from the {from.label}. Check the amounts before saving.
+                <p
+                  role="status"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
+                >
+                  No {where} price yet: starting from the {from.label}. Check the amounts before
+                  saving.
                 </p>
               )}
             </>

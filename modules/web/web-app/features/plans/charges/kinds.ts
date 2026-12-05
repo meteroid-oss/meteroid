@@ -23,6 +23,9 @@ export const KIND_LABELS: Record<ChargeKind, string> = {
 /** The kinds offered by "What it charges for"; a credit charge keeps its own editor. */
 export const MENU_KINDS: ChargeKind[] = ['fixed', 'seat', 'usage', 'levels', 'included']
 
+/** The kinds with a price: none is offered on a Free plan (ADR-0028). */
+export const PRICED_KINDS: ChargeKind[] = ['fixed', 'seat', 'usage', 'levels', 'credit']
+
 export interface TierRowLike {
   firstUnit: bigint | number | string
   unitPrice: string

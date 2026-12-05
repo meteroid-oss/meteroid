@@ -1438,6 +1438,28 @@ impl Services {
         if bills.is_empty() {
             return Ok(None);
         }
+        // Read as stored: a provisional subscription writes no document (R-212), and money on
+        // one whose currency is not fixed is never written in it.
+        if diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+            conn,
+            &subscription.tenant_id,
+            subscription.id,
+        )
+        .await?
+        .subscription
+        .currency_provisional
+        {
+            if bills
+                .iter()
+                .all(|line| line.amount_subtotal == 0 && line.credit_grant_amount.is_none())
+            {
+                return Ok(None);
+            }
+            return Err(Report::new(StoreError::BillingInvariantViolated(format!(
+                "subscription {}: a change bills money while its currency is not fixed",
+                subscription.id
+            ))));
+        }
         let invoice = self
             .create_adjustment_invoice(
                 conn,

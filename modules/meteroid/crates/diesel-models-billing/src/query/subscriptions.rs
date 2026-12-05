@@ -3,7 +3,7 @@ use chrono::NaiveDate;
 
 use crate::extend::filtering::{ListFilter, render_list_filter};
 use crate::subscriptions::{
-    SubscriptionForDisplayRow, SubscriptionRow, SubscriptionRowNew, SubscriptionRowPatch,
+    BilledIn, SubscriptionForDisplayRow, SubscriptionRow, SubscriptionRowNew, SubscriptionRowPatch,
 };
 use crate::{DbResult, PgConn};
 
@@ -57,6 +57,127 @@ impl SubscriptionRow {
             .await
             .attach("Error while recording how subscriptions were sold")
             .into_db_result()
+    }
+
+    /// The customer's subscriptions not ended whose currency is provisional (ADR-0028) and other
+    /// than `currency`: id, plan version, currency.
+    pub async fn list_provisional_of_customer(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        currency: &str,
+    ) -> DbResult<Vec<(SubscriptionId, common_domain::ids::PlanVersionId, String)>> {
+        use crate::schema::subscription::dsl as s;
+        s::subscription
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::customer_id.eq(customer_id))
+            .filter(s::currency_provisional.eq(true))
+            .filter(s::currency.ne(currency.trim().to_ascii_uppercase()))
+            .filter(s::status.ne_all([
+                crate::enums::SubscriptionStatusEnum::Cancelled,
+                crate::enums::SubscriptionStatusEnum::Aborted,
+                crate::enums::SubscriptionStatusEnum::Completed,
+            ]))
+            .select((s::id, s::plan_version_id, s::currency))
+            .order(s::id)
+            .get_results(conn)
+            .await
+            .attach("Error while listing a customer's provisional subscriptions")
+            .into_db_result()
+    }
+
+    /// Those of `customer_ids` holding a subscription not ended whose currency is provisional.
+    pub async fn customers_with_provisional(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        customer_ids: &[CustomerId],
+    ) -> DbResult<Vec<CustomerId>> {
+        use crate::schema::subscription::dsl as s;
+        if customer_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        s::subscription
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::customer_id.eq_any(customer_ids))
+            .filter(s::currency_provisional.eq(true))
+            .filter(s::status.ne_all([
+                crate::enums::SubscriptionStatusEnum::Cancelled,
+                crate::enums::SubscriptionStatusEnum::Aborted,
+                crate::enums::SubscriptionStatusEnum::Completed,
+            ]))
+            .select(s::customer_id)
+            .distinct()
+            .get_results(conn)
+            .await
+            .attach("Error while finding customers with provisional subscriptions")
+            .into_db_result()
+    }
+
+    /// Sets the currency of the customer's subscriptions `ids`, provisional or fixed.
+    pub async fn set_currency(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        ids: &[SubscriptionId],
+        currency: &str,
+        provisional: bool,
+    ) -> DbResult<usize> {
+        use crate::schema::subscription::dsl as s;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        diesel::update(s::subscription)
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::customer_id.eq(customer_id))
+            .filter(s::id.eq_any(ids))
+            .set((
+                s::currency.eq(currency.trim().to_ascii_uppercase()),
+                s::currency_provisional.eq(provisional),
+                s::updated_at.eq(Some(common_clock::now())),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while setting subscriptions' currency")
+            .into_db_result()
+    }
+
+    /// What bills `subscription_id` in `currency` already: an invoice of it not void, or a money
+    /// wallet of its customer holding credit in that currency (ADR-0028).
+    pub async fn billed_in(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        currency: &str,
+    ) -> DbResult<BilledIn> {
+        use diesel::sql_types;
+
+        diesel::sql_query(
+            r#"
+            SELECT EXISTS (
+                       SELECT 1 FROM invoice i
+                       WHERE i.tenant_id = $1 AND i.subscription_id = $2
+                         AND i.status <> 'VOID'
+                         AND upper(i.currency) = $3
+                   ) AS invoice,
+                   EXISTS (
+                       SELECT 1
+                       FROM subscription s
+                       JOIN customer_credit_account a
+                         ON a.tenant_id = s.tenant_id AND a.customer_id = s.customer_id
+                       JOIN customer_credit_grant g ON g.account_id = a.id
+                       WHERE s.tenant_id = $1 AND s.id = $2
+                         AND a.credit_unit_id IS NULL
+                         AND upper(a.currency) = $3
+                   ) AS wallet
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(subscription_id)
+        .bind::<sql_types::Text, _>(currency.trim().to_ascii_uppercase())
+        .get_result::<BilledIn>(conn)
+        .await
+        .attach("Error while reading what bills a subscription in its currency")
+        .into_db_result()
     }
 
     /// Non-terminal subscriptions whose billing cursor has not yet reached today,

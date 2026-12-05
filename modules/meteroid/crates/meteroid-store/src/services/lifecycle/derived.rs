@@ -42,8 +42,7 @@ use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, Entit
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::outbox_event::SubscriptionUpdateType;
-use meteroid_domain::price_components::{PriceComponent, charges_nothing};
-use meteroid_domain::prices::Pricing;
+use meteroid_domain::price_components::is_free_plan;
 use meteroid_domain::{DetailedInvoice, SubscriptionDetails, SubscriptionStatusEnum};
 
 /// Adjustment documents due with no change left to the controller: none by construction
@@ -120,17 +119,21 @@ fn cadence_of(months: u32) -> Option<BillingPeriodEnum> {
     .find(|cadence| cadence.as_months() == months)
 }
 
-/// Whether the controller writes a document due: a free plan's billing nothing never (R-104),
-/// a slot whose usage is still to read being no zero, and the opening invoice of a start still
-/// to settle, the checkout's, only once a free trial expired and it can be collected unattended
-/// or awaits its payment (R-179).
+/// Whether the controller writes a document due: a provisional subscription's never (R-212), a
+/// free plan's billing nothing never (R-104), a slot whose usage is still to read being no zero,
+/// and the opening invoice of a start still to settle, the checkout's, only once a free trial
+/// expired and it can be collected unattended or awaits its payment (R-179).
 pub(crate) fn writes_document(
     due: &Due,
     reads_usage: bool,
     free_plan: bool,
+    provisional: bool,
     collects_unattended: bool,
     status: Status,
 ) -> bool {
+    if provisional {
+        return false;
+    }
     if free_plan && !reads_usage && bills_nothing(due) {
         return false;
     }
@@ -144,7 +147,9 @@ fn bills_nothing(due: &Due) -> bool {
         .all(|charge| charge.amount == 0 && charge.credit_grant.is_none())
 }
 
-/// See [`Services::plan_is_free`].
+/// Whether `plan_version` is a free plan as R-104 reads it (`is_free_plan`: typed Free, or
+/// billing nothing). Currency rules read `repositories::plans::version_bills_nothing_tx`, by
+/// content alone. See [`Services::plan_is_free`].
 pub(crate) async fn plan_is_free_tx(
     conn: &mut PgConn,
     plan_version: PlanVersionId,
@@ -157,7 +162,10 @@ pub(crate) async fn plan_is_free_tx(
     let components =
         crate::repositories::price_components::price_components_of(conn, plan_version, tenant_id)
             .await?;
-    Ok(priced_at_nothing(&components))
+    let has_minimum = crate::repositories::plans::load_plan_minimum(conn, plan_version)
+        .await?
+        .is_some();
+    Ok(is_free_plan(false, &components, has_minimum))
 }
 
 /// The plan version in force on `day`: taken by the latest switch on or before it, else left by
@@ -174,23 +182,6 @@ fn version_on(
         .map(|(_, _, taken)| *taken)
         .or_else(|| switches.first().map(|(_, left, _)| *left))
         .unwrap_or(current)
-}
-
-/// Bills nothing and grants no credit, in any option and currency: a period of it writes nothing.
-pub(crate) fn priced_at_nothing(components: &[PriceComponent]) -> bool {
-    charges_nothing(components) && !components.iter().any(includes_credit)
-}
-
-/// A credit pack, paid or included.
-fn includes_credit(component: &PriceComponent) -> bool {
-    let credit = |pricing: &Pricing| matches!(pricing, Pricing::Credit { .. });
-    component.prices.iter().any(|price| credit(&price.pricing))
-        || component.legacy_pricing.as_ref().is_some_and(|legacy| {
-            legacy
-                .pricing_entries
-                .iter()
-                .any(|(_, pricing)| credit(pricing))
-        })
 }
 
 /// How a step issues the documents due.
@@ -424,6 +415,39 @@ impl Services {
             && facts
                 .free_trial()
                 .is_some_and(|trial| trial.after == billing_core::facts::AfterTrial::AwaitsPayment);
+        // A provisional currency is fixed before the documents of a step that bills (a phase
+        // switching to a plan that bills, money due), and writes none otherwise (R-212).
+        let row =
+            if row.currency_provisional {
+                let mut versions: Vec<PlanVersionId> = vec![row.plan_version_id];
+                versions.extend(derived.plan_version);
+                versions.extend(step.transitions.iter().filter_map(
+                    |transition| match transition {
+                        Transition::Plan { to, .. } => Some(*to),
+                        Transition::Status { .. } => None,
+                    },
+                ));
+                let money_due = step.documents.iter().any(|due| !bills_nothing(due));
+                if crate::services::subscriptions::provisional::settle_on_step_tx(
+                    conn,
+                    &*self.store.hooks.credit,
+                    &row,
+                    &versions,
+                    money_due,
+                )
+                .await?
+                {
+                    db(
+                        SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+                            .await,
+                    )?
+                    .subscription
+                } else {
+                    row
+                }
+            } else {
+                row
+            };
         let documents = self
             .documents_to_write(conn, &row, &step, &reading, &derived, awaits_payment)
             .await?;
@@ -630,7 +654,10 @@ impl Services {
                     period_start: ending.on(),
                 }
             };
-            if !written.contains(&slot) && !issued.iter().any(|due| due.slot == slot) {
+            if !row.currency_provisional
+                && !written.contains(&slot)
+                && !issued.iter().any(|due| due.slot == slot)
+            {
                 let details = self
                     .store
                     .get_subscription_details_with_conn(conn, row.tenant_id, row.id)
@@ -855,6 +882,7 @@ impl Services {
                     document,
                     reading.contains(&document.slot),
                     *free_plan,
+                    row.currency_provisional,
                     collects_unattended || awaits_payment,
                     derived.status,
                 )
@@ -863,8 +891,9 @@ impl Services {
             .collect())
     }
 
-    /// Free as R-104 reads it: typed free, or priced at nothing with no credit pack (granted
-    /// from its zero invoice). A typed free plan's credit lines are kept by the caller.
+    /// Free as R-104 reads it (`is_free_plan`: typed free, or priced at nothing with no credit
+    /// pack, granted from its zero invoice, and no minimum). A typed free plan's credit lines are
+    /// kept by the caller.
     pub(in crate::services) async fn plan_is_free(
         &self,
         conn: &mut PgConn,

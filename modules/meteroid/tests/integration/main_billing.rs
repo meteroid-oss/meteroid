@@ -37,6 +37,7 @@ mod test_entitlement_credit_grants;
 mod test_entitlement_credit_limits;
 mod test_finance_exports;
 mod test_fixed_quantity_models;
+mod test_free_plan_editor;
 mod test_future_start_cycles;
 mod test_invoice_computation;
 mod test_invoice_deletion;

@@ -223,9 +223,9 @@ async fn created_origins(env: &TestEnv) -> Vec<Option<SubscriptionOrigin>> {
         .collect()
 }
 
-/// The previewed customers start on the free plan; one already on it, and one asking a
-/// currency the plan is not sold in, are left off. Nothing reaches the customers' inboxes,
-/// and running the job again starts no one twice.
+/// The previewed customers start on the free plan, whatever their currency (it bills nothing,
+/// ADR-0028); one already on it is left off. Nothing reaches the customers' inboxes, and
+/// running the job again starts no one twice.
 #[tokio::test]
 async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
     let env = test_env().await;
@@ -239,7 +239,7 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
         .subscribe_to_signup_plan(Actor::System, TENANT_ID, CUST_UBER_ID, offer)
         .await
         .expect("Uber on the plan already");
-    customer_in(&env, "dollars", "USD").await;
+    let dollars = customer_in(&env, "dollars", "USD").await;
 
     let preview = env
         .services()
@@ -248,7 +248,8 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
         .expect("a preview");
     assert_eq!(
         (preview.customers, preview.not_sold, preview.churned),
-        (2, 1, 0)
+        (3, 0, 0),
+        "a plan billing nothing is sold in USD too"
     );
     assert!(!preview.eligibility_rule);
     let (version, customers) = env
@@ -256,7 +257,7 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
         .signup_backfill_customers(TENANT_ID, PRODUCT_FAMILY_ID, false)
         .await
         .expect("the customers");
-    let mut expected = vec![CUST_SPOTIFY_ID, CUST_COMODO_ID];
+    let mut expected = vec![CUST_SPOTIFY_ID, CUST_COMODO_ID, dollars];
     expected.sort();
     assert_eq!(customers, expected);
 
@@ -269,14 +270,24 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
         .expect("chunks");
     assert_eq!(chunks.len(), 1);
     let result = processor
-        .process_chunk(&job, &chunk(&job, 0, 2), Some(input.clone()))
+        .process_chunk(&job, &chunk(&job, 0, 3), Some(input.clone()))
         .await
         .expect("the chunk");
     assert!(result.failures.is_empty(), "{:?}", result.failures);
     let started = recorded(&env, &job).await;
-    assert_eq!(started.len(), 2, "recorded with their subscription");
+    assert_eq!(started.len(), 3, "recorded with their subscription");
+    for id in &started {
+        let row = env.get_subscription(*id).await;
+        if row.customer_id == dollars {
+            assert_eq!(row.currency, "USD", "in the customer's currency");
+            assert!(
+                row.currency_provisional,
+                "billing nothing, it does not fix the customer's currency"
+            );
+        }
+    }
 
-    let mut all = vec![CUST_SPOTIFY_ID, CUST_UBER_ID, CUST_COMODO_ID];
+    let mut all = vec![CUST_SPOTIFY_ID, CUST_UBER_ID, CUST_COMODO_ID, dollars];
     all.sort();
     assert_eq!(subscribed(&env).await, all);
     for id in &started {
@@ -292,7 +303,7 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
             .iter()
             .filter(|o| **o == Some(SubscriptionOrigin::SignupPlanBackfill))
             .count(),
-        2,
+        3,
         "{origins:?}"
     );
     assert_eq!(
@@ -302,12 +313,12 @@ async fn a_backfill_starts_customers_with_no_plan_and_emails_no_one() {
     );
 
     let again = processor
-        .process_chunk(&job, &chunk(&job, 0, 2), Some(input))
+        .process_chunk(&job, &chunk(&job, 0, 3), Some(input))
         .await
         .expect("the chunk again");
     assert!(again.failures.is_empty());
     assert_eq!(subscribed(&env).await, all);
-    assert_eq!(recorded(&env, &job).await.len(), 2, "none recorded twice");
+    assert_eq!(recorded(&env, &job).await.len(), 3, "none recorded twice");
 
     env.run_outbox_and_orchestration().await;
     for _ in 0..2 {
@@ -686,23 +697,20 @@ async fn the_batch_job_endpoint_refuses_a_backfill() {
 }
 
 /// A plan reading usage, or one with a minimum commitment, may write a document: it starts no
-/// existing customer.
+/// existing customer. A minimum needs a payment method (R-211): such a plan is no sign-up plan.
 #[tokio::test]
 async fn a_plan_reading_usage_or_with_a_minimum_starts_no_existing_customer() {
     use meteroid_domain::UsagePricingModel;
     use meteroid_domain::plan_minimums::MinimumScope;
     use meteroid_store::repositories::PlansInterface;
 
-    async fn refused(env: &TestEnv) {
+    async fn refused(env: &TestEnv, because: &str) {
         let refused = env
             .services()
             .signup_backfill_preview(TENANT_ID, PRODUCT_FAMILY_ID, false)
             .await
             .expect_err("refused");
-        assert!(
-            format!("{refused:?}").contains("Only a free sign-up plan"),
-            "{refused:?}"
-        );
+        assert!(format!("{refused:?}").contains(because), "{refused:?}");
     }
 
     let env = test_env().await;
@@ -735,7 +743,7 @@ async fn a_plan_reading_usage_or_with_a_minimum_starts_no_existing_customer() {
         )
         .await
         .expect("the sign-up plan");
-    refused(&env).await;
+    refused(&env, "Only a free sign-up plan").await;
 
     signup_plan(&env, Decimal::ZERO, None).await;
     let version = signup_version(&env).await;
@@ -747,7 +755,12 @@ async fn a_plan_reading_usage_or_with_a_minimum_starts_no_existing_customer() {
     )
     .await
     .expect("a minimum commitment");
-    refused(&env).await;
+    refused(
+        &env,
+        "Pick a free plan or one with a free trial: a new customer has no payment method yet",
+    )
+    .await;
+    assert!(subscribed(&env).await.is_empty());
 }
 
 /// The REST API shows no backfill: its job type is the customer journey's, outside the API's

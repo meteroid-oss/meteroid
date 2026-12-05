@@ -20,6 +20,7 @@ import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import { DetailSection } from '@/components/layouts/DetailLayout'
 import { slotItems } from '@/edition'
 import { useNotGrantedLabel } from '@/features/entitlements/useUngrantedCredits'
+import { MakePlanPaidDialog } from '@/features/plans/MakePlanPaidDialog'
 import { ChargeRow } from '@/features/plans/canvas/ChargeRow'
 import { OptionBar } from '@/features/plans/canvas/PlanOptions'
 import { ProductBlock, groupByProduct } from '@/features/plans/canvas/ProductBlock'
@@ -42,6 +43,7 @@ import { editedComponentsAtom, priceCellRequestAtom } from '@/features/plans/pri
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { getResolvedEntitlementsForPlanVersion } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
+import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
@@ -74,7 +76,10 @@ const useSideBySide = () => {
 /** The plan's products and their charges, priced per option in one currency at a time. */
 export const PriceComponentSection = () => {
   const confirm = useConfirmationModal()
-  const { version } = usePlanWithVersion()
+  const { plan, version } = usePlanWithVersion()
+  // A Free plan holds products without a price and has no currency (ADR-0028).
+  const isFree = plan?.planType === PlanType.FREE
+  const [makingPaid, setMakingPaid] = useState(false)
   const versionId = version?.id
   const versionCurrency = version?.currency ?? 'USD'
   const options: OptionLike[] = version?.options ?? []
@@ -99,6 +104,14 @@ export const PriceComponentSection = () => {
   )
 
   const [adding, setAdding] = useState(false)
+  const free = isFree
+    ? {
+        onMakePaid: () => {
+          setAdding(false)
+          setMakingPaid(true)
+        },
+      }
+    : undefined
   // The charge just added, or sent to from the selling gaps banner: scrolled to, lit a moment.
   const [revealed, setRevealed] = useState<string>()
   const [request, setRequest] = useAtom(priceCellRequestAtom)
@@ -273,8 +286,10 @@ export const PriceComponentSection = () => {
 
   return (
     <DetailSection
-      title="Products & pricing"
-      description="What subscribers on this plan pay, per option and currency."
+      title={isFree ? 'Products' : 'Products & pricing'}
+      description={
+        isFree ? undefined : 'What subscribers on this plan pay, per option and currency.'
+      }
       actions={
         isDraft && (
           <Button size="sm" variant="secondary" hasIcon onClick={() => setAdding(true)}>
@@ -302,15 +317,17 @@ export const PriceComponentSection = () => {
               onRenamed={followRename}
             />
             <div className="flex items-center gap-1.5">
-              <CurrencyBar
-                tabs={tabs}
-                currency={currency}
-                defaultCurrency={versionCurrency}
-                components={components}
-                options={options}
-                isDraft={isDraft}
-                onCurrency={next => select(next)}
-              />
+              {!isFree && (
+                <CurrencyBar
+                  tabs={tabs}
+                  currency={currency}
+                  defaultCurrency={versionCurrency}
+                  components={components}
+                  options={options}
+                  isDraft={isDraft}
+                  onCurrency={next => select(next)}
+                />
+              )}
               <ViewSettings
                 sideBySide={sideBySideSetting}
                 several={several}
@@ -318,13 +335,15 @@ export const PriceComponentSection = () => {
               />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {isDraft ? 'Editing' : 'Showing'}{' '}
-            <span className="font-medium text-foreground">{shownName}</span>.{' '}
-            {isDraft
-              ? `Pick another ${several || tabs.length > 1 ? 'option or currency' : 'currency'} to see and edit its prices.`
-              : 'Prices are edited in a draft.'}
-          </p>
+          {!isFree && (
+            <p className="text-xs text-muted-foreground">
+              {isDraft ? 'Editing' : 'Showing'}{' '}
+              <span className="font-medium text-foreground">{shownName}</span>.{' '}
+              {isDraft
+                ? `Pick another ${several || tabs.length > 1 ? 'option or currency' : 'currency'} to see and edit its prices.`
+                : 'Prices are edited in a draft.'}
+            </p>
+          )}
 
           <ComponentRefsProvider list={list}>
             <div className="grid gap-3">
@@ -340,14 +359,16 @@ export const PriceComponentSection = () => {
                     features={featuresOf(charges[0].productId)}
                     actions={
                       <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          onClick={() => setPricesOf(key)}
-                        >
-                          All prices
-                        </Button>
+                        {!isFree && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => setPricesOf(key)}
+                          >
+                            All prices
+                          </Button>
+                        )}
                         {isDraft && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -388,6 +409,7 @@ export const PriceComponentSection = () => {
                               merged={
                                 open?.merged ?? sameInEveryOption(component, options, currency)
                               }
+                              free={free}
                               mutations={mutations}
                               onClose={() => closeEditor(component)}
                             />
@@ -431,7 +453,7 @@ export const PriceComponentSection = () => {
                 <SectionEmptyState
                   className="bg-card"
                   icon={<CoinsIcon />}
-                  title="No pricing yet"
+                  title={isFree ? 'No products yet' : 'No pricing yet'}
                   action={
                     isDraft && (
                       <Button size="sm" variant="secondary" hasIcon onClick={() => setAdding(true)}>
@@ -440,14 +462,16 @@ export const PriceComponentSection = () => {
                     )
                   }
                 >
-                  {isDraft
-                    ? 'Add a product to set what subscribers on this plan pay: a flat fee, seats, usage or a one-off charge.'
-                    : 'This version has no products. Create a new version to add pricing.'}
+                  {isFree
+                    ? null
+                    : isDraft
+                      ? 'Add a product to set what subscribers on this plan pay: a flat fee, seats, usage or a one-off charge.'
+                      : 'This version has no products. Create a new version to add pricing.'}
                 </SectionEmptyState>
               )}
             </div>
 
-            {components.length > 0 && (
+            {!isFree && components.length > 0 && (
               <div className="space-y-1 text-xs text-muted-foreground">
                 {isDraft && (
                   <p>
@@ -465,6 +489,7 @@ export const PriceComponentSection = () => {
                 currency={currency}
                 term={BillingPeriod.MONTHLY}
                 everyOption={several}
+                free={free}
                 mutations={mutations}
                 onClose={() => setAdding(false)}
                 onAdded={id => {
@@ -495,6 +520,13 @@ export const PriceComponentSection = () => {
             )}
           </ComponentRefsProvider>
         </>
+      )}
+      {makingPaid && plan && (
+        <MakePlanPaidDialog
+          planId={plan.id}
+          planLocalId={plan.localId}
+          onClose={() => setMakingPaid(false)}
+        />
       )}
     </DetailSection>
   )

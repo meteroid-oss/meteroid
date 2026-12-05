@@ -1025,12 +1025,13 @@ pub fn process_create_subscription_components(
     let currency = sold_in.currency.as_str();
     for c in plan_price_components {
         let component_id = c.id;
-        let mut in_currency = c.clone();
-        if !remove_components.contains(&component_id)
+        let in_currency = if !remove_components.contains(&component_id)
             && !resolved.overrides.contains_key(&component_id)
         {
-            in_currency.prices = sold_in.cell(c)?;
-        }
+            sold_in.sold(c)?
+        } else {
+            c.clone()
+        };
         let c = &in_currency;
 
         // Check overridden_components first (pre-resolved in gather phase).
@@ -1069,7 +1070,7 @@ pub fn process_create_subscription_components(
             continue;
         }
 
-        if c.is_included_only() {
+        if sold_in.reads_as_included(c) {
             continue;
         }
 

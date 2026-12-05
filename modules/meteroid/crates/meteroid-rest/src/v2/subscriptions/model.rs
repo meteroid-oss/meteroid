@@ -692,8 +692,12 @@ pub struct SubscriptionSummary {
     pub plan: PlanRef,
     /// Where it is in its life.
     pub status: SubscriptionStatus,
-    /// What it is billed in (ISO 4217).
+    /// What it is billed in (ISO 4217). A subscription billing nothing follows its customer's
+    /// currency until it bills (`currency_provisional`).
     pub currency: String,
+    /// Its currency follows its customer's: it bills nothing yet, and the first money it bills
+    /// fixes it (ADR-0028).
+    pub currency_provisional: bool,
     /// How often it renews.
     #[serde(rename = "cadence")]
     pub period: Cadence,

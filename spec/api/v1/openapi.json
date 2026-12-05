@@ -23334,7 +23334,8 @@
             ]
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "$ref": "#/components/schemas/Currency",
+            "description": "Unused for a plan that bills nothing (free, or nothing priced): it is sold in every\ncurrency."
           },
           "description": {
             "type": [
@@ -25340,6 +25341,7 @@
           "customer_name",
           "billing_day_anchor",
           "currency",
+          "currency_provisional",
           "plan_id",
           "plan_name",
           "plan_version_id",
@@ -25391,7 +25393,12 @@
             "description": "When the subscription was created"
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "$ref": "#/components/schemas/Currency",
+            "description": "A subscription billing nothing follows its customer's currency until it bills\n(`currency_provisional`)."
+          },
+          "currency_provisional": {
+            "type": "boolean",
+            "description": "Its currency follows its customer's: it bills nothing yet, and the first money it bills\nfixes it (ADR-0028)."
           },
           "current_period_end": {
             "type": [
@@ -25927,6 +25934,7 @@
           "customer_name",
           "billing_day_anchor",
           "currency",
+          "currency_provisional",
           "plan_id",
           "plan_name",
           "plan_version_id",
@@ -26003,7 +26011,12 @@
             "description": "When the subscription was created"
           },
           "currency": {
-            "$ref": "#/components/schemas/Currency"
+            "$ref": "#/components/schemas/Currency",
+            "description": "A subscription billing nothing follows its customer's currency until it bills\n(`currency_provisional`)."
+          },
+          "currency_provisional": {
+            "type": "boolean",
+            "description": "Its currency follows its customer's: it bills nothing yet, and the first money it bills\nfixes it (ADR-0028)."
           },
           "current_period_end": {
             "type": [
@@ -26243,6 +26256,7 @@
           "customer_name",
           "billing_day_anchor",
           "currency",
+          "currency_provisional",
           "start_date",
           "plan_name",
           "version",
@@ -26305,6 +26319,10 @@
           },
           "currency": {
             "type": "string"
+          },
+          "currency_provisional": {
+            "type": "boolean",
+            "description": "The subscription bills nothing and its currency follows the customer's until it bills."
           },
           "custom_properties": {
             "description": "User-defined custom property values, keyed by definition key."
@@ -31150,6 +31168,7 @@
                 "customer_name": "Acme Corporation",
                 "billing_day_anchor": 1,
                 "currency": "EUR",
+                "currency_provisional": false,
                 "start_date": "1970-01-01",
                 "plan_name": "default",
                 "version": 0,
@@ -31199,6 +31218,7 @@
                 "customer_name": "Acme Corporation",
                 "billing_day_anchor": 1,
                 "currency": "EUR",
+                "currency_provisional": false,
                 "start_date": "1970-01-01",
                 "plan_name": "default",
                 "version": 0,
@@ -31248,6 +31268,7 @@
                 "customer_name": "Acme Corporation",
                 "billing_day_anchor": 1,
                 "currency": "EUR",
+                "currency_provisional": false,
                 "start_date": "1970-01-01",
                 "plan_name": "default",
                 "version": 0,
@@ -31370,6 +31391,7 @@
                 "customer_name": "Acme Corporation",
                 "billing_day_anchor": 1,
                 "currency": "EUR",
+                "currency_provisional": false,
                 "start_date": "1970-01-01",
                 "plan_name": "default",
                 "version": 0,

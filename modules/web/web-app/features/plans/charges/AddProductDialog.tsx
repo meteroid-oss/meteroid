@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@md/ui'
 
+import { MakePaidButton } from '@/features/plans/MakePlanPaidDialog'
 import { usePlanOverview } from '@/features/plans/hooks/usePlan'
 import {
   buildExistingProductRef,
@@ -9,6 +10,7 @@ import {
 } from '@/features/pricing/conversions'
 
 import { NewChargeForm } from './ChargeForm'
+import { PRICED_KINDS } from './kinds'
 
 import type { NewCharge } from './ChargeForm'
 import type { ChargeMutations } from './useChargeMutations'
@@ -20,6 +22,8 @@ type Props = {
   term: BillingPeriod
   /** The plan has several options: a new charge's price goes into each. */
   everyOption: boolean
+  /** A Free plan: products without a price only, "Make it paid" in place of the priced kinds. */
+  free?: { onMakePaid: () => void }
   mutations: ChargeMutations
   onClose: () => void
   /** Saved: the charge made, for the section to bring into view. */
@@ -34,6 +38,7 @@ export const AddProductDialog = ({
   currency,
   term,
   everyOption,
+  free,
   mutations,
   onClose,
   onAdded,
@@ -72,8 +77,19 @@ export const AddProductDialog = ({
             cadence={term}
             familyLocalId={familyLocalId}
             anyFamily
-            context={everyOption ? `Every option · ${currency}` : currency}
+            context={
+              free
+                ? everyOption
+                  ? 'Every option'
+                  : 'Free'
+                : everyOption
+                  ? `Every option · ${currency}`
+                  : currency
+            }
             includable
+            hiddenKinds={free ? PRICED_KINDS : undefined}
+            startsIncluded={!!free}
+            kindAside={free && <MakePaidButton onClick={free.onMakePaid} />}
             manyLevels
             submitLabel="Add product"
             pending={mutations.pending}

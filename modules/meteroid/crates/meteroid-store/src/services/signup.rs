@@ -3,7 +3,6 @@ use crate::repositories::ProductFamilyJourneysInterface;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::price_components::PriceComponentInterface;
 use crate::services::ServicesEdge;
-use crate::services::lifecycle::derived::priced_at_nothing;
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, PlanVersionId, ProductFamilyId, TenantId};
 use common_eventbus::Event;
@@ -64,6 +63,8 @@ pub(crate) struct SignupPlan {
     pub plan_name: String,
     plan_version_id: PlanVersionId,
     plan_currency: String,
+    /// The tenant's: a customer without a currency signs up in it to a plan billing nothing.
+    tenant_currency: String,
     signup_option: Option<String>,
     pub eligibility: Option<Eligibility>,
     components: Vec<PriceComponent>,
@@ -75,8 +76,7 @@ impl SignupPlan {
     /// Bills nothing, grants no credit and reads no usage, in any option and currency, with no
     /// minimum commitment to fill: a subscription to it writes no document.
     pub fn free(&self) -> bool {
-        priced_at_nothing(&self.components)
-            && !self.has_minimum
+        meteroid_domain::price_components::bills_nothing(&self.components, self.has_minimum)
             && !self.components.iter().any(|component| {
                 component
                     .fee_structure
@@ -93,9 +93,19 @@ impl SignupPlan {
         self.plan_version_id
     }
 
-    /// The currency a customer without one signs up in.
+    /// It bills nothing (`bills_nothing`): offered in every currency (ADR-0028).
+    fn bills_nothing(&self) -> bool {
+        meteroid_domain::price_components::bills_nothing(&self.components, self.has_minimum)
+    }
+
+    /// The currency a customer without one signs up in: the plan's, else for a plan billing
+    /// nothing the tenant's, which the subscription takes provisionally (ADR-0028).
     pub fn plan_currency(&self) -> &str {
-        &self.plan_currency
+        if self.bills_nothing() {
+            &self.tenant_currency
+        } else {
+            &self.plan_currency
+        }
     }
 
     /// As a customer in `currency` takes it: on the journey's option, else the first sold in
@@ -105,10 +115,8 @@ impl SignupPlan {
         let components = &self.components;
         let options = &self.options;
         let currency = currency.trim().to_ascii_uppercase();
-        // A plan with no price at all is free in every currency.
-        let unpriced = components
-            .iter()
-            .all(|c| c.prices.is_empty() && c.legacy_pricing.is_none());
+        // A plan billing nothing is offered in every currency, its first public option by default.
+        let unpriced = self.bills_nothing();
         // Never a hidden option unless the journey names it: sign-up is public.
         let default = || {
             sold_options(options, components, &currency)
@@ -122,7 +130,16 @@ impl SignupPlan {
                 .or_else(default),
             None => default(),
         }
-        .or_else(|| unpriced.then(|| options.first()).flatten())
+        .or_else(|| {
+            unpriced
+                .then(|| {
+                    options
+                        .iter()
+                        .find(|option| !option.hidden)
+                        .or(options.first())
+                })
+                .flatten()
+        })
         .cloned();
         let sold = unpriced
             || option.as_ref().is_some_and(|option| {
@@ -134,7 +151,7 @@ impl SignupPlan {
                 "The sign-up plan is not offered in {currency}"
             )));
         }
-        if !currency.eq_ignore_ascii_case(&self.plan_currency) && self.has_minimum {
+        if !unpriced && !currency.eq_ignore_ascii_case(&self.plan_currency) && self.has_minimum {
             return Err(invalid(format!(
                 "The sign-up plan's minimum commitment is in {}: it cannot sign up customers in {currency}",
                 self.plan_currency
@@ -185,7 +202,8 @@ impl ServicesEdge {
             .await
     }
 
-    /// `signup_offer_at_levels` for a customer in `currency`, else in the plan's currency.
+    /// `signup_offer_at_levels` for a customer in `currency`, else in the one a customer without
+    /// one signs up in (`SignupPlan::plan_currency`).
     pub async fn signup_offer_for(
         &self,
         tenant_id: TenantId,
@@ -194,7 +212,7 @@ impl ServicesEdge {
         levels: &[ChosenLevel],
     ) -> StoreResult<SignupOffer> {
         let plan = self.signup_plan(tenant_id, product_family_id).await?;
-        let currency = currency.unwrap_or(&plan.plan_currency).to_owned();
+        let currency = currency.unwrap_or(plan.plan_currency()).to_owned();
         plan.offer(&currency, levels)
     }
 
@@ -279,11 +297,15 @@ impl ServicesEdge {
             .store
             .list_price_components_with_conn(&mut conn, version.id, tenant_id)
             .await?;
+        let has_minimum = crate::repositories::plans::load_plan_minimum(&mut conn, version.id)
+            .await?
+            .is_some();
         crate::repositories::product_family_journeys::signup_ready(
-            plan.plan.plan_type,
+            plan.plan.plan_type.clone(),
             crate::services::trials::resolve::starts_free_tx(&mut conn, tenant_id, version.plan_id)
                 .await?,
             &components,
+            has_minimum,
         )
         .map_err(|message| invalid(message.to_owned()))?;
         let options = crate::services::subscriptions::currency::plan_options_of(
@@ -294,11 +316,12 @@ impl ServicesEdge {
         .await?
         .remove(&version.id)
         .unwrap_or_default();
-        let has_minimum = crate::repositories::plans::load_plan_minimum(&mut conn, version.id)
+        let tenant_currency = diesel_models::tenants::TenantRow::find_by_id(&mut conn, tenant_id)
             .await?
-            .is_some();
+            .reporting_currency;
         Ok(SignupPlan {
             product_family_id: journey.product_family_id,
+            tenant_currency,
             plan_name: plan.plan.name,
             plan_version_id: version.id,
             plan_currency: version.currency,

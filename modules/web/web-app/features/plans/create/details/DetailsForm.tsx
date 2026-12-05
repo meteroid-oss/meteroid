@@ -1,6 +1,7 @@
 import {
   Button,
   Form,
+  GenericFormField,
   InputFormField,
   SelectFormField,
   SelectItem,
@@ -10,6 +11,7 @@ import { customAlphabet } from 'nanoid'
 import { FC, useEffect } from 'react'
 import { z } from 'zod'
 
+import { ChoiceCards, type ChoiceCardOption } from '@/components/form'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { createPlanSchema } from '@/lib/schemas/plans'
@@ -19,13 +21,18 @@ export { createPlanSchema } from '@/lib/schemas/plans'
 
 const nanoid = customAlphabet('1234567890abcdef', 5)
 
+const PRICING_OPTIONS: ChoiceCardOption<'paid' | 'free'>[] = [
+  { value: 'paid', label: 'Paid' },
+  { value: 'free', label: 'Free' },
+]
+
 export const generateFromName = (name: string) => {
   const convert = (separator: string, a: string) => {
     return a
       .split(/_|-|(![A-Z])(?=[A-Z][a-z])|(?![^A-Z_-])(?=[A-Z])|(?![A-Za-z])(?=[^A-Za-z])/g)
       ?.filter(a => a)
       ?.map(a => a.toLowerCase())
-      .join(separator);
+      .join(separator)
   }
   const normalized = name.replaceAll(/[^A-Za-z\d_\- ]/g, '')
   const converted = normalized.includes(' ')
@@ -44,14 +51,20 @@ interface Props {
   submitLabel?: string
   isSubmitting?: boolean
 }
-export const DetailsForm: FC<Props> = ({ onCancel, onNext, defaultValues, submitLabel = 'Next →', isSubmitting }) => {
+export const DetailsForm: FC<Props> = ({
+  onCancel,
+  onNext,
+  defaultValues,
+  submitLabel = 'Next →',
+  isSubmitting,
+}) => {
   const familiesQuery = useQuery(listProductFamilies)
   const families = (familiesQuery.data?.productFamilies ?? []).sort((a, b) =>
     a.id > b.id ? 1 : -1
   )
   const methods = useZodForm({
     schema: createPlanSchema,
-    defaultValues,
+    defaultValues: { pricing: 'paid' as const, ...defaultValues },
     mode: 'onChange',
   })
 
@@ -105,6 +118,21 @@ export const DetailsForm: FC<Props> = ({ onCancel, onNext, defaultValues, submit
               />
             )}
 
+            <GenericFormField
+              control={methods.control}
+              name="pricing"
+              label="Pricing"
+              layout="horizontal"
+              render={({ field }) => (
+                <ChoiceCards
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={PRICING_OPTIONS}
+                  className="max-w-[320px]"
+                />
+              )}
+            />
+
             {/* TODO */}
             <div className="hidden">
               <div className="w-full border-b "></div>
@@ -124,7 +152,11 @@ export const DetailsForm: FC<Props> = ({ onCancel, onNext, defaultValues, submit
               Cancel
             </Button>
 
-            <Button variant="primary" type="submit" disabled={!methods.formState.isValid || isSubmitting}>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={!methods.formState.isValid || isSubmitting}
+            >
               {submitLabel}
             </Button>
           </div>

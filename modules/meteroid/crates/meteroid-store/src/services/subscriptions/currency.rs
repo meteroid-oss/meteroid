@@ -19,6 +19,22 @@ pub(crate) struct SubscriptionCurrency {
     pub currency: String,
     /// The plan option bought; none where no plan charge is priced from it (add-ons, quotes).
     pub option: Option<PlanOption>,
+    /// Its plan bills nothing (`bills_nothing`): sold in any currency, a charge without a price
+    /// in it read as an included product.
+    pub free: bool,
+    /// Not fixed (ADR-0028): the tenant's, the customer having none and the subscription
+    /// billing nothing. The customer does not adopt it.
+    pub provisional: bool,
+}
+
+/// A plan that bills nothing (`bills_nothing`), as a new subscription to it is sold.
+#[derive(Clone, Debug)]
+pub(crate) struct FreeSale {
+    /// The tenant's currency, a customer without one is provisionally sold in.
+    pub tenant_currency: String,
+    /// The subscription adds a charge of its own (an add-on, an overridden or extra charge): it
+    /// bills, in the plan's currency for a customer without one.
+    pub adds_charge: bool,
 }
 
 fn invalid(message: String) -> Report<StoreError> {
@@ -160,6 +176,8 @@ impl SubscriptionCurrency {
         SubscriptionCurrency {
             currency: currency.trim().to_ascii_uppercase(),
             option: None,
+            free: false,
+            provisional: false,
         }
     }
 
@@ -178,7 +196,8 @@ impl SubscriptionCurrency {
     /// A new subscription buys the option `asked`, else the one billing the `cadences` asked of
     /// its charges, else the first sold; in its customer's currency, refused when the plan does
     /// not sell it there. A customer without one buys in the plan's currency, else the first the
-    /// option is sold in. Refused for an option the plan lacks.
+    /// option is sold in. Refused for an option the plan lacks. A plan billing nothing (`free`)
+    /// is sold in the customer's currency, else provisionally (ADR-0028).
     pub fn for_new_subscription(
         customer_currency: Option<&str>,
         plan_currency: &str,
@@ -186,12 +205,31 @@ impl SubscriptionCurrency {
         components: &[PriceComponent],
         asked: Option<&PlanOptionRef>,
         cadences: &[(PriceComponentId, BillingPeriodEnum)],
+        free: Option<FreeSale>,
     ) -> StoreResult<Self> {
         let named = match asked {
             Some(asked) if !options.is_empty() => Some(resolve_option(options, Some(asked))?),
             Some(asked) => return Err(invalid(format!("The plan has no option {asked}"))),
             None => None,
         };
+        if let Some(free) = free {
+            let option = named.or_else(|| options.first());
+            let sold = match customer_currency {
+                Some(held) if free.adds_charge => Self::of(held, option),
+                None if free.adds_charge => Self::of(plan_currency, option),
+                // Billing nothing, it never fixes a currency, the customer's included: one set
+                // and never billed stays changeable (ADR-0028).
+                Some(held) => SubscriptionCurrency {
+                    provisional: true,
+                    ..Self::of(held, option)
+                },
+                None => SubscriptionCurrency {
+                    provisional: true,
+                    ..Self::of(&free.tenant_currency, option)
+                },
+            };
+            return Ok(SubscriptionCurrency { free: true, ..sold });
+        }
         let not_sold = |held: &str| {
             invalid(format!(
                 "The customer is billed in {held}: the plan is not sold in {held}"
@@ -299,7 +337,7 @@ impl SubscriptionCurrency {
                 .cloned()
                 .collect(),
         };
-        if prices.is_empty() {
+        if prices.is_empty() && !self.free {
             return Err(no_price(
                 &component.name,
                 &self.currency,
@@ -307,6 +345,31 @@ impl SubscriptionCurrency {
             ));
         }
         Ok(prices)
+    }
+
+    /// `component` as this sale bills it: its cell (see [`Self::cell`]). On a plan billing
+    /// nothing, a charge with no price in the currency, a v1 one priced in another, is read as
+    /// an included product.
+    pub fn sold(&self, component: &PriceComponent) -> StoreResult<PriceComponent> {
+        let mut sold = component.clone();
+        sold.prices = self.cell(component)?;
+        if self.free && sold.prices.is_empty() {
+            sold.option_prices.clear();
+            if sold
+                .legacy_pricing
+                .as_ref()
+                .is_some_and(|legacy| !legacy.currency.eq_ignore_ascii_case(&self.currency))
+            {
+                sold.legacy_pricing = None;
+            }
+        }
+        Ok(sold)
+    }
+
+    /// Whether `component`, as [`Self::sold`] returns it, bills nothing of its own here.
+    pub fn reads_as_included(&self, component: &PriceComponent) -> bool {
+        component.is_included_only()
+            || (self.free && component.prices.is_empty() && component.legacy_pricing.is_none())
     }
 
     /// An add-on is sold with the subscription only at a price in its currency; it bills on its
@@ -329,10 +392,47 @@ impl SubscriptionCurrency {
             if skip(&component.id) {
                 continue;
             }
-            component.prices = self.cell(component)?;
+            *component = self.sold(component)?;
         }
         Ok(())
     }
+}
+
+/// Whether a new subscription asks a charge of its own beside its plan's: an add-on, an
+/// overridden or extra charge.
+pub(crate) fn adds_charge(
+    components: Option<&CreateSubscriptionComponents>,
+    add_ons: Option<&meteroid_domain::subscription_add_ons::CreateSubscriptionAddOns>,
+) -> bool {
+    add_ons.is_some_and(|add_ons| !add_ons.add_ons.is_empty())
+        || components.is_some_and(|asked| {
+            !asked.overridden_components.is_empty() || !asked.extra_components.is_empty()
+        })
+}
+
+/// `version` as a new subscription to it is sold when it bills nothing (`bills_nothing`, its
+/// `components` loaded); none when it bills.
+pub(crate) async fn free_sale_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    version: PlanVersionId,
+    components: &[PriceComponent],
+    adds_charge: bool,
+) -> StoreResult<Option<FreeSale>> {
+    let has_minimum = crate::repositories::plans::load_plan_minimum(conn, version)
+        .await?
+        .is_some();
+    if !meteroid_domain::price_components::bills_nothing(components, has_minimum) {
+        return Ok(None);
+    }
+    let tenant_currency = diesel_models::tenants::TenantRow::find_by_id(conn, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .reporting_currency;
+    Ok(Some(FreeSale {
+        tenant_currency,
+        adds_charge,
+    }))
 }
 
 /// The term an add-on joins a new subscription on: the one it is sold on, else the shortest
@@ -424,6 +524,7 @@ mod tests {
             &components,
             Some(&PlanOptionRef::Alias("annual".to_owned())),
             &[],
+            None,
         )
         .unwrap();
         assert_eq!(sold.currency, "USD");
@@ -440,6 +541,7 @@ mod tests {
             &components,
             None,
             &[],
+            None,
         )
         .unwrap();
         assert_eq!(default.currency, "EUR");
@@ -453,6 +555,7 @@ mod tests {
                 &components,
                 Some(&PlanOptionRef::Alias("weekly".to_owned())),
                 &[],
+                None,
             )
             .is_err()
         );
@@ -481,6 +584,7 @@ mod tests {
                 &components,
                 asked.as_ref(),
                 &[],
+                None,
             )
             .map(|sold| sold.currency)
             .unwrap_err()
@@ -501,6 +605,7 @@ mod tests {
             &[seat],
             Some(&PlanOptionRef::Alias("standard".to_owned())),
             &[],
+            None,
         )
         .map(|sold| sold.currency)
         .unwrap_err()
@@ -522,6 +627,7 @@ mod tests {
             &[legacy],
             None,
             &[],
+            None,
         );
         assert!(legacy_refused.is_err(), "a pre-currency plan sells its own");
     }
@@ -547,6 +653,7 @@ mod tests {
             &components,
             None,
             &[(id, BillingPeriodEnum::Annual)],
+            None,
         )
         .unwrap();
         assert_eq!(sold.option.map(|o| o.id), Some(annual.id));
@@ -557,10 +664,87 @@ mod tests {
             &components,
             None,
             &[(id, BillingPeriodEnum::Quarterly)],
+            None,
         );
         assert!(
             format!("{:?}", refused.unwrap_err()).contains("Platform"),
             "the charge is named"
+        );
+    }
+
+    /// Rules: R-212
+    #[test]
+    fn a_plan_billing_nothing_is_sold_in_the_customer_currency_else_provisionally() {
+        let monthly = option("Monthly", 0);
+        let zero = charge(
+            "Seats",
+            vec![(&monthly, price("USD", BillingPeriodEnum::Monthly, 0))],
+        );
+        let options = vec![monthly.clone()];
+        let components = vec![zero];
+        let free = |adds_charge| {
+            Some(FreeSale {
+                tenant_currency: "chf".to_owned(),
+                adds_charge,
+            })
+        };
+        let sale = |customer: Option<&str>, adds_charge: bool| {
+            SubscriptionCurrency::for_new_subscription(
+                customer,
+                "USD",
+                &options,
+                &components,
+                None,
+                &[],
+                free(adds_charge),
+            )
+            .unwrap()
+        };
+
+        let eur = sale(Some("EUR"), false);
+        assert_eq!(eur.currency, "EUR", "a plan billing nothing is sold in EUR");
+        assert!(
+            eur.free && eur.provisional,
+            "billing nothing, it does not fix the customer's currency"
+        );
+        let eur_charged = sale(Some("EUR"), true);
+        assert!(!eur_charged.provisional, "a charge of its own fixes it");
+        assert_eq!(eur.option.as_ref().map(|o| o.id), Some(monthly.id));
+        let seats = eur.sold(&components[0]).unwrap();
+        assert!(eur.reads_as_included(&seats), "no EUR price: included");
+        assert!(eur.cell(&components[0]).unwrap().is_empty());
+
+        let none = sale(None, false);
+        assert_eq!(none.currency, "CHF");
+        assert!(none.provisional, "the tenant's, not fixed");
+
+        let adds = sale(None, true);
+        assert_eq!(adds.currency, "USD", "it bills: the plan's currency");
+        assert!(!adds.provisional);
+
+        let usd = sale(Some("USD"), false);
+        let kept = usd.sold(&components[0]).unwrap();
+        assert_eq!(kept.prices.len(), 1, "its zero price in USD is kept");
+        assert!(!usd.reads_as_included(&kept));
+
+        let legacy = PriceComponent {
+            prices: vec![],
+            option_prices: vec![],
+            legacy_pricing: Some(meteroid_domain::prices::LegacyPricingData {
+                fee_structure: meteroid_domain::prices::FeeStructure::Rate {},
+                pricing_entries: vec![],
+                currency: "USD".to_owned(),
+                fee_type: meteroid_domain::price_components::FeeType::Rate { rates: vec![] },
+            }),
+            ..components[0].clone()
+        };
+        let read = eur.sold(&legacy).unwrap();
+        assert!(read.legacy_pricing.is_none() && eur.reads_as_included(&read));
+        assert!(
+            SubscriptionCurrency::new("EUR")
+                .cell(&components[0])
+                .is_err(),
+            "a plan that bills is refused without a price in the currency"
         );
     }
 }

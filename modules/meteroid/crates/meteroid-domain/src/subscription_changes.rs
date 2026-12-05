@@ -64,6 +64,9 @@ pub struct PlanChangePreviewExtended {
     pub change_direction: ChangeDirection,
     /// False when a minimum commitment holds the change to the period's end.
     pub immediate_allowed: bool,
+    /// The currency the change is priced in: the subscription's, unless a provisional one is
+    /// fixed in another by it (ADR-0028).
+    pub currency: String,
 }
 
 /// The document an immediate change bills on.

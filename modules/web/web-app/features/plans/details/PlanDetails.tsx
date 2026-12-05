@@ -50,7 +50,12 @@ const creditValueLabel = (rate: string | undefined, currency: string) =>
  * The version's facts in a strip: when created, its subscriptions, then its settings (currency,
  * payment, prices, credit…). Editing them is in the top bar (see `PlanActions`).
  */
-export const PlanFacts: React.FC<{ plan: Plan; version: PlanVersion }> = ({ plan, version }) => {
+export const PlanFacts: React.FC<{
+  plan: Plan
+  version: PlanVersion
+  /** `PlanWithVersion.bills_nothing`: a published version billing nothing has no currency. */
+  billsNothing?: boolean
+}> = ({ plan, version, billsNothing = false }) => {
   const basePath = useBasePath()
   const licensingEnabled = useEntitlement(entitlementCodes.LICENSING)
   const isFree = plan.planType === PlanType.FREE
@@ -72,12 +77,16 @@ export const PlanFacts: React.FC<{ plan: Plan; version: PlanVersion }> = ({ plan
     [version.currency, ...pricedCurrencies(components)],
     version.currency
   )
-  const settings: { label: string; value: ReactNode }[] = [
-    {
-      label: priced.length > 1 ? 'Currencies' : 'Currency',
-      value: priced.join(' · '),
-    },
-  ]
+  // A plan that bills nothing has no currency (ADR-0028); a paid draft shows the one it prices in.
+  const noCurrency = isFree || (billsNothing && !version.isDraft)
+  const settings: { label: string; value: ReactNode }[] = noCurrency
+    ? []
+    : [
+        {
+          label: priced.length > 1 ? 'Currencies' : 'Currency',
+          value: priced.join(' · '),
+        },
+      ]
   if (!isFree) {
     if (creditUnit) {
       settings.push({

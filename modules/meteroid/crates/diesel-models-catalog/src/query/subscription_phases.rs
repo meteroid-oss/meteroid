@@ -116,6 +116,29 @@ impl SubscriptionPhaseRow {
             .into_db_result()
     }
 
+    /// Rewrites a live phase's terms, its boundary kept; returns whether it was live.
+    pub async fn set_terms(
+        conn: &mut PgConn,
+        id_param: SubscriptionPhaseId,
+        terms_param: serde_json::Value,
+    ) -> DbResult<bool> {
+        use crate::schema::subscription_phase::dsl::{id, subscription_phase, terms, withdrawn_at};
+
+        let query = diesel::update(subscription_phase)
+            .filter(id.eq(id_param))
+            .filter(withdrawn_at.is_null())
+            .set(terms.eq(terms_param));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while rewriting a subscription phase's terms")
+            .map(|updated| updated > 0)
+            .into_db_result()
+    }
+
     /// The phase's boundary written again (a rewrite of the timeline, R-162), and its terms.
     pub async fn rewritten(
         conn: &mut PgConn,
@@ -321,6 +344,32 @@ impl crate::subscription_phases::SubscriptionTermRow {
             .get_results(conn)
             .await
             .attach("Error while reading subscriptions' terms")
+            .into_db_result()
+    }
+
+    /// Rewrites the terms the term's next renewal applies, the rest of the term kept.
+    pub async fn set_renewal_terms(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        subscription_id_param: SubscriptionId,
+        renewal_terms_param: serde_json::Value,
+    ) -> DbResult<()> {
+        use crate::schema::subscription_term::dsl::{
+            renewal_terms, subscription_id, subscription_term, tenant_id,
+        };
+
+        let query = diesel::update(subscription_term)
+            .filter(subscription_id.eq(subscription_id_param))
+            .filter(tenant_id.eq(tenant_id_param))
+            .set(renewal_terms.eq(Some(renewal_terms_param)));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while rewriting a term's renewal terms")
+            .map(|_| ())
             .into_db_result()
     }
 

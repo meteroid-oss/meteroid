@@ -172,7 +172,11 @@ export const PlanBuilder: React.FC<Props> = ({ children }) => {
             )}
             {planData.plan && version && (
               <div className="mb-4">
-                <PlanFacts plan={planData.plan} version={version} />
+                <PlanFacts
+                  plan={planData.plan}
+                  version={version}
+                  billsNothing={planData.billsNothing}
+                />
               </div>
             )}
 
@@ -411,7 +415,8 @@ const PlanBody = () => {
       {priced && <SellingGapsBanner />}
       {/* Sections 32px apart with a divider halfway, as on the customer page. */}
       <DetailSections>
-        {priced && <div id="pricing">{isDraft ? <PriceComponentSection /> : <LockedPrices />}</div>}
+        {/* A Free plan holds products without a price. */}
+        <div id="pricing">{isDraft ? <PriceComponentSection /> : <LockedPrices />}</div>
         {priced && <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />}
 
         {env.entitlementsEnabled && (
@@ -713,9 +718,12 @@ const usePlanExtras = (): PlanExtra[] => {
       content: <PurchaseLinksSection />,
     })
   }
-  // A published version is read: what it doesn't have is added in a draft.
+  // A published version is read: what it doesn't have is added in a draft. A Free plan sells
+  // no add-on.
   const versioned = new Set(['addons', 'minimum'])
   return [...extras, ...moduleExtras.filter(extra => extra !== undefined)].filter(
-    extra => isDraft || extra.configured || !versioned.has(extra.id)
+    extra =>
+      (isDraft || extra.configured || !versioned.has(extra.id)) &&
+      !(free && extra.id === 'addons' && !extra.configured)
   )
 }

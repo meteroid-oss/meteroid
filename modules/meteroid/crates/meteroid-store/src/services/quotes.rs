@@ -507,6 +507,7 @@ pub(super) fn build_subscription_from_quote(
 
     Ok(CreateSubscriptionFromQuote {
         subscription: subscription_new,
+        currency: quote.currency.clone(),
         option: quote
             .plan_option
             .clone()

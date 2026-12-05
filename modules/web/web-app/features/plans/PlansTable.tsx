@@ -24,6 +24,7 @@ import {
   useAddToPricingPage,
   useRemoveFromPricingPage,
 } from '@/features/plans/ladder/useAddToPricingPage'
+import { billsNothing } from '@/features/plans/storefront/planPrice'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { PlanOverview, PlanStatus, PlanType } from '@/rpc/api/plans/v1/models_pb'
 import {
@@ -131,7 +132,7 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
         enableSorting: false,
         cell: ({ row }) => (
           <div className={box}>
-            <SoldIn priced={row.original.pricedOptions} />
+            <SoldIn priced={row.original.pricedOptions} free={billsNothing(row.original)} />
             {!!row.original.trial?.terms && (
               <div className="text-xs text-muted-foreground">
                 {row.original.trial.terms.durationDays}-day{' '}

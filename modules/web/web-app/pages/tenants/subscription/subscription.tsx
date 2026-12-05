@@ -1063,7 +1063,13 @@ export const Subscription = () => {
               link={`${basePath}/plans/${data.planId}/${data.version}`}
             />
             <DetailRow label="Version" value={data.version} />
-            <DetailRow label="Currency" value={data.currency} />
+            {/* Billing nothing, it follows the customer's currency once there is one (ADR-0028). */}
+            <DetailRow
+              label="Currency"
+              value={
+                data.currencyProvisional && !customer?.currency ? 'Not set yet' : data.currency
+              }
+            />
           </DetailSection>
 
           <SidebarSeparator />

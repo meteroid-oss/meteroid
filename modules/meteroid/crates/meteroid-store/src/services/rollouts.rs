@@ -552,10 +552,26 @@ async fn load_context(
     ask: Ask<'_>,
     today: NaiveDate,
 ) -> StoreResult<Loaded> {
-    let details = services
+    let mut details = services
         .store
         .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
         .await?;
+    // A provisional subscription moved to a plan that bills is priced in the currency its phase
+    // will fix (ADR-0028, `provisional::retarget_tx`).
+    if let RolloutChange::MoveTo { plan_version_id } = ask.change
+        && let Some(currency) = crate::services::subscriptions::provisional::currency_on_leaving_tx(
+            conn,
+            tenant_id,
+            details.subscription.customer_id,
+            details.subscription.currency_provisional,
+            *plan_version_id,
+            None,
+        )
+        .await?
+    {
+        details.subscription.currency = currency;
+        details.subscription.currency_provisional = false;
+    }
     let plan =
         db(PlanRow::get_with_version(conn, details.subscription.plan_version_id, tenant_id).await)?;
     let term = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)?;

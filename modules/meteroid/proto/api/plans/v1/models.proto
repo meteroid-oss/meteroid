@@ -286,8 +286,9 @@ message PlanOverview {
   // Its active subscriptions' MRR, a decimal in the tenant's reporting currency: other
   // currencies are converted at today's rate. Set when plans are listed.
   optional string mrr = 21;
-  // Typed free, or its active version charges nothing (only included products, or every price at
-  // zero): a new customer can start on it without paying. Set when plans are listed.
+  // Its active version bills nothing (ADR-0028): typed free, or no positive price, no included
+  // credit, no minimum. It has no currency: sold in every one, and a subscription to it fixes
+  // no customer's currency. Set when plans are listed.
   bool free = 22;
   // Absent: sold for the customer.
   optional string sold_for_resource_type_id = 23;
@@ -316,6 +317,10 @@ message PlanWithVersion {
   reserved "effective_trial";
   // The plan's trial; set by GetPlanWithVersion and GetPlanWithVersionByVersionId.
   optional PlanTrial trial = 4;
+  // The version bills nothing (ADR-0028): typed free, or no positive price, no included credit,
+  // no minimum. It has no currency. Set by GetPlanWithVersion, GetPlanWithVersionByVersionId and
+  // MakePlanPaid.
+  bool bills_nothing = 5;
 }
 
 

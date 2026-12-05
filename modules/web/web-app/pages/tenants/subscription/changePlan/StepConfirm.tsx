@@ -23,6 +23,7 @@ import { PageSection } from '@/components/layouts/shared/PageSection'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { invalidateSubscriptionBilling } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import { TimelineEffectView } from '@/features/subscriptions/planChange/TimelineEffect'
+import { changeCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { formatPackLineCredit, packLineView } from '@/features/subscriptions/planChangePackLines'
 import {
   PricingComponent,
@@ -150,7 +151,7 @@ export const StepConfirm = () => {
   )
 
   const preview = state.preview
-  const currency = state.currency || 'USD'
+  const currency = changeCurrencyOf(state) || 'USD'
 
   const creditUnits = useCreditUnits()
   const knownUnits = useMemo(

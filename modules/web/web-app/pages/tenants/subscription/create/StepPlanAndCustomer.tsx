@@ -167,7 +167,13 @@ export const StepPlanAndCustomer = () => {
     { localId: planVersionId! },
     { enabled: !!planVersionId }
   )
-  const sale = useSubscriptionSale({ planVersionId, customerId, option: state.option })
+  const sale = useSubscriptionSale({
+    planVersionId,
+    customerId,
+    option: state.option,
+    components: state.components,
+    addOns: state.addOns,
+  })
 
   const plan = planQuery.data?.plan?.plan
   const selectedPlanId = plan?.id

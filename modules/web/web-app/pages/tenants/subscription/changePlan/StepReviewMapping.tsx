@@ -6,6 +6,7 @@ import { useWizard } from 'react-use-wizard'
 
 import { PageSection } from '@/components/layouts/shared/PageSection'
 import { TargetChargesTable } from '@/features/subscriptions/planChange/TargetChargesTable'
+import { changeCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { ComponentChoiceControls } from '@/pages/tenants/subscription/changePlan/ComponentChoiceControls'
 import { changePlanAtom } from '@/pages/tenants/subscription/changePlan/state'
 import { usePlanChangeParameters } from '@/pages/tenants/subscription/changePlan/usePlanChangeParameters'
@@ -76,7 +77,7 @@ export const StepReviewMapping = () => {
   }, [ready, state.targetPlanVersionId, state.subscriptionId, state.applyMode, parametersKey])
 
   const preview = state.preview
-  const currency = state.currency || 'USD'
+  const currency = changeCurrencyOf(state) || 'USD'
 
   // A target component's choices: its seats or capacity when added, its level when matched.
   const controlsFor = (componentId: string | undefined, fee?: SubscriptionFee) => {

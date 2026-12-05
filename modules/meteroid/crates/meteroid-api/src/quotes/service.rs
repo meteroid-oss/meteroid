@@ -1582,6 +1582,7 @@ impl QuoteServiceComponents {
                 quote_id,
                 QuoteLinesAsked {
                     plan_version_id,
+                    customer_id: quote_new.customer_id,
                     currency: quote_new.currency.clone(),
                     option: asked_option,
                     components: quote

@@ -57,6 +57,7 @@ export const usePlanWithVersion = () => {
     version: data.version,
     plan: data.plan,
     trial: data.trial,
+    billsNothing: data.billsNothing === true,
   }
 }
 

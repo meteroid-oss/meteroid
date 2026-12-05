@@ -575,18 +575,28 @@ impl StoreInternal {
         actor: &Actor,
         events: Vec<OutboxEvent>,
     ) -> StoreResult<()> {
-        let rows: Vec<_> = events
-            .iter()
-            .filter_map(|event| {
-                let activity: Option<Activity> = event.into();
-                activity.map(|a| build_row_new(tenant_id, actor, a))
-            })
-            .collect();
-
-        diesel_models::entity_activity::EntityActivityRowNew::insert_batch(&rows, conn)
-            .await
-            .map_err(Into::<error_stack::Report<StoreError>>::into)?;
-
-        self.publish_outbox_events_topic_tx(conn, events).await
+        record_outbox_events_tx(conn, tenant_id, actor, events).await
     }
+}
+
+/// `StoreInternal::record_outbox_batch_tx` for writers that hold only a connection.
+pub(crate) async fn record_outbox_events_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    actor: &Actor,
+    events: Vec<OutboxEvent>,
+) -> StoreResult<()> {
+    let rows: Vec<_> = events
+        .iter()
+        .filter_map(|event| {
+            let activity: Option<Activity> = event.into();
+            activity.map(|a| build_row_new(tenant_id, actor, a))
+        })
+        .collect();
+
+    diesel_models::entity_activity::EntityActivityRowNew::insert_batch(&rows, conn)
+        .await
+        .map_err(Into::<error_stack::Report<StoreError>>::into)?;
+
+    crate::repositories::outbox::publish_outbox_events_tx(conn, events).await
 }

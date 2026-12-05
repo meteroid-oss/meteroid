@@ -791,7 +791,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 .list_self_service_plans(
                     tenant_id,
                     plan.plan.product_family_id,
-                    &details.subscription.currency,
+                    listing_currency(&details),
                     details.subscription.plan_id,
                     false,
                 )
@@ -2745,7 +2745,7 @@ impl PortalSubscriptionServiceComponents {
                 .list_self_service_plans(
                     tenant_id,
                     plan.product_family_id,
-                    &details.subscription.currency,
+                    listing_currency(details),
                     plan.id,
                     false,
                 )
@@ -2783,16 +2783,34 @@ impl PortalSubscriptionServiceComponents {
                 .await
                 .map_err(Into::<PortalSubscriptionApiError>::into)?
         };
-        let options = self
+        let target_plan = self
             .store
             .get_plan_by_version_id(new_plan_version_id, tenant_id)
             .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+        let free = target_plan.version.as_ref().is_some_and(|version| {
+            meteroid_domain::price_components::bills_nothing(&components, version.minimum.is_some())
+        });
+        let options = target_plan
             .version
             .map(|version| version.options)
             .unwrap_or_default();
+        let asked_option = asked
+            .as_ref()
+            .and_then(|asked| resolve_option(&options, Some(asked)).ok())
+            .map(|option| PlanOptionRef::Alias(option.alias.clone()));
+        // As the change itself prices it (ADR-0028, `provisional::currency_on_leaving_tx`).
+        offer.currency = self
+            .services
+            .plan_change_currency(
+                &details.subscription,
+                new_plan_version_id,
+                asked_option.as_ref(),
+            )
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
         let current = current_alias(details);
-        let offered = offered_options(&offer, current, same_version, &options, &components);
+        let offered = offered_options(&offer, current, same_version, &options, &components, free);
         let option = match &asked {
             Some(asked) => {
                 let option = resolve_option(&options, Some(asked)).map_err(|_| {
@@ -2865,7 +2883,19 @@ impl PortalSubscriptionServiceComponents {
         is_current: bool,
     ) -> Result<Option<AvailablePlan>, Status> {
         let period = details.subscription.period;
-        let currency = offer.currency.clone();
+        let free = meteroid_domain::price_components::bills_nothing(
+            &catalog.price_components,
+            catalog.version.minimum.is_some(),
+        );
+        let currency = self
+            .services
+            .plan_change_currency(&details.subscription, plan_version_id, None)
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+        let offer = &CustomerOffer {
+            currency: currency.clone(),
+            ..offer.clone()
+        };
         let current = current_alias(details);
         let offered: Vec<PlanOption> = offered_options(
             offer,
@@ -2873,6 +2903,7 @@ impl PortalSubscriptionServiceComponents {
             is_current,
             &catalog.version.options,
             &catalog.price_components,
+            free,
         )
         .into_iter()
         .cloned()
@@ -3244,9 +3275,10 @@ impl PortalSubscriptionServiceComponents {
 }
 
 /// What a customer may move to: their subscription's policy and their currency's prices.
+#[derive(Clone)]
 struct CustomerOffer {
     policy: meteroid_domain::portal_policy::PortalPolicy,
-    /// The subscription's currency: a plan change keeps it.
+    /// The subscription's currency: a plan change keeps it, unless provisional (ADR-0028).
     currency: String,
     /// Whether the change resolved moves to another option of the same plan.
     period_switch: bool,
@@ -3260,6 +3292,16 @@ impl CustomerOffer {
 
     fn self_serve_downgrade(&self) -> bool {
         self.policy.allows(PortalAction::Downgrade)
+    }
+}
+
+/// The currency the plans a subscription may move to are listed in: its own, fixed; a
+/// provisional one (ADR-0028) its customer's, else any.
+fn listing_currency(details: &meteroid_domain::SubscriptionDetails) -> Option<&str> {
+    if details.subscription.currency_provisional {
+        details.customer.currency.as_deref()
+    } else {
+        Some(details.subscription.currency.as_str())
     }
 }
 
@@ -3277,15 +3319,21 @@ fn pricing_of(option: &PlanOption, currency: &str) -> OptionPricing {
 
 /// The options of a plan offered in the customer's currency: every one sold there when they may
 /// switch, else only the one a change keeps them on. Empty: not offered. A hidden option never
-/// is, but the one they are on of their own plan (`own`).
+/// is, but the one they are on of their own plan (`own`). A plan billing nothing (`free`) sells
+/// all its options in every currency (ADR-0028).
 fn offered_options<'a>(
     offer: &CustomerOffer,
     current: Option<&str>,
     own: bool,
     options: &'a [PlanOption],
     components: &[meteroid_domain::price_components::PriceComponent],
+    free: bool,
 ) -> Vec<&'a PlanOption> {
-    let mut sold = sold_options(options, components, &offer.currency);
+    let mut sold = if free {
+        options.iter().collect()
+    } else {
+        sold_options(options, components, &offer.currency)
+    };
     sold.retain(|o| !o.hidden || (own && current == Some(o.alias.as_str())));
     if offer.switches_options() {
         return sold;
@@ -3420,6 +3468,7 @@ mod tests {
             proration: None,
             change_direction: direction,
             immediate_allowed,
+            currency: "EUR".to_string(),
         }
     }
 

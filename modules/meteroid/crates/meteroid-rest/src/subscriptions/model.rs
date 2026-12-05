@@ -151,7 +151,12 @@ pub struct Subscription {
     pub customer_name: String,
     pub customer_alias: Option<String>,
     pub billing_day_anchor: i16,
+    /// A subscription billing nothing follows its customer's currency until it bills
+    /// (`currency_provisional`).
     pub currency: Currency,
+    /// Its currency follows its customer's: it bills nothing yet, and the first money it bills
+    /// fixes it (ADR-0028).
+    pub currency_provisional: bool,
     #[serde(with = "string_serde")]
     pub plan_id: PlanId,
     pub plan_name: String,
@@ -283,7 +288,12 @@ pub struct SubscriptionDetails {
     pub customer_name: String,
     pub customer_alias: Option<String>,
     pub billing_day_anchor: i16,
+    /// A subscription billing nothing follows its customer's currency until it bills
+    /// (`currency_provisional`).
     pub currency: Currency,
+    /// Its currency follows its customer's: it bills nothing yet, and the first money it bills
+    /// fixes it (ADR-0028).
+    pub currency_provisional: bool,
     #[serde(with = "string_serde")]
     pub plan_id: PlanId,
     pub plan_name: String,

@@ -2496,32 +2496,87 @@ impl ServicesEdge {
         .await
     }
 
-    /// [`Self::plan_change_option`], with why it is that one.
+    /// The option of `version` a plan change moves the subscription to, the one `asked` or as
+    /// [`Self::plan_change_option`] picks it, with why, and the currency the change is priced in.
     pub async fn plan_change_option_choice(
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         version: common_domain::ids::PlanVersionId,
-    ) -> StoreResult<
+        asked: Option<meteroid_domain::plan_options::PlanOptionRef>,
+    ) -> StoreResult<(
+        String,
         Option<(
             meteroid_domain::plan_options::PlanOption,
             meteroid_domain::plan_options::OptionChoice,
         )>,
-    > {
+    )> {
         let mut conn = self.store.get_conn().await?;
         let details = self
             .store
             .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
             .await?;
-        Ok(
-            crate::services::subscriptions::plan_change::unnamed_target_choice(
-                &mut conn,
-                &self.store,
-                &details,
+        let (currency, chosen) = crate::services::subscriptions::plan_change::target_choice(
+            &mut conn,
+            &self.store,
+            &details,
+            &PlanTarget {
                 version,
+                option: asked,
+                prices: Vec::new(),
+            },
+        )
+        .await?;
+        Ok((
+            currency,
+            chosen.map(|chosen| (chosen.option, chosen.choice)),
+        ))
+    }
+
+    /// The currency plans a change of `subscription` may move to are sold in (ADR-0028): its
+    /// own, a provisional one's customer's; none when that customer has none (any plan).
+    pub async fn plan_change_offer_currency(
+        &self,
+        subscription: &meteroid_domain::subscriptions::Subscription,
+    ) -> StoreResult<Option<String>> {
+        if !subscription.currency_provisional {
+            return Ok(Some(subscription.currency.clone()));
+        }
+        let mut conn = self.store.get_conn().await?;
+        crate::services::subscriptions::provisional::currency_offered_tx(
+            &mut conn,
+            subscription.tenant_id,
+            subscription.customer_id,
+            subscription.currency_provisional,
+            &subscription.currency,
+        )
+        .await
+    }
+
+    /// The currency `subscription` bills in once changed to `target` (ADR-0028, rule 6): a
+    /// provisional one leaving for a plan that bills takes its customer's, else the one a new
+    /// subscription to `target` would be sold in (the option `asked`); any other keeps its own.
+    pub async fn plan_change_currency(
+        &self,
+        subscription: &meteroid_domain::subscriptions::Subscription,
+        target: common_domain::ids::PlanVersionId,
+        asked: Option<&meteroid_domain::plan_options::PlanOptionRef>,
+    ) -> StoreResult<String> {
+        if !subscription.currency_provisional {
+            return Ok(subscription.currency.clone());
+        }
+        let mut conn = self.store.get_conn().await?;
+        Ok(
+            crate::services::subscriptions::provisional::currency_on_leaving_tx(
+                &mut conn,
+                subscription.tenant_id,
+                subscription.customer_id,
+                subscription.currency_provisional,
+                target,
+                asked,
             )
             .await?
-            .map(|chosen| (chosen.option, chosen.choice)),
+            .unwrap_or_else(|| subscription.currency.clone()),
         )
     }
 

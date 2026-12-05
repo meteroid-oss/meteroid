@@ -82,6 +82,7 @@ import {
 } from '@/features/subscriptions/pricecomponents/planOption'
 import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useEntitlement, useGate, useListed } from '@/hooks/useEntitlement'
+import { useTenant } from '@/hooks/useTenant'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -333,7 +334,13 @@ export const CreateQuote = ({
 
   // Fetch all plans for resolving trialing plan name
 
-  const planCurrency = planQuery.data?.plan?.version?.currency
+  // A plan that bills nothing has no currency: the customer's, else the tenant's (ADR-0028).
+  const tenantCurrency = useTenant().tenant?.reportingCurrency
+  const planCurrency = planQuery.data?.plan?.billsNothing
+    ? customerId && customerQuery.isLoading
+      ? undefined
+      : customerQuery.data?.customer?.currency || tenantCurrency
+    : planQuery.data?.plan?.version?.currency
   const planTrial = planQuery.data?.plan?.trial?.terms
   const planDefaultMinimum = planQuery.data?.plan?.version?.minimumCommitment
 

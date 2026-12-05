@@ -1157,6 +1157,7 @@ impl Modify for WebhooksAddon {
                             customer_name: "Acme Corporation".to_string(),
                             billing_day_anchor: 1,
                             currency: "EUR".to_string(),
+                            currency_provisional: false,
                             trial_duration: None,
                             start_date: Default::default(),
                             end_date: None,

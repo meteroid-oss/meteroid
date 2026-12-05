@@ -653,6 +653,7 @@ async fn insert_draft_tx(
         )
         .await?;
     }
+    crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, version.id).await?;
 
     Ok(version)
 }

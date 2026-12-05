@@ -169,6 +169,8 @@ pub struct WebhookOutSubscriptionEventData {
     pub customer_name: String,
     pub billing_day_anchor: u16,
     pub currency: String,
+    /// The subscription bills nothing and its currency follows the customer's until it bills.
+    pub currency_provisional: bool,
     pub trial_duration: Option<u32>,
     pub start_date: NaiveDate,
     pub end_date: Option<NaiveDate>,

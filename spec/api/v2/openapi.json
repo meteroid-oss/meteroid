@@ -16327,7 +16327,7 @@
           "Quotes"
         ],
         "summary": "Create a quote",
-        "description": "A draft quote for the customer (its id or its external id) on a published version of a plan\n(by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,\nlevels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)\nand contract `term` (Enterprise). A quote is in its plan's currency.",
+        "description": "A draft quote for the customer (its id or its external id) on a published version of a plan\n(by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,\nlevels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)\nand contract `term` (Enterprise). A quote is in its plan's currency; of a plan that bills\nnothing, in its customer's currency, else the tenant's.",
         "operationId": "create_quote",
         "requestBody": {
           "content": {
@@ -18413,6 +18413,7 @@
                       },
                       "status": "active",
                       "currency": "EUR",
+                      "currency_provisional": false,
                       "cadence": "monthly",
                       "activation": "on_start",
                       "billing_day_anchor": 25,
@@ -18561,6 +18562,7 @@
                   },
                   "status": "trial_active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -18861,6 +18863,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -19084,6 +19087,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -19420,6 +19424,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -19833,6 +19838,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -20112,6 +20118,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -20409,6 +20416,7 @@
                     },
                     "status": "cancelled",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -20687,6 +20695,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -20959,6 +20968,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -21391,6 +21401,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -21714,6 +21725,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -22073,6 +22085,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -22319,6 +22332,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -22711,6 +22725,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -23000,6 +23015,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -23286,6 +23302,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 25,
@@ -23666,6 +23683,7 @@
                   },
                   "status": "active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 28,
@@ -23979,6 +23997,7 @@
                     },
                     "status": "active",
                     "currency": "EUR",
+                    "currency_provisional": false,
                     "cadence": "monthly",
                     "activation": "on_start",
                     "billing_day_anchor": 28,
@@ -24225,6 +24244,7 @@
                   },
                   "status": "trial_active",
                   "currency": "EUR",
+                  "currency_provisional": false,
                   "cadence": "monthly",
                   "activation": "on_start",
                   "billing_day_anchor": 25,
@@ -31137,7 +31157,7 @@
               "string",
               "null"
             ],
-            "description": "Checked when sent: a quote is in its plan's currency.",
+            "description": "Checked when sent: a quote is in its plan's currency; of a plan that bills nothing, in its\ncustomer's currency, else the tenant's.",
             "pattern": "^[A-Z]{3}$"
           },
           "custom_properties": {
@@ -42071,7 +42091,7 @@
           },
           "currency": {
             "type": "string",
-            "description": "The version's default currency: its minimum's, and what it is shown in first.",
+            "description": "The version's default currency: its minimum's, and what it is shown in first. Unused\nfor a plan that bills nothing (free, or nothing priced): it is sold in every currency.",
             "pattern": "^[A-Z]{3}$"
           },
           "entitlements": {
@@ -42158,7 +42178,7 @@
           },
           "currency": {
             "type": "string",
-            "description": "The version's default currency (ISO 4217).",
+            "description": "The version's default currency (ISO 4217). Unused for a plan that bills nothing (free,\nor nothing priced): it is sold in every currency.",
             "pattern": "^[A-Z]{3}$"
           },
           "number": {
@@ -46993,6 +47013,7 @@
           "plan",
           "status",
           "currency",
+          "currency_provisional",
           "cadence",
           "activation",
           "billing_day_anchor",
@@ -47029,8 +47050,12 @@
           },
           "currency": {
             "type": "string",
-            "description": "What it is billed in (ISO 4217).",
+            "description": "What it is billed in (ISO 4217). A subscription billing nothing follows its customer's\ncurrency until it bills (`currency_provisional`).",
             "pattern": "^[A-Z]{3}$"
+          },
+          "currency_provisional": {
+            "type": "boolean",
+            "description": "Its currency follows its customer's: it bills nothing yet, and the first money it bills\nfixes it (ADR-0028)."
           },
           "current_period": {
             "$ref": "#/components/schemas/CurrentPeriod",

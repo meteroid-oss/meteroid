@@ -290,6 +290,7 @@ pub mod plans {
                 plan: Some(plan_to_proto(value.plan)),
                 version: Some(PlanVersionWrapper::from(value.version).0),
                 trial: None,
+                bills_nothing: false,
             })
         }
     }
@@ -300,6 +301,7 @@ pub mod plans {
                 plan: Some(plan_to_proto(value.plan)),
                 version: value.version.map(|v| PlanVersionWrapper::from(v).0),
                 trial: None,
+                bills_nothing: false,
             })
         }
     }

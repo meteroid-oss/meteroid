@@ -200,7 +200,8 @@ pub trait PlansInterface {
         &self,
         tenant_id: TenantId,
         product_family_id: ProductFamilyId,
-        currency: &str,
+        // None: any currency (a provisional subscription whose customer has none).
+        currency: Option<&str>,
         exclude_plan_id: PlanId,
         // Staff reading upsells also see the plans only sold by contacting sales.
         with_sales_led: bool,
@@ -251,6 +252,119 @@ pub trait PlansInterface {
 }
 
 impl Store {
+    /// Whether `plan_version_id` bills nothing (ADR-0028, `bills_nothing`).
+    pub async fn plan_version_bills_nothing(
+        &self,
+        plan_version_id: PlanVersionId,
+        tenant_id: TenantId,
+    ) -> StoreResult<bool> {
+        let mut conn = self.get_conn().await?;
+        version_bills_nothing_tx(&mut conn, plan_version_id, tenant_id).await
+    }
+
+    /// Turns a typed Free plan into a Standard one sold in `currency` (ADR-0028): the currency
+    /// goes on its draft, drafted from its active version when it has none, where prices can
+    /// then be added. Its published versions are kept: unpriced, they bill nothing.
+    pub async fn make_plan_paid(
+        &self,
+        actor: Actor,
+        plan_id: PlanId,
+        tenant_id: TenantId,
+        currency: String,
+    ) -> StoreResult<PlanWithVersion> {
+        let currency = currency.trim().to_ascii_uppercase();
+        if Currencies::resolve_currency(&currency).is_none() {
+            bail!(StoreError::InvalidArgument(format!(
+                "unknown currency '{currency}'"
+            )));
+        }
+        self.transaction(|conn| {
+            let actor = &actor;
+            let currency = currency.clone();
+            async move {
+                let tenant = TenantRow::find_by_id(conn, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                if !tenant
+                    .available_currencies
+                    .iter()
+                    .flatten()
+                    .any(|available| available.eq_ignore_ascii_case(&currency))
+                {
+                    bail!(StoreError::InvalidArgument(format!(
+                        "Currency '{currency}' is not available for this tenant"
+                    )));
+                }
+                let plan = PlanRow::lock_by_id(conn, plan_id, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                if plan.plan_type != diesel_models::enums::PlanTypeEnum::Free {
+                    bail!(StoreError::InvalidArgument(
+                        "Only a free plan is made paid: this plan is paid already".to_owned()
+                    ));
+                }
+                if plan.archived_at.is_some() {
+                    bail!(StoreError::InvalidArgument(
+                        "The plan is archived: unarchive it to make it paid".to_owned()
+                    ));
+                }
+                if PlanRow::make_paid(conn, plan_id, tenant_id).await? == 0 {
+                    bail!(StoreError::InvalidArgument(
+                        "Only a free plan is made paid: this plan is paid already".to_owned()
+                    ));
+                }
+                let draft_id = match (plan.draft_version_id, plan.active_version_id) {
+                    (Some(draft), _) => draft,
+                    (None, Some(active)) => {
+                        copy_version_to_draft_tx(conn, active, tenant_id).await?.id
+                    }
+                    (None, None) => bail!(StoreError::InvalidArgument(
+                        "The plan has no version to make paid".to_owned()
+                    )),
+                };
+                PlanVersionRowPatch {
+                    id: draft_id,
+                    tenant_id,
+                    currency: Some(currency.clone()),
+                    net_terms: None,
+                    tax_inclusive: None,
+                    credit_exhausted_rule: None,
+                    credit_exhausted_caps: None,
+                }
+                .update_draft(conn)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+
+                let activity = Activity::new(
+                    ActivityType::EntityUpdated,
+                    EntityType::Plan,
+                    plan_id.as_uuid(),
+                )
+                .with_metadata(serde_json::json!({
+                    "changes": [
+                        { "field": "plan_type", "from": "FREE", "to": "STANDARD" },
+                        { "field": "currency", "to": currency },
+                    ],
+                }));
+                self.internal
+                    .record_audit_tx(conn, tenant_id, actor, AuditInput::Activity(activity))
+                    .await?;
+
+                let mut result: PlanWithVersion =
+                    PlanRow::get_with_version(conn, draft_id, tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)
+                        .map(Into::into)?;
+                if let Some(version) = result.version.as_mut() {
+                    load_options(conn, version).await?;
+                }
+                Ok(result)
+            }
+            .scope_boxed()
+        })
+        .await
+    }
+
     /// What the plan's subscriptions are for: a resource type, or `None` for the customer.
     pub async fn set_plan_sold_for(
         &self,
@@ -261,6 +375,63 @@ impl Store {
         let mut conn = self.get_conn().await?;
         set_sold_for(&mut conn, tenant_id, plan_id, resource_type_id).await
     }
+}
+
+/// Whether `plan_version_id` bills nothing (`bills_nothing`, R-211): by its content, whatever its
+/// type, no positive price, no included credit and no minimum. Every currency rule reads it.
+pub(crate) async fn version_bills_nothing_tx(
+    conn: &mut PgConn,
+    plan_version_id: PlanVersionId,
+    tenant_id: TenantId,
+) -> StoreResult<bool> {
+    // The tenant's version, or not found: none of another tenant reads as billing nothing.
+    PlanRow::get_with_version(conn, plan_version_id, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let components = crate::repositories::price_components::price_components_of(
+        conn,
+        plan_version_id,
+        tenant_id,
+    )
+    .await?;
+    let has_minimum = load_plan_minimum(conn, plan_version_id).await?.is_some();
+    Ok(meteroid_domain::price_components::bills_nothing(
+        &components,
+        has_minimum,
+    ))
+}
+
+/// Refuses a version of a typed Free plan holding a price, a minimum or an add-on (ADR-0028), as
+/// written by the caller's transaction: every write path of a version's charges ends here.
+pub(crate) async fn ensure_free_unpriced_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+) -> StoreResult<()> {
+    let plan = PlanRow::get_with_version(conn, plan_version_id, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if plan.plan.plan_type != diesel_models::enums::PlanTypeEnum::Free {
+        return Ok(());
+    }
+    let components = crate::repositories::price_components::price_components_of(
+        conn,
+        plan_version_id,
+        tenant_id,
+    )
+    .await?;
+    let has_minimum = load_plan_minimum(conn, plan_version_id).await?.is_some();
+    let has_add_on =
+        !diesel_models::plan_version_add_ons::PlanVersionAddOnRow::list_by_plan_version_id(
+            conn,
+            plan_version_id,
+            tenant_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .is_empty();
+    meteroid_domain::price_components::refuse_priced_on_free(&components, has_minimum, has_add_on)
+        .map_err(Report::new)
 }
 
 /// A plan sold for a type is checked against the tenant's types and can't carry across-all
@@ -879,6 +1050,8 @@ impl PlansInterface for Store {
                     )
                     .await?;
                     inserted_plan_version_new.options = options.clone();
+                    ensure_free_unpriced_tx(conn, inserted.tenant_id, inserted_plan_version_new.id)
+                        .await?;
 
                     let inserted_price_components = all_inserted_components;
                     if !inserted_plan_version_new.is_draft_version {
@@ -1076,6 +1249,13 @@ impl PlansInterface for Store {
         order_by: Option<String>,
     ) -> StoreResult<PaginatedVec<PlanOverview>> {
         let mut conn = self.get_conn().await?;
+        // A plan billing nothing is sold in every currency (R-211).
+        let free_versions = if filters.filter_currency.is_some() {
+            crate::repositories::pricing_pages::free_active_versions_tx(&mut conn, auth_tenant_id)
+                .await?
+        } else {
+            vec![]
+        };
 
         let rows = PlanRowOverview::list(
             &mut conn,
@@ -1084,6 +1264,7 @@ impl PlansInterface for Store {
             filters.into(),
             pagination.into(),
             order_by.as_deref(),
+            &free_versions,
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -1109,6 +1290,13 @@ impl PlansInterface for Store {
         order_by: Option<String>,
     ) -> StoreResult<PaginatedVec<FullPlan>> {
         let mut conn = self.get_conn().await?;
+        // A plan billing nothing is sold in every currency (R-211).
+        let free_versions = if filters.filter_currency.is_some() {
+            crate::repositories::pricing_pages::free_active_versions_tx(&mut conn, auth_tenant_id)
+                .await?
+        } else {
+            vec![]
+        };
 
         let rows = FullPlanRow::list(
             &mut conn,
@@ -1117,6 +1305,7 @@ impl PlansInterface for Store {
             filters.into(),
             pagination.into(),
             order_by.as_deref(),
+            &free_versions,
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -1197,162 +1386,8 @@ impl PlansInterface for Store {
         auth_tenant_id: TenantId,
     ) -> StoreResult<PlanVersion> {
         self.transaction(|conn| {
-            async move {
-                // Locked: the start-up v1 upgrade converts it under the same lock, never midway
-                // through the copy.
-                let original = PlanVersionRow::select_for_update_by_id_and_tenant(
-                    conn,
-                    plan_version_id,
-                    auth_tenant_id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                // Clear draft_version_id before deleting old drafts to avoid FK violation
-                PlanRowPatch {
-                    id: original.plan_id,
-                    tenant_id: original.tenant_id,
-                    name: None,
-                    description: None,
-                    active_version_id: None,
-                    draft_version_id: Some(None),
-                    self_service_rank: None,
-                    issues_license: None,
-                }
-                .update(conn)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                PlanVersionRow::delete_others_draft(
-                    conn,
-                    original.id,
-                    original.plan_id,
-                    original.tenant_id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                let original_currency = original.currency.clone();
-                let original_uses_product_pricing = original.uses_product_pricing;
-
-                let new = PlanVersionRowNew {
-                    id: PlanVersionId::new(),
-                    is_draft_version: true,
-                    plan_id: original.plan_id,
-                    version: original.version + 1,
-                    tenant_id: original.tenant_id,
-                    period_start_day: original.period_start_day,
-                    net_terms: original.net_terms,
-                    currency: original.currency,
-                    billing_cycles: original.billing_cycles,
-                    uses_product_pricing: true,
-                    tax_inclusive: original.tax_inclusive,
-                    credit_exhausted_rule: original.credit_exhausted_rule,
-                    credit_exhausted_caps: original.credit_exhausted_caps,
-                }
-                .insert(conn)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                let src_components =
-                    PriceComponentRow::list_by_plan_version_id(conn, auth_tenant_id, original.id)
-                        .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
-                let copied = clone_components(conn, &src_components, new.id).await?;
-
-                // The options keep their name, alias and position: plan + alias stays valid.
-                let option_copies = copy_options(conn, auth_tenant_id, original.id, new.id).await?;
-
-                let src_component_ids: Vec<_> = src_components.iter().map(|c| c.id).collect();
-                let new_pcp_rows: Vec<PlanComponentPriceRowNew> =
-                    PlanComponentPriceRow::list_by_component_ids(conn, &src_component_ids)
-                        .await
-                        .map_err(Into::<Report<StoreError>>::into)?
-                        .iter()
-                        .filter_map(|pcp| {
-                            Some(PlanComponentPriceRowNew {
-                                plan_component_id: *copied.get(&pcp.plan_component_id)?,
-                                price_id: pcp.price_id,
-                                option_id: *option_copies.get(&pcp.option_id)?,
-                            })
-                        })
-                        .collect();
-                if !new_pcp_rows.is_empty() {
-                    PlanComponentPriceRowNew::insert_batch(conn, &new_pcp_rows)
-                        .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
-                }
-
-                if !original_uses_product_pricing {
-                    let product_family_id =
-                        PlanRow::get_with_version(conn, original.id, auth_tenant_id)
-                            .await
-                            .map_err(Into::<Report<StoreError>>::into)?
-                            .plan
-                            .product_family_id;
-                    let legacy = legacy_components(conn, auth_tenant_id, new.id).await?;
-                    upgrade_legacy_components(
-                        conn,
-                        auth_tenant_id,
-                        new.id,
-                        &original_currency,
-                        product_family_id,
-                        legacy,
-                        &[],
-                    )
-                    .await?;
-                }
-
-                diesel_models::plan_version_add_ons::PlanVersionAddOnRow::clone_all(
-                    conn,
-                    original.id,
-                    new.id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                EntitlementRow::clone_all_for_plan_version(
-                    conn,
-                    original.id,
-                    new.id,
-                    auth_tenant_id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                // Carry invoice annex bindings forward to the new draft version.
-                diesel_models::invoice_annex_templates::PlanVersionAnnexTemplateRowNew::clone_all(
-                    conn,
-                    original.id,
-                    new.id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                // The copies carry the same products as their sources.
-                clone_plan_minimum(conn, original.id, new.id, &src_components).await?;
-                clone_plan_phases(conn, auth_tenant_id, original.id, new.id, &copied).await?;
-                clone_plan_term(conn, auth_tenant_id, original.id, new.id).await?;
-
-                PlanRowPatch {
-                    id: original.plan_id,
-                    tenant_id: original.tenant_id,
-                    name: None,
-                    description: None,
-                    active_version_id: None,
-                    draft_version_id: Some(Some(new.id)),
-                    self_service_rank: None,
-                    issues_license: None,
-                }
-                .update(conn)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-                let mut version: PlanVersion = new.into();
-                load_options(conn, &mut version).await?;
-                Ok(version)
-            }
-            .scope_boxed()
+            async move { copy_version_to_draft_tx(conn, plan_version_id, auth_tenant_id).await }
+                .scope_boxed()
         })
         .await
     }
@@ -1380,6 +1415,7 @@ impl PlansInterface for Store {
                     let published = PlanVersionRow::publish(conn, plan_version_id, auth_tenant_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                    ensure_free_unpriced_tx(conn, auth_tenant_id, published.id).await?;
                     ensure_rated_beyond_credit(conn, &published).await?;
                     ensure_packs_pay_billed_products(conn, &published).await?;
 
@@ -1631,7 +1667,17 @@ impl PlansInterface for Store {
         self.transaction(|conn| {
             let actor = &actor;
             async move {
-                let patch_version: PlanVersionRowPatch = patch.version.into();
+                let mut patch_version: PlanVersionRowPatch = patch.version.into();
+                // A free plan has no currency (ADR-0028): its column keeps the one it was given.
+                if PlanRow::get_with_version(conn, patch_version.id, patch_version.tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .plan
+                    .plan_type
+                    == diesel_models::enums::PlanTypeEnum::Free
+                {
+                    patch_version.currency = None;
+                }
 
                 let patched_version = patch_version
                     .update_draft(conn)
@@ -1864,11 +1910,17 @@ impl PlansInterface for Store {
         &self,
         tenant_id: TenantId,
         product_family_id: ProductFamilyId,
-        currency: &str,
+        currency: Option<&str>,
         exclude_plan_id: PlanId,
         with_sales_led: bool,
     ) -> StoreResult<Vec<SelfServicePlan>> {
         let mut conn = self.get_conn().await?;
+        let free_versions = if currency.is_some() {
+            crate::repositories::pricing_pages::free_active_versions_tx(&mut conn, tenant_id)
+                .await?
+        } else {
+            vec![]
+        };
 
         let rows = SelfServicePlanRow::list_self_service_plans(
             &mut conn,
@@ -1877,6 +1929,7 @@ impl PlansInterface for Store {
             currency,
             exclude_plan_id,
             with_sales_led,
+            &free_versions,
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -2166,6 +2219,7 @@ impl PlansInterface for Store {
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
                     }
+                    ensure_free_unpriced_tx(conn, tenant_id, inserted_version.id).await?;
 
                     // Entitlements belong to a version, so a replacement that mints one has to
                     // carry them over or the new version silently grants nothing.
@@ -2383,6 +2437,7 @@ impl PlansInterface for Store {
                 }
 
                 let row = new.to_row().upsert(conn).await?;
+                ensure_free_unpriced_tx(conn, auth_tenant_id, plan_version_id).await?;
                 PlanVersionAdjustmentComponentRow::delete_by_plan_version_id(
                     conn,
                     &plan_version_id,
@@ -2442,6 +2497,150 @@ impl PlansInterface for Store {
         })
         .await
     }
+}
+
+/// The plan's new draft, a copy of `plan_version_id` (other drafts discarded), on the caller's
+/// transaction.
+async fn copy_version_to_draft_tx(
+    conn: &mut PgConn,
+    plan_version_id: PlanVersionId,
+    auth_tenant_id: TenantId,
+) -> StoreResult<PlanVersion> {
+    // Locked: the start-up v1 upgrade converts it under the same lock, never midway
+    // through the copy.
+    let original =
+        PlanVersionRow::select_for_update_by_id_and_tenant(conn, plan_version_id, auth_tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+
+    // Clear draft_version_id before deleting old drafts to avoid FK violation
+    PlanRowPatch {
+        id: original.plan_id,
+        tenant_id: original.tenant_id,
+        name: None,
+        description: None,
+        active_version_id: None,
+        draft_version_id: Some(None),
+        self_service_rank: None,
+        issues_license: None,
+    }
+    .update(conn)
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+
+    PlanVersionRow::delete_others_draft(conn, original.id, original.plan_id, original.tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+
+    let original_currency = original.currency.clone();
+    let original_uses_product_pricing = original.uses_product_pricing;
+
+    let new = PlanVersionRowNew {
+        id: PlanVersionId::new(),
+        is_draft_version: true,
+        plan_id: original.plan_id,
+        version: original.version + 1,
+        tenant_id: original.tenant_id,
+        period_start_day: original.period_start_day,
+        net_terms: original.net_terms,
+        currency: original.currency,
+        billing_cycles: original.billing_cycles,
+        uses_product_pricing: true,
+        tax_inclusive: original.tax_inclusive,
+        credit_exhausted_rule: original.credit_exhausted_rule,
+        credit_exhausted_caps: original.credit_exhausted_caps,
+    }
+    .insert(conn)
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+
+    let src_components =
+        PriceComponentRow::list_by_plan_version_id(conn, auth_tenant_id, original.id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    let copied = clone_components(conn, &src_components, new.id).await?;
+
+    // The options keep their name, alias and position: plan + alias stays valid.
+    let option_copies = copy_options(conn, auth_tenant_id, original.id, new.id).await?;
+
+    let src_component_ids: Vec<_> = src_components.iter().map(|c| c.id).collect();
+    let new_pcp_rows: Vec<PlanComponentPriceRowNew> =
+        PlanComponentPriceRow::list_by_component_ids(conn, &src_component_ids)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .iter()
+            .filter_map(|pcp| {
+                Some(PlanComponentPriceRowNew {
+                    plan_component_id: *copied.get(&pcp.plan_component_id)?,
+                    price_id: pcp.price_id,
+                    option_id: *option_copies.get(&pcp.option_id)?,
+                })
+            })
+            .collect();
+    if !new_pcp_rows.is_empty() {
+        PlanComponentPriceRowNew::insert_batch(conn, &new_pcp_rows)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    }
+
+    if !original_uses_product_pricing {
+        let product_family_id = PlanRow::get_with_version(conn, original.id, auth_tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .plan
+            .product_family_id;
+        let legacy = legacy_components(conn, auth_tenant_id, new.id).await?;
+        upgrade_legacy_components(
+            conn,
+            auth_tenant_id,
+            new.id,
+            &original_currency,
+            product_family_id,
+            legacy,
+            &[],
+        )
+        .await?;
+    }
+
+    diesel_models::plan_version_add_ons::PlanVersionAddOnRow::clone_all(conn, original.id, new.id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+
+    EntitlementRow::clone_all_for_plan_version(conn, original.id, new.id, auth_tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+
+    // Carry invoice annex bindings forward to the new draft version.
+    diesel_models::invoice_annex_templates::PlanVersionAnnexTemplateRowNew::clone_all(
+        conn,
+        original.id,
+        new.id,
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+
+    // The copies carry the same products as their sources.
+    clone_plan_minimum(conn, original.id, new.id, &src_components).await?;
+    clone_plan_phases(conn, auth_tenant_id, original.id, new.id, &copied).await?;
+    clone_plan_term(conn, auth_tenant_id, original.id, new.id).await?;
+
+    PlanRowPatch {
+        id: original.plan_id,
+        tenant_id: original.tenant_id,
+        name: None,
+        description: None,
+        active_version_id: None,
+        draft_version_id: Some(Some(new.id)),
+        self_service_rank: None,
+        issues_license: None,
+    }
+    .update(conn)
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+
+    let mut version: PlanVersion = new.into();
+    load_options(conn, &mut version).await?;
+    Ok(version)
 }
 
 async fn ensure_plan_version_in_tenant(
@@ -2598,6 +2797,15 @@ async fn fill_offers(
         return Ok(());
     }
     let mut options = options_by_version(conn, tenant_id, &versions).await?;
+    let with_minimum: std::collections::HashSet<PlanVersionId> =
+        diesel_models::plan_version_adjustments::PlanVersionAdjustmentRow::list_by_plan_version_ids(
+            conn, &versions,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .into_iter()
+        .map(|row| row.plan_version_id)
+        .collect();
     let rows = PriceComponentRow::get_by_plan_version_ids(conn, &versions, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -2633,9 +2841,8 @@ async fn fill_offers(
             .collect();
         plan.options = options.remove(&version).unwrap_or_default();
         plan.priced_options = meteroid_domain::price_headline::headline_prices(&plan.options, &own);
-        // As sign-up reads it (`product_family_journeys::signup_ready`).
-        plan.free = plan.plan_type == meteroid_domain::enums::PlanTypeEnum::Free
-            || meteroid_domain::price_components::charges_nothing(&own);
+        plan.free =
+            meteroid_domain::price_components::bills_nothing(&own, with_minimum.contains(&version));
         plan.unpriced = meteroid_domain::price_components::unpriced(&own);
     }
     Ok(())

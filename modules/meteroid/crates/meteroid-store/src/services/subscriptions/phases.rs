@@ -1542,6 +1542,60 @@ pub(crate) async fn refuse_before_one_offs_tx(
     Ok(())
 }
 
+/// The money a phase's terms bill of their own (ADR-0028): a positive price or list rate, a
+/// price entry or fee that charges, an add-on not given free at a positive price, or a minimum.
+/// A product without a price or a zero price is none.
+async fn phase_money_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    terms: &meteroid_domain::subscription_phases::PhaseTerms,
+) -> StoreResult<crate::services::subscriptions::provisional::Money> {
+    use crate::services::subscriptions::provisional::{Money, add_on_money_tx, entry_money_tx};
+    let positive = |amount: &Option<rust_decimal::Decimal>| {
+        amount.is_some_and(|amount| amount > rust_decimal::Decimal::ZERO)
+    };
+    let mut money = Money::default();
+    for c in terms.components.iter().filter(|c| !c.removed) {
+        if positive(&c.price)
+            || positive(&c.list_rate)
+            || c.fee.as_ref().is_some_and(SubscriptionFee::charges)
+        {
+            money.add(None);
+        }
+        if let Some(entry) = &c.price_entry
+            && let Some(currency) = entry_money_tx(conn, tenant_id, entry).await?
+        {
+            money.add(Some(currency));
+        }
+    }
+    for a in terms.add_ons.iter().filter(|a| !a.removed && !a.free) {
+        if positive(&a.price)
+            || positive(&a.list_rate)
+            || a.fee.as_ref().is_some_and(SubscriptionFee::charges)
+        {
+            money.add(None);
+        }
+        let priced_in = match &a.price_entry {
+            Some(entry) => entry_money_tx(conn, tenant_id, entry).await?,
+            None if a.price.is_none() && a.fee.is_none() && a.list_rate.is_none() => {
+                add_on_money_tx(conn, tenant_id, a.add_on_id).await?
+            }
+            None => None,
+        };
+        if let Some(currency) = priced_in {
+            money.add(Some(currency));
+        }
+    }
+    if matches!(
+        terms.minimum,
+        meteroid_domain::subscription_phases::PhaseMinimum::Amount { amount_subunit, .. }
+            if amount_subunit > 0
+    ) {
+        money.add(None);
+    }
+    Ok(money)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::services) async fn write_phase_as_tx(
     services: &Services,
@@ -1591,6 +1645,57 @@ pub(in crate::services) async fn write_phase_as_tx(
     };
     let input = &named;
     let start = input.start_date;
+    // ADR-0028: a provisional subscription a phase switches to a plan that bills is priced now
+    // in the currency it bills in from the phase's day, and stays provisional until the switch
+    // applies, which fixes it (`provisional::settle_on_step_tx`). Money of the phase's own fixes
+    // it as the phase is written. Before its rows are read: moving it re-prices them.
+    let provisional_row =
+        SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+            .await?
+            .subscription;
+    if provisional_row.currency_provisional {
+        let leaving = match &input.terms.plan {
+            Some(plan) => {
+                crate::services::subscriptions::provisional::currency_on_leaving_tx(
+                    conn,
+                    tenant_id,
+                    provisional_row.customer_id,
+                    true,
+                    plan.plan_version_id,
+                    plan.option
+                        .clone()
+                        .map(meteroid_domain::plan_options::PlanOptionRef::Alias)
+                        .as_ref(),
+                )
+                .await?
+            }
+            None => None,
+        };
+        match leaving {
+            Some(currency) => {
+                let lock = SubscriptionRow::lock_customer_of(conn, subscription_id).await?;
+                crate::services::subscriptions::provisional::retarget_tx(
+                    conn,
+                    &lock,
+                    subscription_id,
+                    &currency,
+                )
+                .await?;
+            }
+            None => {
+                let money = phase_money_tx(conn, tenant_id, &input.terms).await?;
+                crate::services::subscriptions::provisional::bill_money_tx(
+                    conn,
+                    &*services.store.hooks.credit,
+                    tenant_id,
+                    subscription_id,
+                    &money,
+                )
+                .await?;
+            }
+        }
+    }
+
     let facts = crate::services::evaluate::load::load_facts(
         conn,
         tenant_id,

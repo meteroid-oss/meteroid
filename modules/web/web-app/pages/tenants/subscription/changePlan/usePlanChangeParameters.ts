@@ -2,6 +2,7 @@ import { useAtom } from 'jotai'
 import { useMemo } from 'react'
 
 import { pricesKey, targetPrices } from '@/features/subscriptions/planChange/TargetChargesTable'
+import { targetCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { findOption, inOption } from '@/features/subscriptions/pricecomponents/planOption'
 import { useQuery } from '@/lib/connectrpc'
 import {
@@ -41,15 +42,16 @@ export const usePlanChangeParameters = () => {
   const targets = targetQuery.data?.components
   const options = versionQuery.data?.plan?.version?.options
   const current = subscriptionQuery.data?.priceComponents
+  const currency = targetCurrencyOf(state)
   // Matched by product on the whole charge, then shown and configured in the option's cell.
   const addedTargets = useMemo(
     () =>
       inOption(
         addedComponents(targets ?? [], current ?? []),
         findOption(options ?? [], state.option),
-        state.currency
+        currency
       ),
-    [targets, current, options, state.option, state.currency]
+    [targets, current, options, state.option, currency]
   )
   const configurable = useMemo(
     () => configureAdded(addedTargets, state.componentChoices),
@@ -63,12 +65,12 @@ export const usePlanChangeParameters = () => {
         inOption(
           matchedComponents(targets ?? [], current ?? []),
           findOption(options ?? [], state.option),
-          state.currency
+          currency
         ),
         current ?? [],
         state.componentChoices
       ),
-    [targets, current, options, state.option, state.currency, state.componentChoices]
+    [targets, current, options, state.option, currency, state.componentChoices]
   )
   const parameterizedComponents = useMemo(
     () => toParameterizedComponents([...configurable, ...matchedConfigurable]),

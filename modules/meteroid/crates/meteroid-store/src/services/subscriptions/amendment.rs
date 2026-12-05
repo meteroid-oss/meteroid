@@ -156,6 +156,7 @@ impl Services {
         Box::pin(async move {
             // Locked as applying it locks, its customer first: the preview writes, rolled back.
             SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await?;
+            fix_when_billing_tx(self, conn, tenant_id, subscription_id, &amendment).await?;
             let sub_details = self
                 .store
                 .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
@@ -601,6 +602,7 @@ impl Services {
                     None,
                 )
                 .await?;
+                fix_when_billing_tx(self, conn, tenant_id, subscription_id, amendment).await?;
 
                 let sub_details = self
                     .store
@@ -1046,6 +1048,8 @@ impl Services {
             None,
         )
         .await?;
+        // Fixed as the amendment is recorded, as a scheduled plan change is.
+        fix_when_billing_tx(self, conn, tenant_id, subscription_id, amendment).await?;
 
         let sub_details = self
             .store
@@ -1805,6 +1809,116 @@ fn closed_ahead<Id: PartialEq>(
 ) -> bool {
     rows.into_iter()
         .any(|(id, to)| to.is_some() && closes.contains(&id))
+}
+
+/// A provisional subscription an amendment adds or reprices money on (a positive price, credit,
+/// an add-on at a positive price) is fixed in its customer's currency, else the one those
+/// prices are in (ADR-0028, `provisional::bill_money_tx`). A product without a price, a zero
+/// price or a quantity of what bills nothing fixes nothing.
+async fn fix_when_billing_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    amendment: &SubscriptionAmendment,
+) -> StoreResult<()> {
+    use crate::services::subscriptions::provisional::{
+        Money, add_on_money_tx, bill_money_tx, entry_money_tx,
+    };
+    use meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization;
+    let provisional = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        .await?
+        .subscription
+        .currency_provisional;
+    if !provisional {
+        return Ok(());
+    }
+    let mut money = Money::default();
+    let entries = amendment
+        .component_changes
+        .added
+        .iter()
+        .map(|added| &added.price_entry)
+        .chain(
+            amendment
+                .component_changes
+                .edited
+                .iter()
+                .map(|edited| &edited.price_entry),
+        )
+        .chain(amendment.add_on_changes.edited.iter().filter_map(|edited| {
+            match &edited.customization {
+                Some(SubscriptionAddOnCustomization::PriceOverride { price_entry, .. }) => {
+                    Some(price_entry)
+                }
+                _ => None,
+            }
+        }));
+    for entry in entries {
+        if let Some(currency) = entry_money_tx(conn, tenant_id, entry).await? {
+            money.add(Some(currency));
+        }
+    }
+    // A quantity or parameter of an add-on held bills at its price.
+    let held_add_ons = if amendment.add_on_changes.edited.is_empty() {
+        Vec::new()
+    } else {
+        diesel_models::subscription_add_ons::SubscriptionAddOnRow::list_by_subscription_id_active(
+            conn,
+            &tenant_id,
+            &subscription_id,
+            None,
+        )
+        .await?
+    };
+    for edited in &amendment.add_on_changes.edited {
+        if matches!(
+            edited.customization,
+            Some(SubscriptionAddOnCustomization::PriceOverride { .. })
+        ) {
+            continue;
+        }
+        match held_add_ons
+            .iter()
+            .find(|held| held.id == edited.subscription_add_on_id)
+            .map(|held| held.price_id)
+        {
+            Some(Some(price_id)) => {
+                if let Some(currency) = entry_money_tx(
+                    conn,
+                    tenant_id,
+                    &meteroid_domain::price_components::PriceEntry::Existing(price_id),
+                )
+                .await?
+                {
+                    money.add(Some(currency));
+                }
+            }
+            // A legacy fee: read as money, erring towards fixing.
+            Some(None) => money.add(None),
+            None => {}
+        }
+    }
+    for added in &amendment.add_on_changes.added {
+        let priced_in = match &added.customization {
+            SubscriptionAddOnCustomization::PriceOverride { price_entry, .. } => {
+                entry_money_tx(conn, tenant_id, price_entry).await?
+            }
+            _ => add_on_money_tx(conn, tenant_id, added.add_on_id).await?,
+        };
+        if let Some(currency) = priced_in {
+            money.add(Some(currency));
+        }
+    }
+    bill_money_tx(
+        conn,
+        &*services.store.hooks.credit,
+        tenant_id,
+        subscription_id,
+        &money,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn reject_if_plan_change_pending(

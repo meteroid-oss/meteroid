@@ -39,11 +39,20 @@ export interface UnsoldIn {
   option?: string
 }
 
+/** A plan that bills nothing (ADR-0028), as a new subscription to it is sold. */
+export interface FreeSale {
+  /** The tenant's currency, a customer without one is provisionally sold in. */
+  tenantCurrency: string
+  /** The subscription adds a charge of its own (an add-on, an extra or overridden charge). */
+  addsCharge: boolean
+}
+
 /**
  * The option and currency a new subscription is sold in, as the server resolves them: the option
  * asked, else the first sold. A customer with a currency buys in it, so `unsold` is set when the
  * plan has no price there. A customer without one buys in the plan's currency, else the first
- * the option is sold in.
+ * the option is sold in. A plan that bills nothing (`free`) is sold in the customer's currency,
+ * else provisionally in the tenant's, else in the plan's when the subscription adds a charge.
  */
 export function newSubscriptionSale<O extends Option>(
   options: O[],
@@ -52,15 +61,23 @@ export function newSubscriptionSale<O extends Option>(
     customerCurrency,
     planCurrency,
     handle,
+    free,
   }: {
     customerCurrency?: string
     planCurrency: string
     handle?: string
+    free?: FreeSale
   }
-): { option?: O; currency: string; unsold?: UnsoldIn } {
+): { option?: O; currency: string; unsold?: UnsoldIn; provisional?: boolean } {
   const ordered = byPosition(options)
   const named = findOption(ordered, handle)
   const held = customerCurrency?.trim().toUpperCase() || undefined
+  if (free) {
+    const option = named ?? ordered[0]
+    if (held) return { option, currency: held }
+    if (free.addsCharge) return { option, currency: planCurrency }
+    return { option, currency: free.tenantCurrency, provisional: true }
+  }
   // A plan priced in no currency of its own (legacy or extra charges only) keeps the plan's.
   if (!ordered.length || components.every(c => c.prices.length === 0)) {
     const unsold =

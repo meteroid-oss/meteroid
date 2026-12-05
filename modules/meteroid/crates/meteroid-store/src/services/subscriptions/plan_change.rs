@@ -118,6 +118,9 @@ struct ValidatedPlanChangeContext {
     target_option: Option<PlanOption>,
     /// The prices the change sets on the target's charges (R-163).
     prices: Vec<TargetPrice>,
+    /// The currency a provisional subscription is fixed in as it leaves for a plan that bills
+    /// (ADR-0028), already read into `subscription_details`; written by the change.
+    leaving: Option<String>,
 }
 
 /// A minimum commitment is a term of the period: it changes at the period's end, never within.
@@ -200,6 +203,34 @@ async fn load_plan_change_context(
         }
         None => subscription_details.subscription.plan_version_id,
     };
+    // A provisional subscription leaving for a plan that bills is priced in the currency it
+    // will be fixed in (ADR-0028); any other keeps its own.
+    let provisional = subscription_details.subscription.currency_provisional;
+    let mut leaving = crate::services::subscriptions::provisional::currency_on_leaving_tx(
+        conn,
+        tenant_id,
+        subscription_details.subscription.customer_id,
+        provisional,
+        new_plan_version_id,
+        target.option.as_ref(),
+    )
+    .await?;
+    // A price the change sets bills on a plan that bills nothing.
+    if leaving.is_none() && prices.iter().any(|p| p.price > rust_decimal::Decimal::ZERO) {
+        leaving = crate::services::subscriptions::provisional::currency_on_billing_tx(
+            conn,
+            tenant_id,
+            subscription_details.subscription.customer_id,
+            provisional,
+            &subscription_details.subscription.currency,
+            None,
+        )
+        .await?;
+    }
+    if let Some(currency) = &leaving {
+        subscription_details.subscription.currency = currency.clone();
+        subscription_details.subscription.currency_provisional = false;
+    }
     let sub_currency = &subscription_details.subscription.currency;
     let target_option = target_option(
         conn,
@@ -337,6 +368,7 @@ async fn load_plan_change_context(
         compatible_add_on_ids,
         target_option,
         prices,
+        leaving,
     })
 }
 
@@ -383,17 +415,44 @@ pub(crate) async fn unnamed_target_choice(
     details: &meteroid_domain::SubscriptionDetails,
     version: PlanVersionId,
 ) -> StoreResult<Option<ChosenOption>> {
+    Ok(
+        target_choice(conn, store, details, &PlanTarget::from(version))
+            .await?
+            .1,
+    )
+}
+
+/// The currency a change of the subscription of `details` to `target` is priced in, and the
+/// option it moves to (the one `target` names, else as [`unnamed_target_option`] picks it).
+pub(crate) async fn target_choice(
+    conn: &mut PgConn,
+    store: &crate::Store,
+    details: &meteroid_domain::SubscriptionDetails,
+    target: &PlanTarget,
+) -> StoreResult<(String, Option<ChosenOption>)> {
     let sub = &details.subscription;
-    choose_target_option(
+    // In the currency a provisional subscription leaving for a plan that bills takes.
+    let currency = crate::services::subscriptions::provisional::currency_on_leaving_tx(
+        conn,
+        sub.tenant_id,
+        sub.customer_id,
+        sub.currency_provisional,
+        target.version,
+        target.option.as_ref(),
+    )
+    .await?
+    .unwrap_or_else(|| sub.currency.clone());
+    let chosen = choose_target_option(
         conn,
         store,
         sub.tenant_id,
-        &PlanTarget::from(version),
+        target,
         details.plan_option.as_ref(),
-        &sub.currency,
+        &currency,
         fixed_fee_cadence(&details.price_components, sub.period),
     )
-    .await
+    .await?;
+    Ok((currency, chosen))
 }
 
 #[derive(Clone, Debug)]
@@ -633,6 +692,18 @@ impl Services {
         )
         .await?;
         let customer_id = ctx.subscription_details.subscription.customer_id;
+        // Fixed as the change is recorded: its rows are written in that currency now.
+        if let Some(currency) = &ctx.leaving {
+            crate::services::subscriptions::provisional::fix_tx(
+                conn,
+                &*self.store.hooks.credit,
+                &lock,
+                subscription_id,
+                currency,
+                crate::services::subscriptions::provisional::Ahead::Rewritten,
+            )
+            .await?;
+        }
 
         let component_mappings = build_component_mappings(
             &ctx.subscription_details.price_components,
@@ -824,6 +895,7 @@ impl Services {
 
             let is_immediate = matches!(mode, Some(PlanChangeMode::Immediate));
             let immediate_allowed = ctx.immediate_allowed();
+            let currency = ctx.subscription_details.subscription.currency.clone();
 
             let effective_date = if is_immediate {
                 common_clock::now().naive_utc().date()
@@ -876,6 +948,7 @@ impl Services {
                         proration: Some(proration),
                         change_direction: prepared.direction,
                         immediate_allowed,
+                        currency,
                     },
                     outcome,
                 });
@@ -958,6 +1031,7 @@ impl Services {
                     proration: None,
                     change_direction,
                     immediate_allowed,
+                    currency,
                 },
                 outcome,
             })
@@ -992,6 +1066,17 @@ impl Services {
                     effective_date,
                 )
                 .await?;
+            // As applying it fixes it, in the transaction the preview rolls back.
+            if let Some(currency) = &prepared.leaving {
+                crate::services::subscriptions::provisional::fix_locked_tx(
+                    conn,
+                    &*self.store.hooks.credit,
+                    subscription_id,
+                    currency,
+                    crate::services::subscriptions::provisional::Ahead::Rewritten,
+                )
+                .await?;
+            }
             let (lifted, _) = clear_ahead_of_immediate_change_tx(
                 conn,
                 &prepared,
@@ -1912,6 +1997,7 @@ impl Services {
         .await?;
         let period = (period_start, period_end, outgoing.billed(change_date).2);
         Ok(PreparedPlanChange {
+            leaving: ctx.leaving,
             free_trial,
             subscription_details: ctx.subscription_details,
             component_mappings,
@@ -1972,6 +2058,17 @@ impl Services {
     ) -> StoreResult<(Vec<CreditNoteId>, Vec<RewriteEntry>)> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
+        // Fixed before any row is written: what the change prices is in that currency.
+        if let Some(currency) = &prepared.leaving {
+            crate::services::subscriptions::provisional::fix_locked_tx(
+                conn,
+                &*self.store.hooks.credit,
+                subscription_id,
+                currency,
+                crate::services::subscriptions::provisional::Ahead::Rewritten,
+            )
+            .await?;
+        }
         // Free trials settle nothing: no money changed hands.
         let settles_outgoing = !prepared.is_free_trial() && prepared.settle_outgoing;
 
@@ -2349,6 +2446,8 @@ pub struct PreparedPlanChange {
     pub(crate) target_option: Option<PlanOption>,
     /// When it was asked, when not now: asked by its day, its notes keep the change's date.
     pub(crate) requested_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The currency a provisional subscription is fixed in by the change (ADR-0028).
+    pub(crate) leaving: Option<String>,
 }
 
 impl PreparedPlanChange {

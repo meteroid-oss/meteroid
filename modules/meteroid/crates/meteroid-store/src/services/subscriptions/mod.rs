@@ -18,6 +18,7 @@ pub(crate) mod phases;
 pub(in crate::services) mod plan_change;
 pub(in crate::services) mod plan_change_credit;
 pub mod proration;
+pub(crate) mod provisional;
 pub(crate) mod slots;
 pub(crate) mod start;
 pub(in crate::services) mod terminate;

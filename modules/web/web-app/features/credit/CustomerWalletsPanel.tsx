@@ -78,7 +78,7 @@ import type { DescMethodUnary } from '@bufbuild/protobuf'
 
 type Props = {
   customerId: string
-  /** Unset until the customer's first subscription, invoice or wallet credit. */
+  /** Unset until the customer is first billed: a paid subscription, an invoice, wallet credit. */
   currency?: string
   canManage: boolean
   paymentMethods: CustomerPaymentMethod[]

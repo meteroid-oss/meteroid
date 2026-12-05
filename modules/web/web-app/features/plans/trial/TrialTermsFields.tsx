@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useController, useWatch } from 'react-hook-form'
 
 import { ChoiceCardsFormField } from '@/components/form'
+import { billsNothing } from '@/features/plans/storefront/planPrice'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
@@ -31,7 +32,11 @@ export const useTrialPlans = (currentPlanId?: string) => {
     const plan = plans.find(p => p.activeVersion?.id === planVersionId)
     if (!plan) return undefined
     return plan.options
-      .filter(o => !o.hidden && plan.pricedOptions.some(priced => priced.optionId === o.id))
+      .filter(
+        o =>
+          !o.hidden &&
+          (billsNothing(plan) || plan.pricedOptions.some(priced => priced.optionId === o.id))
+      )
       .map(o => ({ value: o.alias, label: o.name }))
   }
   const optionName: OptionNamer = (planVersionId, alias) =>

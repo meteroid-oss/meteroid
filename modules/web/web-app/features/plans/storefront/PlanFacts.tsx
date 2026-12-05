@@ -2,9 +2,10 @@ import { Badge, Tooltip, TooltipContent, TooltipTrigger, cn } from '@md/ui'
 import { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { ANY_CURRENCY } from '@/features/plans/currencies/PlanPrice'
 import { orderCurrencies } from '@/features/plans/currencies/priceCells'
 import { CONTAINER } from '@/features/plans/storefront/parts'
-import { compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
+import { billsNothing, compactMoney, soldCurrencies } from '@/features/plans/storefront/planPrice'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { PlanOverview } from '@/rpc/api/plans/v1/models_pb'
@@ -32,6 +33,7 @@ export const PlanFacts = ({
   const more = coupons.total - (coupons.featured ? 1 : 0)
   const sold = orderCurrencies(soldCurrencies(plan, tenantCurrencies), currency ?? '')
   const unpriced = tenantCurrencies.filter(code => !sold.includes(code))
+  const free = billsNothing(plan)
 
   return (
     <dl className={cn(CONTAINER, 'm-0 grid grid-cols-2 sm:grid-cols-4')}>
@@ -42,8 +44,8 @@ export const PlanFacts = ({
           : '—'}
       </Fact>
       <Fact label="Sold in">
-        <span>{sold.length ? sold.join(', ') : '—'}</span>
-        {unpriced.length > 0 && (
+        <span>{free ? ANY_CURRENCY : sold.length ? sold.join(', ') : '—'}</span>
+        {!free && unpriced.length > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Badge asChild size="sm" variant="warning" className="mt-0.5 cursor-default">

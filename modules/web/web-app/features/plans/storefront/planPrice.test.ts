@@ -28,14 +28,30 @@ describe('a plan with nothing priced', () => {
 describe('a plan priced in USD only', () => {
   const usd = create(PlanOverviewSchema, {
     options: [monthly],
-    pricedOptions: [create(PricedOptionSchema, { currency: 'USD', optionId: 'm', amount: '0' })],
-    free: true,
+    pricedOptions: [create(PricedOptionSchema, { currency: 'USD', optionId: 'm', amount: '10' })],
   })
 
-  it('is not sold in EUR, even when free in USD', () => {
+  it('is not sold in EUR', () => {
     expect(sellsIn(usd, 'USD')).toBe(true)
     expect(sellsIn(usd, 'EUR')).toBe(false)
     expect(soldCurrencies(usd, ['USD', 'EUR'])).toEqual(['USD'])
     expect(pricedIn(usd, 'EUR', undefined)).toBeUndefined()
+  })
+})
+
+describe('a plan at zero in USD, billing nothing', () => {
+  const zero = create(PlanOverviewSchema, {
+    options: [monthly],
+    pricedOptions: [create(PricedOptionSchema, { currency: 'USD', optionId: 'm', amount: '0' })],
+    free: true,
+  })
+
+  it('is sold, free, in every currency (ADR-0028)', () => {
+    expect(sellsIn(zero, 'EUR')).toBe(true)
+    expect(soldCurrencies(zero, ['USD', 'EUR'])).toEqual(['USD', 'EUR'])
+    expect(pricedIn(zero, 'EUR', undefined)?.priced).toMatchObject({
+      currency: 'EUR',
+      amount: '0',
+    })
   })
 })

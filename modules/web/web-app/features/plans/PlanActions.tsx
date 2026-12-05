@@ -14,6 +14,7 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ChevronDown,
+  CoinsIcon,
   HistoryIcon,
   PencilIcon,
   Settings2,
@@ -25,6 +26,7 @@ import { toast } from 'sonner'
 
 import ConfirmationModal from '@/components/ConfirmationModal'
 import { slotItems } from '@/edition'
+import { MakePlanPaidDialog } from '@/features/plans/MakePlanPaidDialog'
 import {
   useIsDraftVersion,
   usePlanOverview,
@@ -35,7 +37,7 @@ import { useBasePath } from '@/hooks/useBasePath'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { usePermissions } from '@/hooks/usePermissions'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
-import { PlanStatus } from '@/rpc/api/plans/v1/models_pb'
+import { PlanStatus, PlanType } from '@/rpc/api/plans/v1/models_pb'
 import {
   archivePlan,
   copyVersionToDraft,
@@ -106,6 +108,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
   const [isConfirmOpen, setConfirmOpen] = useState(false)
   const [isPublishOpen, setPublishOpen] = useState(false)
   const [migrateAfter, setMigrateAfter] = useState(true)
+  const [makingPaid, setMakingPaid] = useState(false)
   const queryClient = useQueryClient()
 
   const wip = editedComponents.length > 0
@@ -297,12 +300,26 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
   if (isExpress || !canManage) return null
 
   const number = planWithVersion.version?.version
+  const plan = planWithVersion.plan
+  const free = plan?.planType === PlanType.FREE
+  const makePaidDialog = makingPaid && plan && (
+    <MakePlanPaidDialog
+      planId={plan.id}
+      planLocalId={plan.localId}
+      onClose={() => setMakingPaid(false)}
+    />
+  )
 
   return isDraft ? (
     <>
       {/* The top bar's buttons, as on the other detail pages: 28px, the primary action last. */}
       {wip && <span className="text-[13px] text-warning">A charge being edited is not saved</span>}
       <div className="flex items-center gap-2">
+        {free && !isOutdatedDraft && (
+          <Button variant="secondary" size="sm" hasIcon onClick={() => setMakingPaid(true)}>
+            <CoinsIcon size={14} className="text-muted-foreground" /> Make it paid
+          </Button>
+        )}
         {!isOutdatedDraft && (
           <Button variant="secondary" size="sm" hasIcon onClick={() => navigate('edit-overview')}>
             <Settings2 size={14} className="text-muted-foreground" /> Edit details
@@ -388,6 +405,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
           </p>
         </Modal.Content>
       </ConfirmationModal>
+      {makePaidDialog}
     </>
   ) : (
     <div className="flex items-center gap-2">
@@ -424,6 +442,12 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
             </DropdownMenuItem>
           ) : (
             <>
+              {free && (
+                <DropdownMenuItem onClick={() => setMakingPaid(true)}>
+                  <CoinsIcon size={16} className="mr-2" />
+                  Make it paid
+                </DropdownMenuItem>
+              )}
               {rollouts && (
                 <DropdownMenuItem onClick={() => navigate(rollouts.retire)}>
                   <Waypoints size={16} className="mr-2" />
@@ -458,8 +482,13 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
         onClick={() => void editInDraft.open()}
       >
         <PencilIcon size={14} />
-        {editInDraft.hasDraft ? 'Continue the draft' : 'Edit prices in a draft'}
+        {editInDraft.hasDraft
+          ? 'Continue the draft'
+          : free
+            ? 'Edit in a draft'
+            : 'Edit prices in a draft'}
       </Button>
+      {makePaidDialog}
     </div>
   )
 }

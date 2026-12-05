@@ -88,8 +88,8 @@ pub enum BackfillOutcome {
     NotEligible,
 }
 
-/// The currency `plan` is offered in to the customers counted in `currency`: the plan's own for
-/// those without one (counted in the empty currency).
+/// The currency `plan` is offered in to the customers counted in `currency`: the one a customer
+/// without one signs up in (`SignupPlan::plan_currency`) for those counted in the empty currency.
 fn offered_in<'a>(plan: &'a SignupPlan, currency: &'a str) -> &'a str {
     if currency.is_empty() {
         plan.plan_currency()

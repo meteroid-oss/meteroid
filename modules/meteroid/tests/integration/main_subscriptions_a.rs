@@ -25,6 +25,9 @@ mod subscription {
     mod dated_prices;
     mod derived_state;
     mod emission_date;
+    mod free_plan_currency;
+    mod free_plan_every_currency;
+    mod free_plan_leaving;
     mod grpc_creation;
     mod hosted_invoice_payment;
     mod invoice_deadlines;

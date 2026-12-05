@@ -976,6 +976,7 @@ pub(crate) async fn write_component_cell_tx(
         inserted_ids.push(inserted.id);
     }
     link_prices(conn, component_id, &inserted_ids, &options).await?;
+    crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, plan_version_id).await?;
 
     component_with_prices(store, conn, tenant_id, plan_version_id, component_id).await
 }
@@ -1068,6 +1069,7 @@ pub(crate) async fn create_charge_in_cells_tx(
     for (price_ids, options) in linked {
         link_prices(conn, inserted.id, &price_ids, &options).await?;
     }
+    crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, plan_version_id).await?;
     component_with_prices(store, conn, tenant_id, plan_version_id, inserted.id).await
 }
 
@@ -1108,11 +1110,18 @@ impl PriceComponentInterface for Store {
                         Some(charge_structure_tx(conn, tenant_id, structure).await?);
                 }
                 let price_component: PriceComponentRowNew = price_component.try_into()?;
-                lock_draft_version_tx(conn, price_component.plan_version_id, tenant_id).await?;
-                PriceComponentRow::insert(conn, price_component)
+                let plan_version_id = price_component.plan_version_id;
+                lock_draft_version_tx(conn, plan_version_id, tenant_id).await?;
+                let inserted = PriceComponentRow::insert(conn, price_component)
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?
-                    .try_into()
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                crate::repositories::plans::ensure_free_unpriced_tx(
+                    conn,
+                    tenant_id,
+                    plan_version_id,
+                )
+                .await?;
+                inserted.try_into()
             }
             .scope_boxed()
         })
@@ -1225,6 +1234,7 @@ impl PriceComponentInterface for Store {
                 let options = every_option(conn, tenant_id, pv.id).await?;
                 let price_ids: Vec<PriceId> = price_rows.iter().map(|pr| pr.id).collect();
                 link_prices(conn, inserted.id, &price_ids, &options).await?;
+                crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, pv.id).await?;
 
                 let mut component: PriceComponent = inserted.try_into()?;
                 attach_prices(conn, tenant_id, std::slice::from_mut(&mut component)).await?;
@@ -1258,12 +1268,17 @@ impl PriceComponentInterface for Store {
                     .collect();
                 versions.sort_by_key(|version| version.as_uuid());
                 versions.dedup();
-                for version in versions {
-                    lock_draft_version_tx(conn, version, tenant_id).await?;
+                for version in &versions {
+                    lock_draft_version_tx(conn, *version, tenant_id).await?;
                 }
-                PriceComponentRow::insert_batch(conn, price_components)
+                let inserted = PriceComponentRow::insert_batch(conn, price_components)
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                for version in versions {
+                    crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, version)
+                        .await?;
+                }
+                inserted
                     .into_iter()
                     .map(TryInto::try_into)
                     .collect::<Result<Vec<_>, _>>()
@@ -1450,6 +1465,7 @@ impl PriceComponentInterface for Store {
                 let options = every_option(conn, tenant_id, pv.id).await?;
                 let price_ids: Vec<PriceId> = price_rows.iter().map(|pr| pr.id).collect();
                 link_prices(conn, updated.id, &price_ids, &options).await?;
+                crate::repositories::plans::ensure_free_unpriced_tx(conn, tenant_id, pv.id).await?;
 
                 let mut component: PriceComponent = updated.try_into()?;
                 attach_prices(conn, tenant_id, std::slice::from_mut(&mut component)).await?;
@@ -1548,6 +1564,12 @@ impl PriceComponentInterface for Store {
                 // A new charge's prices are the same in every option.
                 let options = every_option(conn, tenant_id, plan_version_id).await?;
                 link_prices(conn, inserted.id, &price_ids, &options).await?;
+                crate::repositories::plans::ensure_free_unpriced_tx(
+                    conn,
+                    tenant_id,
+                    plan_version_id,
+                )
+                .await?;
 
                 let mut component: PriceComponent = inserted.try_into()?;
                 attach_prices(conn, tenant_id, std::slice::from_mut(&mut component)).await?;

@@ -42,6 +42,8 @@ use meteroid_domain::{
 #[derive(Debug, Clone)]
 pub struct QuoteLinesAsked {
     pub plan_version_id: common_domain::ids::PlanVersionId,
+    /// The quote's customer: a plan billing nothing is quoted in its currency.
+    pub customer_id: common_domain::ids::CustomerId,
     pub currency: String,
     /// None: the first option the currency sells.
     pub option: Option<PlanOptionRef>,
@@ -83,13 +85,44 @@ impl ServicesEdge {
         let mut plan_option = None;
         let mut creates_credit_product = false;
 
+        let plan = store
+            .get_plan_by_version_id(plan_version_id, tenant_id)
+            .await?;
+        let version = plan
+            .version
+            .as_ref()
+            .ok_or_else(|| invalid("Plan version not found"))?;
+        let plan_components = store
+            .list_price_components(plan_version_id, tenant_id)
+            .await?;
+        let free = meteroid_domain::price_components::bills_nothing(
+            &plan_components,
+            version.minimum.is_some(),
+        );
+        // The subscription it converts to bills in the plan's currency; one billing nothing in its
+        // customer's, else the tenant's (ADR-0028).
+        let expected = if free {
+            self.free_quote_currency(tenant_id, asked.customer_id)
+                .await?
+        } else {
+            version.currency.clone()
+        };
+        if !currency.eq_ignore_ascii_case(&expected) {
+            return Err(invalid(if free {
+                format!(
+                    "The quote is in {currency} but its plan bills nothing: it is quoted in \
+                     {expected}, its customer's currency or the tenant's"
+                )
+            } else {
+                format!("The quote is in {currency} but its plan bills in {expected}")
+            }));
+        }
+
         let components = match &asked.components {
             None => vec![],
             Some(create_components) => {
                 // A quote is priced in its currency, as its subscription will be.
-                let mut price_components = store
-                    .list_price_components(plan_version_id, tenant_id)
-                    .await?;
+                let mut price_components = plan_components.clone();
                 // Priced in one option of the plan: the one asked, else the first sold in the
                 // currency.
                 let options = store.list_plan_options(tenant_id, plan_version_id).await?;
@@ -114,8 +147,10 @@ impl ServicesEdge {
                     if replaced {
                         continue;
                     }
-                    // Never taken for an included product only for lack of a price in the cell.
-                    if !component.prices.is_empty() && pricing.prices(component).is_empty() {
+                    // Never taken for an included product only for lack of a price in the cell, but
+                    // on a plan billing nothing, sold in every currency.
+                    if !free && !component.prices.is_empty() && pricing.prices(component).is_empty()
+                    {
                         return Err(invalid(format!(
                             "{} has no price in {} for {}",
                             component.name, currency, option.name
@@ -123,6 +158,20 @@ impl ServicesEdge {
                     }
                     pricing.narrow(std::slice::from_mut(component));
                 }
+                // A charge of a plan billing nothing with no price in the currency reads as an
+                // included product: it has no line.
+                let mut create_components = create_components.clone();
+                if free {
+                    create_components.parameterized_components.retain(|asked| {
+                        price_components
+                            .iter()
+                            .find(|component| component.id == asked.component_id)
+                            .is_none_or(|component| {
+                                !component.prices.is_empty() || component.legacy_pricing.is_some()
+                            })
+                    });
+                }
+                let create_components = &create_components;
                 creates_credit_product = create_components.extra_components.iter().any(|e| {
                     e.fee_structure
                         .as_ref()
@@ -183,21 +232,6 @@ impl ServicesEdge {
             }
         };
 
-        let plan = store
-            .get_plan_by_version_id(plan_version_id, tenant_id)
-            .await?;
-        let version = plan
-            .version
-            .as_ref()
-            .ok_or_else(|| invalid("Plan version not found"))?;
-        // The subscription it converts to bills in the plan's currency.
-        if currency != version.currency {
-            return Err(invalid(format!(
-                "The quote is in {} but its plan bills in {}",
-                currency, version.currency
-            )));
-        }
-
         let (add_ons, pending_addon_materializations) = match &asked.add_ons {
             Some(create_add_ons) if !create_add_ons.add_ons.is_empty() => {
                 let add_on_ids: Vec<AddOnId> =
@@ -238,7 +272,7 @@ impl ServicesEdge {
                     &units,
                     quote_id,
                     plan.plan.product_family_id,
-                    &version.currency,
+                    currency,
                     term,
                 )?
             }
@@ -519,6 +553,11 @@ fn quote_components(
         {
             continue;
         }
+        // An included product, or a charge of a plan billing nothing with no price in the
+        // quote's currency, bills nothing of its own: no line, as a subscription has no row.
+        if price_component.prices.is_empty() && price_component.legacy_pricing.is_none() {
+            continue;
+        }
         let resolved = price_component
             .resolve_subscription_fee(units, None)
             .map_err(Report::new)?;
@@ -738,6 +777,30 @@ pub fn changes_quotes_full(
             && Some(actions)
                 != stored_quote
                     .map(|q| (q.allow_questions, q.allow_change_requests, q.allow_decline)))
+}
+
+impl ServicesEdge {
+    /// The currency a quote of a plan billing nothing is in (ADR-0028): its customer's, else the
+    /// tenant's, which the subscription it converts to takes provisionally.
+    pub async fn free_quote_currency(
+        &self,
+        tenant_id: TenantId,
+        customer_id: common_domain::ids::CustomerId,
+    ) -> StoreResult<String> {
+        let mut conn = self.store.get_conn().await?;
+        if let Some(held) =
+            diesel_models::customers::CustomerRow::find_by_id(&mut conn, &customer_id, &tenant_id)
+                .await?
+                .currency
+        {
+            return Ok(held.trim().to_ascii_uppercase());
+        }
+        Ok(
+            diesel_models::tenants::TenantRow::find_by_id(&mut conn, tenant_id)
+                .await?
+                .reporting_currency,
+        )
+    }
 }
 
 #[cfg(test)]

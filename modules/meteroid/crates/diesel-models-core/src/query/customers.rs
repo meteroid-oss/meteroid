@@ -796,8 +796,9 @@ impl CustomerRow {
             .into_db_result()
     }
 
-    /// Whether the customer bills in its currency already: a subscription not ended, an invoice
-    /// finalized, or a credit grant in that currency. Its currency is then fixed.
+    /// Whether the customer bills in its currency already: a subscription not ended and not
+    /// provisional (ADR-0028), an invoice finalized, or a credit grant in that currency. Its
+    /// currency is then fixed.
     pub async fn has_billing_history(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -818,6 +819,7 @@ impl CustomerRow {
                        SELECT 1 FROM subscription s
                        WHERE s.tenant_id = $1 AND s.customer_id = $2
                          AND s.status NOT IN ('CANCELLED', 'ABORTED', 'COMPLETED')
+                         AND NOT s.currency_provisional
                    )
                 OR EXISTS (
                        SELECT 1 FROM invoice i

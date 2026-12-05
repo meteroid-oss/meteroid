@@ -4753,6 +4753,7 @@ diesel::table! {
         resource_id -> Nullable<Uuid>,
         sold_via -> Nullable<Text>,
         store_committed_at -> Timestamptz,
+        currency_provisional -> Bool,
     }
 }
 

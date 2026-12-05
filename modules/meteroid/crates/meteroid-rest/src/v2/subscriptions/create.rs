@@ -256,6 +256,11 @@ pub async fn create_subscription(
             add_ons: body.add_ons.iter().map(AddOnBought::asked).collect(),
             coupons: &body.coupons,
             redeemed: CodeUse::Create,
+            bills_beside: minimum_override.is_some()
+                || body
+                    .phases
+                    .as_deref()
+                    .is_some_and(|phases| !phases.is_empty()),
         },
     )
     .await?;
@@ -557,6 +562,8 @@ pub(crate) struct PurchaseAsked<'a> {
     pub coupons: &'a [String],
     /// How its coupons are checked: as a creation redeems them, or a checkout before payment.
     pub redeemed: CodeUse<'static>,
+    /// It bills beside the plan's charges: a minimum or phases of its own.
+    pub bills_beside: bool,
 }
 
 /// An add-on a purchase names: at its catalog price, or at its own when `price_override`.
@@ -649,7 +656,25 @@ pub(crate) async fn resolve_purchase(
         Some(alias) => Some(option_named(&fp, alias, "/option")?),
         None => None,
     };
-    let (currency, option) = sale(customer.currency.as_deref(), &fp, named);
+    let free = crate::v2::subscriptions::resolve::bills_nothing(&fp);
+    let tenant_currency = match customer.currency {
+        None if free => {
+            Some(crate::v2::subscriptions::resolve::reporting_currency(state, tenant_id).await?)
+        }
+        _ => None,
+    };
+    let (currency, option) = sale(
+        customer.currency.as_deref(),
+        &fp,
+        named,
+        free.then(|| crate::v2::subscriptions::resolve::FreeSale {
+            tenant_currency: tenant_currency.as_deref().unwrap_or_default(),
+            adds_charge: !asked.add_ons.is_empty()
+                || !asked.charges.overrides.is_empty()
+                || !asked.charges.add.is_empty()
+                || asked.bills_beside,
+        }),
+    );
     if let Some(sent) = asked.currency
         && !sent.trim().eq_ignore_ascii_case(&currency)
     {
@@ -660,6 +685,10 @@ pub(crate) async fn resolve_purchase(
                 Some(held) => format!(
                     "This subscription is sold in {currency}: a customer billed in {held} is \
                      sold only in {held}"
+                ),
+                None if free => format!(
+                    "This subscription is sold in {currency}: the plan bills nothing, and a \
+                     customer without a currency takes it in the tenant's currency until billed"
                 ),
                 None => format!(
                     "This subscription is sold in {currency}: a customer without a currency \

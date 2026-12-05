@@ -1341,6 +1341,72 @@ pub fn charges_nothing(components: &[PriceComponent]) -> bool {
     })
 }
 
+/// A credit pack, paid or included: it mints a wallet in a currency.
+pub fn includes_credit(component: &PriceComponent) -> bool {
+    let credit = |pricing: &Pricing| matches!(pricing, Pricing::Credit { .. });
+    component.prices.iter().any(|price| credit(&price.pricing))
+        || component.legacy_pricing.as_ref().is_some_and(|legacy| {
+            legacy
+                .pricing_entries
+                .iter()
+                .any(|(_, pricing)| credit(pricing))
+        })
+}
+
+/// Whether a plan version bills nothing (ADR-0028, R-211), by its content whatever its type: no
+/// charge has a positive price, none includes credit and no minimum is committed. It fits every
+/// currency, and a subscription to it fixes no customer currency.
+pub fn bills_nothing(components: &[PriceComponent], has_minimum: bool) -> bool {
+    charges_nothing(components) && !components.iter().any(includes_credit) && !has_minimum
+}
+
+/// A free plan as R-104 reads it to skip a period's zero document: typed Free, or billing
+/// nothing. A legacy typed Free plan holding money still bills it; currency rules read
+/// [`bills_nothing`].
+pub fn is_free_plan(typed_free: bool, components: &[PriceComponent], has_minimum: bool) -> bool {
+    typed_free || bills_nothing(components, has_minimum)
+}
+
+/// Whether a subscriber to a plan version needs no payment method: typed Free, or no charge
+/// has a positive price and no minimum is committed. Included credit is minted unpaid.
+pub fn needs_no_payment_method(
+    typed_free: bool,
+    components: &[PriceComponent],
+    has_minimum: bool,
+) -> bool {
+    typed_free || (charges_nothing(components) && !has_minimum)
+}
+
+/// Refuses on a typed Free plan (ADR-0028): a priced charge (any price, zero included: it is
+/// in a currency; included credit is one), a minimum, an add-on (always priced). Products
+/// without a price are its only charges.
+pub fn refuse_priced_on_free(
+    components: &[PriceComponent],
+    has_minimum: bool,
+    has_add_on: bool,
+) -> Result<(), StoreError> {
+    if let Some(priced) = components
+        .iter()
+        .find(|c| !c.prices.is_empty() || c.legacy_pricing.is_some())
+    {
+        return Err(StoreError::InvalidArgument(format!(
+            "A free plan holds products without a price: make the plan paid to price {}",
+            priced.name
+        )));
+    }
+    if has_minimum {
+        return Err(StoreError::InvalidArgument(
+            "A free plan has no minimum commitment: make the plan paid first".to_owned(),
+        ));
+    }
+    if has_add_on {
+        return Err(StoreError::InvalidArgument(
+            "A free plan sells no add-on: make the plan paid first".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Whether some of `quantity` units of an extra recurring or one-time fee costs anything.
 pub fn fixed_quantity_charges(
     unit_price: rust_decimal::Decimal,
@@ -2214,6 +2280,70 @@ mod charges_nothing_tests {
             ),
         ];
         assert!(charges_nothing(&[component(zero), component(vec![])]));
+    }
+
+    /// Rules: R-211
+    #[test]
+    fn a_plan_bills_nothing_by_its_content_whatever_its_type() {
+        let (free, standard) = (true, false);
+        let included = component(vec![]);
+        let zero = component(vec![price("USD", Pricing::Rate { rate: dec!(0) })]);
+        let paid = component(vec![price("USD", Pricing::Rate { rate: dec!(10) })]);
+        let credit = component(vec![price(
+            "USD",
+            Pricing::Credit {
+                unit_price: dec!(0),
+                quantity: 1,
+                credit_amount: dec!(100),
+                expiry: None,
+                credit_unit_id: None,
+                rollover: None,
+                once: false,
+                pays_for: Vec::new(),
+            },
+        )]);
+        assert!(bills_nothing(&[], false));
+        assert!(bills_nothing(&[included.clone(), zero.clone()], false));
+        assert!(
+            !bills_nothing(std::slice::from_ref(&included), true),
+            "a minimum"
+        );
+        assert!(!bills_nothing(std::slice::from_ref(&paid), false));
+        assert!(
+            !bills_nothing(std::slice::from_ref(&credit), false),
+            "included credit"
+        );
+        assert!(
+            !bills_nothing(std::slice::from_ref(&paid), false),
+            "a legacy typed Free plan holding a price bills it"
+        );
+        assert!(
+            is_free_plan(free, std::slice::from_ref(&paid), true),
+            "typed Free"
+        );
+        assert!(is_free_plan(
+            standard,
+            std::slice::from_ref(&included),
+            false
+        ));
+        assert!(!is_free_plan(standard, std::slice::from_ref(&paid), false));
+        assert!(needs_no_payment_method(standard, &[credit], false));
+        assert!(!needs_no_payment_method(
+            standard,
+            std::slice::from_ref(&included),
+            true
+        ));
+        assert!(!needs_no_payment_method(
+            standard,
+            std::slice::from_ref(&paid),
+            false
+        ));
+
+        assert!(refuse_priced_on_free(std::slice::from_ref(&included), false, false).is_ok());
+        assert!(refuse_priced_on_free(&[zero], false, false).is_err());
+        assert!(refuse_priced_on_free(&[paid], false, false).is_err());
+        assert!(refuse_priced_on_free(std::slice::from_ref(&included), true, false).is_err());
+        assert!(refuse_priced_on_free(&[included], false, true).is_err());
     }
 
     #[test]

@@ -11,6 +11,10 @@ export interface ChangePlanState {
   currentPlanVersionId: string
   currentPlanName: string
   currency: string
+  /** The currency target plans are offered in; unset: any (`offerCurrencyOf`). */
+  offerCurrency?: string
+  /** The currency the server prices the change to the target, and option, in. */
+  targetCurrency?: string
   /** The alias of the plan option the subscription bought, when it still exists. */
   currentOption?: string
   targetPlanVersionId?: string
@@ -31,6 +35,8 @@ export const changePlanAtom = atomWithReset<ChangePlanState>({
   currentPlanVersionId: '',
   currentPlanName: '',
   currency: '',
+  offerCurrency: undefined,
+  targetCurrency: undefined,
   currentOption: undefined,
   targetPlanVersionId: undefined,
   targetPlanName: undefined,

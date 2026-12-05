@@ -290,11 +290,13 @@ message PreviewPlanChangeRequest {
   repeated PlanChangeTargetPrice prices = 6;
 }
 
-// The option a plan change naming none moves the subscription to, and why. Never in another
-// currency: a version not sold in the subscription's is refused.
+// The option a plan change moves the subscription to (`option`, else the one a change naming none
+// picks), why, and the currency the change is priced in. A version not sold in it is refused.
 message GetPlanChangeOptionRequest {
   string subscription_id = 1;
   string new_plan_version_id = 2;
+  // By alias or id; unset: the one a change naming none moves to.
+  optional string option = 3;
 }
 message GetPlanChangeOptionResponse {
   enum Reason {
@@ -304,10 +306,14 @@ message GetPlanChangeOptionResponse {
     SAME_PERIOD = 1;
     // Neither: the first sold in its currency.
     FIRST = 2;
+    // The one asked.
+    NAMED = 3;
   }
   // Absent for a version without options.
   optional string alias = 1;
   Reason reason = 2;
+  // The subscription's, unless the change fixes a provisional one in another (ADR-0028).
+  string currency = 3;
 }
 
 message PreviewPlanChangeResponse {
@@ -321,6 +327,9 @@ message PreviewPlanChangeResponse {
   bool immediate_allowed = 7;
   // Set when the subscription has a timeline after the change: what the change does to it.
   optional TimelineEffect timeline = 8;
+  // The currency of its amounts: the subscription's, unless the change fixes a provisional one
+  // in another (ADR-0028).
+  string currency = 9;
 }
 
 message ProrationSummary {

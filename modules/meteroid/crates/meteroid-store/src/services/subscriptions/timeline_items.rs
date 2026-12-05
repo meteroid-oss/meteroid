@@ -420,6 +420,17 @@ pub(in crate::services) async fn write_item_tx(
         input.terms.prorated,
     )
     .await?;
+    // ADR-0028: money of its own fixes a provisional subscription's currency as it is written,
+    // what is ahead following or refusing it; its prices are then read in that currency.
+    let money = item_money_tx(conn, tenant_id, input).await?;
+    crate::services::subscriptions::provisional::bill_money_tx(
+        conn,
+        &*services.store.hooks.credit,
+        tenant_id,
+        subscription_id,
+        &money,
+    )
+    .await?;
     let details = services
         .store
         .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
@@ -582,6 +593,38 @@ pub(in crate::services) async fn write_item_tx(
     .insert(conn)
     .await)?;
     TimelineItem::try_from(row)
+}
+
+/// What an item bills of its own, as a phase adding money without switching plan: its add-on at
+/// its catalog price from its start unless free (one held already bills as it did), and its
+/// conversion to paid at its price (in the subscription's currency), else the catalog's.
+async fn item_money_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    input: &TimelineItemInput,
+) -> StoreResult<crate::services::subscriptions::provisional::Money> {
+    use crate::services::subscriptions::provisional::{Money, add_on_money_tx};
+    let mut money = Money::default();
+    if input.existing.is_none()
+        && !input.terms.free
+        && let Some(currency) = add_on_money_tx(conn, tenant_id, input.add_on_id).await?
+    {
+        money.add(Some(currency));
+    }
+    match &input.terms.end {
+        ItemEnd::Convert { price: Some(price) } => {
+            if *price > rust_decimal::Decimal::ZERO {
+                money.add(None);
+            }
+        }
+        ItemEnd::Convert { price: None } => {
+            if let Some(currency) = add_on_money_tx(conn, tenant_id, input.add_on_id).await? {
+                money.add(Some(currency));
+            }
+        }
+        ItemEnd::Revert => {}
+    }
+    Ok(money)
 }
 
 /// What a timeline change closes and opens on its day.

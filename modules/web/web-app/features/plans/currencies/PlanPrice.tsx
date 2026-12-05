@@ -4,6 +4,8 @@ import { useCurrency } from '@/hooks/useCurrency'
 import type { OptionLike } from '@/features/plans/currencies/priceCells'
 import type { PricedOption } from '@/rpc/api/plans/v1/models_pb'
 
+export const ANY_CURRENCY = 'Any currency'
+
 const usePlanHeadline = (priced: PricedOption[]) => headlineOf(priced, useCurrency().currency)
 
 /** A plan's price in the tenant's currency (else the first it is sold in), its other options
@@ -45,9 +47,10 @@ export const HeadlinePrice = ({
   )
 }
 
-/** "EUR · USD · BRL": the currency shown first. */
-export const SoldIn = ({ priced }: { priced: PricedOption[] }) => {
+/** "EUR · USD · BRL": the currency shown first. A plan that bills nothing has none (ADR-0028). */
+export const SoldIn = ({ priced, free }: { priced: PricedOption[]; free?: boolean }) => {
   const headline = usePlanHeadline(priced)
+  if (free) return <div className="truncate text-xs text-muted-foreground">{ANY_CURRENCY}</div>
   if (!headline) return null
   return (
     <div className="truncate font-mono text-[11px] text-muted-foreground">

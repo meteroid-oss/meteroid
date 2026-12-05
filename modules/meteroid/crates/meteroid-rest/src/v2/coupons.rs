@@ -1536,7 +1536,21 @@ pub async fn check_coupon(
                 Some(currency) => currency,
                 None => {
                     let buyer = customer.as_ref().and_then(|c| c.currency.as_deref());
-                    sale(buyer, &fp, named).0
+                    let free = crate::v2::subscriptions::resolve::bills_nothing(&fp);
+                    let tenant_currency = match buyer {
+                        None if free => Some(
+                            crate::v2::subscriptions::resolve::reporting_currency(
+                                &state, tenant_id,
+                            )
+                            .await?,
+                        ),
+                        _ => None,
+                    };
+                    let free = free.then(|| crate::v2::subscriptions::resolve::FreeSale {
+                        tenant_currency: tenant_currency.as_deref().unwrap_or_default(),
+                        adds_charge: !add_on_ids.is_empty(),
+                    });
+                    sale(buyer, &fp, named, free).0
                 }
             };
             (Some((plan_id, fp.version.id)), Some(currency))

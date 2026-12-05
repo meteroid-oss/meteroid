@@ -272,14 +272,13 @@ struct LadderPlan {
     version: PlanVersionRow,
     options: Vec<PlanOption>,
     components: Vec<PriceComponent>,
+    /// It bills nothing (`bills_nothing`): free, in every currency (ADR-0028).
+    free: bool,
 }
 
 impl LadderPlan {
-    /// Whether nothing of it is priced: free in every currency.
-    fn unpriced(&self) -> bool {
-        self.components
-            .iter()
-            .all(|c| c.prices.is_empty() && c.legacy_pricing.is_none())
+    fn bills_nothing(&self) -> bool {
+        self.free
     }
 
     /// The options it sells in `currency` and shows: a hidden one is sold when named, never
@@ -301,7 +300,7 @@ impl LadderPlan {
 
     /// Whether it is priced and shows the option `alias` in some currency.
     fn sells_alias(&self, alias: &str) -> bool {
-        !self.unpriced()
+        !self.bills_nothing()
             && currencies(&self.components)
                 .iter()
                 .any(|currency| self.sold_in(currency).iter().any(|o| o.alias == alias))
@@ -450,7 +449,7 @@ fn currencies_selling(
 /// Whether a priced plan of `plans` shows one of the options `aliases` in `currency`.
 fn sells_named_in(plans: &[&LadderPlan], aliases: &[String], currency: &str) -> bool {
     plans.iter().any(|plan| {
-        !plan.unpriced()
+        !plan.bills_nothing()
             && plan.sold_in(currency).iter().any(|o| {
                 aliases
                     .iter()
@@ -509,10 +508,9 @@ fn checked_page_currencies(
         if codes[..at].contains(code) {
             return Err(invalid(format!("The currency {code} is named twice")));
         }
-        if !plans
-            .iter()
-            .any(|plan| !plan.unpriced() && plan.priced_in(code) && !plan.sold_in(code).is_empty())
-        {
+        if !plans.iter().any(|plan| {
+            !plan.bills_nothing() && plan.priced_in(code) && !plan.sold_in(code).is_empty()
+        }) {
             return Err(invalid(format!(
                 "No priced plan on offer is sold in {code}"
             )));
@@ -531,7 +529,7 @@ fn card_price(
     catalog: &Catalog,
     precision: Option<u8>,
 ) -> Option<CardPrice> {
-    if plan.unpriced() {
+    if plan.bills_nothing() {
         return Some(CardPrice {
             amount: money(Decimal::ZERO, precision),
             period: None,
@@ -720,6 +718,15 @@ impl Store {
             &version_ids,
         )
         .await?;
+        let with_minimum: HashSet<PlanVersionId> =
+            diesel_models::plan_version_adjustments::PlanVersionAdjustmentRow::list_by_plan_version_ids(
+                conn,
+                &version_ids,
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.plan_version_id)
+            .collect();
 
         let mut ladder = Vec::with_capacity(plans.len());
         for plan in plans {
@@ -742,11 +749,16 @@ impl Store {
                 }
                 components.push(component);
             }
+            let free = meteroid_domain::price_components::bills_nothing(
+                &components,
+                with_minimum.contains(&version.id),
+            );
             ladder.push(LadderPlan {
                 plan,
                 options: options_of.remove(&version.id).unwrap_or_default(),
                 version,
                 components,
+                free,
             });
         }
         Ok(ladder)
@@ -1024,7 +1036,7 @@ impl PricingPagesInterface for Store {
             .collect();
         currencies.sort();
         currencies.dedup();
-        let priced_plans: Vec<&LadderPlan> = plans.iter().filter(|p| !p.unpriced()).collect();
+        let priced_plans: Vec<&LadderPlan> = plans.iter().filter(|p| !p.bills_nothing()).collect();
         let sold: Vec<(String, usize)> = currencies
             .into_iter()
             .map(|currency| {
@@ -1059,7 +1071,7 @@ impl PricingPagesInterface for Store {
         let priced: Vec<&Vec<&PlanOption>> = plans
             .iter()
             .zip(&plan_options)
-            .filter(|(plan, _)| !plan.unpriced())
+            .filter(|(plan, _)| !plan.bills_nothing())
             .map(|(_, sold)| sold)
             .collect();
         let options = switch_options(&priced, switches.options.as_deref());
@@ -1108,7 +1120,7 @@ impl PricingPagesInterface for Store {
         let mut not_sold = Vec::new();
         for (at, (plan, sold)) in plans.iter().zip(plan_options).enumerate() {
             // Not buyable in the currency: off the page, as a visitor could not take it.
-            if sold.is_empty() && !plan.unpriced() && !plan.plan.pricing_sales_led {
+            if sold.is_empty() && !plan.bills_nothing() && !plan.plan.pricing_sales_led {
                 not_sold.push(plan.plan.name.clone());
                 continue;
             }
@@ -1154,7 +1166,7 @@ impl PricingPagesInterface for Store {
                 {
                     None
                 }
-                (Some(option), Some(price)) if fallback && !plan.unpriced() => {
+                (Some(option), Some(price)) if fallback && !plan.bills_nothing() => {
                     option_note(&sold, option, price.period)
                 }
                 _ => None,
@@ -1383,6 +1395,50 @@ impl Store {
         .await?;
         page_of(&row)
     }
+}
+
+/// The tenant's active plan versions billing nothing (`bills_nothing`, ADR-0028), by content
+/// whatever their type: sold in every currency, so a currency filter of plans keeps them. One SQL
+/// pass; the prices and legacy fees it cannot read are judged here as the domain reads them.
+pub(crate) async fn free_active_versions_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+) -> StoreResult<Vec<PlanVersionId>> {
+    let rows = PlanRow::list_active_versions_billing_nothing(conn, tenant_id).await?;
+    let mut billing: HashSet<PlanVersionId> = HashSet::new();
+    let mut seen: HashSet<PlanVersionId> = HashSet::new();
+    let mut free: Vec<PlanVersionId> = Vec::new();
+    for row in rows {
+        let money = match (row.pricing, row.legacy_fee) {
+            (Some(pricing), _) => {
+                let pricing: meteroid_domain::prices::Pricing = serde_json::from_value(pricing)
+                    .map_err(|e| {
+                        Report::new(StoreError::SerdeError(
+                            "Failed to deserialize Pricing".to_string(),
+                            e,
+                        ))
+                    })?;
+                pricing.charges()
+                    || matches!(pricing, meteroid_domain::prices::Pricing::Credit { .. })
+            }
+            (None, Some(legacy_fee)) => extract_legacy_pricing(&legacy_fee, row.currency)?
+                .pricing_entries
+                .iter()
+                .any(|(_, pricing)| {
+                    pricing.charges()
+                        || matches!(pricing, meteroid_domain::prices::Pricing::Credit { .. })
+                }),
+            (None, None) => false,
+        };
+        if money {
+            billing.insert(row.version_id);
+        }
+        if seen.insert(row.version_id) {
+            free.push(row.version_id);
+        }
+    }
+    free.retain(|version| !billing.contains(version));
+    Ok(free)
 }
 
 #[cfg(test)]

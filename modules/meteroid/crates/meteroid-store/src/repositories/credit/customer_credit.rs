@@ -260,8 +260,11 @@ pub(crate) async fn account_tx(
     )
     .await?;
     if created {
-        if account.credit_unit_id.is_none() {
-            CustomerRow::adopt_currency(conn, tenant_id, customer_id, &account.currency).await?;
+        if account.credit_unit_id.is_none()
+            && let Some(held) =
+                CustomerRow::adopt_currency(conn, tenant_id, customer_id, &account.currency).await?
+        {
+            crate::services::subscriptions::provisional::align_tx(conn, lock, &held).await?;
         }
         diesel_models::query::credit_inputs::bump_customer(conn, lock).await?;
     }

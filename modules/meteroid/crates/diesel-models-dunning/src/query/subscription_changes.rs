@@ -250,6 +250,36 @@ impl SubscriptionChangeRow {
             .map(|updated| updated > 0)
     }
 
+    /// Rewrites what a change still to take effect records, its rows kept; returns whether it had
+    /// not taken effect, nor was withdrawn.
+    pub async fn set_change(
+        conn: &mut PgConn,
+        id_param: &ScheduledEventId,
+        change_param: serde_json::Value,
+    ) -> DbResult<bool> {
+        use crate::schema::subscription_change::dsl::{
+            change, id, subscription_change, updated_at, withdrawn_at,
+        };
+
+        let query = diesel::update(subscription_change)
+            .filter(id.eq(id_param))
+            .filter(withdrawn_at.is_null())
+            .filter(not_applied())
+            .set((
+                change.eq(change_param),
+                updated_at.eq(common_clock::now().naive_utc()),
+            ));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while rewriting a scheduled change")
+            .into_db_result()
+            .map(|updated| updated > 0)
+    }
+
     /// Withdraws a change before it took effect; returns whether it had not, nor was withdrawn.
     pub async fn withdraw(
         conn: &mut PgConn,

@@ -1,15 +1,28 @@
 import { create } from '@bufbuild/protobuf'
 
 import { termAdverb } from '@/features/plans/currencies/priceCells'
-import { PlanOverview, PricedOption, PricedOptionSchema } from '@/rpc/api/plans/v1/models_pb'
+import {
+  PlanOverview,
+  PlanType,
+  PricedOption,
+  PricedOptionSchema,
+} from '@/rpc/api/plans/v1/models_pb'
 
-/** Its price per option in `currency`; a plan with nothing priced is free in every currency. */
-export const pricesIn = (plan: PlanOverview, currency: string): PricedOption[] =>
-  plan.unpriced
-    ? plan.options.map(option =>
-        create(PricedOptionSchema, { currency, optionId: option.id, amount: '0' })
-      )
-    : plan.pricedOptions.filter(priced => priced.currency === currency)
+/** It bills nothing (ADR-0028): no currency, sold in every one. `free` is set on listed plans. */
+export const billsNothing = (plan: Pick<PlanOverview, 'free' | 'planType'>) =>
+  plan.free || plan.planType === PlanType.FREE
+
+/** Its price per option in `currency`; a plan that bills nothing is free in every currency
+ * (ADR-0028). */
+export const pricesIn = (plan: PlanOverview, currency: string): PricedOption[] => {
+  const free = () =>
+    plan.options.map(option =>
+      create(PricedOptionSchema, { currency, optionId: option.id, amount: '0' })
+    )
+  if (plan.unpriced || plan.planType === PlanType.FREE) return free()
+  const priced = plan.pricedOptions.filter(p => p.currency === currency)
+  return priced.length === 0 && billsNothing(plan) ? free() : priced
+}
 
 /** Whether a customer paying in `currency` can buy the plan. */
 export const sellsIn = (plan: PlanOverview, currency: string) => pricesIn(plan, currency).length > 0

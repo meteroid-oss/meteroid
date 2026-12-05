@@ -241,8 +241,7 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
                             </SelectContent>
                           </Select>
                           <FormDescription>
-                            Optional. Set by the first subscription, invoice or wallet credit, then
-                            fixed once the customer is billed.
+                            Optional. Set when the customer is first billed.
                           </FormDescription>
                           <FormMessage />
                         </FormItem>

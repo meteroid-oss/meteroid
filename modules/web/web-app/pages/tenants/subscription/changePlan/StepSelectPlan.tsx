@@ -9,12 +9,9 @@ import { useWizard } from 'react-use-wizard'
 import { PageSection } from '@/components/layouts/shared/PageSection'
 import { LADDER_PAGE_SIZE } from '@/features/plans/ladder/useAddToPricingPage'
 import { muted, readPrice } from '@/features/plans/storefront/priceReading'
+import { soldOptionsOf, targetCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
-import {
-  byPosition,
-  findOption,
-  optionHandle,
-} from '@/features/subscriptions/pricecomponents/planOption'
+import { findOption, optionHandle } from '@/features/subscriptions/pricecomponents/planOption'
 import { useQuery } from '@/lib/connectrpc'
 import { changePlanAtom } from '@/pages/tenants/subscription/changePlan/state'
 import { PlanStatus, PlanType } from '@/rpc/api/plans/v1/models_pb'
@@ -27,14 +24,8 @@ import {
 
 import type { PlanOverview } from '@/rpc/api/plans/v1/models_pb'
 
-/** The options of `plan` sold in `currency`: a subscription never changes currency. */
-const soldOptionsOf = (plan: PlanOverview, currency: string) =>
-  byPosition(plan.options).filter(o =>
-    plan.pricedOptions.some(p => p.optionId === o.id && p.currency === currency)
-  )
-
 /** Until the server answers: its own option when sold in its currency, else the first sold. */
-const defaultOptionOf = (plan: PlanOverview, currency: string, current?: string) => {
+const defaultOptionOf = (plan: PlanOverview, currency: string | undefined, current?: string) => {
   const sold = soldOptionsOf(plan, currency)
   const option = findOption(sold, current) ?? sold[0]
   return option && optionHandle(option)
@@ -48,6 +39,8 @@ const reasonLabel = (reason: Reason, currency: string) => {
       return 'Same billing period'
     case Reason.FIRST:
       return `First sold in ${currency}`
+    case Reason.NAMED:
+      return undefined
   }
 }
 
@@ -57,16 +50,33 @@ export const StepSelectPlan = () => {
   const [selectedVersionId, setSelectedVersionId] = useState<string | undefined>(
     state.targetPlanVersionId
   )
+  // A provisional subscription's change may be priced in another currency, per option (ADR-0028).
   const choiceQuery = useQuery(
     getPlanChangeOption,
     selectedVersionId && state.subscriptionId
-      ? { subscriptionId: state.subscriptionId, newPlanVersionId: selectedVersionId }
+      ? {
+          subscriptionId: state.subscriptionId,
+          newPlanVersionId: selectedVersionId,
+          option: state.optionPicked ? state.option : undefined,
+        }
       : skipToken
   )
   const choice = choiceQuery.data
   useEffect(() => {
-    if (state.optionPicked || !choice?.alias || choice.alias === state.option) return
-    setState(prev => ({ ...prev, option: choice.alias, preview: undefined, componentChoices: {} }))
+    if (!choice) return
+    const targetCurrency = choice.currency || undefined
+    const option =
+      !state.optionPicked && choice.alias && choice.alias !== state.option
+        ? choice.alias
+        : state.option
+    if (targetCurrency === state.targetCurrency && option === state.option) return
+    setState(prev => ({
+      ...prev,
+      targetCurrency,
+      option,
+      preview: undefined,
+      componentChoices: {},
+    }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice, state.optionPicked])
 
@@ -74,7 +84,7 @@ export const StepSelectPlan = () => {
     filters: {
       types: [PlanType.STANDARD, PlanType.FREE],
       statuses: [PlanStatus.ACTIVE],
-      currency: state.currency || undefined,
+      currency: state.offerCurrency || undefined,
     },
     pagination: { page: 0, perPage: LADDER_PAGE_SIZE },
   })
@@ -99,8 +109,9 @@ export const StepSelectPlan = () => {
       ...prev,
       targetPlanVersionId: versionId,
       targetPlanName: plan.name,
-      option: defaultOptionOf(plan, prev.currency, prev.currentOption),
+      option: defaultOptionOf(plan, prev.offerCurrency, prev.currentOption),
       optionPicked: false,
+      targetCurrency: undefined,
       preview: undefined,
       componentChoices: {},
       // A new target may forbid an immediate change: its preview starts at the period's end.
@@ -125,10 +136,11 @@ export const StepSelectPlan = () => {
   useEffect(() => {
     if (!presetApplied.current || presetDone.current || choiceQuery.isPending) return
     if (choice?.alias && choice.alias !== state.option) return
+    if (choice && (choice.currency || undefined) !== state.targetCurrency) return
     presetDone.current = true
     nextStep()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choiceQuery.isPending, choice, state.option])
+  }, [choiceQuery.isPending, choice, state.option, state.targetCurrency])
 
   const selectedPlan = eligiblePlans.find(plan => plan.activeVersion?.id === selectedVersionId)
   // The added components' prices and cadence are this option's: their choices start over.
@@ -137,10 +149,11 @@ export const StepSelectPlan = () => {
       ...prev,
       option: handle,
       optionPicked: true,
+      targetCurrency: undefined,
       preview: undefined,
       componentChoices: {},
     }))
-  const soldOptions = selectedPlan ? soldOptionsOf(selectedPlan, state.currency) : []
+  const soldOptions = selectedPlan ? soldOptionsOf(selectedPlan, state.offerCurrency) : []
   const shownOption = findOption(soldOptions, state.option)
 
   const handleNext = () => {
@@ -229,7 +242,7 @@ export const StepSelectPlan = () => {
             />
             {choice && shownOption && choice.alias === shownOption.alias && (
               <span className="text-xs text-muted-foreground">
-                {reasonLabel(choice.reason, state.currency)}
+                {reasonLabel(choice.reason, targetCurrencyOf(state))}
               </span>
             )}
           </div>
@@ -237,7 +250,11 @@ export const StepSelectPlan = () => {
       </PageSection>
 
       <div className="flex gap-2 justify-end">
-        <Button variant="primary" onClick={handleNext} disabled={!selectedVersionId}>
+        <Button
+          variant="primary"
+          onClick={handleNext}
+          disabled={!selectedVersionId || choiceQuery.isPending}
+        >
           Next
         </Button>
       </div>

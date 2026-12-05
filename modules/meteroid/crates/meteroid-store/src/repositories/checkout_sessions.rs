@@ -213,6 +213,7 @@ impl CheckoutSessionsInterface for Store {
                     sold.option.as_ref(),
                     &currency,
                     &version_currency,
+                    sold.free,
                 )
                 .await?;
             }
@@ -421,6 +422,7 @@ async fn price_in_currency(
     option: Option<&PlanOption>,
     currency: &str,
     version_currency: &str,
+    free: bool,
 ) -> StoreResult<()> {
     params.option = option.map(|option| option.alias.clone());
     // A plan with no price of its own (free, legacy): subscription creation decides.
@@ -430,6 +432,10 @@ async fn price_in_currency(
     if let Some(option) = option
         && !pricing(option, currency).sells(components)
     {
+        // A plan billing nothing is sold in every currency (ADR-0028).
+        if free {
+            return Ok(());
+        }
         return Err(invalid(format!(
             "The plan is not sold in {currency} for {}",
             option.name
@@ -473,8 +479,9 @@ async fn price_in_currency(
 }
 
 /// The currency and option a checkout bills: its subscription's currency (an activation, an
-/// add-on, a plan change, which keeps the option's alias when the plan has it), else a new
-/// subscription's (`SubscriptionCurrency::for_new_subscription`).
+/// add-on, a plan change, which keeps the option's alias when the plan has it; a provisional one
+/// leaving for a plan that bills, the one it would fix, ADR-0028), else a new subscription's
+/// (`SubscriptionCurrency::for_new_subscription`).
 async fn checkout_offer(
     conn: &mut PgConn,
     params: &CreateCheckoutSession,
@@ -489,7 +496,20 @@ async fn checkout_offer(
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .subscription;
-        let currency = subscription.currency;
+        let leaving = if params.checkout_type == CheckoutType::PlanChange {
+            crate::services::subscriptions::provisional::currency_on_leaving_tx(
+                conn,
+                tenant_id,
+                subscription.customer_id,
+                subscription.currency_provisional,
+                params.plan_version_id,
+                asked.as_ref(),
+            )
+            .await?
+        } else {
+            None
+        };
+        let currency = leaving.unwrap_or(subscription.currency);
         if options.is_empty() {
             return Ok(SubscriptionCurrency::new(&currency));
         }
@@ -530,6 +550,17 @@ async fn checkout_offer(
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .currency;
+    let free = crate::services::subscriptions::currency::free_sale_tx(
+        conn,
+        tenant_id,
+        params.plan_version_id,
+        components,
+        crate::services::subscriptions::currency::adds_charge(
+            params.components.as_ref(),
+            params.add_ons.as_ref(),
+        ),
+    )
+    .await?;
     SubscriptionCurrency::for_new_subscription(
         customer_currency.as_deref(),
         version_currency,
@@ -537,6 +568,7 @@ async fn checkout_offer(
         components,
         asked.as_ref(),
         &asked_cadences(params.components.as_ref()),
+        free,
     )
 }
 

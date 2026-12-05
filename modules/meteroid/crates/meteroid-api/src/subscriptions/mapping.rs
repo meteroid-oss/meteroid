@@ -177,6 +177,7 @@ pub mod subscriptions {
             trial: None,
             sold_via: sold_via_to_proto(s.sold_via.as_deref()).map(Into::into),
             contract: None,
+            currency_provisional: s.currency_provisional,
         })
     }
 
@@ -534,6 +535,7 @@ pub mod subscriptions {
                 trial: None,
                 sold_via: sold_via_to_proto(sub.sold_via.as_deref()).map(Into::into),
                 contract: None,
+                currency_provisional: sub.currency_provisional,
             }),
             price_components: details
                 .price_components
@@ -587,6 +589,7 @@ pub mod subscriptions {
                 .map(crate::plans::mapping::plans::plan_option_to_proto),
             warnings: Vec::new(),
             metrics_not_attributed: Vec::new(),
+            plan_change_currency: None,
         })
     }
 

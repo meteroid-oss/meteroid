@@ -171,6 +171,11 @@ impl Services {
         period_billing: PeriodBilling,
     ) -> Result<Option<Invoice>, StoreErrorReport> {
         let subscription = &subscription_details.subscription;
+        // A provisional subscription bills nothing and writes no document (R-212): one billing
+        // has its currency fixed first.
+        if subscription.currency_provisional {
+            return Ok(None);
+        }
 
         // A backdated cancellation's final invoice is dated the day it is issued, never before.
         let (backdated, ending_day_invoiced) = if period_billing == PeriodBilling::Final {
@@ -1020,6 +1025,36 @@ impl Services {
         on: NaiveDate,
         priced: AddonPurchaseInvoiceResult,
     ) -> Result<Option<Invoice>, StoreErrorReport> {
+        // An add-on bought at a price fixes a provisional currency (R-212), in the one it was
+        // priced in, its price checked there (`checkout_add_on_rows`).
+        let mut money = crate::services::subscriptions::provisional::Money::default();
+        for row in rows {
+            match row.price_id {
+                Some(price_id) => {
+                    if let Some(currency) =
+                        crate::services::subscriptions::provisional::entry_money_tx(
+                            conn,
+                            tenant_id,
+                            &meteroid_domain::price_components::PriceEntry::Existing(price_id),
+                        )
+                        .await?
+                    {
+                        money.add(Some(currency));
+                    }
+                }
+                None => money.add(None),
+            }
+        }
+        if money.bills {
+            crate::services::subscriptions::provisional::bill_tx(
+                conn,
+                &*self.store.hooks.credit,
+                tenant_id,
+                subscription_id,
+                Some(&priced.subscription.currency),
+            )
+            .await?;
+        }
         diesel_models::subscription_add_ons::SubscriptionAddOnRow::insert_batch(
             conn,
             rows.iter().collect(),
@@ -1070,6 +1105,10 @@ impl Services {
             .get_subscription_details_minimal_with_conn(conn, tenant_id, subscription_id)
             .await?
             .subscription;
+        // Still provisional, the purchase bills nothing: no document (R-212).
+        if subscription.currency_provisional {
+            return Ok(None);
+        }
         let frame = crate::services::evaluate::change::adjustment_dated(&subscription, on);
         self.create_adjustment_invoice_from_content(
             conn,

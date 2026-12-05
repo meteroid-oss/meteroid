@@ -392,8 +392,11 @@ pub(in crate::services) async fn replay_with_tx(
     let mut written: Vec<(Option<ScheduledEventId>, Option<ScheduledEventId>)> =
         vec![(None, None); lifted.items.len()];
     let mut dropped: Vec<bool> = vec![false; lifted.items.len()];
+    let mut replayed: Vec<bool> = vec![false; lifted.phases.len()];
+    let mut currency = currency_of_tx(conn, tenant_id, subscription_id).await?;
     let mut lifted = lifted;
     for (on, _, boundary) in boundaries {
+        let writes_phase = matches!(boundary, Boundary::Authored(_) | Boundary::Phase(_));
         match boundary {
             Boundary::Authored(i) => {
                 let (seq, input) = &authored[i];
@@ -409,6 +412,7 @@ pub(in crate::services) async fn replay_with_tx(
                 .await?;
             }
             Boundary::Phase(i) => {
+                replayed[i] = true;
                 let phase = &lifted.phases[i];
                 let label = phase
                     .label
@@ -504,6 +508,66 @@ pub(in crate::services) async fn replay_with_tx(
                 }
             }
         }
+        // A phase written again may move a provisional subscription's currency (a switch to a
+        // plan that bills): what the replay still holds follows it, as what is stored did.
+        if writes_phase {
+            let now = currency_of_tx(conn, tenant_id, subscription_id).await?;
+            if now != currency {
+                // The renewal terms a lifted term attaches after the replay, typed for the while.
+                let mut renewal = match lifted.term.as_ref().and_then(|t| t.renewal_terms.clone()) {
+                    Some(stored) => Some(
+                        serde_json::from_value::<meteroid_domain::subscription_phases::PhaseTerms>(
+                            stored,
+                        )
+                        .map_err(|error| {
+                            Report::new(StoreError::SerdeError("renewal terms".into(), error))
+                        })?,
+                    ),
+                    None => None,
+                };
+                let mut phases = Vec::new();
+                for (phase, done) in lifted.phases.iter_mut().zip(&replayed) {
+                    if !*done {
+                        let label = phase
+                            .label
+                            .clone()
+                            .unwrap_or_else(|| format!("Phase {}", phase.seq + 1));
+                        phases.push((phase.start_date, label, &mut phase.terms));
+                    }
+                }
+                if let (Some(term), Some(terms)) = (lifted.term.as_ref(), renewal.as_mut()) {
+                    phases.push((term.term_end, "Renewal".to_string(), terms));
+                }
+                let mut items = Vec::new();
+                for (item, gone) in lifted.items.iter_mut().zip(&dropped) {
+                    if *gone {
+                        continue;
+                    }
+                    let label = item_label(&item.row);
+                    for change in [item.start.as_mut(), item.end.as_mut()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        items.push((change.on, label.clone(), &mut change.rows));
+                    }
+                }
+                crate::services::subscriptions::provisional::repoint_replay_tx(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    &now,
+                    phases,
+                    items,
+                )
+                .await?;
+                if let (Some(term), Some(terms)) = (lifted.term.as_mut(), renewal) {
+                    term.renewal_terms = Some(serde_json::to_value(&terms).map_err(|error| {
+                        Report::new(StoreError::SerdeError("renewal terms".into(), error))
+                    })?);
+                }
+                currency = now;
+            }
+        }
     }
     for (i, item) in lifted.items.iter().enumerate() {
         if dropped[i] {
@@ -539,6 +603,23 @@ pub(in crate::services) async fn replay_with_tx(
         .await?;
     entries.sort_by_key(|entry| entry.on);
     Ok(entries)
+}
+
+async fn currency_of_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<String> {
+    Ok(db(
+        diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+            conn,
+            &tenant_id,
+            subscription_id,
+        )
+        .await,
+    )?
+    .subscription
+    .currency)
 }
 
 fn item_label(row: &SubscriptionTimelineItemRow) -> String {

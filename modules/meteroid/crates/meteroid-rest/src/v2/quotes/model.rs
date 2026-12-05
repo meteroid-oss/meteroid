@@ -762,7 +762,8 @@ pub struct CreateQuote {
     /// The option's alias; the first the plan's currency sells when left out.
     #[serde(default)]
     pub option: Option<String>,
-    /// Checked when sent: a quote is in its plan's currency.
+    /// Checked when sent: a quote is in its plan's currency; of a plan that bills nothing, in its
+    /// customer's currency, else the tenant's.
     #[serde(default)]
     pub currency: Option<String>,
     /// Its number; the next of the tenant's when left out.

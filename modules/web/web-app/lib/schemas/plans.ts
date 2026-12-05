@@ -4,6 +4,7 @@ export const createPlanSchema = z.object({
   planName: z.string().min(1, 'Name is required').max(256),
   description: z.string().max(2048).optional(),
   productFamilyLocalId: z.string().min(1, 'A product family is required'),
+  pricing: z.enum(['paid', 'free']),
 })
 
 export const editPlanSchema = z.object({
@@ -264,4 +265,3 @@ export const publishedPlanOverviewSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
 })
-

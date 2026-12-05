@@ -424,6 +424,7 @@ pub fn base(
         plan,
         status: sub.status.clone().into(),
         currency: sub.currency.clone(),
+        currency_provisional: sub.currency_provisional,
         period: sub.period.into(),
         activation: sub.activation_condition.clone().into(),
         billing_day_anchor: sub.billing_day_anchor,

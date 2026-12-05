@@ -106,6 +106,17 @@ pub struct SubscriptionRow {
     /// How it was sold: SELF_SERVE, QUOTE, APP, API or IMPORT; null when unknown.
     pub sold_via: Option<String>,
     pub store_committed_at: chrono::NaiveDateTime,
+    /// Its currency follows its customer's, not fixed: it bills nothing (ADR-0028).
+    pub currency_provisional: bool,
+}
+
+/// What bills a subscription in a currency already (`SubscriptionRow::billed_in`).
+#[derive(diesel::QueryableByName, Debug, Clone, Copy)]
+pub struct BilledIn {
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    pub invoice: bool,
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    pub wallet: bool,
 }
 
 #[derive(Insertable, Debug, Clone)]
@@ -151,6 +162,7 @@ pub struct SubscriptionRowNew {
     pub resource_id: Option<ResourceId>,
     /// How it was sold: SELF_SERVE, QUOTE, APP, API or IMPORT; null when unknown.
     pub sold_via: Option<String>,
+    pub currency_provisional: bool,
 }
 
 pub struct CancelSubscriptionParams {
