@@ -1,19 +1,22 @@
 import type { NavIcon } from '@/components/layouts/TenantLayout/components/NavMain'
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
+import type { StartPrices } from '@/features/plans/canvas/planLines'
 import type { Denomination } from '@/features/plans/creditRule'
 import type { PreviewTheme } from '@/features/plans/storefront/previewTheme'
-import type { ComponentFeeType } from '@/features/pricing'
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { AttachmentState } from '@/features/quotes/editor/quoteV2'
 import type { PortalAccountValues } from '@/features/settings/components/portalAccountForm'
 import type { UsageProjection } from '@/features/subscriptions/PeriodUsageBar'
 import type { KeyFact } from '@/features/subscriptions/SubscriptionKeyFacts'
+import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { ExpiryContext } from '@/features/subscriptions/subscriptionOverview'
 import type { CreateCustomerSchema } from '@/lib/schemas/customers'
 import type { EditPlanSchema } from '@/lib/schemas/plans'
 import type { GeneralSettingsSchema } from '@/lib/schemas/settings'
+import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
 import type { EmailKind } from '@/rpc/api/customeremails/v1/models_pb'
 import type { CustomerBrief, CustomerPaymentMethod } from '@/rpc/api/customers/v1/models_pb'
 import type { EventSummary } from '@/rpc/api/events/v1/events_pb'
@@ -26,6 +29,7 @@ import type {
   PlanTrial,
   PlanVersion,
 } from '@/rpc/api/plans/v1/models_pb'
+import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
 import type { RateCard, RateCardEntry } from '@/rpc/api/ratecards/v1/models_pb'
 import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
@@ -40,7 +44,7 @@ import type { Wallet as PortalWallet } from '@/rpc/portal/wallets/v1/models_pb'
 import type { GetCreditOverviewResponse } from '@/rpc/portal/wallets/v1/wallets_pb'
 import type { DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf'
 import type { LucideIcon } from 'lucide-react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType, Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Control } from 'react-hook-form'
 import type { RouteObject } from 'react-router'
 
@@ -120,6 +124,11 @@ export interface PlanRollouts {
   useLinks: (ctx: PlanRolloutsContext) => PlanRolloutLinks | undefined
 }
 
+/** What a version's subscriptions bill from the start when its first phase prices otherwise. */
+export interface PlanStartPricesSource {
+  useStartPrices: (ctx: { planVersionId?: string }) => StartPrices | undefined
+}
+
 /** One of the plan's optional sections, as a card of "More for this plan"; none when it doesn't apply. */
 export interface PlanDetailExtra {
   useExtra: (ctx: { planVersionId?: string }) => PlanExtra | undefined
@@ -133,20 +142,20 @@ export interface PlanDetailExtra {
  * What a new subscription or quote bills from the start, its lines: what its phases build on and
  * compare with. The phases after the start can't price the fees added at the start.
  */
+/**
+ * The first phase's lines as its editor holds them: the phases after it bill these unless they
+ * state otherwise, and are edited the same way.
+ */
 export interface PhaseBaseline {
-  /** The plan's charges left out. */
-  removed: string[]
-  /** The plan's charges at a custom price: the price's form, by plan component. */
-  overridden: {
-    componentId: string
-    feeType: ComponentFeeType
-    formData: Record<string, unknown>
-  }[]
-  /** The seats bought, by plan component. */
-  seats: Record<string, number>
-  addOns: { addOnId: string; quantity: number }[]
-  /** The fees added at the start, by name. */
-  extras: string[]
+  /** The plan's charges as bought in its option. */
+  planComponents: PriceComponent[]
+  pricing: PriceComponentsState
+  addOns: AddOnSelection[]
+  availableAddOns: AddOn[]
+  /** Changes the first phase's lines: the prices a plan's ramp sets from the start go there. */
+  setPricing?: Dispatch<SetStateAction<PriceComponentsState>>
+  /** A quote's discount on a line, in percent, by line key (`c:`, `x:`, `a:`): sold so. */
+  discounts?: Record<string, string>
 }
 
 /** Places in the lines' frame a module fills: its top, a row under the lines, the footer's end. */
@@ -240,6 +249,11 @@ export interface PhaseFigure {
   months?: number
   /** Its recurring charges a month (major units); none while one can't be priced. */
   monthly?: string
+  /**
+   * What it invoices each period, by the period's months (12: each year's invoice), major units:
+   * what the customer pays, where `monthly` averages it. None while a charge can't be priced.
+   */
+  invoiced?: { months: number; amount: string }[]
   /** Its own minimum (major units), none from it on (`ended`), or the one before it (`kept`). */
   minimum: { mode: 'kept' } | { mode: 'ended' } | { mode: 'amount'; amount: string }
   /** It also bills usage. */
@@ -1220,6 +1234,8 @@ export type Slots = {
   'planDetail.rollouts': PlanRollouts
   /** Cards of the plan's "More for this plan", after the core ones. */
   'planDetail.extras': PlanDetailExtra
+  /** The first phase's prices in the plan's first invoice; the first one is used, without one the list prices. */
+  'planDetail.startPrices': PlanStartPricesSource
   /** Catalog offers in the subscription creation's discount menu; the first one is used, without one the plan's offer or none. */
   'subscriptionCreate.offer': StartOfferCatalog
   /** Catalog offers in the quote editor's discount menu; the first one is used, without one the plan's offer or none. */

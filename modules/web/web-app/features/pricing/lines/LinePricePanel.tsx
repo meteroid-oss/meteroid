@@ -42,7 +42,7 @@ import type { Dispatch, SetStateAction } from 'react'
 
 interface LinePricePanelProps {
   target: LineTarget
-  subject: 'quote' | 'subscription'
+  subject: 'quote' | 'subscription' | 'phase'
   currency: string
   /** The cadence the deal bills on. */
   cadence: BillingPeriod
@@ -211,7 +211,11 @@ const ComponentPanel = ({
         ? {
             kind: 'seats',
             value: configuration?.initialSlotCount,
-            unit: seatsLabel(structural.slotUnitName),
+            unit: subject === 'phase' ? 'At least' : seatsLabel(structural.slotUnitName),
+            hint:
+              subject === 'phase'
+                ? `${seatsLabel(structural.slotUnitName)} billed at least: more bill when more are used`
+                : undefined,
             ...seatLimits(list),
           }
         : levels && levels.length > 1

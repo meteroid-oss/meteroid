@@ -1150,7 +1150,24 @@ export const CreateQuote = ({
                                     option={optionSent}
                                     startDate={startDate ? mapDatev2(startDate) : undefined}
                                     value={schedule ?? emptySchedule()}
-                                    baseline={phaseBaseline(priceComponentsState, selectedAddOns)}
+                                    baseline={
+                                      planComponents &&
+                                      phaseBaseline(
+                                        planComponents,
+                                        priceComponentsState,
+                                        selectedAddOns,
+                                        availableAddOns,
+                                        setPriceComponentsState,
+                                        Object.fromEntries(
+                                          Object.entries(v2.lineDetails).flatMap(
+                                            ([key, line]) =>
+                                              line.discountPercent.trim()
+                                                ? [[key, line.discountPercent.trim()]]
+                                                : []
+                                          )
+                                        )
+                                      )
+                                    }
                                     startTargets={startTargets}
                                     startControl={timelineStart}
                                     endControl={timelineEnd}

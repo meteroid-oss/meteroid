@@ -1605,6 +1605,45 @@ async fn a_template_prices_each_currency_by_its_list_price() {
     assert_eq!(later_prices(&env, usd).await, vec![(dec!(22), None)]);
 }
 
+/// A minimum names one currency: on a plan sold in EUR and USD, a template's minimum of 100.00
+/// would bill 100 EUR and 100 USD alike, so it is refused; shares of the list price still save.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_on_several_currencies_sets_no_minimum_amount() {
+    let env = test_env().await;
+    let (version, platform) = plan(
+        &env,
+        vec![
+            rate("EUR", Monthly, dec!(20)),
+            rate("USD", Monthly, dec!(22)),
+        ],
+    )
+    .await;
+    let mut later = template_phase(3, platform, Decimal::ZERO, Some(Decimal::ONE));
+    later.terms.minimum = meteroid_domain::subscription_phases::PhaseMinimum::Amount {
+        amount_subunit: 10000,
+        products: vec![],
+    };
+    let refused_minimum = env
+        .services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, platform, Decimal::ZERO, Some(dec!(0.5))),
+                later,
+            ],
+        )
+        .await;
+    assert!(
+        refused(
+            &refused_minimum.expect_err("a minimum in two currencies"),
+            "minimum"
+        ),
+        "an amount names no currency"
+    );
+}
+
 async fn later_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Option<Decimal>)> {
     env.services()
         .list_subscription_phases(TENANT_ID, sub)

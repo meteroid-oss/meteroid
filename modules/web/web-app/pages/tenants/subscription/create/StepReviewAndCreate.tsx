@@ -15,6 +15,7 @@ import { CONTAINER, SECTION_TITLE } from '@/features/pricing/lines/editorStyles'
 import { billingDayLabel } from '@/features/quotes/editor/quoteLabels'
 import { termWords } from '@/features/quotes/editor/quoteSchedule'
 import { SubscribedForSummary } from '@/features/subscriptions/SubscribedFor'
+import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -442,7 +443,8 @@ export const StepReviewAndCreate = () => {
               const floor = Math.max(monthly, minimums[i] ?? 0)
               return [
                 figures.length > 1 ? figure.label : 'Recurring',
-                `${formatMajor(floor, currency)} / month`,
+                phaseInvoicedText(figure, minimums[i], n => formatMajor(n, currency)) ??
+                  `${formatMajor(floor, currency)} / month`,
                 [
                   figure.plan ? `on ${figure.plan}` : undefined,
                   floor > monthly + 0.004

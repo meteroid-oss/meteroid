@@ -130,7 +130,17 @@ impl ServicesEdge {
                         entitlements: Vec::new(),
                         minimum_override: None,
                         drop_minimum: false,
-                        phases: Some(ask.phases.clone()),
+                        // It sells the plan alone: the fees a phase prices besides it are not here.
+                        phases: Some(
+                            ask.phases
+                                .iter()
+                                .cloned()
+                                .map(|mut phase| {
+                                    phase.terms.components.retain(|c| c.start_fee.is_none());
+                                    phase
+                                })
+                                .collect(),
+                        ),
                         term: meteroid_domain::CreationTerm::None,
                     };
                     let created = self

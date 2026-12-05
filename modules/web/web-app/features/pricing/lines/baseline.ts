@@ -1,22 +1,16 @@
 import type { PhaseBaseline } from '@/edition/types'
+import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
+import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
+import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
+import type { Dispatch, SetStateAction } from 'react'
 
 /** What a subscription or quote bills from the start, for the phases after it to build on. */
 export const phaseBaseline = (
+  planComponents: PriceComponent[],
   pricing: PriceComponentsState,
-  addOns: { addOnId: string; quantity?: number }[]
-): PhaseBaseline => ({
-  removed: pricing.components.removed,
-  overridden: pricing.components.overridden.map(o => ({
-    componentId: o.componentId,
-    feeType: o.feeType,
-    formData: o.formData,
-  })),
-  seats: Object.fromEntries(
-    pricing.components.parameterized.flatMap(p =>
-      p.initialSlotCount !== undefined ? [[p.componentId, p.initialSlotCount]] : []
-    )
-  ),
-  addOns: addOns.map(a => ({ addOnId: a.addOnId, quantity: a.quantity ?? 1 })),
-  extras: pricing.components.extra.map(e => e.name),
-})
+  addOns: AddOnSelection[],
+  availableAddOns: AddOn[],
+  setPricing?: Dispatch<SetStateAction<PriceComponentsState>>,
+  discounts?: Record<string, string>
+): PhaseBaseline => ({ planComponents, pricing, addOns, availableAddOns, setPricing, discounts })

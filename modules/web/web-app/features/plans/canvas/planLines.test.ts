@@ -102,6 +102,26 @@ describe('firstInvoiceLine', () => {
       'First invoice: nothing at start · usage invoiced monthly'
     )
   })
+
+  it("the first phase's prices in place of the list prices, named after it", () => {
+    const plan = [
+      charge('Platform fee', { [standard.id]: [rate('USD', MONTHLY, '199')] }),
+      charge('Seats', { [standard.id]: [seats('USD', 3)] }),
+      charge('Tokens', { [standard.id]: [usage('USD')] }),
+    ]
+    const launch = { label: 'Launch', prices: { 'Platform fee': { amount: '0' } } }
+    expect(firstInvoiceLine(plan, standard.id, 'USD', noContext, launch)).toBe(
+      'First invoice: $36 at start (Launch) · usage invoiced monthly'
+    )
+    const halfOff = { prices: { 'Platform fee': { share: '0.5' }, Seats: { amount: '6' } } }
+    expect(firstInvoice(plan, standard.id, 'USD', noContext, halfOff)?.head).toBe(
+      '$117.50 at start'
+    )
+    const free = { label: 'Launch', prices: { 'Platform fee': { amount: '0' }, Seats: { share: '0' } } }
+    expect(firstInvoice(plan, standard.id, 'USD', noContext, free)?.head).toBe(
+      'nothing at start (Launch)'
+    )
+  })
 })
 
 describe('sellingGaps', () => {

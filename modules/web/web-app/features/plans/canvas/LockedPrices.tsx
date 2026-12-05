@@ -12,6 +12,7 @@ import { Fragment, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { DetailSection } from '@/components/layouts/DetailLayout'
+import { slotItems } from '@/edition'
 import { CurrencyBar } from '@/features/plans/currencies/CurrencyBar'
 import {
   optionCell,
@@ -41,6 +42,9 @@ export const LockedPrices = () => {
     listPriceComponents,
     version ? { planVersionId: version.id } : skipToken
   ).data
+  const start = slotItems('planDetail.startPrices')[0]?.useStartPrices({
+    planVersionId: version?.id,
+  })
   if (!version) return null
   const components = list?.components ?? []
   const options: OptionLike[] = version.options
@@ -62,7 +66,8 @@ export const LockedPrices = () => {
       },
       { replace: true }
     )
-  const invoice = selected && firstInvoiceLine(components, selected.id, currency, contextOf)
+  const invoice =
+    selected && firstInvoiceLine(components, selected.id, currency, contextOf, start)
 
   return (
     <DetailSection

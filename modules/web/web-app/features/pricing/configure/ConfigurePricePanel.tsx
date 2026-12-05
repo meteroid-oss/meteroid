@@ -78,7 +78,7 @@ export type PanelPrice =
 
 /** What the deal holds of the line, set in "On this subscription". */
 export type LineQuantity =
-  | { kind: 'seats'; value?: number; unit: string; min?: number; max?: number }
+  | { kind: 'seats'; value?: number; unit: string; min?: number; max?: number; hint?: string }
   | { kind: 'level'; value?: bigint; levels: { value: bigint; label: string; price: Price }[] }
   | { kind: 'count'; value: number; max?: number }
 
@@ -814,9 +814,10 @@ const QuantitySection = ({
         <CountRow
           label={quantity.unit}
           hint={
-            quantity.min || quantity.max
+            quantity.hint ??
+            (quantity.min || quantity.max
               ? `Between ${quantity.min ?? 0} and ${quantity.max ?? 'any number'}`
-              : 'How many it starts with'
+              : 'How many it starts with')
           }
           value={value.value}
           min={quantity.min ?? 0}

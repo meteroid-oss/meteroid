@@ -3,6 +3,7 @@ import { useAtomValue } from 'jotai'
 
 import { formDataToPrice } from '@/features/pricing'
 import { CONTAINER } from '@/features/pricing/lines/editorStyles'
+import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { useQuery } from '@/lib/connectrpc'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -167,7 +168,10 @@ export const SubscriptionSummary = () => {
             <Kv
               key={i}
               label={figures.length > 1 ? figure.label : 'Recurring'}
-              value={`${formatMajor(floor, currency)} / month`}
+              value={
+                phaseInvoicedText(figure, minimums[i], n => formatMajor(n, currency)) ??
+                `${formatMajor(floor, currency)} / month`
+              }
               note={
                 [
                   figure.plan ? `on ${figure.plan}` : undefined,

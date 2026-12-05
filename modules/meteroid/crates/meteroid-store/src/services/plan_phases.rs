@@ -107,6 +107,23 @@ impl Services {
                             currencies.join(", ")
                         )));
                     }
+                    // An amount names one currency: in a plan sold in several it would bill the
+                    // same figure in each.
+                    if currencies.len() > 1
+                        && phases.iter().any(|phase| {
+                            matches!(phase.terms.minimum, PhaseMinimum::Amount { .. })
+                                || phase.terms.add_ons.iter().any(|add_on| {
+                                    add_on.price.is_some()
+                                        || add_on.fee.is_some()
+                                        || add_on.price_entry.is_some()
+                                })
+                        })
+                    {
+                        return Err(invalid(format!(
+                            "the plan is sold in {}: a template's minimum and add-on prices are set on each subscription, not in an amount",
+                            currencies.join(", ")
+                        )));
+                    }
                     let now = common_clock::now().naive_utc();
                     let mut rows = Vec::new();
                     for (seq, phase) in phases.iter().enumerate() {
@@ -383,10 +400,12 @@ pub(crate) async fn write_quote_schedule_tx(
         true,
     )
     .await?;
+    // A share is of the line as sold, its discount in: what the subscription bills from the start
+    // and a creation reads it against.
     let fees: Vec<_> = detailed
         .components
         .iter()
-        .map(|c| (c.price_component_id, c.list_fee.as_ref().unwrap_or(&c.fee)))
+        .map(|c| (c.price_component_id, &c.fee))
         .collect();
     price_list_rates(
         &mut phases,
@@ -394,6 +413,21 @@ pub(crate) async fn write_quote_schedule_tx(
         meteroid_domain::subscription_phases::precision_of(&detailed.quote.currency),
     )?;
     check_quote_schedule(&detailed, &phases)?;
+    for fee in phases
+        .iter()
+        .flat_map(|phase| &phase.terms.components)
+        .filter_map(|component| component.start_fee.as_deref())
+    {
+        if !detailed
+            .components
+            .iter()
+            .any(|c| c.price_component_id.is_none() && c.name.trim() == fee.trim())
+        {
+            return Err(invalid(format!(
+                "{fee}: a phase prices a fee the quote sells besides the plan's"
+            )));
+        }
+    }
     detailed.phases = phases.clone();
     detailed.term = term.clone();
     check_quote_term(&detailed, false)?;
@@ -490,11 +524,11 @@ fn on_every_period(phases: &[PlanPhaseTemplate], fees: &[PeriodicFee]) -> StoreR
     {
         let changed = fees.iter().filter(|fee| {
             (fee.seats && !phase.terms.min_seats.is_empty())
-                || phase
-                    .terms
-                    .components
-                    .iter()
-                    .any(|c| c.plan_component.is_some() && c.plan_component == fee.component)
+                || phase.terms.components.iter().any(|c| {
+                    (c.plan_component.is_some() && c.plan_component == fee.component)
+                        || (fee.component.is_none()
+                            && c.start_fee.as_deref().map(str::trim) == Some(fee.name.trim()))
+                })
         });
         for fee in changed {
             if let Some(months) = fee
@@ -619,6 +653,8 @@ async fn validate_tx(
     let mut components = components_of(conn, tenant_id, plan_version_id).await?;
     let own: Vec<PriceComponentId> = components.keys().copied().collect();
     let mut previous: Option<u32> = None;
+    // From a switch on, the plan switched to bills: the start's fees end there.
+    let mut switched = false;
     for phase in phases.iter_mut() {
         if previous.is_some_and(|offset| offset >= phase.offset_months) {
             return Err(invalid("phases at offsets start one after another"));
@@ -647,6 +683,17 @@ async fn validate_tx(
                     .name,
             );
             components.extend(components_of(conn, tenant_id, plan.plan_version_id).await?);
+            // As a subscription's phase: a switch bills the new plan's charges, at most repriced.
+            if terms
+                .components
+                .iter()
+                .any(|c| c.removed || c.product.is_some() || c.start_fee.is_some())
+            {
+                return Err(invalid(
+                    "a phase switching plan bills the new plan's charges: add or remove charges in a later phase",
+                ));
+            }
+            switched = true;
         }
         for component in &mut terms.components {
             let pricing = component.pricing().map_err(Report::new)?;
@@ -672,6 +719,27 @@ async fn validate_tx(
                 .price
                 .map(crate::services::subscriptions::phases::validate_price)
                 .transpose()?;
+            if let Some(fee) = &component.start_fee {
+                if component.lineage.is_some()
+                    || component.plan_component.is_some()
+                    || component.product.is_some()
+                    || component.list_rate.is_some()
+                {
+                    return Err(invalid(
+                        "a fee sold at the start is named by its name alone, priced by an amount or a price",
+                    ));
+                }
+                if phase.offset_months == 0 || switched {
+                    return Err(invalid(
+                        "a fee sold at the start is priced by a later phase, before any plan switch",
+                    ));
+                }
+                if fee.trim().is_empty() {
+                    return Err(invalid("a fee sold at the start is named"));
+                }
+                component.name = Some(fee.trim().to_string());
+                continue;
+            }
             if component.product.is_some() {
                 if component.lineage.is_some() || component.plan_component.is_some() {
                     return Err(invalid(
@@ -857,6 +925,13 @@ pub(in crate::services) async fn materialize_tx(
         None,
     )
     .await?;
+    let rows = db(
+        diesel_models::subscription_components::SubscriptionComponentRow::list_fact_rows(
+            conn,
+            subscription.id,
+        )
+        .await,
+    )?;
     // After the phase a trial offer's fallback wrote, if any.
     let first_seq = crate::services::subscriptions::phases::list_phases_tx(
         conn,
@@ -881,6 +956,7 @@ pub(in crate::services) async fn materialize_tx(
             terms.components.retain(|component| !baked(component));
             terms.min_seats.clear();
         }
+        resolve_start_fees(&rows, &mut terms)?;
         crate::services::subscriptions::phases::write_phase_tx(
             services,
             conn,
@@ -904,4 +980,31 @@ pub(in crate::services) async fn materialize_tx(
         subscription.id,
     )
     .await
+}
+
+/// The fees sold at the start a phase names ([`PhaseComponent::start_fee`]) as the lineages of the
+/// rows the creation wrote for them; one it does not sell is refused.
+fn resolve_start_fees(
+    rows: &[diesel_models::subscription_components::SubscriptionComponentRow],
+    terms: &mut meteroid_domain::subscription_phases::PhaseTerms,
+) -> StoreResult<()> {
+    for component in &mut terms.components {
+        let Some(fee) = component.start_fee.take() else {
+            continue;
+        };
+        let row = rows
+            .iter()
+            .find(|row| {
+                row.price_component_id.is_none()
+                    && row.lineage_id.is_none()
+                    && row.name.trim() == fee.trim()
+            })
+            .ok_or_else(|| {
+                invalid(format!(
+                    "{fee}: a phase prices a fee the subscription is sold with besides the plan's"
+                ))
+            })?;
+        component.lineage = Some(crate::services::subscriptions::phases::lineage_of(row));
+    }
+    Ok(())
 }

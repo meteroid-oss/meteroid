@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
   Input,
 } from '@md/ui'
-import { Gift, Tag, Ticket } from 'lucide-react'
+import { Coins, Gift, Tag, Ticket } from 'lucide-react'
 import { useState } from 'react'
 
 import type { ReactNode } from 'react'
@@ -18,6 +18,8 @@ export interface DiscountChoices {
   /** Start offers: one at a time, a pick takes the place of the current one. */
   offers: { id: string; name: string; detail?: string; onPick: () => void }[]
   coupons: { id: string; code: string; detail?: string; onPick: () => void }[]
+  /** A credit over the phase, where it can carry one (a later phase). */
+  credit?: () => void
 }
 
 const ChoiceIcon = ({ children }: { children: ReactNode }) => (
@@ -75,6 +77,14 @@ export const DiscountMenu = ({
       Discount on the invoice…
     </DropdownMenuItem>
   )
+  const credit = choices.credit && matches('credit amount') && (
+    <DropdownMenuItem onSelect={() => setTimeout(choices.credit!)} className="gap-2">
+      <ChoiceIcon>
+        <Coins />
+      </ChoiceIcon>
+      Credit…
+    </DropdownMenuItem>
+  )
   const offers = choices.offers.filter(o => matches(o.name, o.detail))
   const coupons = choices.coupons.filter(c => matches(c.code, c.detail))
   const offerItems = offers.map(o => (
@@ -98,11 +108,12 @@ export const DiscountMenu = ({
           className="mb-1 h-8"
         />
         {invoice}
+        {credit}
         {q ? (
           <>
             {offerItems}
             {couponItems}
-            {!invoice && !offers.length && !coupons.length && (
+            {!invoice && !credit && !offers.length && !coupons.length && (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">No discount found.</p>
             )}
           </>
@@ -137,7 +148,7 @@ export const DiscountMenu = ({
                 <DropdownMenuSubContent className="w-[280px]">{couponItems}</DropdownMenuSubContent>
               </DropdownMenuSub>
             )}
-            {!invoice && !offers.length && !coupons.length && (
+            {!invoice && !credit && !offers.length && !coupons.length && (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">
                 No offer or coupon to add.
               </p>

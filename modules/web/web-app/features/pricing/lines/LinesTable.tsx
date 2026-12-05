@@ -83,12 +83,12 @@ interface RowCells {
   quantity?: ReactNode
   /** The unit price as it bills (a fee, a seat, a unit). */
   figures?: LineFigures
-  /** Opens the line in the "Configure price" panel. */
-  onConfigure: () => void
+  /** Opens the line in the "Configure price" panel; none when it is read only. */
+  onConfigure?: () => void
   /** A custom price, in place of the plan's. */
   custom?: boolean
-  /** The row menu's last entry: leave it out, or remove it. */
-  removeItem: ReactNode
+  /** The row menu's last entry: leave it out, or remove it; none when it is read only. */
+  removeItem?: ReactNode
   needsConfiguration: boolean
   /** Priced from events: nothing of its own to discount. */
   usage?: boolean
@@ -151,7 +151,13 @@ interface LinesTableProps {
   details?: LineDetails
   actions: LinesTableActions
   /** What the lines are priced on, in the rows' words. */
-  subject?: 'quote' | 'subscription'
+  subject?: 'quote' | 'subscription' | 'phase'
+  /** Seats a later phase bills at least (by plan component): read "at least". */
+  seatFloors?: string[]
+  /** Fees of the start a later phase leaves out: rows to bring them back. */
+  leftOutExtras?: { name: string; onUndo: () => void }[]
+  /** Only prices and seats change (a phase switching plan): no line is left out. */
+  onlyPrices?: boolean
   /** At the island's foot: what adds to the lines. */
   foot?: ReactNode
 }
@@ -168,6 +174,9 @@ export const LinesTable = ({
   details,
   actions,
   subject = 'subscription',
+  seatFloors = [],
+  leftOutExtras = [],
+  onlyPrices = false,
   foot,
 }: LinesTableProps) => {
   const lineEditing = details?.lineEditing ?? false
@@ -334,6 +343,9 @@ export const LinesTable = ({
           <span className="text-warning">Set seats</span>
         ) : (
           <span>
+            {seatFloors.includes(component.id) && (
+              <span className="text-muted-foreground">at least </span>
+            )}
             {count}
             <span className="text-muted-foreground"> {count === 1 ? 'seat' : 'seats'}</span>
           </span>
@@ -370,7 +382,7 @@ export const LinesTable = ({
       onConfigure: () => actions.configure({ kind: 'component', componentId: component.id }),
       custom: Boolean(override),
       needsConfiguration,
-      removeItem: (
+      removeItem: onlyPrices ? undefined : (
         <DropdownMenuItem onSelect={() => actions.toggleRemoval(component.id)}>
           Leave out of this {subject}
         </DropdownMenuItem>
@@ -463,6 +475,11 @@ export const LinesTable = ({
         ? discountedPrice(priced)
         : undefined
     const unitPrice = cells.figures?.unitPrice
+    const priceText = unitPrice ? (
+      <PriceText text={netPrice ?? unitPrice} cadence={cells.usage ? undefined : cells.cadence} />
+    ) : (
+      NONE
+    )
 
     // A discount: the quote's own on the line, or a subscription's kept as a custom price under
     // the plan's, read as off it.
@@ -512,25 +529,28 @@ export const LinesTable = ({
             </span>
           )}
           {/* The price opens the line's panel: dotted, as an editable figure. */}
-          <button
-            type="button"
-            onClick={cells.onConfigure}
-            title={cells.figures?.detail || undefined}
-            className={cn(
-              inlineLinkClassName,
-              cells.figures?.inWords && 'text-xs text-muted-foreground'
-            )}
-            aria-label={`Configure the price of ${name}`}
-          >
-            {unitPrice ? (
-              <PriceText
-                text={netPrice ?? unitPrice}
-                cadence={cells.usage ? undefined : cells.cadence}
-              />
-            ) : (
-              NONE
-            )}
-          </button>
+          {cells.onConfigure ? (
+            <button
+              type="button"
+              onClick={cells.onConfigure}
+              title={cells.figures?.detail || undefined}
+              className={cn(
+                inlineLinkClassName,
+                cells.figures?.inWords && 'text-xs text-muted-foreground'
+              )}
+              aria-label={`Configure the price of ${name}`}
+            >
+              {priceText}
+            </button>
+          ) : (
+            <span
+              title={cells.figures?.detail || undefined}
+              className={cn(cells.figures?.inWords && 'text-xs text-muted-foreground')}
+            >
+              {priceText}
+            </span>
+          )}
+          {(lineEditing || cells.removeItem) && (
           <LineMenu label={name}>
             {lineEditing && (
               <>
@@ -555,6 +575,7 @@ export const LinesTable = ({
             )}
             {cells.removeItem}
           </LineMenu>
+          )}
         </IslandRow>
 
         {/* What the customer reads under the line: opened from the menu. */}
@@ -571,14 +592,14 @@ export const LinesTable = ({
     )
   }
 
-  const leftOut = subject === 'quote' ? 'Left out of this quote' : 'Left out of this subscription'
+  const leftOut = `Left out of this ${subject}`
 
   return (
     // The lines as an island of rows: each its icon, its name over what it is, its figures and
     // its menu on the right; what adds to them at its foot.
     <Island>
       {rows.map(renderRow)}
-      {rows.length === 0 && excluded.length === 0 && (
+      {rows.length === 0 && excluded.length === 0 && leftOutExtras.length === 0 && (
         <p className="border-t-[0.5px] border-foreground/[0.08] px-4 py-5 text-center text-muted-foreground">
           No lines yet.
         </p>
@@ -597,6 +618,19 @@ export const LinesTable = ({
             size="sm"
             onClick={() => actions.toggleRemoval(component.id)}
           >
+            Undo
+          </Button>
+        </IslandRow>
+      ))}
+      {leftOutExtras.map(extra => (
+        <IslandRow
+          key={`left-out-${extra.name}`}
+          icon={<Box />}
+          title={extra.name}
+          meta={leftOut}
+          muted
+        >
+          <Button type="button" variant="ghost" size="sm" onClick={extra.onUndo}>
             Undo
           </Button>
         </IslandRow>

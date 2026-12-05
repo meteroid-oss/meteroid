@@ -9,7 +9,7 @@ use meteroid_domain::offers::{GrantDefinition, GrantDiscount};
 use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
 use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_domain::subscription_phases::{
-    PhaseAddOn, PhaseComponent, PhaseProduct, PhasePromotion, PhaseTerms,
+    PhaseAddOn, PhaseComponent, PhasePlan, PhaseProduct, PhasePromotion, PhaseTerms,
 };
 use meteroid_domain::trial_offers::PlanPhaseTemplate;
 use rstest::rstest;
@@ -835,4 +835,90 @@ async fn a_schedule_is_valued_over_its_whole_window(#[future] test_env: TestEnv)
         past.invoices.first().map(|invoice| invoice.on),
         Some(day(1, 1))
     );
+}
+
+/// A phase switching plan bills the new plan's charges, at most repriced: leaving one out or adding
+/// one is refused when a template or a creation's phases are set, as a subscription's phase is,
+/// not once the subscription is created.
+/// Rules: R-150, R-190
+#[rstest]
+#[tokio::test]
+async fn a_switching_phase_neither_leaves_out_nor_adds_a_charge(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let switching = |component: PhaseComponent| {
+        vec![PlanPhaseTemplate {
+            offset_months: 1,
+            label: None,
+            terms: PhaseTerms {
+                plan: Some(PhasePlan {
+                    plan_version_id: PLAN_VERSION_PRO_ID,
+                    option: None,
+                    component_params: vec![],
+                    name: None,
+                }),
+                components: vec![component],
+                ..PhaseTerms::default()
+            },
+        }]
+    };
+    let left_out = PhaseComponent {
+        plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+        removed: true,
+        ..PhaseComponent::default()
+    };
+    let error = env
+        .services()
+        .set_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID, switching(left_out))
+        .await
+        .expect_err("a switch leaving a charge out");
+    assert!(format!("{error:?}").contains("switching plan"), "{error:?}");
+
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.phases = Some(switching(support()));
+    let error = env
+        .services()
+        .insert_subscription(Actor::System, request, TENANT_ID)
+        .await
+        .expect_err("a switch adding a charge");
+    assert!(format!("{error:?}").contains("switching plan"), "{error:?}");
+}
+
+/// A creation's phase naming a fee sold at the start that the creation does not sell is refused,
+/// not dropped: the subscription would bill otherwise than asked.
+/// Rules: R-190
+#[rstest]
+#[tokio::test]
+async fn a_creation_phase_prices_only_a_fee_it_sells(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.phases = Some(vec![PlanPhaseTemplate {
+        offset_months: 1,
+        label: None,
+        terms: PhaseTerms {
+            components: vec![PhaseComponent {
+                start_fee: Some("Onboarding".to_string()),
+                price: Some(dec!(10)),
+                ..PhaseComponent::default()
+            }],
+            ..PhaseTerms::default()
+        },
+    }]);
+    let error = env
+        .services()
+        .insert_subscription(Actor::System, request, TENANT_ID)
+        .await
+        .expect_err("a fee the creation does not sell");
+    assert!(format!("{error:?}").contains("Onboarding"), "{error:?}");
 }

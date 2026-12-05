@@ -608,7 +608,13 @@ export const StepPlanAndCustomer = () => {
                   currency={sale.currency}
                   customerId={customerId}
                   option={state.option}
-                  baseline={phaseBaseline(state, state.addOns)}
+                  baseline={phaseBaseline(
+                    saleComponents,
+                    state,
+                    state.addOns,
+                    availableAddOns,
+                    setPricing
+                  )}
                   startTargets={startTargets}
                   trialDays={trialDays}
                   startDate={

@@ -7,9 +7,11 @@ import { firstInvoiceShown, visibleRecurring } from '@/features/quotes/QuoteView
 import { withPricedLines } from '@/features/quotes/editor/quotePreview'
 import { useEditorTotals, useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
 import { withServerCouponOffers } from '@/features/quotes/quoteTerms'
+import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { formatDateOnly } from '@/lib/utils/date'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { formatMajor } from '@/utils/numbers'
+
 
 import type { PhaseFigure } from '@/edition/types'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
@@ -108,7 +110,10 @@ const QuoteSummary = ({
                 <Kv
                   key={i}
                   label={figures.length > 1 ? figure.label : 'Recurring'}
-                  value={`${formatMajor(floor, currency)} / month`}
+                  value={
+                    phaseInvoicedText(figure, minimums[i], n => formatMajor(n, currency)) ??
+                    `${formatMajor(floor, currency)} / month`
+                  }
                   note={
                     [
                       figure.plan ? `on ${figure.plan}` : undefined,

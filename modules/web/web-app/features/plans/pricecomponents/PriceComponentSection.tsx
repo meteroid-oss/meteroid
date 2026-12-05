@@ -18,6 +18,7 @@ import { useSearchParams } from 'react-router'
 
 import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import { DetailSection } from '@/components/layouts/DetailLayout'
+import { slotItems } from '@/edition'
 import { useNotGrantedLabel } from '@/features/entitlements/useUngrantedCredits'
 import { ChargeRow } from '@/features/plans/canvas/ChargeRow'
 import { OptionBar } from '@/features/plans/canvas/PlanOptions'
@@ -111,8 +112,11 @@ export const PriceComponentSection = () => {
   const tabs = orderCurrencies([...sold, ...(picked ? [picked] : [])], versionCurrency)
   const currency = picked ?? tabs[0]
   const contextOf = contextFrom(list)
+  const start = slotItems('planDetail.startPrices')[0]?.useStartPrices({ planVersionId: versionId })
   const several = options.length > 1
-  const invoices = options.map(option => firstInvoice(components, option.id, currency, contextOf))
+  const invoices = options.map(option =>
+    firstInvoice(components, option.id, currency, contextOf, start)
+  )
   // The option the switch shows (and "Edit" opens), kept in the URL by its alias.
   const selected = options.find(option => option.alias === params.get('option')) ?? options[0]
   const [sideBySideSetting, setSideBySide] = useSideBySide()

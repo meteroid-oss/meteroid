@@ -39,8 +39,8 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react'
 const ADD_TRIGGER = cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)
 
 interface LinesEditorProps {
-  /** What the lines are priced on, in the sheets' words. */
-  subject: 'quote' | 'subscription'
+  /** What the lines are priced on, in the sheets' words: a later phase is one of its own. */
+  subject: 'quote' | 'subscription' | 'phase'
   planVersionId: string
   currency: string
   /** The plan's charges as bought in its option. */
@@ -71,6 +71,12 @@ interface LinesEditorProps {
   onTargets?: (targets: StartTargets) => void
   /** Above the phase: the free trial before it. */
   trial?: ReactNode
+  /** Seats a later phase bills at least (by plan component). */
+  seatFloors?: string[]
+  /** Fees of the start a later phase leaves out: rows to bring them back. */
+  leftOutExtras?: { name: string; onUndo: () => void }[]
+  /** Only prices, seats and add-ons change (a phase switching plan): no line left out or added. */
+  onlyPrices?: boolean
 }
 
 type Editing =
@@ -78,7 +84,7 @@ type Editing =
   | { what: 'newFee'; product?: ProductWithPrice; name?: string }
 
 /**
- * The first phase of a quote or a new subscription, in its container: its title and length (a
+ * A phase of a quote or a new subscription, the first or a later one, in its container: its title and length (a
  * module's), the lines it bills as an island of rows (the plan's charges, the fees added, the
  * add-ons), its discounts, minimum and features, and in its foot what can still be added. A price
  * opens in the slide-out.
@@ -101,6 +107,9 @@ export const LinesEditor = ({
   features,
   onTargets,
   trial,
+  seatFloors,
+  leftOutExtras,
+  onlyPrices = false,
 }: LinesEditorProps) => {
   const [top, setTop] = useState<HTMLDivElement | null>(null)
   const [band, setBand] = useState<HTMLDivElement | null>(null)
@@ -148,6 +157,7 @@ export const LinesEditor = ({
   const foot = (
     // Two adds: a product (or a plan charge left out, back in), and an add-on.
     <IslandFoot>
+      {!onlyPrices && (
       <AddMenuButton
         label="Add product"
         open={adding === 'product'}
@@ -171,6 +181,7 @@ export const LinesEditor = ({
           onNew={name => pick(() => setEditing({ what: 'newFee', name }))}
         />
       </AddMenuButton>
+      )}
       {unpickedAddOns.length > 0 && (
         <AddMenuButton
           label="Add add-on"
@@ -217,6 +228,9 @@ export const LinesEditor = ({
             subject={subject}
             cadence={cadence}
             actions={actions}
+            seatFloors={seatFloors}
+            leftOutExtras={leftOutExtras}
+            onlyPrices={onlyPrices}
             foot={foot}
           />
         </Labelled>

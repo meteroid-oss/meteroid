@@ -1521,3 +1521,115 @@ async fn only_a_pending_quote_is_accepted(#[future] test_env: TestEnv) {
     );
     assert_eq!(acceptances_queued(&env, pending).await, 1);
 }
+
+/// A fee the quote sells besides the plan's (support at 20.00 a month), repriced to 30.00 by the
+/// phase from February, named by its name before the subscription exists: January bills 29.00 +
+/// 20.00, February 29.00 + 30.00. A phase naming a fee the quote does not sell is refused.
+#[rstest]
+#[tokio::test]
+async fn a_quotes_phase_reprices_a_fee_sold_at_the_start(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let support = |quote_id: QuoteId| QuotePriceComponentNew {
+        name: "Support".to_string(),
+        quote_id,
+        price_component_id: None,
+        product_id: Some(PRODUCT_EXTRA_ADVANCE_ID),
+        period: SubscriptionFeeBillingPeriod::Monthly,
+        fee: SubscriptionFee::Rate { rate: dec!(20) },
+        is_override: true,
+        price_id: None,
+        example_usage_quantity: None,
+        description: None,
+        sort_order: 1,
+        discount_percent: None,
+        list_fee: None,
+    };
+    let start_fee = |name: &str, price: Decimal| PlanPhaseTemplate {
+        offset_months: 1,
+        label: None,
+        terms: PhaseTerms {
+            components: vec![PhaseComponent {
+                start_fee: Some(name.to_string()),
+                price: Some(price),
+                ..PhaseComponent::default()
+            }],
+            ..PhaseTerms::default()
+        },
+    };
+
+    // Billed yearly, it is repriced on a renewal only: not at 6 months.
+    let yearly = quote_new(QuoteId::new());
+    let yearly_id = yearly.id;
+    let refused = insert(
+        &env,
+        yearly,
+        vec![
+            platform(yearly_id, dec!(29.00)),
+            QuotePriceComponentNew {
+                period: SubscriptionFeeBillingPeriod::Annual,
+                ..support(yearly_id)
+            },
+        ],
+        vec![],
+        vec![],
+        Some(QuoteSchedule {
+            phases: vec![PlanPhaseTemplate {
+                offset_months: 6,
+                ..start_fee("Support", dec!(300))
+            }],
+            term: None,
+        }),
+    )
+    .await;
+    assert!(refused.is_err(), "{refused:?}");
+
+    let unknown = quote_new(QuoteId::new());
+    let unknown_id = unknown.id;
+    let refused = insert(
+        &env,
+        unknown,
+        vec![platform(unknown_id, dec!(29.00)), support(unknown_id)],
+        vec![],
+        vec![],
+        Some(QuoteSchedule {
+            phases: vec![start_fee("Onboarding", dec!(30))],
+            term: None,
+        }),
+    )
+    .await;
+    assert!(refused.is_err(), "{refused:?}");
+
+    let new = quote_new(QuoteId::new());
+    let quote_id = new.id;
+    insert(
+        &env,
+        new,
+        vec![platform(quote_id, dec!(29.00)), support(quote_id)],
+        vec![],
+        vec![],
+        Some(QuoteSchedule {
+            phases: vec![start_fee("Support", dec!(30))],
+            term: None,
+        }),
+    )
+    .await
+    .expect("a quote repricing its support fee");
+    publish_and_accept(&env, quote_id).await;
+    let sub_id = convert(&env, quote_id)
+        .await
+        .expect("converted")
+        .subscription
+        .id;
+
+    env.run_until(day(2, 2)).await;
+    let mut invoices = env.get_invoices(sub_id).await;
+    invoices.sort_by_key(|invoice| invoice.billing_period_start);
+    assert_eq!(
+        invoices
+            .iter()
+            .map(|invoice| (invoice.billing_period_start, invoice.subtotal))
+            .collect::<Vec<_>>(),
+        vec![(day(1, 1), 4900), (day(2, 1), 5900)]
+    );
+}

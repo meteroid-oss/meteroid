@@ -96,6 +96,10 @@ pub struct PhaseComponent {
     pub plan_component: Option<PriceComponentId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<PhaseProduct>,
+    /// A fee sold at the start besides the plan's, by its name: how a phase at an offset (a
+    /// quote's, a creation's) prices or removes it, before the subscription has its lineage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_fee: Option<String>,
     /// One amount: a rate, a seat's or a quantity's per-unit rate, or a capacity's base rate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<rust_decimal::Decimal>,
@@ -311,10 +315,34 @@ pub fn chain(mut phases: Vec<SubscriptionPhase>) -> Vec<SubscriptionPhase> {
 
 /// The fee at `price`: a rate, a seat's or a quantity's per-unit rate, or a capacity's base rate
 /// replaced, the rest kept. None for a fee a phase does not price by one amount (tiers, packages).
+/// Tiers of "the first units included, then a rate each": every tier but the last free, the
+/// last a rate with no flat fee. Its one amount is that rate (seats with some included).
+fn included_then_rate(tiers: &[crate::price_components::TierRow]) -> bool {
+    let free = |fee: Option<rust_decimal::Decimal>| fee.is_none_or(|f| f.is_zero());
+    tiers.len() >= 2
+        && tiers[..tiers.len() - 1]
+            .iter()
+            .all(|tier| tier.rate.is_zero() && free(tier.flat_fee))
+        && tiers.last().is_some_and(|tier| free(tier.flat_fee))
+}
+
 pub fn repriced(fee: &SubscriptionFee, price: rust_decimal::Decimal) -> Option<SubscriptionFee> {
     use crate::price_components::RatingModel;
     let mut fee = fee.clone();
     match &mut fee {
+        // The units included stay so; the rate past them is the amount.
+        SubscriptionFee::Recurring {
+            model: Some(RatingModel::Tiered { tiers }),
+            ..
+        }
+        | SubscriptionFee::Slot {
+            model: RatingModel::Tiered { tiers },
+            ..
+        } if included_then_rate(tiers) => {
+            if let Some(last) = tiers.last_mut() {
+                last.rate = price;
+            }
+        }
         SubscriptionFee::Rate { rate }
         | SubscriptionFee::Recurring {
             rate, model: None, ..
@@ -344,7 +372,12 @@ pub fn price_of(fee: &SubscriptionFee) -> Option<rust_decimal::Decimal> {
         SubscriptionFee::Recurring {
             model: Some(model), ..
         }
-        | SubscriptionFee::Slot { model, .. } => model.per_unit_rate(),
+        | SubscriptionFee::Slot { model, .. } => model.per_unit_rate().or(match model {
+            crate::price_components::RatingModel::Tiered { tiers } if included_then_rate(tiers) => {
+                tiers.last().map(|tier| tier.rate)
+            }
+            _ => None,
+        }),
         _ => None,
     }
 }
@@ -732,6 +765,60 @@ pub fn is_unit_rate(fee: &SubscriptionFee) -> bool {
 /// The decimals of `currency`'s minor unit; 2 for one not known.
 pub fn precision_of(currency: &str) -> u32 {
     u32::from(crate::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2))
+}
+
+#[cfg(test)]
+mod included_seats_tests {
+    use super::{price_of, repriced};
+    use crate::SubscriptionFee;
+    use crate::price_components::{RatingModel, TierRow};
+    use rust_decimal_macros::dec;
+
+    fn seats(tiers: Vec<TierRow>) -> SubscriptionFee {
+        SubscriptionFee::Slot {
+            unit: "seat".to_string(),
+            quantity_id: None,
+            model: RatingModel::Tiered { tiers },
+            min_slots: None,
+            max_slots: None,
+            initial_slots: 5,
+        }
+    }
+
+    fn tier(first_unit: u64, rate: rust_decimal::Decimal) -> TierRow {
+        TierRow {
+            first_unit,
+            rate,
+            flat_fee: None,
+            flat_cap: None,
+        }
+    }
+
+    /// Three seats included, then 29.00 each: a phase's 25.00 prices the seats past the three,
+    /// which stay included; real tiers have no one amount.
+    #[test]
+    fn an_amount_prices_the_seats_past_those_included() {
+        let included = seats(vec![tier(0, dec!(0)), tier(3, dec!(29))]);
+        assert_eq!(price_of(&included), Some(dec!(29)));
+        let SubscriptionFee::Slot {
+            model: RatingModel::Tiered { tiers },
+            ..
+        } = repriced(&included, dec!(25)).expect("one amount")
+        else {
+            panic!("still tiered");
+        };
+        assert_eq!(
+            tiers
+                .iter()
+                .map(|t| (t.first_unit, t.rate))
+                .collect::<Vec<_>>(),
+            vec![(0, dec!(0)), (3, dec!(25))]
+        );
+
+        let tiered = seats(vec![tier(0, dec!(30)), tier(10, dec!(25))]);
+        assert_eq!(price_of(&tiered), None);
+        assert!(repriced(&tiered, dec!(20)).is_none());
+    }
 }
 
 #[cfg(test)]

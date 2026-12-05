@@ -132,6 +132,41 @@ const upfront = (
   }
 }
 
+/**
+ * What the first phase of a version's template bills from the start, by charge id: an amount in
+ * place of the list rate, or a share of the list price (0 free). `label` names the phase.
+ */
+export type StartPrices = {
+  label?: string
+  prices: Record<string, { amount: string } | { share: string }>
+}
+
+/** Where each pricing holds its one amount: a rate, a seat's or a unit's. */
+const AMOUNT_FIELD: Partial<Record<NonNullable<Price['pricing']['case']>, string>> = {
+  ratePricing: 'rate',
+  capacityPricing: 'rate',
+  slotPricing: 'unitRate',
+  oneTimePricing: 'unitPrice',
+  extraRecurringPricing: 'unitPrice',
+  creditPricing: 'unitPrice',
+}
+
+/** The price with its one amount replaced. */
+const withAmount = (price: Price, amount: string): Price => {
+  const { pricing } = price
+  const field = pricing.case && AMOUNT_FIELD[pricing.case]
+  if (!field) return price
+  return { ...price, pricing: { ...pricing, value: { ...pricing.value, [field]: amount } } } as Price
+}
+
+/** What a price bills at the start, the first phase's price in place of its own. */
+const upfrontAt = (price: Price, ctx: ChargeContext, start?: StartPrices['prices'][string]) => {
+  if (!start) return upfront(price, ctx)
+  if ('amount' in start) return upfront(withAmount(price, start.amount), ctx)
+  const due = upfront(price, ctx)
+  return due && { ...due, amount: due.amount.mul(start.share) }
+}
+
 const order = (cadence: BillingPeriod) => TERMS.findIndex(t => t.term === cadence)
 
 /** "usage invoiced monthly": what bills after its period, on the shortest such cadence. */
@@ -150,12 +185,14 @@ const laterWords = (cells: { price: Price; ctx: ChargeContext }[]) => {
 /**
  * An option's first invoice in `currency`: one-time fees and the recurring fees billed upfront
  * ("$99 at start"), then what bills later. None when a fee billed upfront has no price there.
+ * With `start`, the first phase's prices: "nothing at start (Launch)".
  */
 export function firstInvoice(
   components: Charge[],
   optionId: string,
   currency: string,
-  contextOf: ContextOf
+  contextOf: ContextOf,
+  start?: StartPrices
 ): { head: string; later?: string } | undefined {
   const priced = components.filter(c => c.prices.length > 0)
   if (!priced.length) return undefined
@@ -173,7 +210,7 @@ export function firstInvoice(
       continue
     }
     cells.push({ price, ctx })
-    const due = upfront(price, ctx)
+    const due = upfrontAt(price, ctx, start?.prices[component.id])
     if (!due) continue
     total = total.add(due.amount)
     if (due.unknown) unknown.add(due.unknown)
@@ -183,7 +220,7 @@ export function firstInvoice(
     total.isZero() && !unknown.size
       ? 'nothing at start'
       : `${fee(total)}${[...unknown].map(u => ` + ${u}`).join('')} at start`
-  return { head, later: laterWords(cells) }
+  return { head: start?.label ? `${head} (${start.label})` : head, later: laterWords(cells) }
 }
 
 /** "First invoice: $17,000 at start · usage invoiced monthly", for one option. */
@@ -191,8 +228,9 @@ export function firstInvoiceLine(
   components: Charge[],
   optionId: string,
   currency: string,
-  contextOf: ContextOf
+  contextOf: ContextOf,
+  start?: StartPrices
 ): string | undefined {
-  const invoice = firstInvoice(components, optionId, currency, contextOf)
+  const invoice = firstInvoice(components, optionId, currency, contextOf, start)
   return invoice && [`First invoice: ${invoice.head}`, invoice.later].filter(Boolean).join(' · ')
 }

@@ -163,6 +163,7 @@ fn component_to_proto(component: PhaseComponent) -> proto::PhaseComponent {
         }),
         price_entry: component.price_entry.as_ref().map(price_entry_to_proto),
         removed: component.removed,
+        start_fee: component.start_fee,
     }
 }
 
@@ -192,6 +193,10 @@ fn component_from_proto(component: proto::PhaseComponent) -> Result<PhaseCompone
                 })
             })
             .transpose()?,
+        start_fee: component
+            .start_fee
+            .map(|fee| fee.trim().to_string())
+            .filter(|fee| !fee.is_empty()),
         price: optional_decimal(Some(component.price.as_str()), "price")?,
         price_entry: component
             .price_entry
