@@ -1,5 +1,10 @@
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
   Popover,
   PopoverContent,
@@ -14,10 +19,11 @@ import {
   TabsTrigger,
   cn,
 } from '@md/ui'
-import { Plus, X } from 'lucide-react'
+import { CalendarClock, Gift, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
+import { Choice } from '@/features/pricing/lines/DiscountMenu'
 import { Connector } from '@/features/pricing/lines/Island'
 import { ADD_BUTTON, CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { DECIDE_AT_THE_END } from '@/features/quotes/quoteTrial'
@@ -62,6 +68,8 @@ export const trialFrom = (
     ? { mode: 'plan' }
     : { mode: 'custom', days: next.days, featuresOf: next.featuresOf, atEnd: next.atEnd }
 
+const ADD_TRIAL = cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)
+
 /** "+ Free trial", beside the section's title while there is none: the plan's, or 14 days. */
 export const AddTrialButton = ({
   base,
@@ -75,7 +83,7 @@ export const AddTrialButton = ({
     variant="secondary"
     size="sm"
     hasIcon
-    className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+    className={ADD_TRIAL}
     onClick={() =>
       onChange(base ? { mode: 'plan' } : { mode: 'custom', days: 14, featuresOf: THIS_PLAN })
     }
@@ -84,6 +92,93 @@ export const AddTrialButton = ({
     Free trial
   </Button>
 )
+
+/** An offer a free trial can come from, with whatever else it gives. */
+export interface TrialOfferChoice {
+  key: string
+  /** The plan's start offer, or one from the catalog. */
+  group: 'plan' | 'catalog'
+  name: string
+  /** All it gives: "14-day trial · 20% off for 3 months". */
+  detail: string
+}
+
+/**
+ * "+ Free trial", beside the section's title while there is none: the plan's start offer, the
+ * catalog's offers with a trial (each with all it gives), or a trial of its own.
+ */
+export const AddTrialMenu = ({
+  planName,
+  subject = 'subscription',
+  offers,
+  onPick,
+  onCustom,
+}: {
+  planName?: string
+  subject?: 'subscription' | 'quote'
+  offers: TrialOfferChoice[]
+  onPick: (key: string) => void
+  onCustom: () => void
+}) => {
+  const button = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      hasIcon
+      className={ADD_TRIAL}
+      onClick={offers.length === 0 ? onCustom : undefined}
+    >
+      <Plus size={14} />
+      Free trial
+    </Button>
+  )
+  // No offer gives one: a trial of its own at once.
+  if (offers.length === 0) return button
+  const plans = offers.filter(o => o.group === 'plan')
+  const catalog = offers.filter(o => o.group === 'catalog')
+  const item = (o: TrialOfferChoice) => (
+    <Choice
+      key={o.key}
+      icon={<Gift />}
+      title={o.name}
+      detail={o.detail}
+      onSelect={() => onPick(o.key)}
+    />
+  )
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        {plans.length > 0 && (
+          <>
+            <DropdownMenuLabel className={MENU_LABEL}>
+              {planName ? `The ${planName} plan` : 'The plan'}
+            </DropdownMenuLabel>
+            {plans.map(item)}
+          </>
+        )}
+        {catalog.length > 0 && (
+          <>
+            <DropdownMenuLabel className={MENU_LABEL}>
+              {plans.length > 0 ? 'Other offers' : 'Offers'}
+            </DropdownMenuLabel>
+            {catalog.map(item)}
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <Choice
+          icon={<CalendarClock />}
+          title="Custom trial…"
+          detail={`Only for this ${subject}`}
+          onSelect={onCustom}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+const MENU_LABEL = 'text-xs font-normal text-muted-foreground'
 
 interface TrialCardProps {
   value: TrialDraft
@@ -108,6 +203,10 @@ interface TrialCardProps {
   onEdit?: () => void
   /** What its end does, after whose it is: "cancels at the end". */
   note?: string
+  /** The offer it comes with: its name, and what else it gives ("20% off for 3 months"). */
+  offer?: { name: string; gives?: string }
+  /** × takes off more than the trial: its offer. */
+  onRemove?: () => void
 }
 
 /**
@@ -127,6 +226,8 @@ export const TrialCard = ({
   billingStarts,
   onEdit,
   note,
+  offer,
+  onRemove,
 }: TrialCardProps) => {
   const [open, setOpen] = useState(false)
   if (value.mode === 'none') return null
@@ -135,7 +236,11 @@ export const TrialCard = ({
   const featuresName =
     featuresOf !== THIS_PLAN ? featurePlans.find(p => p.value === featuresOf)?.label : undefined
   const source = [
-    !own ? base?.source : base ? `Changed for this ${subject}` : `Added for this ${subject}`,
+    !own
+      ? base?.source
+      : base
+        ? `${offer ? 'Trial changed' : 'Changed'} for this ${subject}`
+        : `Added for this ${subject}`,
     featuresName ? `${featuresName} features` : undefined,
     own && value.atEnd === 'manual' ? 'you decide at the end' : undefined,
     note,
@@ -145,23 +250,25 @@ export const TrialCard = ({
 
   return (
     <div className="flex flex-col">
-      <div className={cn(CONTAINER, 'flex items-center gap-2.5 py-2.5 pl-4 pr-2')}>
-        <span className="text-sm font-medium text-foreground">Free trial</span>
+      <div
+        className={cn(
+          CONTAINER,
+          'relative flex items-center gap-2.5 py-2.5 pl-4 pr-2',
+          'transition-colors hover:bg-foreground/[0.03]'
+        )}
+      >
+        {/* The whole row opens its editor (its own, or the popover under it); × only removes. */}
         {onEdit ? (
           <button
             type="button"
             aria-label="Edit the free trial"
-            className={LENGTH_CHIP}
+            className={ROW_BUTTON}
             onClick={onEdit}
-          >
-            {length}
-          </button>
+          />
         ) : (
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-              <button type="button" aria-label="Edit the free trial" className={LENGTH_CHIP}>
-                {length}
-              </button>
+              <button type="button" aria-label="Edit the free trial" className={ROW_BUTTON} />
             </PopoverTrigger>
             <PopoverContent align="start" className="w-[300px] p-3">
               <TrialEditor
@@ -186,13 +293,16 @@ export const TrialCard = ({
             </PopoverContent>
           </Popover>
         )}
+        <span className="text-sm font-medium text-foreground">{offer?.name ?? 'Free trial'}</span>
+        <span className={LENGTH_TAG}>{length}</span>
+        {offer?.gives && <span className={GIVES_TAG}>{offer.gives}</span>}
         <span className="min-w-0 truncate text-xs text-muted-foreground">{source}</span>
         <button
           type="button"
-          aria-label="Remove the free trial"
-          title="Remove the free trial"
-          onClick={() => onChange({ mode: 'none' })}
-          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          aria-label={offer ? `Remove ${offer.name}` : 'Remove the free trial'}
+          title={offer ? 'Remove the offer: its trial and all it gives' : 'Remove the free trial'}
+          onClick={() => (onRemove ? onRemove() : onChange({ mode: 'none' }))}
+          className="relative ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <X size={14} />
         </button>
@@ -208,8 +318,12 @@ export const TrialCard = ({
 
 const FIELD_LABEL = 'text-xs text-muted-foreground'
 
-const LENGTH_CHIP =
-  'inline-flex h-5 items-center rounded-[4px] bg-tag-info-bg/70 px-1.5 text-[11.5px] text-tag-info transition-[filter] hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+const ROW_BUTTON =
+  'absolute inset-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+
+const TAG = 'inline-flex h-5 shrink-0 items-center rounded-[4px] px-1.5 text-[11.5px]'
+const LENGTH_TAG = cn(TAG, 'bg-tag-info-bg/70 text-tag-info')
+const GIVES_TAG = cn(TAG, 'bg-tag-success-bg/70 text-tag-success')
 
 const TrialEditor = ({
   days,

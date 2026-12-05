@@ -89,7 +89,7 @@ const LegalIdentifiers = ({
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="mb-8">
-    <h3 className="mb-3 font-semibold text-foreground">{title}</h3>
+    <h3 className="mb-3 font-semibold text-muted-foreground">{title}</h3>
     {children}
   </section>
 )
@@ -153,7 +153,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
   const renderFromToSection = () => (
     <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
       <div>
-        <h3 className="mb-2 font-semibold text-foreground">From</h3>
+        <h3 className="mb-2 font-semibold text-muted-foreground">From</h3>
         <div className="text-sm text-muted-foreground">
           {entity ? (
             <>
@@ -178,7 +178,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         </div>
       </div>
       <div>
-        <h3 className="mb-2 font-semibold text-foreground">To</h3>
+        <h3 className="mb-2 font-semibold text-muted-foreground">To</h3>
         <div className="break-words text-sm text-muted-foreground">
           {quote.customer ? (
             <>
@@ -263,7 +263,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
 
     return (
       <Section title="Subscription">
-        <div className="grid gap-x-8 gap-y-2 rounded-lg bg-muted/50 p-4 lg:grid-cols-2">
+        <div className="grid gap-x-8 gap-y-2 rounded-lg bg-muted/50 p-4 dark:bg-white/[0.052] lg:grid-cols-2">
           <DetailRow
             label="Starts"
             value={startLabel(start ? parseAndFormatDate(start) : undefined)}
@@ -304,7 +304,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
 
     return (
       <Section title="Contract terms">
-        <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-4">
+        <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-4 dark:bg-white/[0.052]">
           {term && <ContractTermRows term={term} currency={q?.currency ?? ''} />}
           {agreement && (
             <DetailRow
@@ -330,7 +330,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
     const currency = q.currency
     return (
       <Section title="Payment Schedule">
-        <div className="flex flex-col gap-2 rounded-lg bg-muted/50 p-4 text-sm">
+        <div className="flex flex-col gap-2 rounded-lg bg-muted/50 p-4 dark:bg-white/[0.052] text-sm">
           {milestones.map((milestone, i) => (
             <div key={i} className="flex justify-between gap-4">
               <span>
@@ -348,8 +348,8 @@ export const QuoteView: FC<QuoteViewProps> = ({
   }
 
   const renderSignatures = () => (
-    <section className="border-t border-border pt-8">
-      <h3 className="mb-4 font-semibold text-foreground">Signatures</h3>
+    <section className="border-t border-foreground/10 pt-8">
+      <h3 className="mb-4 font-semibold text-muted-foreground">Signatures</h3>
       <QuoteSignatureBlocks
         signers={signers ?? signerSlotsFromQuote(q, quote.signatures ?? [])}
         onSign={onSign}
@@ -365,7 +365,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         {renderFromToSection()}
         {q?.overview && (
           <section className="mb-8">
-            <h3 className="mb-2 font-semibold text-foreground">Overview</h3>
+            <h3 className="mb-2 font-semibold text-muted-foreground">Overview</h3>
             <p className="whitespace-pre-line text-sm text-muted-foreground">{q.overview}</p>
           </section>
         )}
@@ -377,7 +377,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         {renderPaymentSchedule()}
         {q?.termsAndServices && (
           <section className="mb-8">
-            <h3 className="mb-2 font-semibold text-foreground">Terms and services</h3>
+            <h3 className="mb-2 font-semibold text-muted-foreground">Terms and services</h3>
             <p className="whitespace-pre-line text-sm text-muted-foreground">
               {q.termsAndServices}
             </p>

@@ -2,7 +2,7 @@ import { useMutation } from '@connectrpc/connect-query'
 import { Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
 import { useCallback, useEffect, useState } from 'react'
 
-import { CONTAINER, SEGMENT, SEGMENTED } from '@/features/pricing/lines/editorStyles'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { useZodForm } from '@/hooks/useZodForm'
 import { mapDatev2 } from '@/lib/mapping'
 import { schemas } from '@/lib/schemas'
@@ -235,13 +235,10 @@ export const InvoiceCreateRail = ({
 }) => (
   <>
     <Tabs value={tab} onValueChange={value => onTabChange(value as RailTab)}>
-      <TabsList className={cn(SEGMENTED, 'w-full [&>button]:flex-1')}>
-        <TabsTrigger value="summary" className={SEGMENT}>
-          Summary
-        </TabsTrigger>
-        <TabsTrigger value="preview" className={SEGMENT}>
-          Preview
-        </TabsTrigger>
+      {/* Underline tabs, as the quote editor's Summary and Preview. */}
+      <TabsList variant="underline" className="w-full">
+        <TabsTrigger value="summary">Summary</TabsTrigger>
+        <TabsTrigger value="preview">Preview</TabsTrigger>
       </TabsList>
     </Tabs>
     {tab === 'summary' && <InvoiceCreateSummary methods={methods} />}

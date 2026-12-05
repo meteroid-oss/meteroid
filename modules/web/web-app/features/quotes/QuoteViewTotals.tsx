@@ -80,7 +80,7 @@ const Row = ({
   value: ReactNode
   emphasis?: boolean
 }) => (
-  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-3 py-3 last:border-b-0 sm:px-4">
+  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-foreground/10 px-3 py-3 last:border-b-0 sm:px-4">
     <dt className={emphasis ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
       {label}
     </dt>
@@ -110,7 +110,7 @@ export const QuoteTotalsRows = ({
 
   return (
     <div className="mb-8">
-      <dl className="rounded-lg border border-border text-sm">
+      <dl className="rounded-lg border border-foreground/10 text-sm">
         {recurring.map((total, index) => {
           const discounted = isDiscounted(total)
           const unit = PERIOD_UNIT[total.period]

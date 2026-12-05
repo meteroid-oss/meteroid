@@ -1,10 +1,9 @@
-import { Button, Form, SidePanelSection } from '@md/ui'
-import { XIcon } from 'lucide-react'
+import { Button, Form, SidePanelCancel, SidePanelSection } from '@md/ui'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useWatch } from 'react-hook-form'
 
+import { FIELD_HINT } from '@/components/form/fieldStyles'
 import { termFormValue } from '@/features/plans/currencies/priceCells'
-import { feeTypeToHuman } from '@/features/plans/pricecomponents/utils'
 import { feeTypeFromPrice } from '@/features/pricing/conversions'
 import {
   buildDefaults,
@@ -12,25 +11,21 @@ import {
   feeTypeOfStructure,
   protoFeeTypeToComponentFeeType,
 } from '@/features/pricing/formData'
-import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
-import { useDebounceValue } from '@/hooks/useDebounce'
-import { useQuery } from '@/lib/connectrpc'
-import { listProductsWithPrices } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 
-import { CatalogProductPicker } from './CatalogProductPicker'
 import { ChargeSections } from './ChargeSections'
 import {
   ChargeBody,
   ChargeLayout,
-  ChargeNameInput,
   ContextChip,
   FormFooter,
   KindPicker,
   useChargeSlots,
 } from './InlineChargeFields'
 import { PreviewNote } from './InvoicePreview'
+import { ProductNameCombobox } from './ProductNameCombobox'
 import { SEATS_UNCOUNTED } from './QuantityField'
 import { compileCharge, decompileCharge } from './compile'
+import { PanelRows } from './fieldParts'
 import { kindOf, pickKind, valuesForKind } from './kinds'
 import { useChargeForm } from './useChargeForm'
 
@@ -250,15 +245,14 @@ export const ChargeForm = ({
 
   const actions = (
     <>
-      <Button
-        type="button"
-        variant={cancelVariant}
-        size="sm"
-        onClick={onCancel}
-        className={slots?.panel ? 'text-muted-foreground' : undefined}
-      >
-        Cancel
-      </Button>
+      {/* In a side panel, its own Cancel: it asks first when there is something to lose. */}
+      {slots?.panel ? (
+        <SidePanelCancel />
+      ) : (
+        <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
       {/* Shown from the start, so the form reads as one that can be completed: until a kind is
           picked it is disabled, its tooltip saying what is missing. */}
       <Button
@@ -297,10 +291,15 @@ export const ChargeForm = ({
   if (!kind || included) {
     if (sectioned)
       return (
-        <ChargeLayout footer={<FormFooter>{actions}</FormFooter>}>
+        // The preview goes to the panel's rail, where it has one, before a kind is picked too.
+        <ChargeLayout
+          preview={<PreviewNote name={name} included={included} />}
+          footer={<FormFooter>{actions}</FormFooter>}
+        >
           {sections?.notice}
           {sections?.name}
           <SidePanelSection title="Price">
+            {sections?.priceRows && <PanelRows>{sections.priceRows}</PanelRows>}
             {lead}
             {included && <p className="text-[13px] text-muted-foreground">{INCLUDED_NOTE}</p>}
           </SidePanelSection>
@@ -345,6 +344,7 @@ export const ChargeForm = ({
           slots={sections}
           readOnly={readOnly}
           footer={{ remove, actions }}
+          previewName={name}
         />
       </Form>
     )
@@ -454,6 +454,20 @@ export interface NewChargeFormProps {
    * and `initialName` are then followed as they change, and the form shows no name of its own.
    */
   identity?: 'own' | 'outside'
+  /** `sections`: a side panel's sections, the name its first (see ChargeFormProps). */
+  layout?: 'inline' | 'sections'
+  /** In sections: the panel's own sections, before the price (`notice`) and after it (`after`). */
+  sections?: ChargeSectionsSlots
+  /** In sections: under the name, in its section (the add-on's description). */
+  identityExtra?: ReactNode
+  /** In sections: the name's section's title. */
+  identityTitle?: string
+  /** The name's create row: "New charge" (default), "New add-on". */
+  createLabel?: string
+  /** In sections: what saving does, under the name (a new product, or one reused). */
+  identityHint?: (state: { name: string; product?: Product }) => string
+  /** Told whether there is anything to lose: a name typed, a product picked, a price set. */
+  onDirtyChange?: (dirty: boolean) => void
   onCancel: () => void
   onSubmit: (charge: NewCharge) => void | Promise<unknown>
 }
@@ -475,98 +489,78 @@ export const NewChargeForm = ({
   initialProduct,
   initialName = '',
   identity = 'own',
+  layout = 'inline',
+  sections,
+  identityExtra,
+  identityTitle = 'Name or product',
+  identityHint,
+  createLabel,
+  onDirtyChange,
   onCancel,
   onSubmit,
 }: NewChargeFormProps) => {
   const outside = identity === 'outside'
+  const sectioned = layout === 'sections'
   const [ownName, setName] = useState(initialName)
   const [ownPicked, setPicked] = useState<ProductWithPrice | undefined>(initialProduct)
   const name = outside ? initialName : ownName
   const picked = outside ? initialProduct : ownPicked
-  const cancelVariant = useChargeSlots() ? 'secondary' : 'ghost'
-  const query = useDebounceValue(name.trim(), 250)
-  const suggestions = useQuery(
-    listProductsWithPrices,
-    {
-      currency,
-      query: query || undefined,
-      familyLocalId: anyFamily ? undefined : familyLocalId,
-      pagination: { perPage: 5, page: 0 },
-    },
-    { enabled: !outside && !picked && query.length > 1 }
-  ).data?.products
-
+  const chargeSlots = useChargeSlots()
+  const panel = Boolean(chargeSlots?.panel)
+  const cancelVariant = chargeSlots ? 'secondary' : 'ghost'
   const product = picked?.product
-  const shown = (suggestions ?? []).filter(item => item.product)
   // Keyed by product below: computed once per pick.
   const reused = useMemo(() => (picked ? productCharge(picked) : undefined), [picked])
   const chargeName = product?.name ?? name.trim()
+  const [priced, setPriced] = useState(false)
+  const dirty = Boolean(picked) || name.trim() !== '' || priced
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  // The name, or a product of the catalog to reuse: a panel's first section, or above the form.
+  const identityFields = !outside && (
+    // One field: a name, or a product of the catalog picked from its list (see ProductNameCombobox).
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <ProductNameCombobox
+          currency={currency}
+          familyLocalId={anyFamily ? undefined : familyLocalId}
+          name={name}
+          onNameChange={setName}
+          picked={picked}
+          onPick={setPicked}
+          placeholder={namePlaceholder}
+          createLabel={createLabel}
+          autoFocus
+        />
+      </div>
+      {!sectioned && <ContextChip>{context}</ContextChip>}
+    </div>
+  )
 
   return (
     <>
-      {!outside && (
-        <div className="flex items-end gap-3">
-          {product ? (
-            <div className="min-w-0 flex-1">
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted/40 pl-1 pr-2.5 text-sm font-medium text-foreground">
-                <ProductIcon icon={product.icon} color={product.color} size="sm" />
-                {product.name}
-                <button
-                  type="button"
-                  aria-label="Charge for another product"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => setPicked(undefined)}
-                >
-                  <XIcon size={12} />
-                </button>
-              </span>
-            </div>
-          ) : (
-            <>
-              <ChargeNameInput
-                value={name}
-                onChange={setName}
-                placeholder={namePlaceholder}
-                autoFocus
-              />
-              <CatalogProductPicker
-                currency={currency}
-                familyLocalId={anyFamily ? undefined : familyLocalId}
-                onPick={setPicked}
-              />
-            </>
-          )}
-          <ContextChip>{context}</ContextChip>
-        </div>
+      {sectioned && !outside ? (
+        <SidePanelSection title={identityTitle}>
+          <div className="flex flex-col gap-1.5">
+            {identityFields}
+            {/* What saving does, said as it is decided: a new product, or one reused. */}
+            <p className={FIELD_HINT}>
+              {identityHint
+                ? identityHint({ name: name.trim(), product })
+                : product
+                  ? `Reuses “${product.name}” and its features.`
+                  : name.trim()
+                    ? `A new charge, “${name.trim()}”, with a product of its own.`
+                    : 'Type a name to create a new charge, or pick a product to reuse it.'}
+            </p>
+          </div>
+          {identityExtra}
+        </SidePanelSection>
+      ) : (
+        identityFields
       )}
-
-      {!outside && !product && shown.length > 0 && (
-        <ul aria-label="Reuse a product" className="flex flex-wrap gap-1.5">
-          {shown.map(item => (
-            <li key={item.product!.id}>
-              <button
-                type="button"
-                onClick={() => setPicked(item)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border py-0.5 pl-0.5 pr-2.5 text-xs text-muted-foreground transition-colors hover:border-muted-foreground/40 hover:text-foreground"
-              >
-                <ProductIcon
-                  icon={item.product!.icon}
-                  color={item.product!.color}
-                  size="sm"
-                  className="rounded-full"
-                />
-                Reuse “{item.product!.name}”
-                {item.product!.feeType !== undefined && (
-                  <span className="text-muted-foreground/70">
-                    · {feeTypeToHuman(protoFeeTypeToComponentFeeType(item.product!.feeType))}
-                  </span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
       {product || name.trim() ? (
         <ChargeForm
           key={product?.id ?? 'new'}
@@ -593,6 +587,9 @@ export const NewChargeForm = ({
           pending={pending}
           onCancel={onCancel}
           onSubmit={charge => onSubmit({ name: chargeName, product, charge })}
+          layout={layout}
+          sections={sections}
+          onStateChange={onDirtyChange ? snapshot => setPriced(snapshot.dirty) : undefined}
         />
       ) : (
         // The form's frame before it is named, so naming it moves nothing.
@@ -600,11 +597,15 @@ export const NewChargeForm = ({
           preview={<PreviewNote />}
           footer={
             <FormFooter
-              leading={outside ? undefined : <FooterHint>Name it to continue.</FooterHint>}
+              leading={outside || panel ? undefined : <FooterHint>Name it to continue.</FooterHint>}
             >
-              <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
-                Cancel
-              </Button>
+              {panel ? (
+                <SidePanelCancel />
+              ) : (
+                <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
+                  Cancel
+                </Button>
+              )}
               {/* Disabled until it is named: the form shows from the start how it ends. */}
               <Button
                 type="button"
@@ -620,11 +621,14 @@ export const NewChargeForm = ({
             </FormFooter>
           }
         >
-          <p className="text-xs text-muted-foreground">
-            {outside
-              ? 'Choose a product, or create a new charge, to price it.'
-              : 'Name a new product, or pick one from the catalog, to price it.'}
-          </p>
+          {/* In a panel, the rest shows once it is named: one question at a time. */}
+          {sectioned ? null : (
+            <p className="text-xs text-muted-foreground">
+              {outside
+                ? 'Choose a product, or create a new charge, to price it.'
+                : 'Name a new product, or pick one from the catalog, to price it.'}
+            </p>
+          )}
         </ChargeLayout>
       )}
     </>

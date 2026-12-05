@@ -268,6 +268,8 @@ export interface ChargeSlots {
   footer: HTMLElement | null
   /** A side panel (ConfigurePricePanel): its sections are the body's, its footer the panel's. */
   panel?: boolean
+  /** The panel's rail, where the invoice preview shows ("On the invoice"); none: not shown. */
+  rail?: HTMLElement | null
 }
 export const ChargeSlotsContext = createContext<ChargeSlots | null>(null)
 export const useChargeSlots = () => useContext(ChargeSlotsContext)
@@ -284,6 +286,7 @@ export const ChargeLayout = (props: {
     <>
       {slots.panel ? props.children : <div className="min-w-0 space-y-4">{props.children}</div>}
       {slots.footer && createPortal(props.footer, slots.footer)}
+      {slots.rail && props.preview && createPortal(props.preview, slots.rail)}
     </>
   )
 }

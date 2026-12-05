@@ -16,7 +16,7 @@ import { cn } from '@ui/lib'
 import { Check } from 'lucide-react'
 import { useState } from 'react'
 
-import { InitialAvatar } from '@/components/icons/AppIcons'
+import { CustomerAvatar } from '@/features/customers/CustomerAvatar'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import {
@@ -97,7 +97,7 @@ export const CustomerSelect = ({
           {variant === 'card' && chosen ? (
             <>
               <span className="flex min-w-0 flex-1 items-center gap-3">
-                <InitialAvatar name={chosen.name} className="size-7 rounded-md text-xs" />
+                <CustomerAvatar name={chosen.name} size="xs" className="size-7 rounded-md text-xs" />
                 <span className="flex min-w-0 flex-col gap-1 leading-none">
                   <span className="truncate font-medium text-foreground">{chosen.name}</span>
                   {(chosen.alias || chosen.billingEmail) && (

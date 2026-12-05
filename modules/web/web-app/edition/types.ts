@@ -121,6 +121,11 @@ export interface CampaignSuggestions {
 }
 
 /** Carrying a plan's prices to its live subscriptions; unset links: no rollout can be planned. */
+/** A page beside the Subscriptions list, as its tab; undefined while it isn't offered. */
+export interface SubscriptionListTab {
+  useTab: () => { value: string; label: string; path: string; count?: number } | undefined
+}
+
 export interface PlanRollouts {
   useLinks: (ctx: PlanRolloutsContext) => PlanRolloutLinks | undefined
 }
@@ -190,12 +195,14 @@ export interface QuotePhasesFieldContext {
   startControl?: ReactNode
   /** Picks when it ends; shown with the start while there are no phases. */
   endControl?: ReactNode
+  /** The last phase's end, its start `offsetMonths` from the billing start: the commitment's. */
+  renderLastEnd?: (offsetMonths: number) => ReactNode
+  /** The commitment's length from the billing start: a phase can't run past its end. */
+  commitmentMonths?: number
   value: QuoteScheduleState
   onChange: (value: QuoteScheduleState) => void
   /** What each phase bills a month, the first included, as the phases are edited. */
   onFigures?: (figures: PhaseFigure[]) => void
-  /** The free trial's days before the first phase: shown in its length, as fixed. */
-  trialDays?: number
 }
 
 /** A quote's contract term in its editor, among the subscription terms; saved with the quote. */
@@ -270,8 +277,6 @@ export interface SubscriptionScheduleFieldContext {
   customerId?: string
   /** The billing start (yyyy-MM-dd). */
   startDate?: string
-  /** The free trial's days before the first phase: shown in its length, as fixed. */
-  trialDays?: number
   /** The plan option bought, by alias. */
   option?: string
   /** The day of the month it renews on; unset: the billing start's. */
@@ -293,6 +298,8 @@ export interface SubscriptionScheduleFieldContext {
    * the last's as how the subscription ends (`ending`). In place of `endControl`.
    */
   renderEnd?: (from: Date, ending: boolean) => ReactNode
+  /** The commitment's length from the billing start: a phase can't run past its end. */
+  commitmentMonths?: number
 }
 
 /**
@@ -997,7 +1004,7 @@ export interface ComponentSlots {
   'layout.banners': Record<never, never>
   /** Below the sidebar's tenant picker, above the main navigation; not in Express organizations. */
   'layout.sidebarActions': Record<never, never>
-  /** On Home, at the right end of the range switch: e.g. the month's target. */
+  /** In Home's Overview, under the MRR card: the edition's own card (this month's target). */
   'home.rangeAside': Record<never, never>
   /** Above the rows of the invoice and subscription lists; without one, no chart toggle. */
   'listPage.metricStrip': ListMetricStripContext
@@ -1166,6 +1173,9 @@ export interface HomeAttentionRow {
   tone: 'critical' | 'warning' | 'info'
   label: string
   count: number
+  /** What the row shows on its right: an amount (Money), else the count. */
+  value?: string
+  /** One short line under it. */
   detail?: string
   /** Relative to the tenant's base path. */
   href: string
@@ -1252,6 +1262,8 @@ export type Slots = {
   'walletList.filters': WalletListFilter
   /** Rollouts from the plan's actions; the first one is used, without one there are none. */
   'planDetail.rollouts': PlanRollouts
+  /** A tab beside Subscriptions and Renewals; the first one is used, without one there is none. */
+  'subscriptionList.tab': SubscriptionListTab
   /** Cards of the plan's "More for this plan", after the core ones. */
   'planDetail.extras': PlanDetailExtra
   /** The first phase's prices in the plan's first invoice; the first one is used, without one the list prices. */

@@ -9,6 +9,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  cn,
 } from '@md/ui'
 import { useState } from 'react'
 
@@ -23,10 +24,12 @@ import { ResolvedField } from './useFilterFields'
 interface Props {
   fields: ResolvedField[]
   onAdd: (filter: AppFilter) => void
+  /** The Filter button's own look, e.g. outlined beside a page's other controls. */
+  triggerClassName?: string
 }
 
 /** "＋ Filter" entry point: pick a property, then an operator + value, then add. */
-export const AddFilterPopover = ({ fields, onAdd }: Props) => {
+export const AddFilterPopover = ({ fields, onAdd, triggerClassName }: Props) => {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<ResolvedField | null>(null)
   const [op, setOp] = useState<FilterOp>('equals')
@@ -41,7 +44,7 @@ export const AddFilterPopover = ({ fields, onAdd }: Props) => {
   const choose = (field: ResolvedField) => {
     setPicked(field)
     setOp(field.ops[0])
-    setValues([])
+    setValues(field.startValues ?? [])
   }
 
   const canApply = Boolean(picked) && hasValidValues(op, values)
@@ -68,7 +71,10 @@ export const AddFilterPopover = ({ fields, onAdd }: Props) => {
         <Button
           variant="ghost"
           size="content"
-          className="h-[30px] gap-2 rounded-[4px] px-2 text-[13px] font-normal text-foreground [&_svg]:text-faint-foreground"
+          className={cn(
+            'h-[30px] gap-2 rounded-[4px] px-2 text-[13px] font-normal text-foreground [&_svg]:text-faint-foreground',
+            triggerClassName
+          )}
         >
           <FilterIcon />
           <span>Filter</span>

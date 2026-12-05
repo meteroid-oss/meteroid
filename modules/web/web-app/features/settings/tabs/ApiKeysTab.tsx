@@ -26,9 +26,6 @@ import {
   FieldLabel,
   Input,
   InputWithIcon,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
   Select,
   SelectContent,
   SelectItem,
@@ -67,7 +64,9 @@ import { FunctionComponent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state/EmptyState'
+import { ChoiceCards } from '@/components/form/ChoiceCards'
 import { ListPageLayout } from '@/components/layouts'
+import { LIST_TABLE } from '@/components/table/CustomTable/CustomTable'
 import { DEVELOPERS_CRUMB } from '@/features/developers/DeveloperTabs'
 import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import {
@@ -343,8 +342,9 @@ export const ApiKeysTab: FunctionComponent = () => {
             }
           />
         ) : (
-          <Table>
-            <TableHeader>
+          // Read as every list page's table: its paddings, its header, its hairlines.
+          <Table className={LIST_TABLE}>
+            <TableHeader className="border-t-0 bg-transparent">
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead className="whitespace-nowrap">Key</TableHead>
@@ -533,62 +533,35 @@ export const ApiKeysTab: FunctionComponent = () => {
                   autoFocus
                 />
               </div>
-              <RadioGroup
-                value={kind}
-                onValueChange={value => setKind(value as ApiKeyKind)}
-                className="gap-2"
-              >
-                {KINDS.map(option => {
-                  const id = `api-key-kind-${option.value}`
-                  return (
-                    <Label
-                      key={option.value}
-                      htmlFor={id}
-                      className={cn(
-                        'flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card p-3 font-normal',
-                        kind === option.value && 'border-primary'
-                      )}
-                    >
-                      <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
-                      <span className="space-y-0.5">
-                        <span className="block text-[13px] font-medium">{option.label}</span>
-                        <span className="block text-xs leading-snug text-muted-foreground">
-                          {option.description}
-                        </span>
-                      </span>
-                    </Label>
-                  )
-                })}
-              </RadioGroup>
+              <div className="space-y-2">
+                <FieldLabel>Type</FieldLabel>
+                <ChoiceCards
+                  value={kind}
+                  onChange={setKind}
+                  options={KINDS.map(option => ({
+                    value: option.value,
+                    label: option.label,
+                    hint: option.description,
+                  }))}
+                />
+              </div>
             </SidePanelSection>
             {kind === 'secret' && (
               <SidePanelSection title="Access">
-                <div className="space-y-2">
-                  <RadioGroup
-                    value={restricted ? 'restricted' : 'full'}
-                    onValueChange={value => setRestricted(value === 'restricted')}
-                    className="flex gap-4"
-                  >
-                    {[
-                      { value: 'full', label: 'Full access' },
-                      { value: 'restricted', label: 'Restricted' },
-                    ].map(option => (
-                      <Label
-                        key={option.value}
-                        htmlFor={`api-key-access-${option.value}`}
-                        className="flex cursor-pointer items-center gap-2 font-normal"
-                      >
-                        <RadioGroupItem
-                          value={option.value}
-                          id={`api-key-access-${option.value}`}
-                        />
-                        {option.label}
-                      </Label>
-                    ))}
-                  </RadioGroup>
-                </div>
+                <ChoiceCards
+                  value={restricted ? 'restricted' : 'full'}
+                  onChange={value => setRestricted(value === 'restricted')}
+                  options={[
+                    { value: 'full', label: 'Full access', hint: 'Every resource, read and write' },
+                    {
+                      value: 'restricted',
+                      label: 'Restricted',
+                      hint: 'Only the resources you pick',
+                    },
+                  ]}
+                />
                 {restricted && (
-                  <div className="divide-y divide-border rounded-lg border border-border">
+                  <div className="divide-y-[0.5px] divide-foreground/12 rounded-lg border-[0.5px] border-foreground/12">
                     {RESOURCES.map(resource => (
                       <div
                         key={resource.key}

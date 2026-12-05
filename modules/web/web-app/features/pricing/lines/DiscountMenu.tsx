@@ -11,24 +11,32 @@ import {
 import { Coins, Gift, Tag, Ticket } from 'lucide-react'
 import { useState } from 'react'
 
+import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 import type { ReactNode } from 'react'
 
 /** What a deal's first phase can be discounted with, besides a discount on the invoice. */
 export interface DiscountChoices {
   /** Start offers: one at a time, a pick takes the place of the current one. */
-  offers: { id: string; name: string; detail?: string; onPick: () => void }[]
+  offers: {
+    id: string
+    name: string
+    detail?: string
+    /** The offer's trial, when it gives one: it is then also a choice of free trial. */
+    trial?: TrialTerms
+    onPick: () => void
+  }[]
   coupons: { id: string; code: string; detail?: string; onPick: () => void }[]
   /** A credit over the phase, where it can carry one (a later phase). */
   credit?: () => void
 }
 
-const ChoiceIcon = ({ children }: { children: ReactNode }) => (
+export const ChoiceIcon = ({ children }: { children: ReactNode }) => (
   <span className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-foreground/[0.06] text-muted-foreground [&_svg]:!size-3.5">
     {children}
   </span>
 )
 
-const Choice = ({
+export const Choice = ({
   icon,
   title,
   detail,
@@ -125,8 +133,11 @@ export const DiscountMenu = ({
                   <ChoiceIcon>
                     <Gift />
                   </ChoiceIcon>
-                  Offer
-                  <span className="ml-auto text-xs text-muted-foreground">{offers.length}</span>
+                  {/* The label takes the room: the count sits right, by the submenu's chevron. */}
+                  <span className="flex-1">Offer</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {offers.length}
+                  </span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-[280px]">
                   {offerItems}
@@ -142,8 +153,10 @@ export const DiscountMenu = ({
                   <ChoiceIcon>
                     <Ticket />
                   </ChoiceIcon>
-                  Coupon code
-                  <span className="ml-auto text-xs text-muted-foreground">{coupons.length}</span>
+                  <span className="flex-1">Coupon code</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {coupons.length}
+                  </span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-[280px]">{couponItems}</DropdownMenuSubContent>
               </DropdownMenuSub>

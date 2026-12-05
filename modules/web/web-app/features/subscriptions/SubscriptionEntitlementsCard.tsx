@@ -232,14 +232,10 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
           </p>
         </div>
         {canEdit && (
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEditing({ temporary: true })}>
-              For a period…
-            </Button>
-            <Button size="sm" variant="secondary" hasIcon onClick={() => setEditing({})}>
-              <PlusIcon size={14} /> Permanent override
-            </Button>
-          </div>
+          // One add: the panel asks when it ends (never, after a while, or on a date).
+          <Button size="sm" variant="secondary" hasIcon onClick={() => setEditing({})}>
+            <PlusIcon size={14} /> Add entitlement
+          </Button>
         )}
       </div>
       {loading ? (
@@ -260,7 +256,14 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
           />
         </div>
       )}
-      {editing && <RowSheet owner={owner} {...editing} onClose={() => setEditing(undefined)} />}
+      {editing && (
+        <RowSheet
+          owner={owner}
+          {...editing}
+          title={editing.existing ? undefined : 'Add entitlement'}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
       {history && (
         <HistoryDialog
           row={history}

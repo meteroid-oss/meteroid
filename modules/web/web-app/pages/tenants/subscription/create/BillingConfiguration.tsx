@@ -241,7 +241,7 @@ export const BillingConfiguration = ({
     <section className="flex flex-col gap-3">
       <h3 className={SECTION_TITLE}>Billing configuration</h3>
       <div className={cn(CONTAINER, 'px-3.5 py-1')}>
-        <SettingsGroup title="Cycle and terms">
+        <SettingsGroup title="Cycle and payment">
           <SettingsRow
             label="Billing cycle"
             hint={hasPhases ? undefined : nextPeriodText(state.billingDayAnchor, start)}

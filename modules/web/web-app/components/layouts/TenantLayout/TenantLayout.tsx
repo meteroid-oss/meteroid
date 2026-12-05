@@ -247,6 +247,25 @@ export const TenantLayoutOutlet = () => {
   ])
 
   // Settings, help and the like sit as icons on the footer row, named by their tooltip.
+  /** Settings with its name, left; the others (Help…) as icons at the row's end. Collapsed: icons. */
+  const renderSettingsItem = (item: (typeof footerItems)[number]) => {
+    const active = item.url === activeSecondaryUrl
+    return (
+      <NavLink
+        key={item.title}
+        to={item.url}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'relative isolate flex h-5 items-center gap-1.5 text-[13px] transition-colors duration-150 before:absolute before:-inset-x-1.5 before:-inset-y-1 before:-z-10 before:rounded-[5px] before:transition-[background-color,scale] before:duration-150 hover:text-sidebar-accent-foreground hover:before:bg-sidebar-accent motion-safe:active:before:scale-[0.97] [&>svg]:max-h-4 [&>svg]:max-w-4',
+          active ? 'text-sidebar-accent-foreground' : 'text-muted-foreground'
+        )}
+      >
+        <item.icon />
+        {item.title}
+      </NavLink>
+    )
+  }
+
   const renderFooterItem = (item: (typeof footerItems)[number]) => {
     const active = item.url === activeSecondaryUrl
     return (
@@ -528,9 +547,18 @@ export const TenantLayoutOutlet = () => {
         <SidebarFooter className="gap-2 p-3">
           {/* "What's new" (UpdatesPopover) is hidden for now; the tenant selector takes its place. */}
           {!isExpress && <TenantDropdown />}
-          {/* Settings, help and the like, left-aligned under the tenant selector. */}
+          {/* Settings by name on the left, help and the like as icons on the right. */}
           <div className="flex h-7 items-center gap-2 pl-1 pr-2 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-3 group-data-[collapsible=icon]:p-0">
-            {footerItems.map(renderFooterItem)}
+            {isCollapsed ? (
+              footerItems.map(renderFooterItem)
+            ) : (
+              <>
+                {footerItems.filter(item => item.title === 'Settings').map(renderSettingsItem)}
+                <div className="ml-auto flex items-center gap-2">
+                  {footerItems.filter(item => item.title !== 'Settings').map(renderFooterItem)}
+                </div>
+              </>
+            )}
           </div>
         </SidebarFooter>
       </Sidebar>

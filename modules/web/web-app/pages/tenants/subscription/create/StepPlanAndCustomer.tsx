@@ -1,8 +1,9 @@
+import { equals } from '@bufbuild/protobuf'
 import { skipToken } from '@connectrpc/connect-query'
 import { Alert, AlertDescription, Button, Form, GenericFormField, Label } from '@ui/components'
-import { addDays, format, isToday } from 'date-fns'
+import { addDays, differenceInCalendarMonths, format, isToday } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
-import { Gift, Ticket } from 'lucide-react'
+import { CircleAlert, Gift, Ticket } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router'
@@ -24,6 +25,9 @@ import { LinesEditor } from '@/features/pricing/lines/LinesEditor'
 import { phaseBaseline } from '@/features/pricing/lines/baseline'
 import { SECTION_TITLE, PERIOD_WORDS } from '@/features/pricing/lines/editorStyles'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { commitmentStep } from '@/features/quotes/editor/CommitmentMenu'
+import { EntitlementsPanel } from '@/features/quotes/editor/EntitlementsBlock'
+import { lengthWords, newTerm, withLength } from '@/features/quotes/editor/quoteSchedule'
 import { editorLines } from '@/features/quotes/editor/quoteV2'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
@@ -35,7 +39,7 @@ import {
   pricingTransitions,
 } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import { useBasePath } from '@/hooks/useBasePath'
-import { entitlementCodes, useListed } from '@/hooks/useEntitlement'
+import { entitlementCodes, useEntitlement, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -52,6 +56,8 @@ import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersSe
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
+import { getPlanVersionTerm } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
+import { QuoteTermSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import { BillingConfiguration, billingStartOf, useSaleCharges } from './BillingConfiguration'
@@ -62,6 +68,7 @@ import { subscriptionStartedAtom } from './leaveGuard'
 import { pickStartOffer, startOfferIssue, trialEndOf } from './trial'
 import { useCreatePreview } from './useCreatePreview'
 
+import type { TrialSource } from './trial'
 import type { StartTargets } from '@/edition/types'
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
@@ -134,6 +141,8 @@ export const StepPlanAndCustomer = () => {
         components: { parameterized: [], overridden: [], extra: [], removed: [] },
         netTerms: undefined,
         phases: undefined,
+        // The new plan's commitment and its phases, not one chosen for the plan before.
+        term: undefined,
         startOfferMode: 'plan',
         startOfferId: undefined,
         trialMode: 'plan',
@@ -233,16 +242,6 @@ export const StepPlanAndCustomer = () => {
   const alreadyHad =
     state.startOfferMode === 'plan' && customerId ? preview.data?.startOfferAlreadyHad : undefined
 
-  // The trial before the first phase; a free plan's is its reverse trial.
-  const trial = useSubscriptionTrial({
-    planId: selectedPlanId,
-    planName: plan?.name,
-    planTrial: planQuery.data?.plan?.trial?.terms,
-    planLoaded: planQuery.isSuccess,
-    isFreePlan,
-    withheld: !!alreadyHad,
-  })
-
   // The start offer: the plan's, none, or a catalog offer in its place (the edition's).
   const startOfferQuery = useQuery(
     getPlanStartOffer,
@@ -274,6 +273,89 @@ export const StepPlanAndCustomer = () => {
         ...pickStartOffer({ mode: 'catalog', id: offer.id }, !!offer.trial),
       })),
   })
+
+  // The offers a free trial can come from: the plan's start offer, the catalog's with a trial.
+  const chosenOffer =
+    state.startOfferMode === 'plan' && !alreadyHad
+      ? planStartOffer
+      : state.startOfferMode === 'catalog'
+        ? catalogOffer
+        : undefined
+  const trialSources: TrialSource[] = [
+    ...(planStartOffer?.trial && !alreadyHad
+      ? [
+          {
+            key: 'plan',
+            group: 'plan' as const,
+            name: planStartOffer.name,
+            detail: offerSummary(planStartOffer, grantNames),
+            trial: planStartOffer.trial,
+          },
+        ]
+      : []),
+    ...(state.startOfferMode === 'catalog' && catalogOffer?.trial
+      ? [
+          {
+            key: catalogOffer.id,
+            group: 'catalog' as const,
+            name: catalogOffer.name,
+            detail: offerSummary(catalogOffer, grantNames),
+            trial: catalogOffer.trial,
+          },
+        ]
+      : []),
+    ...catalogChoices.flatMap(c =>
+      c.trial
+        ? [
+            {
+              key: c.id,
+              group: 'catalog' as const,
+              name: c.name,
+              detail: c.detail ?? '',
+              trial: c.trial,
+            },
+          ]
+        : []
+    ),
+  ]
+  // The chosen offer gives the trial: one line for both, not a discount of its own.
+  const trialOffer = chosenOffer?.trial
+    ? {
+        name: chosenOffer.name,
+        gives:
+          chosenOffer.grants.length > 0
+            ? offerSummary({ grants: chosenOffer.grants }, grantNames)
+            : undefined,
+        source:
+          state.startOfferMode === 'catalog'
+            ? `Catalog offer${planStartOffer ? `, in place of the ${plan?.name ?? ''} plan’s` : ''}`
+            : `Start offer of the ${plan?.name ?? ''} plan`,
+      }
+    : undefined
+
+  // The trial before the first phase; a free plan's is its reverse trial.
+  const trial = useSubscriptionTrial({
+    planId: selectedPlanId,
+    planName: plan?.name,
+    planTrial: planQuery.data?.plan?.trial?.terms,
+    planLoaded: planQuery.isSuccess,
+    isFreePlan,
+    withheld: !!alreadyHad,
+    sources: trialSources,
+    offer: trialOffer,
+    onRemoveOffer: () =>
+      setState(prev => ({
+        ...prev,
+        startOfferMode: 'none',
+        startOfferId: undefined,
+        trialMode: 'none',
+        trialDuration: undefined,
+        trialUntil: undefined,
+        trialFeaturesOf: undefined,
+        trialEnd: undefined,
+      })),
+  })
+
   // A plan without a start offer has none to give.
   useEffect(() => {
     if (startOfferQuery.isSuccess && !planStartOffer)
@@ -309,7 +391,9 @@ export const StepPlanAndCustomer = () => {
     })
 
   const offerRow =
-    state.startOfferMode === 'plan' && planStartOffer && alreadyHad ? (
+    trialOffer && trial.hasTrial ? undefined : state.startOfferMode === 'plan' &&
+      planStartOffer &&
+      alreadyHad ? (
       <DiscountRow
         icon={<Gift />}
         title={planStartOffer.name}
@@ -436,6 +520,8 @@ export const StepPlanAndCustomer = () => {
             }}
             drafts={state.entitlements}
             onChange={next => setState(prev => ({ ...prev, entitlements: next }))}
+            inline
+            addLabel="Add entitlement"
             islandAddTarget={addTarget}
           />
         )
@@ -455,6 +541,48 @@ export const StepPlanAndCustomer = () => {
   )
   const hasPhases = (figures?.length ?? 0) > 1
   const trialDays = trial.hasTrial ? trial.days : 0
+  const billingStart = billingStartOf(state, trialDays) ?? state.startDate
+
+  // The commitment, chosen at Duration's end (Enterprise): the plan version's default term until
+  // changed; its renewal and cancellation in Terms, under the pricing.
+  const termsOffered = !isFreePlan && hasSlot('subscriptionCreate.term')
+  const contractEntitled = useEntitlement('contract_terms')
+  const planTerm = useQuery(
+    getPlanVersionTerm,
+    termsOffered && planVersionId ? { planVersionId } : skipToken
+  ).data?.term
+  const term = state.term === undefined ? planTerm : state.term.term
+  const step = commitmentStep(saleComponents)
+  const chooseCommitment = (months: number | undefined) =>
+    setState(prev => {
+      if (!months) return { ...prev, term: planTerm ? {} : undefined }
+      const held = prev.term === undefined ? planTerm : prev.term.term
+      const next = held ? withLength(held, months) : newTerm(months)
+      // A commitment ends the subscription: no end date beside it.
+      const same = planTerm && equals(QuoteTermSchema, next, planTerm)
+      return { ...prev, endDate: undefined, term: same ? undefined : { term: next } }
+    })
+  // The last phase starts within the commitment: the server refuses one past its end.
+  const lastPhaseStart =
+    figures && figures.length > 1
+      ? figures.slice(0, -1).reduce((sum, f) => sum + (f.months ?? 0), 0)
+      : undefined
+  const phaseClash =
+    term && lastPhaseStart !== undefined && term.termMonths <= lastPhaseStart
+      ? `${figures?.at(-1)?.label ?? 'The last phase'} starts after the commitment ends: make it longer than ${lengthWords(lastPhaseStart)}.`
+      : undefined
+  /** `min`: months from the billing start the commitment must pass, where the last phase starts. */
+  const commitmentFrom = (min?: number) =>
+    termsOffered && (contractEntitled || term)
+      ? {
+          months: term?.termMonths,
+          renews: term?.autoRenew ?? true,
+          planMonths: planTerm?.termMonths,
+          step,
+          min,
+          onChoose: chooseCommitment,
+        }
+      : undefined
   // The phases module sets the schedule, its span included; a free plan has no phases.
   const scheduled = !isFreePlan && hasSlot('subscriptionCreate.schedule')
   // Charging nothing (a free plan, or every price at zero), there is nothing to pay at checkout,
@@ -580,7 +708,6 @@ export const StepPlanAndCustomer = () => {
                 availableAddOns={availableAddOns}
                 minimumCommitment={minimumCommitment}
                 discounts={{ rows: discountRows, choices: discountChoices }}
-                features={features}
                 onTargets={setStartTargets}
                 trial={trial.card}
               />
@@ -592,12 +719,12 @@ export const StepPlanAndCustomer = () => {
                     start={startControl}
                     end={
                       <EndSegment
-                        startDate={billingStartOf(state, trialDays) ?? state.startDate}
+                        startDate={billingStart}
                         endDate={state.endDate}
                         onChange={endDate => setState(prev => ({ ...prev, endDate }))}
+                        commitment={commitmentFrom()}
                       />
                     }
-                    trialDays={trialDays}
                   />,
                   startTargets.header
                 )}
@@ -616,7 +743,6 @@ export const StepPlanAndCustomer = () => {
                     setPricing
                   )}
                   startTargets={startTargets}
-                  trialDays={trialDays}
                   startDate={
                     state.activationCondition === ActivationCondition.ON_START
                       ? format(addDays(state.startDate, trialDays), 'yyyy-MM-dd')
@@ -626,19 +752,28 @@ export const StepPlanAndCustomer = () => {
                   startControl={startControl}
                   endControl={
                     <EndSegment
-                      startDate={state.startDate}
+                      startDate={billingStart}
                       endDate={state.endDate}
                       onChange={endDate => setState(prev => ({ ...prev, endDate }))}
+                      commitment={commitmentFrom()}
                     />
                   }
-                  renderEnd={(from, ending) => (
-                    <EndSegment
-                      startDate={from}
-                      endDate={state.endDate}
-                      ending={ending}
-                      onChange={endDate => setState(prev => ({ ...prev, endDate }))}
-                    />
-                  )}
+                  renderEnd={(from, ending) => {
+                    // The last phase's end is the commitment's: longer than where it starts.
+                    const commitment = commitmentFrom(
+                      ending ? differenceInCalendarMonths(from, billingStart) : undefined
+                    )
+                    return (
+                      <EndSegment
+                        startDate={commitment ? billingStart : from}
+                        endDate={state.endDate}
+                        ending={ending}
+                        onChange={endDate => setState(prev => ({ ...prev, endDate }))}
+                        commitment={commitment}
+                      />
+                    )
+                  }}
+                  commitmentMonths={term?.termMonths}
                   value={state.phases}
                   onChange={phases => setState(prev => ({ ...prev, phases }))}
                   onFigures={setFigures}
@@ -650,6 +785,7 @@ export const StepPlanAndCustomer = () => {
             {!isFreePlan && hasSlot('subscriptionCreate.term') && (
               <div className="border-t-[0.5px] border-foreground/13 pt-8 empty:hidden">
                 <Slot
+                  key={`term-${planVersionId}-${term?.termMonths ?? 0}`}
                   name="subscriptionCreate.term"
                   planVersionId={planVersionId}
                   currency={sale.currency}
@@ -657,6 +793,24 @@ export const StepPlanAndCustomer = () => {
                   onChange={term => setState(prev => ({ ...prev, term }))}
                 />
               </div>
+            )}
+            {/* What the subscription gives: the plan's features, and access granted on top. */}
+            {features && (
+              <>
+                <div aria-hidden className="border-t-[0.5px] border-foreground/13" />
+                <section className="flex flex-col gap-3">
+                  <h3 className={SECTION_TITLE}>Entitlements</h3>
+                  <EntitlementsPanel
+                    selection={{
+                      planVersionId,
+                      addOnIds: state.addOns.map(a => a.addOnId),
+                      extraProductIds,
+                    }}
+                  >
+                    {features}
+                  </EntitlementsPanel>
+                </section>
+              </>
             )}
             <div aria-hidden className="border-t-[0.5px] border-foreground/13" />
             <BillingConfiguration
@@ -669,6 +823,12 @@ export const StepPlanAndCustomer = () => {
       </form>
 
       <StepActions>
+        {phaseClash && (
+          <p className="mr-auto flex min-w-0 items-center gap-1.5 text-[13px] text-foreground/80">
+            <CircleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
+            <span className="truncate">{phaseClash}</span>
+          </p>
+        )}
         <Button
           type="submit"
           form={DEAL_FORM}
@@ -679,6 +839,7 @@ export const StepPlanAndCustomer = () => {
             !customerId ||
             !!sale.unsold ||
             !isValid ||
+            Boolean(phaseClash) ||
             (asksSubscribedFor && awaitingResource)
           }
           title={!isValid ? validationErrors.join(', ') : undefined}

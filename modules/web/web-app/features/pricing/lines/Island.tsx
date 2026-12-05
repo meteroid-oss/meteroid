@@ -152,13 +152,22 @@ export const SettingsRow = ({
       stacked ? 'flex-col' : 'flex-col sm:flex-row sm:items-start sm:justify-between sm:gap-6'
     )}
   >
-    <div className="flex min-w-0 flex-col">
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-foreground">
+    {/* Beside a control, its label's line sits level with the control's middle (32px high). */}
+    <div className={cn('flex min-w-0 flex-col', !stacked && 'sm:pt-[7px]')}>
+      <label htmlFor={htmlFor} className="text-[13px] font-medium leading-[18px] text-foreground">
         {label}
       </label>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
-    <div className={cn('min-w-0', !stacked && 'sm:w-[240px] sm:shrink-0')}>{children}</div>
+    {/* A short control (a switch) sits in the same 32px line, centred. */}
+    <div
+      className={cn(
+        'min-w-0',
+        !stacked && 'sm:flex sm:min-h-8 sm:w-[240px] sm:shrink-0 sm:flex-col sm:justify-center'
+      )}
+    >
+      {children}
+    </div>
   </div>
 )
 

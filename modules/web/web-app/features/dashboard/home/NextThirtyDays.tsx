@@ -3,20 +3,18 @@ import { useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { useModule } from '@/edition'
-import { FrameEmpty } from '@/features/customers/cards/ContainedTableSection'
-import { FRAME_RULE_ABOVE, TabFrame, TabSection } from '@/features/customers/cards/TabSection'
 import { LoadError } from '@/features/dashboard/home/LoadError'
 import { ScheduledInvoicing } from '@/features/dashboard/home/ScheduledInvoicing'
 import {
   dayRange,
   daysIncluded,
-  formatCompactCount,
   formatCount,
   moneyFormatter,
   plural,
   signedMoney,
   toDate,
 } from '@/features/dashboard/home/format'
+import { HAIR, HOME_BOX, SECTION_HEAD, SECTION_TITLE } from '@/features/dashboard/home/homeStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -30,8 +28,9 @@ import type { HomeOutlookResponse } from '@/rpc/api/stats/v1/home_pb'
 interface OutlookRow {
   id: string
   label: string
+  /** What it amounts to, on the right; neutral: the label says which way. */
+  value: string
   detail: string
-  count: number
   href?: string
 }
 
@@ -52,6 +51,14 @@ const LISTED_ROWS = [
 
 const join = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ')
 
+const subscriptionsWord = (n: bigint | number) =>
+  `${formatCount(n)} ${plural(n, 'subscription', 'subscriptions')}`
+
+/**
+ * What the next 30 days hold besides invoicing: renewals, trials converting, discounts ending,
+ * plan changes, contracts ending, credit expiring. Trials ending without a card are in Needs
+ * attention only.
+ */
 const outlookRows = (
   data: HomeOutlookResponse,
   money: Money,
@@ -64,42 +71,13 @@ const outlookRows = (
     rows.push({
       id: 'renewals',
       label: 'Renewals',
-      count: Number(renewals.subscriptions),
+      value: `${money(renewals.arr)} ARR`,
       detail: join([
-        `${money(renewals.arr)} ARR`,
+        subscriptionsWord(renewals.subscriptions),
         renewals.withPriceChange > 0n &&
           `${formatCount(renewals.withPriceChange)} with a price change`,
       ]),
       href: retention ? 'retention' : undefined,
-    })
-  }
-
-  const ending = data.ending
-  if (ending && ending.subscriptions > 0n) {
-    const shown = ending.customers.slice(0, SHOWN_CUSTOMERS)
-    const more = ending.customers.length - shown.length
-    rows.push({
-      id: 'ending',
-      label: 'Ending',
-      count: Number(ending.subscriptions),
-      detail:
-        shown.length > 0
-          ? join([
-              ...shown.map(customer => `${customer.name} ${money(customer.amount)}`),
-              more > 0 && `${formatCount(more)} more`,
-            ])
-          : `${money(ending.mrr)} MRR`,
-    })
-  }
-
-  const planChanges = data.planChanges
-  if (planChanges && planChanges.subscriptions > 0n) {
-    rows.push({
-      id: 'plan-changes',
-      label: 'Scheduled plan changes',
-      count: Number(planChanges.subscriptions),
-      detail: `${signedMoney(money, Number(planChanges.mrrChange))} MRR net`,
-      href: 'subscriptions?plan_change=scheduled',
     })
   }
 
@@ -108,30 +86,9 @@ const outlookRows = (
     rows.push({
       id: 'trials-converting',
       label: 'Trials converting',
-      count: Number(trials.subscriptions),
-      detail: `${money(trials.mrr)} MRR if all convert`,
+      value: `${signedMoney(money, Number(trials.mrr))} MRR`,
+      detail: `${formatCount(trials.subscriptions)} ${plural(trials.subscriptions, 'trial', 'trials')}, if all convert`,
       href: `subscriptions?trial=ending&trial_days=${windowDays}`,
-    })
-  }
-
-  const commitments = data.commitments
-  const commitmentCount = commitments
-    ? Number(commitments.creditGrants) + Number(commitments.minimumsEnding)
-    : 0
-  if (commitments && commitmentCount > 0) {
-    const minimums = Number(commitments.minimumsEnding)
-    rows.push({
-      id: 'commitments',
-      label: 'Commitments',
-      count: commitmentCount,
-      detail: join([
-        commitments.customers.length === 1 && commitments.customers[0].name,
-        commitments.creditGrants > 0n &&
-          `${money(commitments.remaining)} of ${money(commitments.granted)} left`,
-        minimums > 0 &&
-          `${formatCount(minimums)} ${plural(minimums, 'minimum ends', 'minimums end')}`,
-      ]),
-      href: 'customers/wallets',
     })
   }
 
@@ -140,9 +97,56 @@ const outlookRows = (
     rows.push({
       id: 'discounts-ending',
       label: 'Discounts ending',
-      count: Number(discounts.subscriptions),
-      detail: `${signedMoney(money, Number(discounts.mrrIncrease))} MRR when they end`,
+      value: `${signedMoney(money, Number(discounts.mrrIncrease))} MRR`,
+      detail: subscriptionsWord(discounts.subscriptions),
       href: 'offers/coupons',
+    })
+  }
+
+  const planChanges = data.planChanges
+  if (planChanges && planChanges.subscriptions > 0n) {
+    rows.push({
+      id: 'plan-changes',
+      label: 'Plan changes',
+      value: `${signedMoney(money, Number(planChanges.mrrChange))} MRR`,
+      detail: `${formatCount(planChanges.subscriptions)} scheduled`,
+      href: 'subscriptions?plan_change=scheduled',
+    })
+  }
+
+  const ending = data.ending
+  if (ending && ending.subscriptions > 0n) {
+    const shown = ending.customers.slice(0, SHOWN_CUSTOMERS)
+    const more = ending.customers.length - shown.length
+    rows.push({
+      id: 'contracts-ending',
+      label: 'Contracts ending',
+      value: `${signedMoney(money, -Number(ending.mrr))} MRR`,
+      detail: join([
+        `${formatCount(ending.subscriptions)} without renewal`,
+        ...shown.map(customer => customer.name),
+        more > 0 && `${formatCount(more)} more`,
+      ]),
+    })
+  }
+
+  const commitments = data.commitments
+  if (commitments && (commitments.creditGrants > 0n || commitments.minimumsEnding > 0n)) {
+    const grants = Number(commitments.creditGrants)
+    const minimums = Number(commitments.minimumsEnding)
+    rows.push({
+      id: 'credit-expiring',
+      label: grants > 0 ? 'Credit expiring' : 'Minimums ending',
+      value: grants > 0 ? money(commitments.remaining) : formatCount(minimums),
+      detail: join([
+        grants > 0 &&
+          `${formatCount(grants)} ${plural(grants, 'grant', 'grants')} · ${money(commitments.remaining)} of ${money(commitments.granted)} left`,
+        grants > 0 &&
+          minimums > 0 &&
+          `${formatCount(minimums)} ${plural(minimums, 'minimum ends', 'minimums end')}`,
+        grants === 0 && commitments.customers.length === 1 && commitments.customers[0].name,
+      ]),
+      href: 'customers/wallets',
     })
   }
 
@@ -177,94 +181,87 @@ export const NextThirtyDays = () => {
   const nothing = rows.length === 0 && (invoicing?.total ?? 0n) === 0n
   const rowList =
     rows.length === 0 ? (
-      <FrameEmpty>Nothing scheduled</FrameEmpty>
+      <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled</p>
     ) : (
       <ul>
         {rows.map(row => (
-          <li key={row.id}>
+          <li key={row.id} className={cn('border-b-[0.5px] last:border-b-0', HAIR)}>
             <OutlookRowItem row={row} />
           </li>
         ))}
       </ul>
     )
+
   const loading = permissions.isLoading || query.isLoading
+  const invoicingColumn = (
+    <ScheduledInvoicing days={invoicing?.days ?? []} total={invoicing?.total ?? 0n} money={money} />
+  )
 
   return (
-    <TabSection
-      title="Next 30 days"
-      actions={
-        from &&
-        to && (
-          <span className="text-xs text-muted-foreground tabular-nums">{dayRange(from, to)}</span>
-        )
-      }
-    >
-      {!loading && !query.isError && nothing ? (
-        <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled</p>
-      ) : (
-        <TabFrame>
-          {loading ? (
-            <div className={cn(FRAME_RULE_ABOVE, 'p-4')}>
-              <Skeleton height={160} width="100%" />
+    // Always the next 30 days, whatever the Overview's period.
+    <section aria-labelledby="home-next-30" className="flex flex-col gap-4">
+      <div className={SECTION_HEAD}>
+        <h2 id="home-next-30" className={SECTION_TITLE}>
+          Next 30 days
+        </h2>
+        {from && to && (
+          <span className="text-[13px] text-muted-foreground tabular-nums">
+            {dayRange(from, to)}
+          </span>
+        )}
+      </div>
+      <div className={HOME_BOX}>
+        {loading ? (
+          <div className="p-4">
+            <Skeleton height={200} width="100%" />
+          </div>
+        ) : query.isError ? (
+          <LoadError onRetry={() => query.refetch()} className="px-4 py-3" />
+        ) : nothing ? (
+          <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled</p>
+        ) : !showsInvoicing ? (
+          <div className="max-h-[340px] overflow-y-auto">{rowList}</div>
+        ) : !listsRows ? (
+          <div className="h-[300px] px-[18px] pb-4 pt-3.5">{invoicingColumn}</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2">
+            <div
+              className={cn(
+                'flex min-h-[300px] flex-col border-b-[0.5px] px-[18px] pb-4 pt-3.5 md:border-b-0 md:border-r-[0.5px]',
+                HAIR
+              )}
+            >
+              {invoicingColumn}
             </div>
-          ) : query.isError ? (
-            <LoadError
-              onRetry={() => query.refetch()}
-              className={cn(FRAME_RULE_ABOVE, 'px-3.5 py-2')}
-            />
-          ) : !showsInvoicing ? (
-            rowList
-          ) : !listsRows ? (
-            <div className={cn(FRAME_RULE_ABOVE, 'min-w-0 p-4')}>
-              <ScheduledInvoicing
-                days={invoicing?.days ?? []}
-                total={invoicing?.total ?? 0n}
-                money={money}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-3">
-              <div className="min-w-0 p-4 lg:col-span-2">
-                <ScheduledInvoicing
-                  days={invoicing?.days ?? []}
-                  total={invoicing?.total ?? 0n}
-                  money={money}
-                />
-              </div>
-              <div className="min-w-0 lg:border-l-[0.5px] lg:border-foreground/[0.08]">
-                {rowList}
-              </div>
-            </div>
-          )}
-        </TabFrame>
-      )}
-    </TabSection>
+            <div className="max-h-[340px] min-h-[300px] overflow-y-auto">{rowList}</div>
+          </div>
+        )}
+      </div>
+    </section>
   )
 }
 
+/** A row: its name and value, one short line under them. */
 const OutlookRowItem = ({ row }: { row: OutlookRow }) => {
   const basePath = useBasePath()
   const content = (
     <>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[13px] font-medium">{row.label}</span>
-        <span className="truncate text-xs text-muted-foreground tabular-nums" title={row.detail}>
-          {row.detail}
-        </span>
-      </span>
-      <span className="font-display text-[13px] font-medium tabular-nums">
-        {formatCompactCount(row.count)}
+      <span className="truncate text-[13px] font-medium">{row.label}</span>
+      <span className="text-[13px] tabular-nums">{row.value}</span>
+      <span className="col-span-2 truncate text-xs text-muted-foreground" title={row.detail}>
+        {row.detail}
       </span>
     </>
   )
-  const className = cn(FRAME_RULE_ABOVE, 'flex items-center gap-3 py-2.5 pl-3.5 pr-3')
+  // The row's hover runs to the column's edges; its text keeps the column's 18px inset.
+  const className = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-[18px] py-2.5'
   if (!row.href) return <div className={className}>{content}</div>
   return (
     <Link
       to={`${basePath}/${row.href}`}
       className={cn(
         className,
-        'transition-colors hover:bg-foreground/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+        'transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
       )}
     >
       {content}

@@ -6,8 +6,8 @@ import { useMatch, useNavigate, useParams, useResolvedPath } from 'react-router'
 import { Gate } from '@/components/Gate'
 import { EmptyState } from '@/components/empty-state/EmptyState'
 import { AddIcon } from '@/components/icons/AppIcons'
-import { ListPageLayout, ListToolbarSearch, PanelHead, RefreshButton } from '@/components/layouts'
-import { AddonCreateForm } from '@/features/productCatalog/addons/AddonCreateForm'
+import { ListPageLayout, ListToolbarSearch, RefreshButton } from '@/components/layouts'
+import { AddonCreatePanel } from '@/features/productCatalog/addons/AddonCreateForm'
 import { AddonDetailPanel } from '@/features/productCatalog/addons/AddonDetailPanel'
 import { AddonsTable } from '@/features/productCatalog/addons/AddonsTable'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -32,7 +32,9 @@ export const AddonsPage: FunctionComponent = () => {
 
   const handleSortingChange = useCallback(
     (updaterOrValue: SortingState | ((old: SortingState) => SortingState)) => {
-      setSorting(prev => (typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue))
+      setSorting(prev =>
+        typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue
+      )
       setPagination(prev => ({ ...prev, pageIndex: 0 }))
     },
     [setPagination]
@@ -58,24 +60,9 @@ export const AddonsPage: FunctionComponent = () => {
     <ListPageLayout
       title="Add-ons"
       panel={
-        creating ? (
-          <div className="divide-y divide-border">
-            <PanelHead
-              title={<h2 className="text-base font-semibold">New add-on</h2>}
-              onClose={() => navigate('.')}
-            />
-            <div className="px-4 py-4">
-              <AddonCreateForm
-                submitLabel="Create add-on"
-                onCancel={() => navigate('.')}
-                onCreated={addOn => navigate(addOn.id)}
-              />
-            </div>
-          </div>
-        ) : (
-          addonId && (
-            <AddonDetailPanel key={addonId} addonId={addonId} onClose={() => navigate('.')} />
-          )
+        !creating &&
+        addonId && (
+          <AddonDetailPanel key={addonId} addonId={addonId} onClose={() => navigate('.')} />
         )
       }
       actions={
@@ -86,11 +73,7 @@ export const AddonsPage: FunctionComponent = () => {
         </Gate>
       }
       toolbar={
-        <ListToolbarSearch
-          value={search ?? ''}
-          onChange={setSearch}
-          placeholder="Search add-ons"
-        />
+        <ListToolbarSearch value={search ?? ''} onChange={setSearch} placeholder="Search add-ons" />
       }
       toolbarTrailing={
         <RefreshButton isLoading={addonsQuery.isLoading} onClick={() => addonsQuery.refetch()} />
@@ -118,6 +101,14 @@ export const AddonsPage: FunctionComponent = () => {
           onSortingChange={handleSortingChange}
           // Narrower beside "New add-on" too, no row marked.
           selectedId={creating ? '' : addonId}
+        />
+      )}
+      {/* "New add-on" in a side panel, as the app's other creations. */}
+      {creating && (
+        <AddonCreatePanel
+          submitLabel="Create add-on"
+          onCancel={() => navigate('.')}
+          onCreated={addOn => navigate(addOn.id)}
         />
       )}
     </ListPageLayout>

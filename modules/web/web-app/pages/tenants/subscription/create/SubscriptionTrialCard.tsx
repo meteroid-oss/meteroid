@@ -5,23 +5,34 @@ import { useEffect, useState } from 'react'
 
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
-import { AddTrialButton, TrialCard, daysLabel } from '@/features/pricing/lines/TrialCard'
+import { AddTrialMenu, TrialCard, daysLabel } from '@/features/pricing/lines/TrialCard'
 import { useQuery } from '@/lib/connectrpc'
 import { createSubscriptionAtom } from '@/pages/tenants/subscription/create/state'
 import { getOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import { SubscriptionTrialEditor } from './SubscriptionTrialEditor'
-import { chosenOfferTrial, ownTrialChoice, trialEndNote, trialEndOf } from './trial'
+import {
+  chosenOfferTrial,
+  ownTrialChoice,
+  pickStartOffer,
+  sourceTrial,
+  trialEndNote,
+  trialEndOf,
+} from './trial'
 
-import type { OwnTrial } from './trial'
+import type { OwnTrial, TrialSource } from './trial'
 import type { BaseTrial, TrialDraft } from '@/features/pricing/lines/TrialCard'
 import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 
+/** A source as the start offer it is. */
+const offerOf = (key: string) =>
+  key === 'plan' ? ({ mode: 'plan' } as const) : ({ mode: 'catalog', id: key } as const)
+
 /**
  * The new subscription's free trial, before its first phase: the chosen start offer's (the plan's,
- * unless a catalog offer takes its place), none, or one of its own. Its line, and "+ Free trial"
- * for the section's title while there is none.
+ * unless a catalog offer takes its place), none, or one of its own. One line with its offer, when
+ * it comes with one; "+ Free trial" for the section's title while there is none.
  */
 export const useSubscriptionTrial = ({
   planId,
@@ -30,6 +41,9 @@ export const useSubscriptionTrial = ({
   planLoaded,
   isFreePlan,
   withheld = false,
+  sources = [],
+  offer,
+  onRemoveOffer,
 }: {
   planId?: string
   planName?: string
@@ -39,6 +53,12 @@ export const useSubscriptionTrial = ({
   isFreePlan: boolean
   /** The plan's start offer is left out: the customer already had it, and its trial. */
   withheld?: boolean
+  /** The offers with a trial it can come from, the one chosen included. */
+  sources?: TrialSource[]
+  /** The chosen start offer, when it gives a trial: one line with it. */
+  offer?: { name: string; gives?: string; source: string }
+  /** Takes the chosen offer off: its trial and all else it gives. */
+  onRemoveOffer?: () => void
 }) => {
   const [state, setState] = useAtom(createSubscriptionAtom)
   const [editing, setEditing] = useState(false)
@@ -67,11 +87,13 @@ export const useSubscriptionTrial = ({
     ? {
         days: offerTrial.durationDays,
         featuresOf: offerTrial.trialPlanId ?? THIS_PLAN,
-        source: catalog
-          ? `From the ${catalogOffer?.name ?? 'chosen'} offer`
-          : planName
-            ? `From the ${planName} plan`
-            : 'From the plan',
+        source: offer
+          ? offer.source
+          : catalog
+            ? `From the ${catalogOffer?.name ?? 'chosen'} offer`
+            : planName
+              ? `From the ${planName} plan`
+              : 'From the plan',
       }
     : undefined
   const baseEnd = trialEndOf(offerTrial)
@@ -119,13 +141,20 @@ export const useSubscriptionTrial = ({
     featuresOf: custom ? (state.trialFeaturesOf ?? THIS_PLAN) : (base?.featuresOf ?? THIS_PLAN),
     end,
   }
-  const apply = (next: OwnTrial) => {
-    const offered = base && {
-      days: base.days,
-      featuresOf: base.featuresOf ?? THIS_PLAN,
-      end: baseEnd,
-    }
-    setState(prev => ({ ...prev, ...ownTrialChoice(next, offered) }))
+  // Where it comes from: the chosen offer, or its own.
+  const current = offer ? (catalog ? (state.startOfferId ?? 'custom') : 'plan') : 'custom'
+  const apply = (next: OwnTrial, key: string) => {
+    const source = sources.find(s => s.key === key)
+    setState(prev => ({
+      ...prev,
+      // Its own in place of an offer's: the offer goes, with all it gives.
+      ...(key === current
+        ? {}
+        : key === 'custom'
+          ? { startOfferMode: 'none' as const, startOfferId: undefined }
+          : pickStartOffer(offerOf(key), false)),
+      ...ownTrialChoice(next, source ? sourceTrial(source) : undefined),
+    }))
     setEditing(false)
   }
 
@@ -146,6 +175,8 @@ export const useSubscriptionTrial = ({
           billingStarts={billingStarts}
           onEdit={() => setEditing(true)}
           note={isFreePlan ? undefined : trialEndNote(end, namePlan, optionName)}
+          offer={offer && { name: offer.name, gives: offer.gives }}
+          onRemove={offer ? onRemoveOffer : undefined}
         />
         {editing && (
           <SubscriptionTrialEditor
@@ -154,6 +185,9 @@ export const useSubscriptionTrial = ({
             planId={planId}
             startDate={onDate ? state.startDate : undefined}
             canReset={!!base && custom}
+            sources={sources}
+            source={current}
+            planName={planName}
             onApply={apply}
             onReset={() => {
               onChange({ mode: 'plan' })
@@ -164,6 +198,16 @@ export const useSubscriptionTrial = ({
         )}
       </>
     ) : undefined,
-    addButton: hasTrial ? undefined : <AddTrialButton base={base} onChange={onChange} />,
+    addButton: hasTrial ? undefined : (
+      <AddTrialMenu
+        planName={planName}
+        offers={sources}
+        onPick={key => setState(prev => ({ ...prev, ...pickStartOffer(offerOf(key), true) }))}
+        onCustom={() => {
+          onChange({ mode: 'custom', days: 14, featuresOf: THIS_PLAN })
+          setEditing(true)
+        }}
+      />
+    ),
   }
 }

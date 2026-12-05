@@ -1,5 +1,7 @@
 import {
-  GenericFormField,
+  FormField,
+  FormItem,
+  FormLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -8,6 +10,8 @@ import {
 } from '@md/ui'
 import { useWatch, type Control, type FieldValues } from 'react-hook-form'
 
+import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
+import { FIELD_SELECT } from '@/features/plans/charges/fieldParts'
 import { useQuery } from '@/lib/connectrpc'
 import { listCreditUnits } from '@/rpc/api/creditunits/v1/creditunits-CreditUnitsService_connectquery'
 
@@ -42,36 +46,37 @@ export const CreditPackUnitField = ({
 
   if (options.length === 0) return null
 
+  const hint = !unitId
+    ? undefined
+    : included
+      ? 'Included in the plan: not charged or taxed.'
+      : 'Paid in the plan currency, taxed when sold.'
   return (
-    <GenericFormField
+    <FormField
       control={control}
       name="grantCreditUnitId"
-      label="Credit granted in"
-      description={
-        !unitId
-          ? undefined
-          : included
-            ? 'Included in the plan: not charged or taxed.'
-            : 'Paid in the plan currency, taxed when sold.'
-      }
       render={({ field }) => (
-        <Select
-          name={field.name}
-          value={field.value || PLAN_CURRENCY}
-          onValueChange={value => field.onChange(value === PLAN_CURRENCY ? '' : value)}
-        >
-          <SelectTrigger ref={field.ref} className="max-w-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={PLAN_CURRENCY}>{currency}</SelectItem>
-            {options.map(unit => (
-              <SelectItem key={unit.id} value={unit.id}>
-                {unit.pluralName}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FormItem className="space-y-1">
+          <FormLabel className={FIELD_LABEL}>Credit granted in</FormLabel>
+          <Select
+            name={field.name}
+            value={field.value || PLAN_CURRENCY}
+            onValueChange={value => field.onChange(value === PLAN_CURRENCY ? '' : value)}
+          >
+            <SelectTrigger ref={field.ref} className={FIELD_SELECT}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={PLAN_CURRENCY}>{currency}</SelectItem>
+              {options.map(unit => (
+                <SelectItem key={unit.id} value={unit.id}>
+                  {unit.pluralName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {hint && <p className={FIELD_HINT}>{hint}</p>}
+        </FormItem>
       )}
     />
   )

@@ -75,7 +75,7 @@ interface Props {
 export const QuoteSignatureBlocks = ({ signers, onSign, signDisabled }: Props) => {
   if (signers.length === 0) {
     return (
-      <div className="rounded-lg border-2 border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+      <div className="rounded-lg border-2 border-dashed border-foreground/10 p-8 text-center text-sm text-muted-foreground">
         No signers
       </div>
     )
@@ -124,8 +124,8 @@ export const QuoteSignatureBlocks = ({ signers, onSign, signDisabled }: Props) =
             className={cn(
               'flex flex-col gap-1 rounded-lg p-4',
               slot.signed
-                ? 'border border-border bg-muted/40'
-                : 'border border-dashed border-border'
+                ? 'border border-foreground/10 bg-muted/40 dark:bg-white/[0.052]'
+                : 'border border-dashed border-foreground/10'
             )}
           >
             {heading}

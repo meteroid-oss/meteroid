@@ -28,7 +28,6 @@ import { z } from 'zod'
 
 import { useModule } from '@/edition'
 import { type PreviewTheme, resolvePreviewTheme } from '@/features/plans/storefront/previewTheme'
-import { SEGMENTED_SMALL, SEGMENT_SMALL } from '@/features/pricing/lines/editorStyles'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { useBasePath } from '@/hooks/useBasePath'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -98,7 +97,10 @@ export const usePreviewBranding = () => {
       methods.reset(values)
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: createConnectQueryKey({ schema: listInvoicingEntities, cardinality: undefined }),
+          queryKey: createConnectQueryKey({
+            schema: listInvoicingEntities,
+            cardinality: undefined,
+          }),
         }),
         queryClient.invalidateQueries({
           queryKey: createConnectQueryKey({ schema: getInvoicingEntity, cardinality: undefined }),
@@ -145,13 +147,9 @@ export const PreviewThemeControls = ({ branding }: { branding: PreviewBranding }
             value={theme.mode}
             onValueChange={value => branding.setMode(value as PortalThemeMode)}
           >
-            <TabsList aria-label="Theme" className={SEGMENTED_SMALL}>
-              <TabsTrigger value="light" className={SEGMENT_SMALL}>
-                Light
-              </TabsTrigger>
-              <TabsTrigger value="dark" className={SEGMENT_SMALL}>
-                Dark
-              </TabsTrigger>
+            <TabsList variant="field" aria-label="Theme">
+              <TabsTrigger value="light">Light</TabsTrigger>
+              <TabsTrigger value="dark">Dark</TabsTrigger>
             </TabsList>
           </Tabs>
           <Select

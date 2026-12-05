@@ -1,5 +1,5 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt';
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query';
+import { timestampDate } from '@bufbuild/protobuf/wkt'
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Badge,
   Button,
@@ -66,10 +66,12 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
 
   const archiveMutation = useMutation(archiveBillableMetric, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listBillableMetrics.parent,
-        cardinality: undefined
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listBillableMetrics.parent,
+          cardinality: undefined,
+        }),
+      })
       toast.success('Metric archived successfully')
     },
     onError: () => {
@@ -79,10 +81,12 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
 
   const unarchiveMutation = useMutation(unarchiveBillableMetric, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listBillableMetrics.parent,
-        cardinality: undefined
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listBillableMetrics.parent,
+          cardinality: undefined,
+        }),
+      })
       toast.success('Metric unarchived successfully')
     },
     onError: () => {
@@ -104,14 +108,8 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
         id: 'name',
         header: 'Name',
         accessorKey: 'name',
-        cell: ({ row }) => (
-          <button
-            onClick={() => navigate(`${row.original.id}`)}
-            className="text-left font-medium text-brand hover:underline focus:outline-none"
-          >
-            {row.original.name}
-          </button>
-        ),
+        // The row opens the metric, as every list: its name the row's primary, underlined on hover.
+        cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
       },
       {
         header: 'Description',
@@ -145,7 +143,9 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
                 const type = a && types.get(a.resourceTypeId)
                 return (
                   <Badge variant="secondary" size="sm" className="font-normal">
-                    {a ? `${type?.name ?? 'Resource'} · ${a.property ?? type?.keys[0] ?? ''}` : 'Customer'}
+                    {a
+                      ? `${type?.name ?? 'Resource'} · ${a.property ?? type?.keys[0] ?? ''}`
+                      : 'Customer'}
                   </Badge>
                 )
               },
@@ -159,7 +159,11 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
         cell: ({ row }) => {
           const ts = row.original.createdAt
           if (!ts) return null
-          return <span className="text-sm text-muted-foreground">{parseAndFormatDate(timestampDate(ts).toISOString())}</span>
+          return (
+            <span className="text-sm text-muted-foreground">
+              {parseAndFormatDate(timestampDate(ts).toISOString())}
+            </span>
+          )
         },
       },
       {
@@ -181,49 +185,55 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
               accessorKey: 'id' as const,
               header: '',
               maxSize: 0.1,
+              // Its menu, not the row's link.
+              meta: { skipLink: true },
               enableSorting: false,
               cell: ({ row }: { row: { original: BillableMetricMeta } }) => {
                 const isArchived = !!row.original.archivedAt
                 return (
                   <Gate perm="catalog:manage">
                     <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="text-faint-foreground hover:text-foreground transition-colors">
-                        <MoreVerticalIcon size={16} />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {!isArchived && (
-                        <>
-                          <DropdownMenuItem onClick={() => navigate(`edit/${row.original.id}`)}>
-                            <EditIcon size={16} className="mr-2" />
-                            Edit
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-faint-foreground hover:text-foreground transition-colors"
+                        >
+                          <MoreVerticalIcon size={16} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {!isArchived && (
+                          <>
+                            <DropdownMenuItem onClick={() => navigate(`edit/${row.original.id}`)}>
+                              <EditIcon size={16} className="mr-2" />
+                              Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                navigate('add-metric', {
+                                  state: { sourceMetricId: row.original.id },
+                                })
+                              }
+                            >
+                              <CopyIcon size={16} className="mr-2" />
+                              Duplicate
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
+                        {isArchived ? (
+                          <DropdownMenuItem onClick={() => handleUnarchive(row.original.id)}>
+                            <ArchiveRestoreIcon size={16} className="mr-2" />
+                            Unarchive
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              navigate('add-metric', {
-                                state: { sourceMetricId: row.original.id },
-                              })
-                            }
-                          >
-                            <CopyIcon size={16} className="mr-2" />
-                            Duplicate
+                        ) : (
+                          <DropdownMenuItem onClick={() => handleArchive(row.original.id)}>
+                            <ArchiveIcon size={16} className="mr-2" />
+                            Archive
                           </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                        </>
-                      )}
-                      {isArchived ? (
-                        <DropdownMenuItem onClick={() => handleUnarchive(row.original.id)}>
-                          <ArchiveRestoreIcon size={16} className="mr-2" />
-                          Unarchive
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem onClick={() => handleArchive(row.original.id)}>
-                          <ArchiveIcon size={16} className="mr-2" />
-                          Archive
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
+                        )}
+                      </DropdownMenuContent>
                     </DropdownMenu>
                   </Gate>
                 )
@@ -247,6 +257,7 @@ export const BillableMetricTable: FC<BillableMetricableProps> = ({
       setPagination={setPagination}
       totalCount={totalCount}
       isLoading={isLoading}
+      rowLink={row => `${row.original.id}`}
     />
   )
 }

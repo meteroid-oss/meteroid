@@ -1,7 +1,7 @@
 import { Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { useNavigate } from 'react-router'
 
-import { TRIAL_VIEWS } from '@/features/subscriptions/trial/trialList'
+import { slotItems } from '@/edition'
 import { useBasePath } from '@/hooks/useBasePath'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
@@ -20,37 +20,43 @@ export const useRenewalsTabVisible = () => {
   return canRead && (query.data?.renewals.length ?? 0) > 0
 }
 
-/** The subscription list's views: all, the trial views, then the contract renewals. */
-export const SubscriptionListTabs = ({
-  value,
-  onTrialView,
-  trialEndingLabel,
-}: {
-  value: string
-  /** On the list itself, a trial view switches in place. */
-  onTrialView?: (view: string) => void
-  /** The "Trials ending" tab's label when the list shows another window than the default. */
-  trialEndingLabel?: string
-}) => {
+const noTab = () => undefined
+
+/**
+ * The subscription pages beside each other: the list; once contracts renew within a year,
+ * Renewals; and an edition's page (Rollouts). Sibling pages only: the list's own segments (trials
+ * ending, awaiting payment…) are views in its footer, not tabs.
+ */
+export const SubscriptionListTabs = ({ value }: { value: 'list' | 'renewals' | string }) => {
   const basePath = useBasePath()
   const navigate = useNavigate()
   const renewals = useRenewalsTabVisible()
-
-  const onValueChange = (view: string) => {
-    if (view === 'renewals') navigate(`${basePath}/subscriptions/renewals`)
-    else if (onTrialView) onTrialView(view)
-    else navigate(`${basePath}/subscriptions${view === 'all' ? '' : `?trial=${view}`}`)
-  }
+  const useExtraTab = slotItems('subscriptionList.tab')[0]?.useTab ?? noTab
+  const extra = useExtraTab()
+  if (!renewals && !extra && value === 'list') return null
 
   return (
-    <Tabs value={value} onValueChange={onValueChange}>
+    <Tabs
+      value={value}
+      onValueChange={page =>
+        navigate(
+          extra && page === extra.value
+            ? extra.path
+            : `${basePath}/subscriptions${page === 'renewals' ? '/renewals' : ''}`
+        )
+      }
+    >
       <TabsList variant="ghost">
-        {TRIAL_VIEWS.map(view => (
-          <TabsTrigger key={view.value} value={view.value}>
-            {view.value === 'ending' && trialEndingLabel ? trialEndingLabel : view.label}
-          </TabsTrigger>
-        ))}
+        <TabsTrigger value="list">Subscriptions</TabsTrigger>
         {(renewals || value === 'renewals') && <TabsTrigger value="renewals">Renewals</TabsTrigger>}
+        {extra && (
+          <TabsTrigger value={extra.value}>
+            {extra.label}
+            {!!extra.count && (
+              <span className="ml-1.5 tabular-nums text-muted-foreground">{extra.count}</span>
+            )}
+          </TabsTrigger>
+        )}
       </TabsList>
     </Tabs>
   )

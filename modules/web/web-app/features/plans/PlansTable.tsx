@@ -1,4 +1,4 @@
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query';
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
   DropdownMenu,
@@ -12,8 +12,8 @@ import { ArchiveIcon, ArchiveRestoreIcon, MoreVerticalIcon, PlusIcon, XIcon } fr
 import { useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 
-import { CopyIconButton } from '@/components/CopyToClipboard'
 import { Gate } from '@/components/Gate'
+import { LocalId } from '@/components/LocalId'
 import { StandardTable } from '@/components/table/StandardTable'
 import { PlanStatusBadge } from '@/features/plans/PlanStatusBadge'
 import { HeadlinePrice, SoldIn } from '@/features/plans/currencies/PlanPrice'
@@ -60,10 +60,12 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
 
   const archiveMutation = useMutation(archivePlan, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listPlans.parent,
-        cardinality: undefined
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPlans.parent,
+          cardinality: undefined,
+        }),
+      })
       toast.success('Plan archived successfully')
     },
     onError: () => {
@@ -73,10 +75,12 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
 
   const unarchiveMutation = useMutation(unarchivePlan, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listPlans.parent,
-        cardinality: undefined
-      }) })
+      await queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPlans.parent,
+          cardinality: undefined,
+        }),
+      })
       toast.success('Plan unarchived successfully')
     },
     onError: () => {
@@ -150,10 +154,10 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
         enableSorting: false,
         cell: ({ row }) =>
           row.original.selfServiceRank !== undefined ? (
+            // Two lines: its place on the page, then how it is bought (no separator between).
             <span className={`${box} whitespace-nowrap`}>
               #{row.original.selfServiceRank}
-              <span className="text-muted-foreground">
-                {' · '}
+              <span className="block text-xs text-muted-foreground">
                 {row.original.salesLed ? 'Contact sales' : 'Self-serve'}
               </span>
             </span>
@@ -168,10 +172,7 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
           <div className={`${box} whitespace-nowrap`}>
             {row.original.activeVersion ? `v${row.original.activeVersion.version}` : '—'}
             {row.original.hasDraftVersion && (
-              <div
-                className="text-xs text-muted-foreground"
-                title="A new version is being drafted"
-              >
+              <div className="text-xs text-muted-foreground" title="A new version is being drafted">
                 {row.original.activeVersion
                   ? `v${row.original.activeVersion.version + 1} in draft`
                   : 'In draft'}
@@ -204,14 +205,8 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
       {
         header: 'API Handle',
         id: 'localId',
-        cell: ({ row }) => (
-          <div className="flex min-h-10 items-center gap-1 text-sm">
-            <span className="truncate font-mono text-xs text-muted-foreground">
-              {row.original.localId}
-            </span>
-            <CopyIconButton value={row.original.localId} label="API handle" revealOnRowHover />
-          </div>
-        ),
+        // As the Add-ons list shows it: the handle, copied from its chip.
+        cell: ({ row }) => <LocalId localId={row.original.localId} className="max-w-16" />,
         enableSorting: false,
       },
 
@@ -228,7 +223,11 @@ export const PlansTable: FunctionComponent<PlansTableProps> = ({
                   <Gate perm="catalog:manage">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="text-faint-foreground hover:text-foreground transition-colors">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-faint-foreground hover:text-foreground transition-colors"
+                        >
                           <MoreVerticalIcon size={16} />
                         </Button>
                       </DropdownMenuTrigger>

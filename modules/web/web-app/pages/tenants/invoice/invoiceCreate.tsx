@@ -464,14 +464,6 @@ export const InvoiceCreate = () => {
                 <PanelRight size={14} />
                 {railOpen ? 'Hide panel' : 'Show panel'}
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={createInvoiceMutation.isPending}
-              >
-                {createInvoiceMutation.isPending ? 'Creating…' : 'Create invoice'}
-              </Button>
             </div>
           </header>
 
@@ -643,6 +635,21 @@ export const InvoiceCreate = () => {
                     </div>
                   </div>
                 </EditorSection>
+
+                {/* The form's one action, held to the window's bottom as the quote editor's. */}
+                <div className="sticky bottom-0 z-20 -mt-px flex items-center justify-end gap-3 border-t-[0.5px] border-foreground/13 bg-background py-3">
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link to={`${basePath}/invoices`}>Cancel</Link>
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={createInvoiceMutation.isPending}
+                  >
+                    {createInvoiceMutation.isPending ? 'Creating…' : 'Create invoice'}
+                  </Button>
+                </div>
               </div>
             </div>
 

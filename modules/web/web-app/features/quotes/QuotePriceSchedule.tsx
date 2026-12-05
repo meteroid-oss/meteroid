@@ -68,7 +68,7 @@ export const QuoteContractValueSection = ({
   const [headline, ...rest] = contractItems(value, currency)
   return (
     <section className="mb-8">
-      <h3 className="border-b border-border pb-3 text-md font-medium text-foreground">
+      <h3 className="border-b border-foreground/15 pb-3 text-md font-medium text-muted-foreground">
         Contract value
       </h3>
       <div className="space-y-0.5 px-3 pt-3 text-sm sm:px-4">
@@ -99,14 +99,14 @@ export const QuotePriceSchedule = ({
   if (steps.length === 0) return null
   return (
     <section className="mb-8">
-      <h3 className="border-b border-border pb-3 text-md font-medium text-foreground">
+      <h3 className="border-b border-foreground/15 pb-3 text-md font-medium text-muted-foreground">
         Price schedule
       </h3>
       <dl className="text-sm">
         {steps.map((step, index) => (
           <div
             key={`${step.offsetMonths}-${index}`}
-            className="grid gap-x-6 gap-y-1 border-b border-border px-3 py-3 last:border-b-0 sm:grid-cols-[12rem_1fr] sm:px-4"
+            className="grid gap-x-6 gap-y-1 border-b border-foreground/10 px-3 py-3 last:border-b-0 sm:grid-cols-[12rem_1fr] sm:px-4"
           >
             <dt>
               <span className="font-medium text-foreground">{stepStartLabel(step)}</span>

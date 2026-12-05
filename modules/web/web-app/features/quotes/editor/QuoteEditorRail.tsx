@@ -1,7 +1,7 @@
 import { Skeleton, Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
 import { useDeferredValue, useLayoutEffect, useRef, useState } from 'react'
 
-import { CONTAINER, SEGMENT, SEGMENTED } from '@/features/pricing/lines/editorStyles'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { QuoteView } from '@/features/quotes/QuoteView'
 import { firstInvoiceShown, visibleRecurring } from '@/features/quotes/QuoteViewTotals'
 import { withPricedLines } from '@/features/quotes/editor/quotePreview'
@@ -277,13 +277,10 @@ export const QuoteEditorRail = ({
   return (
     <>
       <Tabs value={tab} onValueChange={value => onTabChange(value as RailTab)}>
-        <TabsList className={cn(SEGMENTED, 'w-full [&>button]:flex-1')}>
-          <TabsTrigger value="summary" className={SEGMENT}>
-            Summary
-          </TabsTrigger>
-          <TabsTrigger value="preview" className={SEGMENT}>
-            Preview
-          </TabsTrigger>
+        {/* The app's underline tabs: a hairline across the pane, a line under the open view. */}
+        <TabsList variant="underline" className="w-full">
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
       </Tabs>
       {tab === 'summary' && withTotals && (

@@ -1,5 +1,5 @@
 import { CaretSortIcon, CheckIcon, Cross2Icon } from '@radix-ui/react-icons'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Control, ControllerProps, FieldPath, FieldValues } from 'react-hook-form'
 
 import { cn } from '@ui/lib'
@@ -86,6 +86,7 @@ export function ComboboxFormField<
   ...props
 }: FormComboboxProps<TFieldValues, TName>) {
   const [open, setOpen] = useState(false)
+  const actionRef = useRef<HTMLDivElement>(null)
 
   return (
     <FormField
@@ -151,7 +152,7 @@ export function ComboboxFormField<
               </FormControl>
             </PopoverTrigger>
             <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
-              <Command className="border border-border " shouldFilter={shouldFilter}>
+              <Command shouldFilter={shouldFilter}>
                 {hasSearch && (
                   <>
                     <CommandInput
@@ -190,15 +191,27 @@ export function ComboboxFormField<
                     </CommandGroup>
                   )}
                   {action && (
-                    <>
+                    // Held at the list's foot while its options scroll: always in reach.
+                    <div className="sticky bottom-0 z-10 bg-menu">
                       <CommandSeparator />
-                      <div
-                        className="h-8 relative flex cursor-pointer select-none items-center rounded-sm pt-1 text-sm outline-none"
-                        onClick={() => setOpen(false)}
-                      >
-                        {action}
-                      </div>
-                    </>
+                      {/* One of the list's items: one highlight for the list, moved by pointer and
+                          keys alike. Choosing it presses the action's button. */}
+                      <CommandGroup>
+                        <CommandItem
+                          value="__combobox-action__"
+                          forceMount
+                          onSelect={() => {
+                            actionRef.current?.querySelector('button')?.click()
+                            setOpen(false)
+                          }}
+                          className="[&_button]:pointer-events-none [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:text-left [&_button]:outline-none"
+                        >
+                          <div ref={actionRef} className="contents">
+                            {action}
+                          </div>
+                        </CommandItem>
+                      </CommandGroup>
+                    </div>
                   )}
                 </CommandList>
               </Command>

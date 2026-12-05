@@ -51,10 +51,10 @@ interface StandardTableProps<A> {
   subGroupBy?: (row: A) => RowGroup | undefined
 }
 
-/** A grouped row's first cell sits one step in from its group's header. */
-const GROUPED_ROW = '[&>td:first-child]:!pl-10'
-/** A folded row's, one step further. */
-const SUB_GROUPED_ROW = '[&>td:first-child]:!pl-16'
+/** A grouped row's first cell on the table's own inset, level with its group's header. */
+const GROUPED_ROW = ''
+/** A folded row's, level with its fold's name, past the chevron (24 + 14 + 8px). */
+const SUB_GROUPED_ROW = '[&>td:first-child]:!pl-[46px]'
 
 export interface RowGroup {
   key: string

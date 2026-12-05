@@ -15,11 +15,11 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { Gate } from '@/components/Gate'
-import { InitialAvatar } from '@/components/icons/AppIcons'
 import { slotItems } from '@/edition'
 import { MemberAvatar } from '@/features/accounts/components/MemberAvatar'
 import { MemberPicker } from '@/features/accounts/components/MemberPicker'
 import { useAssignOwner } from '@/features/accounts/hooks/useAssignOwner'
+import { CustomerAvatar } from '@/features/customers/CustomerAvatar'
 import {
   IntegrationType,
   SyncCustomerModal,
@@ -136,7 +136,7 @@ export const useCustomersColumns = ({ rows }: { rows: CustomerBrief[] }) => {
         enableSorting: true,
         cell: ({ row }) => (
           <Link to={`${row.original.id}`} className="flex items-center gap-2 font-medium">
-            <InitialAvatar name={row.original.name} />
+            <CustomerAvatar name={row.original.name} size="xs" />
             <span className="truncate">{row.original.name}</span>
           </Link>
         ),

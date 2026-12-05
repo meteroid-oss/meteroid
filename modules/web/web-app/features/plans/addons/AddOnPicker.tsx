@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { countsWords, pricesIn, rowWords } from '@/features/plans/canvas/billingWords'
 import { FormFooter } from '@/features/plans/charges/InlineChargeFields'
 import { usePlanWithVersion } from '@/features/plans/hooks/usePlan'
-import { AddonCreateForm } from '@/features/productCatalog/addons/AddonCreateForm'
+import { AddonCreatePanel } from '@/features/productCatalog/addons/AddonCreateForm'
 import { addOnPrices } from '@/features/productCatalog/addons/addonWords'
 import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -62,25 +62,22 @@ export const AddOnPicker = ({ offered, currency, cadence, familyLocalId, onClose
     }
   }
 
-  if (creating) {
-    return (
-      <div className="space-y-4 rounded-lg border border-border bg-muted/30 px-4 py-4">
-        <h4 className="text-sm font-semibold text-foreground">New add-on</h4>
-        <AddonCreateForm
-          defaultCurrency={currency}
-          defaultCadence={cadence}
-          familyLocalId={familyLocalId}
-          submitLabel="Create and offer"
-          onCancel={() => setCreating(false)}
-          // Not offered: back to the catalog, where it is now.
-          onCreated={addOn => offer(addOn).finally(() => setCreating(false))}
-        />
-      </div>
-    )
-  }
+  // "New add-on" in the same side panel as the Add-ons list's, over the picker.
+  const createPanel = creating && (
+    <AddonCreatePanel
+      defaultCurrency={currency}
+      defaultCadence={cadence}
+      familyLocalId={familyLocalId}
+      submitLabel="Create and offer"
+      onCancel={() => setCreating(false)}
+      // Not offered: back to the catalog, where it is now.
+      onCreated={addOn => offer(addOn).finally(() => setCreating(false))}
+    />
+  )
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-muted/30 px-4 py-4">
+      {createPanel}
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <SearchIcon

@@ -1,5 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import {
   type Preview,
@@ -13,10 +13,22 @@ import { getResolvedEntitlementsForSelection } from '@/rpc/api/entitlements/v1/e
 import type { SelectionInput } from '@/features/entitlements/resolved/useResolvedEntitlements'
 
 /**
- * What the plan and the chosen add-ons give, by product. The features this deal grants on top are
- * rows of its first phase.
+ * What the plan and the chosen add-ons give, by product, folded; above them the features the deal
+ * grants on top, its "Add entitlement" beside the search. A quote's section, or (`EntitlementsPanel`)
+ * the same under a title of the caller's.
  */
-export const EntitlementsBlock = ({ selection }: { selection: SelectionInput }) => {
+export const EntitlementsPanel = ({
+  selection,
+  children,
+}: {
+  selection: SelectionInput
+  /**
+   * What the deal grants on top: its rows, and its "Add entitlement" put in the element given
+   * (beside the search).
+   */
+  children?: (addTarget: HTMLElement | null) => ReactNode
+}) => {
+  const [addTarget, setAddTarget] = useState<HTMLElement | null>(null)
   const [preview, setPreview] = useState<Preview>()
   const held = useHeldProducts(
     selection.planVersionId,
@@ -36,7 +48,10 @@ export const EntitlementsBlock = ({ selection }: { selection: SelectionInput }) 
   )
 
   return (
-    <EditorSection id="quote-entitlements" title="Entitlements">
+    <>
+      <p className="-mt-1 text-[13px] text-muted-foreground">
+        Inherited from the plan and its add-ons. Grant extra access for this subscription only.
+      </p>
       <ProductEntitlements
         ownerName="the plan and add-ons"
         held={held}
@@ -44,7 +59,16 @@ export const EntitlementsBlock = ({ selection }: { selection: SelectionInput }) 
         isResolving={resolved.isFetching}
         preview={preview}
         onPreviewChange={setPreview}
+        searchAction={children && <span ref={setAddTarget} className="contents" />}
+        lead={children?.(addTarget)}
+        foldLabel={children ? 'Included with the plan' : undefined}
       />
-    </EditorSection>
+    </>
   )
 }
+
+export const EntitlementsBlock = (props: Parameters<typeof EntitlementsPanel>[0]) => (
+  <EditorSection id="quote-entitlements" title="Entitlements">
+    <EntitlementsPanel {...props} />
+  </EditorSection>
+)

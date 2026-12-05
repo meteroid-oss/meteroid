@@ -25,6 +25,8 @@ import {
 } from 'lucide-react'
 
 import { Labelled } from '@/features/pricing/lines/Island'
+import { CommitmentSub } from '@/features/quotes/editor/CommitmentMenu'
+import { lengthWords } from '@/features/quotes/editor/quoteSchedule'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { ReactNode } from 'react'
@@ -64,25 +66,14 @@ export const FixedSegment = ({ children }: { children: ReactNode }) => (
   </span>
 )
 
-/** When it starts → its trial → how long it lasts, under its label: a span without phases. */
-export const SpanHeading = ({
-  start,
-  end,
-  trialDays,
-}: {
-  start: ReactNode
-  end: ReactNode
-  trialDays?: number
-}) => (
+/**
+ * When it starts → how long it lasts, under its label: a span without phases. A trial is its own
+ * line; the end's date already counts it.
+ */
+export const SpanHeading = ({ start, end }: { start: ReactNode; end: ReactNode }) => (
   <Labelled label="Duration">
     <Span>
       {start}
-      {trialDays ? (
-        <>
-          <SpanArrow />
-          <FixedSegment>{trialDays}-day trial</FixedSegment>
-        </>
-      ) : null}
       <SpanArrow />
       {end}
     </Span>
@@ -256,8 +247,9 @@ export const StartSegment = ({
 }
 
 /**
- * How long the subscription runs, from its billing start: a duration, forever, or until a date.
- * As the last of several phases, it says how the subscription ends.
+ * How long it lasts. With a `commitment`: the length the customer commits to (its renewal and
+ * cancellation in Terms, under the pricing), until cancelled, or until a date; the three exclude
+ * each other. Without one: a number of months or a date, both an end date.
  */
 export const EndSegment = ({
   startDate,
@@ -265,6 +257,7 @@ export const EndSegment = ({
   onChange,
   ending = false,
   disabled = false,
+  commitment,
 }: {
   /** Where the duration counts from: the billing start. */
   startDate: Date
@@ -273,7 +266,29 @@ export const EndSegment = ({
   /** The last of several phases: "Until cancelled", "Ends after 12 months". */
   ending?: boolean
   disabled?: boolean
+  commitment?: {
+    /** The commitment held, in months; none: no commitment. */
+    months?: number
+    renews: boolean
+    /** The plan's default length, marked among the presets. */
+    planMonths?: number
+    step: number
+    /** Months from `startDate` the commitment must pass: where the last phase starts. */
+    min?: number
+    /** A length, or none: until cancelled or until a date (with `onChange`). */
+    onChoose: (months: number | undefined) => void
+  }
 }) => {
+  if (commitment)
+    return (
+      <CommitmentEnd
+        startDate={startDate}
+        endDate={endDate}
+        onChange={onChange}
+        disabled={disabled}
+        commitment={commitment}
+      />
+    )
   const duration = endDate
     ? DURATIONS.find(n => isSameDay(addMonths(startDate, n), endDate))
     : undefined
@@ -327,20 +342,103 @@ export const EndSegment = ({
         ))}
         <DropdownMenuSeparator />
         {!ending && forever}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger className={cn(MENU_ITEM)}>
-            <CalendarIcon />
-            Until a date
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="p-0">
-            <DateFlyout
-              selected={endDate && !duration ? endDate : undefined}
-              defaultMonth={endDate ?? addMonths(startDate, 12)}
-              disabledBefore={startDate}
-              onSelect={onChange}
-            />
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+        <UntilDate startDate={startDate} endDate={endDate} selected={endDate && !duration ? endDate : undefined} onChange={onChange} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+const UntilDate = ({
+  startDate,
+  endDate,
+  selected,
+  onChange,
+  ticked = false,
+}: {
+  startDate: Date
+  endDate?: Date
+  selected?: Date
+  onChange: (endDate: Date) => void
+  ticked?: boolean
+}) => (
+  <DropdownMenuSub>
+    <DropdownMenuSubTrigger className={cn(MENU_ITEM)}>
+      <CalendarIcon />
+      Until a date
+      <Ticked on={ticked} />
+    </DropdownMenuSubTrigger>
+    <DropdownMenuSubContent className="p-0">
+      <DateFlyout
+        selected={selected}
+        defaultMonth={endDate ?? addMonths(startDate, 12)}
+        disabledBefore={startDate}
+        onSelect={onChange}
+      />
+    </DropdownMenuSubContent>
+  </DropdownMenuSub>
+)
+
+/** The end as a commitment: "1 year, to Dec 18, 2027", until cancelled, or until a date. */
+const CommitmentEnd = ({
+  startDate,
+  endDate,
+  onChange,
+  disabled,
+  commitment,
+}: {
+  startDate: Date
+  endDate?: Date
+  onChange: (endDate: Date | undefined) => void
+  disabled: boolean
+  commitment: NonNullable<Parameters<typeof EndSegment>[0]['commitment']>
+}) => {
+  const n = commitment.months
+  // Shorter than where the last phase starts: the server refuses it, the step says why.
+  const short = Boolean(n && commitment.min !== undefined && n <= commitment.min)
+  const label = n
+    ? `${lengthWords(n)}, to ${format(addMonths(startDate, n), 'MMM d, yyyy')}`
+    : endDate
+      ? `Until ${format(endDate, 'MMM d, yyyy')}`
+      : 'Until cancelled'
+  return (
+    <DropdownMenu modal={false}>
+      <SegmentTrigger
+        label="How long it lasts"
+        disabled={disabled}
+        icon={n ? <Clock /> : endDate ? <CalendarIcon /> : <InfinityIcon />}
+      >
+        <span className={cn(short && 'text-destructive')}>{label}</span>
+      </SegmentTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <CommitmentSub
+          months={n}
+          planMonths={commitment.planMonths}
+          step={commitment.step}
+          min={commitment.min}
+          onChoose={commitment.onChoose}
+        />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className={MENU_ITEM}
+          onSelect={() => {
+            commitment.onChoose(undefined)
+            onChange(undefined)
+          }}
+        >
+          <InfinityIcon />
+          Until cancelled
+          <Ticked on={!n && !endDate} />
+        </DropdownMenuItem>
+        <UntilDate
+          startDate={startDate}
+          endDate={endDate}
+          selected={n ? undefined : endDate}
+          ticked={!n && Boolean(endDate)}
+          onChange={date => {
+            commitment.onChoose(undefined)
+            onChange(date)
+          }}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

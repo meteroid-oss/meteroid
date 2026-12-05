@@ -16,11 +16,12 @@ import {
   GenericFormField,
   Input,
   InputFormField,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
+  Select,
+  SelectContent,
   SelectFormField,
   SelectItem,
+  SelectTrigger,
+  SelectValue,
   SwitchFormField,
   Tooltip,
   TooltipContent,
@@ -29,7 +30,7 @@ import {
 } from '@md/ui'
 import { ColumnDef } from '@tanstack/react-table'
 import { ChevronRightIcon, HelpCircleIcon, PlusIcon, XIcon } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Control,
   FieldValues,
@@ -41,13 +42,17 @@ import {
 } from 'react-hook-form'
 
 import { Gate } from '@/components/Gate'
+import { ChoiceCards } from '@/components/form/ChoiceCards'
 import { UncontrolledPriceInput } from '@/components/form/PriceInput'
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { SimpleTable } from '@/components/table/SimpleTable'
 import { ProductMultiSelect } from '@/features/credit/ProductScopeField'
+import { FIELD_INPUT, FIELD_SELECT, FieldBox } from '@/features/plans/charges/fieldParts'
 import { NewRateCardDialog } from '@/features/productCatalog/ratecards/NewRateCardDialog'
 import { RateCardSheet } from '@/features/productCatalog/ratecards/RateCardSheet'
 import { cardRatesForPrice } from '@/features/productCatalog/ratecards/bridge'
 import {
+  currencySymbol,
   UNIT_SIZES,
   dimensionName,
   listNames,
@@ -152,9 +157,7 @@ const LabelHint = ({ text }: { text: string }) => (
     <TooltipTrigger asChild>
       <HelpCircleIcon size={12} aria-label={text} className="cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent className="max-w-64 text-xs">
-      {text}
-    </TooltipContent>
+    <TooltipContent className="max-w-64 text-xs">{text}</TooltipContent>
   </Tooltip>
 )
 
@@ -1157,6 +1160,85 @@ function PaysForField({ control }: { control: Control<FieldValues> }) {
   )
 }
 
+/** A credit pack's number, as the charge forms' fields: its label over a box, a unit inside. */
+const CreditField = ({
+  control,
+  name,
+  label,
+  prefix,
+  suffix,
+  placeholder,
+  count = false,
+}: {
+  control: Control<FieldValues>
+  name: string
+  label: string
+  prefix?: string
+  suffix?: string
+  placeholder?: string
+  /** A whole number (packs, days); otherwise an amount. */
+  count?: boolean
+}) => (
+  <FormField
+    control={control}
+    name={name}
+    render={({ field, fieldState }) => (
+      <FormItem className="space-y-1">
+        <FormLabel className={FIELD_LABEL}>{label}</FormLabel>
+        <FieldBox prefix={prefix} suffix={suffix} invalid={Boolean(fieldState.error)}>
+          <input
+            ref={field.ref}
+            name={field.name}
+            inputMode={count ? 'numeric' : 'decimal'}
+            aria-label={label}
+            placeholder={placeholder}
+            className={FIELD_INPUT}
+            value={field.value === undefined || field.value === null ? '' : String(field.value)}
+            onBlur={field.onBlur}
+            onChange={e => {
+              const raw = e.target.value
+              if (!count) return field.onChange(raw.replace(/[^\d.]/g, ''))
+              const digits = raw.replace(/[^\d]/g, '')
+              field.onChange(digits === '' ? undefined : Number(digits))
+            }}
+          />
+        </FieldBox>
+        <FormMessage className="text-xs" />
+      </FormItem>
+    )}
+  />
+)
+
+/** A credit pack's choice, as the charge forms' selects. */
+const CreditSelect = ({
+  control,
+  name,
+  label,
+  children,
+}: {
+  control: Control<FieldValues>
+  name: string
+  label: string
+  children: ReactNode
+}) => (
+  <FormField
+    control={control}
+    name={name}
+    render={({ field }) => (
+      <FormItem className="space-y-1">
+        <FormLabel className={FIELD_LABEL}>{label}</FormLabel>
+        <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+          <SelectTrigger ref={field.ref} className={FIELD_SELECT}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>{children}</SelectContent>
+        </Select>
+        <FormMessage className="text-xs" />
+      </FormItem>
+    )}
+  />
+)
+
 function CreditPricingFields({
   control,
   currency,
@@ -1187,42 +1269,37 @@ function CreditPricingFields({
   const creditCurrency = grantedUnit?.code ?? currency
   const creditPrecision = grantedUnit ? grantedUnit.precision : currencyPrecision(currency)
   return (
+    // As the other kinds' fields: a label over a 32px box, the unit inside it; pairs side by side,
+    // full width each row.
     <div className="space-y-4">
-      <InputFormField
-        name="quantity"
-        label="Packs included"
-        description="How many packs each subscriber gets."
-        type="number"
-        step={1}
-        className="max-w-xs"
-        control={control}
-      />
-      <GenericFormField
-        control={control}
-        name="unitPrice"
-        label="Price per pack"
-        render={({ field }) => (
-          <UncontrolledPriceInput {...field} currency={currency} className="max-w-xs" />
-        )}
-      />
-      <CreditPackUnitField control={control} currency={currency} />
-      <GenericFormField
-        control={control}
-        name="creditAmount"
-        label={
-          grantedUnit ? `${grantedUnit.pluralName} granted per pack` : 'Credit granted per pack'
-        }
-        render={({ field }) => (
-          <UncontrolledPriceInput
-            {...field}
-            currency={creditCurrency}
-            unitLabel={grantedUnit ? 'credits' : undefined}
-            precision={creditPrecision}
-            placeholder={creditPrecision === 0 ? '0' : '0.00'}
-            className="max-w-xs"
-          />
-        )}
-      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <CreditField
+          control={control}
+          name="quantity"
+          label="Packs included"
+          suffix="packs"
+          count
+        />
+        <CreditField
+          control={control}
+          name="unitPrice"
+          label="Price per pack"
+          prefix={currencySymbol(currency)}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <CreditPackUnitField control={control} currency={currency} />
+        <CreditField
+          control={control}
+          name="creditAmount"
+          label={
+            grantedUnit ? `${grantedUnit.pluralName} granted per pack` : 'Credit granted per pack'
+          }
+          prefix={grantedUnit ? undefined : currencySymbol(creditCurrency)}
+          suffix={grantedUnit ? 'credits' : undefined}
+          placeholder={creditPrecision === 0 ? '0' : '0.00'}
+        />
+      </div>
       {grantedUnit && !included && (
         <PackCreditPrice
           unit={grantedUnit}
@@ -1235,66 +1312,50 @@ function CreditPricingFields({
         control={control}
         name="once"
         render={({ field }) => (
-          <FormItem className="space-y-2">
-            <FormLabel>Grant</FormLabel>
-            <FormControl>
-              <RadioGroup
-                value={field.value ? 'once' : 'period'}
-                onValueChange={value => {
-                  const toOnce = value === 'once'
-                  field.onChange(toOnce)
-                  if (toOnce) setValue('rolloverEnabled', false)
-                  // Moves the expiry along with the grant mode only while it is the other mode's
-                  // default: period credit resets each period, credit granted once never expires.
-                  if (
-                    !getFieldState('expiryUnit').isDirty &&
-                    getValues('expiryUnit') === (toOnce ? 'BILLING_PERIOD' : 'NONE')
-                  ) {
-                    setValue('expiryUnit', toOnce ? 'NONE' : 'BILLING_PERIOD')
-                  }
-                }}
-                className="grid gap-2 sm:grid-cols-2 max-w-md"
-              >
-                {CREDIT_GRANT_OPTIONS.map(option => {
-                  const id = `credit-grant-${option.value}`
-                  return (
-                    <Label
-                      key={option.value}
-                      htmlFor={id}
-                      className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-3 font-normal has-[[data-state=checked]]:border-primary"
-                    >
-                      <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
-                      <span className="space-y-0.5">
-                        <span className="block text-sm font-medium">{option.label}</span>
-                        <span className="block text-xs text-muted-foreground">{option.hint}</span>
-                      </span>
-                    </Label>
-                  )
-                })}
-              </RadioGroup>
-            </FormControl>
+          <FormItem className="space-y-1">
+            <FormLabel className={FIELD_LABEL}>Grant</FormLabel>
+            <ChoiceCards
+              value={field.value ? 'once' : 'period'}
+              onChange={value => {
+                const toOnce = value === 'once'
+                field.onChange(toOnce)
+                if (toOnce) setValue('rolloverEnabled', false)
+                // Moves the expiry along with the grant mode only while it is the other mode's
+                // default: period credit resets each period, credit granted once never expires.
+                if (
+                  !getFieldState('expiryUnit').isDirty &&
+                  getValues('expiryUnit') === (toOnce ? 'BILLING_PERIOD' : 'NONE')
+                ) {
+                  setValue('expiryUnit', toOnce ? 'NONE' : 'BILLING_PERIOD')
+                }
+              }}
+              options={CREDIT_GRANT_OPTIONS}
+            />
             <FormMessage />
           </FormItem>
         )}
       />
-      <SelectFormField control={control} name="expiryUnit" label="Unused credit expires">
-        <SelectItem value="NONE">Never</SelectItem>
-        <SelectItem value="BILLING_PERIOD">At the end of the billing period</SelectItem>
-        <SelectItem value="DAY">Days after {included ? 'the period starts' : 'payment'}</SelectItem>
-        <SelectItem value="MONTH">
-          Months after {included ? 'the period starts' : 'payment'}
-        </SelectItem>
-      </SelectFormField>
-      {(expiryUnit === 'DAY' || expiryUnit === 'MONTH') && (
-        <InputFormField
-          control={control}
-          name="expiryValue"
-          label={expiryUnit === 'DAY' ? 'Number of days' : 'Number of months'}
-          type="number"
-          min={1}
-          className="max-w-xs"
-        />
-      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <CreditSelect control={control} name="expiryUnit" label="Unused credit expires">
+          <SelectItem value="NONE">Never</SelectItem>
+          <SelectItem value="BILLING_PERIOD">At the end of the billing period</SelectItem>
+          <SelectItem value="DAY">
+            Days after {included ? 'the period starts' : 'payment'}
+          </SelectItem>
+          <SelectItem value="MONTH">
+            Months after {included ? 'the period starts' : 'payment'}
+          </SelectItem>
+        </CreditSelect>
+        {(expiryUnit === 'DAY' || expiryUnit === 'MONTH') && (
+          <CreditField
+            control={control}
+            name="expiryValue"
+            label={expiryUnit === 'DAY' ? 'Number of days' : 'Number of months'}
+            suffix={expiryUnit === 'DAY' ? 'days' : 'months'}
+            count
+          />
+        )}
+      </div>
       <SwitchFormField
         control={control}
         name="rolloverEnabled"
@@ -1305,39 +1366,28 @@ function CreditPricingFields({
         }
       />
       {canRollOver && rolloverEnabled && (
-        <div className="space-y-4 pl-4 border-l border-border">
-          <GenericFormField
+        <div className="space-y-4 border-l-[0.5px] border-foreground/13 pl-4">
+          <CreditField
             control={control}
             name="rolloverMaxAmount"
             label="Most credit carried per pack"
-            description="Leave empty to carry everything left."
-            render={({ field }) => (
-              <UncontrolledPriceInput
-                {...field}
-                currency={creditCurrency}
-                unitLabel={grantedUnit ? 'credits' : undefined}
-                precision={creditPrecision}
-                placeholder={creditPrecision === 0 ? '0' : '0.00'}
-                className="max-w-xs"
-              />
-            )}
+            prefix={grantedUnit ? undefined : currencySymbol(creditCurrency)}
+            suffix={grantedUnit ? 'credits' : undefined}
+            placeholder="Everything left"
           />
-          <SelectFormField
-            control={control}
-            name="rolloverExpiryUnit"
-            label="Rolled credit expires"
-          >
-            <SelectItem value="DAY">Days after the original expiry</SelectItem>
-            <SelectItem value="MONTH">Months after the original expiry</SelectItem>
-          </SelectFormField>
-          <InputFormField
-            control={control}
-            name="rolloverExpiryValue"
-            label={rolloverExpiryUnit === 'DAY' ? 'Number of days' : 'Number of months'}
-            type="number"
-            min={1}
-            className="max-w-xs"
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <CreditSelect control={control} name="rolloverExpiryUnit" label="Rolled credit expires">
+              <SelectItem value="DAY">Days after the original expiry</SelectItem>
+              <SelectItem value="MONTH">Months after the original expiry</SelectItem>
+            </CreditSelect>
+            <CreditField
+              control={control}
+              name="rolloverExpiryValue"
+              label={rolloverExpiryUnit === 'DAY' ? 'Number of days' : 'Number of months'}
+              suffix={rolloverExpiryUnit === 'DAY' ? 'days' : 'months'}
+              count
+            />
+          </div>
         </div>
       )}
       {!grantedUnit && <PaysForField control={control} />}

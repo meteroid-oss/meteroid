@@ -58,7 +58,8 @@ interface LinesSectionProps {
   setV2: Dispatch<SetStateAction<QuoteV2State>>
   lineEditing: GateState
   /** The quote's minimum commitment, when the edition offers it. */
-  minimumCommitment?: ReactNode
+  /** The minimum's field, its "+ Minimum" put in the element given (beside "+ Discount"). */
+  minimumCommitment?: (addTarget: HTMLElement | null) => ReactNode
   /** A quote prices for a customer; a template does not. */
   requireCustomer?: boolean
   /** The totals request: the estimate under the lines, and the discounted lines' amounts. */
@@ -207,7 +208,7 @@ export const LinesSection = ({
             lineEditing: lineEditing === 'open',
             discounted: discountedLines(totals.pricedLines),
           }}
-          minimumCommitment={minimumCommitment ? () => minimumCommitment : undefined}
+          minimumCommitment={minimumCommitment}
           discounts={{
             rows: discountRows,
             choices: { offers: start.offerChoices, coupons: couponChoices },

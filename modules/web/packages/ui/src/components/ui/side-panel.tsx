@@ -249,7 +249,7 @@ export const SidePanelBody = ({
   </div>
 )
 
-/** A section of the body: hairlines between sections, a 13px medium heading. */
+/** A section of the body: hairlines between sections, a 14px semibold heading 16px over it. */
 export const SidePanelSection = ({
   title,
   actions,
@@ -264,13 +264,14 @@ export const SidePanelSection = ({
 }) => (
   <section
     className={cn(
-      'border-b-[0.5px] border-foreground/[0.08] py-5 last:border-b-0 [&:first-child]:pt-4',
+      'border-b-[0.5px] border-foreground/[0.08] py-6 last:border-b-0 [&:first-child]:pt-5',
       className
     )}
   >
     {(title || actions) && (
-      <div className="mb-3 flex items-center justify-between gap-3">
-        {title && <h3 className="text-[13px] font-medium text-foreground">{title}</h3>}
+      // The heading leads its section: a step larger and bolder, set apart from what it holds.
+      <div className="mb-4 flex items-center justify-between gap-3">
+        {title && <h3 className="text-sm font-semibold text-foreground">{title}</h3>}
         {actions && <div className="flex items-center gap-1">{actions}</div>}
       </div>
     )}

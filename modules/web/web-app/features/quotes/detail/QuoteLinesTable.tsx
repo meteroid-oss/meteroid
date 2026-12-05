@@ -209,7 +209,9 @@ export const QuoteLinesTable = ({
 
   return (
     <section className="mb-8">
-      <h3 className="border-b border-border pb-3 text-md font-medium text-foreground">{label}</h3>
+      <h3 className="border-b border-foreground/15 pb-3 text-md font-medium text-muted-foreground">
+        {label}
+      </h3>
       {shown.length === 0 ? (
         <div className="p-8 text-center text-muted-foreground">
           No pricing components configured
@@ -217,7 +219,7 @@ export const QuoteLinesTable = ({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[320px]">
-            <thead className="bg-muted/40">
+            <thead className="bg-foreground/[0.04]">
               <tr>
                 <th className={TH}>Item</th>
                 <th className={cn(TH, 'hidden sm:table-cell')}>Billed</th>
@@ -231,7 +233,7 @@ export const QuoteLinesTable = ({
                   <tr
                     key={line.id}
                     className={cn(
-                      'border-b border-border last:border-b-0',
+                      'border-b border-foreground/10 last:border-b-0',
                       selected && 'bg-muted ring-1 ring-inset ring-brand'
                     )}
                   >
@@ -272,4 +274,4 @@ export const QuoteLinesTable = ({
 }
 
 const TH =
-  'px-3 py-3 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground sm:px-4'
+  'px-3 py-3 text-left text-xs font-medium uppercase tracking-wider text-foreground/70 sm:px-4'

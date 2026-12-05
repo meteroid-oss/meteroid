@@ -1,6 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@md/ui'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { DetailedQuote } from '@/rpc/api/quotes/v1/models_pb'
 
 const isUrl = (value: string) => /^https?:\/\//i.test(value)
@@ -20,7 +21,7 @@ export const QuoteInternalDetails = ({
   const parts = [q.ownerId && 'owner', deal && 'HubSpot', notes && 'notes'].filter(Boolean)
 
   return (
-    <Collapsible className="rounded-lg border border-border bg-card">
+    <Collapsible className={CONTAINER}>
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-4 py-3 text-left">
         <span className="text-[15px] font-medium text-foreground">
           Deal & internal
@@ -33,7 +34,7 @@ export const QuoteInternalDetails = ({
           className="h-4 w-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-3 border-t border-border px-4 py-3 text-[13px]">
+      <CollapsibleContent className="flex flex-col gap-3 border-t-[0.5px] border-foreground/[0.08] px-4 py-3 text-[13px]">
         {parts.length === 0 && <p className="text-muted-foreground">Nothing recorded</p>}
         {q.ownerId && (
           <div className="flex justify-between gap-4">

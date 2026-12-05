@@ -30,7 +30,6 @@ import {
 import { StorefrontCardEditor } from '@/features/plans/storefront/StorefrontCardEditor'
 import { SectionHeading } from '@/features/plans/storefront/parts'
 import { sellsIn } from '@/features/plans/storefront/planPrice'
-import { SEGMENT, SEGMENTED } from '@/features/pricing/lines/editorStyles'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanOverview, PlanStatus } from '@/rpc/api/plans/v1/models_pb'
@@ -122,8 +121,9 @@ export const StorefrontView = ({
 
   return (
     <DetailPageSurface>
-      <div className="grid flex-1 lg:grid-cols-2">
-        <div className="px-4 pb-12 pt-8 sm:px-[max(16px,3vw)]">
+      {/* The preview takes the larger share (3 : 2): the page it shows reads at its width. */}
+      <div className="grid flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="px-4 pb-12 pt-8 sm:px-[max(16px,calc(3vw-16px))]">
           <div className="mx-auto flex max-w-[720px] flex-col text-[13px]">
             <StorefrontSection
               title="Plans on offer"
@@ -191,13 +191,9 @@ export const StorefrontView = ({
                 {/* What is previewed on the left, how and for whom on the right. */}
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Tabs value={tab} onValueChange={value => setTab(value as PreviewTab)}>
-                    <TabsList aria-label="Preview" className={SEGMENTED}>
-                      <TabsTrigger value="page" className={SEGMENT}>
-                        Pricing page
-                      </TabsTrigger>
-                      <TabsTrigger value="portal" className={SEGMENT}>
-                        Portal
-                      </TabsTrigger>
+                    <TabsList variant="field" aria-label="Preview">
+                      <TabsTrigger value="page">Pricing page</TabsTrigger>
+                      <TabsTrigger value="portal">Portal</TabsTrigger>
                     </TabsList>
                   </Tabs>
                   <span className="min-w-0 flex-1" />

@@ -1,4 +1,4 @@
-import { Badge } from '@md/ui'
+import { Badge, cn } from '@md/ui'
 import { ReactNode, useMemo } from 'react'
 import { Link } from 'react-router'
 
@@ -10,6 +10,7 @@ import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementR
 import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
 import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
+import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import {
   ACTIVATION_LABELS,
   PAYMENT_SWITCH_LABELS,
@@ -35,7 +36,8 @@ import { ActivationCondition, PaymentMethodsConfig } from '@/rpc/api/subscriptio
 import { parseAndFormatDate } from '@/utils/date'
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+  // The contained frame, as the app's other cards: a 0.5px edge on the contained fill.
+  <section className={cn(CONTAINER, 'flex flex-col gap-2 p-4')}>
     <h3 className="text-[15px] font-medium text-foreground">{title}</h3>
     {children}
   </section>
@@ -46,7 +48,7 @@ const Detail = ({ label, value, to }: { label: ReactNode; value?: ReactNode; to?
     <dt className="text-muted-foreground">{label}</dt>
     <dd className="text-right text-foreground">
       {to ? (
-        <Link to={to} className="text-brand hover:underline">
+        <Link to={to} className="font-medium text-foreground hover:underline">
           {value ?? 'N/A'}
         </Link>
       ) : (
@@ -112,9 +114,7 @@ const QuoteOffer = ({ offer }: { offer?: QuoteOfferView }) => {
   return (
     <div className="flex flex-col items-end gap-1">
       <span>{offer.offerName ?? 'None'}</span>
-      {meta.length > 0 && (
-        <span className="text-xs text-muted-foreground">{meta.join(' · ')}</span>
-      )}
+      {meta.length > 0 && <span className="text-xs text-muted-foreground">{meta.join(' · ')}</span>}
       {grants.length > 0 && (
         <div className="flex justify-end">
           <GrantChips chips={grants.map(grant => grantChip(grant, names))} />

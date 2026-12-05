@@ -25,7 +25,12 @@ export interface ResolvedField {
   widget: FieldWidget
   ops: FilterOp[]
   /** With a `group`, options are listed under it, and the group's row toggles them all. */
-  options?: { value: string; label: string; group?: string }[]
+  options?: { value: string; label: string; group?: string; outByDefault?: boolean }[]
+  /**
+   * Where a picker for it starts when added from the Filter menu: a page filter's current values
+   * (its default ones ticked), so adding it edits them rather than starting empty.
+   */
+  startValues?: string[]
   /** The picker heading: 'Properties' / 'Custom' for entity fields, or a page's own group. */
   group: string
 }

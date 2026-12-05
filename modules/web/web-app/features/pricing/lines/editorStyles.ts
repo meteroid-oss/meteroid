@@ -33,6 +33,12 @@ export const ADD_BUTTON = cn(
   'shadow-[0_1px_1px_rgb(0_0_0/0.04)] dark:shadow-[0_1px_1px_rgb(0_0_0/0.18)]'
 )
 
+/** A report's toolbar control outlined as the add buttons: its Filter, its period, its select. */
+export const OUTLINED_CONTROL = cn(
+  ADD_BUTTON,
+  'h-[30px] rounded-md bg-transparent px-2.5 text-foreground hover:bg-foreground/[0.04]'
+)
+
 /** A quiet text button (a phase's adds): no edge, no fill, muted until hovered. */
 export const QUIET_BUTTON =
   'border-0 bg-transparent px-2 font-normal text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground dark:bg-transparent dark:hover:bg-transparent'

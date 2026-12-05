@@ -1,4 +1,5 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt'
+import { differenceInCalendarDays } from 'date-fns'
 
 import {
   formatCount,
@@ -12,10 +13,7 @@ import { InvoiceFinalizeFailureReason } from '@/rpc/api/invoices/v1/models_pb'
 import { HomeAttentionRowKey, RejectedEventReason } from '@/rpc/api/stats/v1/home_pb'
 
 import type { HomeAttentionRow } from '@/edition/types'
-import type {
-  HomeAttentionResponse,
-  HomeAttentionResponse_AgeBucket,
-} from '@/rpc/api/stats/v1/home_pb'
+import type { HomeAttentionResponse } from '@/rpc/api/stats/v1/home_pb'
 
 export const ATTENTION_GROUPS: { id: HomeAttentionRow['group']; title: string }[] = [
   { id: 'money', title: 'Money' },
@@ -51,11 +49,12 @@ export const coreAttentionWithheld = (data: HomeAttentionResponse, standard: boo
   return shownRows(standard).every(row => withheld.has(row.key))
 }
 
+// What blocks most of them, as one short line.
 const BLOCKED_REASON: Record<InvoiceFinalizeFailureReason, string> = {
-  [InvoiceFinalizeFailureReason.USAGE]: 'usage',
-  [InvoiceFinalizeFailureReason.TAX]: 'tax',
-  [InvoiceFinalizeFailureReason.CREDIT]: 'credit',
-  [InvoiceFinalizeFailureReason.OTHER]: 'other',
+  [InvoiceFinalizeFailureReason.USAGE]: 'Usage not ready',
+  [InvoiceFinalizeFailureReason.TAX]: 'Missing tax setup',
+  [InvoiceFinalizeFailureReason.CREDIT]: 'Credit not applied',
+  [InvoiceFinalizeFailureReason.OTHER]: 'Needs a look',
 }
 
 const REJECTED_REASON: Record<RejectedEventReason, string> = {
@@ -64,11 +63,6 @@ const REJECTED_REASON: Record<RejectedEventReason, string> = {
   [RejectedEventReason.INVALID_EVENT]: 'Invalid event',
   [RejectedEventReason.OTHER]: 'Other',
 }
-
-const ageLabel = (bucket: HomeAttentionResponse_AgeBucket) =>
-  bucket.maxDays === undefined
-    ? `${Math.max(bucket.minDays - 1, 0)}+ d`
-    : `${bucket.minDays}–${bucket.maxDays} d`
 
 /** "api.acme.io/hooks", or the URL as given when it does not parse. */
 const hostAndPath = (url: string) => {
@@ -93,139 +87,132 @@ export const coreAttentionRows = (
   const money = moneyFormatter(data.currency)
   const rows: HomeAttentionRow[] = []
 
-  const failed = data.failedPayments
-  if (failed && failed.invoices > 0n) {
-    rows.push({
-      id: 'failed-payments',
-      group: 'money',
-      tone: 'critical',
-      label: plural(failed.invoices, 'Failed payment', 'Failed payments'),
-      count: Number(failed.invoices),
-      detail: join([
-        `${money(failed.amount)} in recovery`,
-        failed.nextRetryAt && `next retry ${relativeDay(timestampDate(failed.nextRetryAt), now)}`,
-      ]),
-      href: 'invoices?in_recovery=1',
-    })
-  }
-
+  // Money: its amount on the right, red dots. The rest: a count, neutral.
   const overdue = data.overdue
   if (overdue && overdue.invoices > 0n) {
+    const late = overdue.buckets
+      .filter(bucket => bucket.minDays > 60)
+      .reduce((sum, bucket) => sum + bucket.invoices, 0n)
     rows.push({
       id: 'overdue',
       group: 'money',
       tone: 'critical',
       label: 'Overdue',
       count: Number(overdue.invoices),
-      detail: join(
-        overdue.buckets
-          .filter(bucket => bucket.invoices > 0n)
-          .map(bucket => `${money(bucket.amount)} · ${ageLabel(bucket)}`)
-      ),
+      value: money(overdue.amount),
+      detail: join([
+        `${formatCount(overdue.invoices)} ${plural(overdue.invoices, 'invoice', 'invoices')}`,
+        late > 0n && `${formatCount(late)} over 60 days`,
+      ]),
       href: 'invoices?overdue=1',
     })
   }
-
+  const failed = data.failedPayments
+  if (failed && failed.invoices > 0n) {
+    rows.push({
+      id: 'failed-payments',
+      group: 'money',
+      tone: 'critical',
+      label: 'Failed payments',
+      count: Number(failed.invoices),
+      value: money(failed.amount),
+      detail: join([
+        `${formatCount(failed.invoices)} ${plural(failed.invoices, 'invoice', 'invoices')}`,
+        failed.nextRetryAt && `next retry ${relativeDay(timestampDate(failed.nextRetryAt), now)}`,
+      ]),
+      href: 'invoices?in_recovery=1',
+    })
+  }
   const blocked = data.blockedDrafts
   if (blocked && blocked.invoices > 0n) {
+    const top = [...blocked.reasons]
+      .filter(reason => reason.invoices > 0n)
+      .sort((a, b) => Number(b.invoices - a.invoices))[0]
     rows.push({
       id: 'blocked-drafts',
       group: 'blocked',
       tone: 'warning',
-      label: plural(blocked.invoices, 'Draft that can’t be issued', 'Drafts that can’t be issued'),
+      label: 'Drafts blocked',
       count: Number(blocked.invoices),
-      detail: join(
-        blocked.reasons
-          .filter(reason => reason.invoices > 0n)
-          .map(reason => `${formatCount(reason.invoices)} ${BLOCKED_REASON[reason.reason]}`)
-      ),
+      detail: top ? BLOCKED_REASON[top.reason] : undefined,
       href: 'invoices?blocked=1',
     })
   }
-
   const rejected = data.rejectedEvents
   if (standard && rejected && rejected.events > 0n) {
     rows.push({
       id: 'rejected-events',
       group: 'blocked',
       tone: 'warning',
-      label: plural(rejected.events, 'Usage event rejected', 'Usage events rejected'),
+      label: 'Usage events rejected',
       count: Number(rejected.events),
       detail: join([
-        'in 24 h',
-        rejected.topReason !== undefined && REJECTED_REASON[rejected.topReason],
+        'Last 24 h',
+        rejected.topReason !== undefined && REJECTED_REASON[rejected.topReason].toLowerCase(),
       ]),
       href: 'developers/events',
     })
   }
-
   const webhooks = data.failingWebhooks
   if (webhooks && webhooks.endpoints > 0n) {
     const single = webhooks.endpoints === 1n && webhooks.endpointId
     rows.push({
       id: 'failing-webhooks',
       group: 'blocked',
-      tone: 'critical',
-      label: plural(webhooks.endpoints, 'Webhook endpoint failing', 'Webhook endpoints failing'),
+      tone: 'warning',
+      label: plural(webhooks.endpoints, 'Webhook failing', 'Webhooks failing'),
       count: Number(webhooks.endpoints),
-      detail: join([
-        webhooks.endpointUrl && hostAndPath(webhooks.endpointUrl),
-        webhooks.failingSince && `since ${timeOrDay(timestampDate(webhooks.failingSince))}`,
-      ]),
+      detail: webhooks.failingSince
+        ? `Since ${timeOrDay(timestampDate(webhooks.failingSince))}`
+        : webhooks.endpointUrl && hostAndPath(webhooks.endpointUrl),
       href: single ? `developers/webhooks/endpoints/${webhooks.endpointId}` : 'developers/webhooks',
     })
   }
-
   const quotes = data.quotesAwaitingSignature
   if (standard && quotes && quotes.quotes > 0n) {
     const sent = quotes.oldestSentAt && timestampDate(quotes.oldestSentAt)
-    const ago = sent && relativeDay(sent, now)
+    const days = sent ? differenceInCalendarDays(now, sent) : undefined
     rows.push({
       id: 'quotes-awaiting-signature',
       group: 'approvals',
       tone: 'info',
-      label: plural(quotes.quotes, 'Quote awaiting signature', 'Quotes awaiting signature'),
+      label: 'Quotes awaiting signature',
       count: Number(quotes.quotes),
       detail: join([
         `${money(quotes.arr)} ARR`,
-        ago && (quotes.quotes === 1n ? `sent ${ago}` : `oldest sent ${ago}`),
+        days !== undefined && days > 0 && `oldest ${days} ${plural(days, 'day', 'days')}`,
       ]),
       href: 'quotes?status=PENDING',
     })
   }
-
+  // Only those without a card: the ones converting are in Next 30 days.
   const trials = data.trialsEnding
-  if (trials && trials.subscriptions > 0n) {
+  if (trials && trials.withoutPaymentMethod > 0n) {
     const days = trials.withinDays
     rows.push({
-      id: 'trials-ending',
+      id: 'trials-without-card',
       group: 'customers',
       tone: 'warning',
-      label: `${plural(trials.subscriptions, 'Trial', 'Trials')} ending ${days === 7 ? 'this week' : `in ${days} days`}`,
-      count: Number(trials.subscriptions),
-      detail:
-        trials.withoutPaymentMethod > 0n
-          ? `${formatCount(trials.withoutPaymentMethod)} without a payment method`
-          : undefined,
+      label: 'Trials without card',
+      count: Number(trials.withoutPaymentMethod),
+      detail: `Ending ${days === 7 ? 'this week' : `in ${days} days`} · ${formatCount(trials.withoutPaymentMethod)} of ${formatCount(trials.subscriptions)}`,
       href:
         days === TRIALS_ENDING_DAYS
           ? 'subscriptions?trial=ending'
           : `subscriptions?trial=ending&trial_days=${days}`,
     })
   }
-
   const cancelling = data.cancelling
   if (cancelling && cancelling.subscriptions > 0n) {
     rows.push({
       id: 'cancelling',
       group: 'customers',
-      tone: 'critical',
+      tone: 'warning',
       label: 'Cancelling at period end',
       count: Number(cancelling.subscriptions),
       detail: `${money(cancelling.mrr)} MRR`,
       href: 'subscriptions?cancelling=1',
     })
   }
-
   return rows
 }

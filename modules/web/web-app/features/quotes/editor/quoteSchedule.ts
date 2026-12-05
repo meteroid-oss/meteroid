@@ -1,4 +1,4 @@
-import { create, fromJson, toJson } from '@bufbuild/protobuf'
+import { clone, create, fromJson, toJson } from '@bufbuild/protobuf'
 
 import { QuoteScheduleSchema } from '@/rpc/api/quotes/v1/models_pb'
 import {
@@ -74,18 +74,35 @@ export const newTerm = (termMonths = 12): QuoteTerm =>
   create(QuoteTermSchema, {
     termMonths,
     autoRenew: true,
-    renewalMonths: 12,
-    noticeDays: 30,
+    // Renews for the same length, unless chosen otherwise.
+    renewalMonths: termMonths,
+    noticeDays: Math.min(30, maxNoticeDays(termMonths)),
   })
 
-const months = (n: number) =>
+/** The longest notice a commitment of `termMonths` takes: shorter than it, as the server asks. */
+export const maxNoticeDays = (termMonths: number) => termMonths * 28 - 1
+
+/**
+ * `term` lasting `termMonths`: a renewal for the same length follows it, and its notice is cut
+ * to fit a short commitment.
+ */
+export const withLength = (term: QuoteTerm, termMonths: number): QuoteTerm => {
+  const next = clone(QuoteTermSchema, term)
+  if (next.renewalMonths === next.termMonths) next.renewalMonths = termMonths
+  next.termMonths = termMonths
+  next.noticeDays = Math.min(next.noticeDays, maxNoticeDays(termMonths))
+  return next
+}
+
+/** A length as people say it: "6 months", "1 year", "18 months", "2 years". */
+export const lengthWords = (n: number) =>
   n % 12 === 0 ? `${n / 12} year${n === 12 ? '' : 's'}` : `${n} month${n === 1 ? '' : 's'}`
 
 /** "1 year · renews for 1 year · 30 days' notice · +3% at each renewal". */
 export const termWords = (term: QuoteTerm) =>
   [
-    months(term.termMonths),
-    term.autoRenew ? `renews for ${months(term.renewalMonths)}` : 'ends with the term',
+    lengthWords(term.termMonths),
+    term.autoRenew ? `renews for ${lengthWords(term.renewalMonths)}` : 'ends with the term',
     term.autoRenew && term.noticeDays > 0 && `${term.noticeDays} days' notice`,
     term.autoRenew && term.upliftPercent && `+${term.upliftPercent}% at each renewal`,
   ]
@@ -188,8 +205,10 @@ export const termIssues = (term: QuoteTerm): string[] => {
   const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= 120
   if (!inRange(term.termMonths) || (term.autoRenew && !inRange(term.renewalMonths)))
     issues.push('A term and its renewal last 1 to 120 months')
-  if (term.autoRenew && term.noticeDays >= term.termMonths * 28)
-    issues.push('The notice is shorter than the term')
+  if (term.autoRenew && term.noticeDays > maxNoticeDays(term.termMonths))
+    issues.push(
+      `The notice is at most ${maxNoticeDays(term.termMonths)} days for a ${lengthWords(term.termMonths)} commitment`
+    )
   const uplift = term.upliftPercent
   if (uplift !== undefined && !(/^\d+(\.\d+)?$/.test(uplift) && Number(uplift) <= 100))
     issues.push('The uplift is 0 to 100%')

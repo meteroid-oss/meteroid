@@ -77,16 +77,16 @@ export const FeaturesTable = ({
         id: 'name',
         header: 'Name',
         cell: ({ row }) => (
-          <div className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-[13px] font-medium">{row.original.name}</span>
-              {/* Faded in, its room kept: the columns don't move on hover. */}
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
-                {row.original.code}
-              </span>
+          // The name the cell's first child, alone underlined on the row's hover (`mt-row-primary`);
+          // the code beside it, not in it, the description under both.
+          <div className="grid min-w-0 grid-cols-[minmax(0,auto)_1fr] items-baseline gap-x-2">
+            <span className="truncate text-[13px] font-medium">{row.original.name}</span>
+            {/* Faded in, its room kept: the columns don't move on hover. */}
+            <span className="font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+              {row.original.code}
             </span>
             {row.original.description && (
-              <span className="max-w-xs truncate text-xs text-muted-foreground">
+              <span className="col-span-2 max-w-xs truncate text-xs text-muted-foreground">
                 {row.original.description}
               </span>
             )}

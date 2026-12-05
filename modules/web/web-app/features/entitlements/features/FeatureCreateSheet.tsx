@@ -22,7 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@md/ui'
-import { useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { InfoIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useWatch } from 'react-hook-form'
@@ -270,12 +270,37 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
  * The feature form, inside a side panel: its own (`FeatureCreateSheet`), or another's as a step
  * (`onBack`), e.g. "New feature" while adding an entitlement. As a step, Cancel goes back.
  */
+/**
+ * What a saved feature changes elsewhere: every entitlement list, and for a credit limit the
+ * credit rules on plans and the wallets (its choice at the limit is the rule for its unit).
+ */
+export const refreshAfterFeatureSave = (queryClient: QueryClient, saved?: Feature) => {
+  queryClient.invalidateQueries({
+    queryKey: createConnectQueryKey({ schema: createFeature.parent, cardinality: undefined }),
+  })
+  if (saved && countedByOf(saved) === 'CREDITS') {
+    queryClient.invalidateQueries({
+      queryKey: createConnectQueryKey({
+        schema: getPlanVersionCreditRules,
+        cardinality: undefined,
+      }),
+    })
+    queryClient.invalidateQueries({
+      queryKey: createConnectQueryKey({
+        schema: listCustomerWallets.parent,
+        cardinality: undefined,
+      }),
+    })
+  }
+}
+
 export const FeatureForm = ({
   feature,
   initialProductId,
   onDone,
   onBack,
   onDirtyChange,
+  deferRefresh = false,
 }: {
   feature?: Feature
   initialProductId?: string
@@ -283,6 +308,12 @@ export const FeatureForm = ({
   onDone: (saved?: Feature) => void
   onBack?: () => void
   onDirtyChange?: (dirty: boolean) => void
+  /**
+   * Inside another panel (adding an entitlement): the lists behind it refresh when that panel
+   * closes (`refreshAfterFeatureSave`), not as the feature is saved, so the new feature doesn't
+   * show in the table while its value is still being set.
+   */
+  deferRefresh?: boolean
 }) => {
   const basePath = useBasePath()
   const queryClient = useQueryClient()
@@ -371,24 +402,7 @@ export const FeatureForm = ({
   }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = (saved?: Feature) => {
-    queryClient.invalidateQueries({
-      queryKey: createConnectQueryKey({ schema: createFeature.parent, cardinality: undefined }),
-    })
-    // A credit limit's choice at the limit is the rule in effect for its unit, on plans and wallets.
-    if (saved && countedByOf(saved) === 'CREDITS') {
-      queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({
-          schema: getPlanVersionCreditRules,
-          cardinality: undefined,
-        }),
-      })
-      queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({
-          schema: listCustomerWallets.parent,
-          cardinality: undefined,
-        }),
-      })
-    }
+    if (!deferRefresh) refreshAfterFeatureSave(queryClient, saved)
     onDone(saved)
   }
   const failed = (e: ConnectError) =>
@@ -755,8 +769,6 @@ const InfoTooltip = ({ children }: { children: React.ReactNode }) => (
     <TooltipTrigger asChild>
       <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent className="max-w-72">
-      {children}
-    </TooltipContent>
+    <TooltipContent className="max-w-72">{children}</TooltipContent>
   </Tooltip>
 )

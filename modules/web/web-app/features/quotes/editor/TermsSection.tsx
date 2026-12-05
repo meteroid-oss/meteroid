@@ -108,7 +108,7 @@ export const PaymentSection = ({
   return (
     <EditorSection id="quote-payment" title="Billing configuration">
       <div className={cn(CONTAINER, 'px-3.5 py-1')}>
-        <SettingsGroup title="Cycle and terms">
+        <SettingsGroup title="Cycle and payment">
           <SettingsRow label="Billing cycle">
             {rules.renewsOnStartDay ? (
               <span className="block pt-1.5">On the start day</span>

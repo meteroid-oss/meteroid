@@ -110,7 +110,8 @@ export const UnsavedQuoteDrafts = () => {
       `${unlisted} older ${unlisted === 1 ? 'draft' : 'drafts'}: search to find them.`
 
   return (
-    <div className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2">
+    // Framed as the table under it: its hairline, its fill, its toolbar's 44px height.
+    <div className="flex min-h-11 items-center gap-3 rounded-md border-[0.5px] border-foreground/12 bg-card-table py-[7px] pl-3 pr-2">
       <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <FileClock className="size-3.5" />
         Unsaved drafts
@@ -180,7 +181,7 @@ const DraftChip = ({
 }) => (
   <div
     className={cn(
-      'group flex h-7 min-w-0 max-w-52 shrink items-center rounded-md border bg-background pr-0.5 text-xs transition-colors hover:bg-accent',
+      'group flex h-7 min-w-0 max-w-52 shrink items-center rounded-md border-[0.5px] border-foreground/12 pr-0.5 text-xs transition-colors hover:bg-foreground/[0.05]',
       className
     )}
   >

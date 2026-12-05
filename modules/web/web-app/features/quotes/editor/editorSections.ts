@@ -10,8 +10,8 @@ import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
  */
 export const QUOTE_STEPS = [
   { id: 1, label: 'Deal', next: 'Next: Document' },
-  { id: 2, label: 'Document', next: 'Next: Send' },
-  { id: 3, label: 'Send', next: undefined },
+  { id: 2, label: 'Document', next: 'Next: Signing' },
+  { id: 3, label: 'Signing', next: undefined },
 ] as const
 
 export type QuoteStep = (typeof QUOTE_STEPS)[number]['id']

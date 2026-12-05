@@ -36,16 +36,17 @@ export const ListPageHeader = ({ title, breadcrumbs, tabs, actions }: ListPageHe
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 pl-4 pr-3">
       <div className="flex flex-1 items-center gap-1 min-w-0 text-[13px] font-medium text-muted-foreground">
-        {/* The icon of the nav section this page is in. */}
+        {/* The icon of the nav section this page is in: it belongs with the first crumb, so no
+            chevron between them, only a little room. */}
         <span
           aria-hidden
-          className="flex size-5 shrink-0 items-center justify-center text-faint-foreground [&>svg]:max-h-4 [&>svg]:max-w-4"
+          className="mr-0.5 flex size-5 shrink-0 items-center justify-center text-faint-foreground [&>svg]:max-h-4 [&>svg]:max-w-4"
         >
           <PageIcon />
         </span>
         {breadcrumbs?.map((crumb, i) => (
           <Fragment key={i}>
-            <ChevronRight size={14} className="mx-px shrink-0 text-faint-foreground" />
+            {i > 0 && <ChevronRight size={14} className="mx-px shrink-0 text-faint-foreground" />}
             {crumb.to ? (
               <Link to={crumb.to} className="truncate hover:text-foreground transition-colors">
                 {crumb.label}
@@ -55,8 +56,13 @@ export const ListPageHeader = ({ title, breadcrumbs, tabs, actions }: ListPageHe
             )}
           </Fragment>
         ))}
-        <ChevronRight size={14} className="mx-px shrink-0 text-faint-foreground" />
-        <span className="flex items-center gap-1.5 p-1 leading-none truncate">
+        {breadcrumbs && breadcrumbs.length > 0 && (
+          <ChevronRight size={14} className="mx-px shrink-0 text-faint-foreground" />
+        )}
+        {/* Straight after the icon (no crumbs), as close to it as a first crumb sits. */}
+        <span
+          className={`flex items-center gap-1.5 py-1 pr-1 leading-none truncate ${breadcrumbs?.length ? 'pl-1' : ''}`}
+        >
           <span className="truncate">{title}</span>
         </span>
       </div>

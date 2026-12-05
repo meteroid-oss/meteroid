@@ -28,6 +28,7 @@ import {
   SwitchFormField,
   TextareaFormField,
   Toggle,
+  cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, PlusIcon } from 'lucide-react'
@@ -56,7 +57,10 @@ import {
   noCreditsGrant,
   periodAmount,
 } from '@/features/entitlements/creditGrants'
-import { FeatureForm } from '@/features/entitlements/features/FeatureCreateSheet'
+import {
+  FeatureForm,
+  refreshAfterFeatureSave,
+} from '@/features/entitlements/features/FeatureCreateSheet'
 import {
   EFFECT,
   type LevelKey,
@@ -153,7 +157,12 @@ export type DraftScope = {
   multiInstance?: boolean
 }
 
-type CommonProps = { feature?: Feature; onClose: () => void }
+type CommonProps = {
+  feature?: Feature
+  /** The panel's title, in place of the one its source gives ("Add override"). */
+  title?: string
+  onClose: () => void
+}
 type SavedProps = RowScope &
   CommonProps & {
     existing?: Entitlement
@@ -194,6 +203,21 @@ export const RowSheet = (props: RowSheetProps) => {
   const [picked, setPicked] = useState<Feature | undefined>(preset ?? existingDraft?.feature)
   // "New feature" from the picker: a step inside this panel, with Back.
   const [creatingFeature, setCreatingFeature] = useState(false)
+  // Which way the panel last moved between its two steps: the step that appears slides in from
+  // that side. None on opening: the panel's own entrance is enough.
+  const [stepMove, setStepMove] = useState<'forward' | 'back'>()
+  const openFeature = (open: boolean) => {
+    setStepMove(open ? 'forward' : 'back')
+    setCreatingFeature(open)
+  }
+  // A feature made from this panel: the lists behind it refresh once the panel closes, so the
+  // new feature doesn't appear in the table while its value is still being set here.
+  const createdFeature = useRef<Feature | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      if (createdFeature.current) refreshAfterFeatureSave(queryClient, createdFeature.current)
+    }
+  }, [queryClient])
   const [featureDirty, setFeatureDirty] = useState(false)
   const feature = preset ?? picked
 
@@ -421,21 +445,23 @@ export const RowSheet = (props: RowSheetProps) => {
     !!conditionType && Object.values(conditionType.attributes).some(a => a.values.length > 0)
   const effect = effectFromForm(d)
 
-  const title = resource
-    ? `Override for ${lower(resource.type.name)} ${resource.selector[resource.type.keys[0]]}`
-    : override
-      ? existing
-        ? 'Edit override'
-        : temporary
-          ? 'Add temporary override'
-          : 'Add override'
-      : isDefaultSource(source)
+  const title = props.title
+    ? props.title
+    : resource
+      ? `Override for ${lower(resource.type.name)} ${resource.selector[resource.type.keys[0]]}`
+      : override
         ? existing
-          ? 'Edit default'
-          : 'Add default'
-        : existing
-          ? 'Edit entitlement'
-          : 'Add entitlement'
+          ? 'Edit override'
+          : temporary
+            ? 'Add temporary override'
+            : 'Add override'
+        : isDefaultSource(source)
+          ? existing
+            ? 'Edit default'
+            : 'Add default'
+          : existing
+            ? 'Edit entitlement'
+            : 'Add entitlement'
   const submitLabel = existing
     ? 'Save changes'
     : override
@@ -462,225 +488,238 @@ export const RowSheet = (props: RowSheetProps) => {
       size="md"
       dirty={creatingFeature ? featureDirty : isDirty}
     >
-      {creatingFeature ? (
-        <FeatureForm
-          onBack={() => {
-            setCreatingFeature(false)
-            setFeatureDirty(false)
-          }}
-          onDirtyChange={setFeatureDirty}
-          onDone={(created?: Feature) => {
-            setCreatingFeature(false)
-            setFeatureDirty(false)
-            if (created && !(source === 'resource' && isCreditCounted(created))) pick(created)
-          }}
-        />
-      ) : (
-        <Form {...form}>
-          <form onSubmit={onSubmit} className="flex min-h-0 w-full flex-1 flex-col">
-            <SidePanelHeader title={title} />
+      {/* Keyed per step: switching mounts the other one, which slides in from the side it
+          comes from. */}
+      <div
+        key={creatingFeature ? 'feature' : 'entitlement'}
+        className={cn(
+          'flex min-h-0 w-full flex-1 flex-col overflow-x-clip',
+          stepMove === 'forward' && 'mt-step-forward',
+          stepMove === 'back' && 'mt-step-back'
+        )}
+      >
+        {creatingFeature ? (
+          <FeatureForm
+            deferRefresh
+            onBack={() => {
+              openFeature(false)
+              setFeatureDirty(false)
+            }}
+            onDirtyChange={setFeatureDirty}
+            onDone={(created?: Feature) => {
+              if (created) createdFeature.current = created
+              openFeature(false)
+              setFeatureDirty(false)
+              if (created && !(source === 'resource' && isCreditCounted(created))) pick(created)
+            }}
+          />
+        ) : (
+          <Form {...form}>
+            <form onSubmit={onSubmit} className="flex min-h-0 w-full flex-1 flex-col">
+              <SidePanelHeader title={title} />
 
-            <SidePanelBody className="pt-5">
-              <div className="space-y-6">
-                {preset || existing ? (
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium">{feature?.name}</span>
-                    {feature?.code && (
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {feature.code}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <FeaturePicker
-                    onPick={pick}
-                    onCreate={() => setCreatingFeature(true)}
-                    exclude={isDraft(props) ? props.excludeFeatureIds : undefined}
-                    onResource={source === 'resource'}
-                  />
-                )}
+              <SidePanelBody className="pt-5">
+                <div className="space-y-6">
+                  {preset || existing ? (
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium">{feature?.name}</span>
+                      {feature?.code && (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {feature.code}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <FeaturePicker
+                      onPick={pick}
+                      onCreate={() => openFeature(true)}
+                      exclude={isDraft(props) ? props.excludeFeatureIds : undefined}
+                      onResource={source === 'resource'}
+                    />
+                  )}
 
-                {feature && (
-                  <>
-                    {effects.length > 1 && (
-                      <GenericFormField
-                        control={form.control}
-                        name="effect"
-                        label="Effect"
-                        render={({ field }) => (
-                          <ChoiceCards
-                            value={field.value}
-                            onChange={field.onChange}
-                            columns={override ? 1 : 2}
-                            options={effects.map(e => ({
-                              value: EntitlementEffect[e],
-                              label: EFFECT[e].label,
-                              hint: EFFECT[e].hint,
-                            }))}
-                          />
-                        )}
-                      />
-                    )}
+                  {feature && (
+                    <>
+                      {effects.length > 1 && (
+                        <GenericFormField
+                          control={form.control}
+                          name="effect"
+                          label="Effect"
+                          render={({ field }) => (
+                            <ChoiceCards
+                              value={field.value}
+                              onChange={field.onChange}
+                              columns={override ? 1 : 2}
+                              options={effects.map(e => ({
+                                value: EntitlementEffect[e],
+                                label: EFFECT[e].label,
+                                hint: EFFECT[e].hint,
+                              }))}
+                            />
+                          )}
+                        />
+                      )}
 
-                    <ValueField feature={feature} />
+                      <ValueField feature={feature} />
 
-                    {creditGrant && (
-                      <CreditGrantFields
-                        key={creditGrant.featureId}
-                        grant={creditGrant}
-                        feature={feature}
-                        off={d.mode === 'off' || (featureOff && !rowFieldsDirty(dirtyFields))}
-                        onLeave={onClose}
-                      />
-                    )}
+                      {creditGrant && (
+                        <CreditGrantFields
+                          key={creditGrant.featureId}
+                          grant={creditGrant}
+                          feature={feature}
+                          off={d.mode === 'off' || (featureOff && !rowFieldsDirty(dirtyFields))}
+                          onLeave={onClose}
+                        />
+                      )}
 
-                    {levels.length > 1 && !existing && (
-                      <GenericFormField
-                        control={form.control}
-                        name="level"
-                        label="Applies to"
-                        render={({ field }) => (
-                          <Select
-                            value={field.value}
-                            onValueChange={v => {
-                              field.onChange(v)
-                              form.setValue('applies', 'always', { shouldDirty: true })
-                              form.setValue('clauses', {}, { shouldDirty: true })
-                            }}
-                          >
-                            <SelectTrigger ref={field.ref}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {levels.map(k => (
-                                <SelectItem key={k} value={k}>
-                                  {levelSubject(k, feature, typesById)}
+                      {levels.length > 1 && !existing && (
+                        <GenericFormField
+                          control={form.control}
+                          name="level"
+                          label="Applies to"
+                          render={({ field }) => (
+                            <Select
+                              value={field.value}
+                              onValueChange={v => {
+                                field.onChange(v)
+                                form.setValue('applies', 'always', { shouldDirty: true })
+                                form.setValue('clauses', {}, { shouldDirty: true })
+                              }}
+                            >
+                              <SelectTrigger ref={field.ref}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {levels.map(k => (
+                                  <SelectItem key={k} value={k}>
+                                    {levelSubject(k, feature, typesById)}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                      )}
+
+                      {conditionType && hasAttributes && source !== 'resource' && (
+                        <AppliesField type={conditionType} />
+                      )}
+
+                      {hasLimitAmount(feature) && !isDefaultSource(source) && (
+                        <PolicySection
+                          feature={feature}
+                          canOverride={effect === EntitlementEffect.SET}
+                        />
+                      )}
+
+                      {showWindow && (
+                        <>
+                          <div className="grid grid-cols-2 gap-3">
+                            <SelectFormField control={form.control} name="ends" label="Ends">
+                              {ENDS_OPTIONS.map(([value, label]) => (
+                                <SelectItem key={value} value={value}>
+                                  {label}
                                 </SelectItem>
                               ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      />
-                    )}
+                            </SelectFormField>
+                            {d.ends === 'date' && (
+                              <GenericFormField
+                                control={form.control}
+                                name="validUntil"
+                                label="End date"
+                                render={({ field }) => (
+                                  <DatePicker
+                                    mode="single"
+                                    captionLayout="dropdown"
+                                    className="w-full"
+                                    placeholder="Pick a date"
+                                    date={field.value}
+                                    onSelect={field.onChange}
+                                    clearable
+                                  />
+                                )}
+                              />
+                            )}
+                          </div>
 
-                    {conditionType && hasAttributes && source !== 'resource' && (
-                      <AppliesField type={conditionType} />
-                    )}
-
-                    {hasLimitAmount(feature) && !isDefaultSource(source) && (
-                      <PolicySection
-                        feature={feature}
-                        canOverride={effect === EntitlementEffect.SET}
-                      />
-                    )}
-
-                    {showWindow && (
-                      <>
-                        <div className="grid grid-cols-2 gap-3">
-                          <SelectFormField control={form.control} name="ends" label="Ends">
-                            {ENDS_OPTIONS.map(([value, label]) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectFormField>
-                          {d.ends === 'date' && (
+                          <AdvancedSection
+                            label="More"
+                            defaultOpen={temporary || !!(existing?.validFrom || existing?.reason)}
+                            forceOpen={advancedErrors}
+                          >
                             <GenericFormField
                               control={form.control}
-                              name="validUntil"
-                              label="End date"
+                              name="validFrom"
+                              label="Starts"
                               render={({ field }) => (
                                 <DatePicker
                                   mode="single"
                                   captionLayout="dropdown"
                                   className="w-full"
-                                  placeholder="Pick a date"
+                                  placeholder="Now"
                                   date={field.value}
                                   onSelect={field.onChange}
                                   clearable
                                 />
                               )}
                             />
-                          )}
-                        </div>
+                            <InputFormField
+                              control={form.control}
+                              name="reason"
+                              label="Reason (optional)"
+                              placeholder={
+                                temporary ? 'e.g. Pilot extension' : 'e.g. Contract amendment'
+                              }
+                            />
+                          </AdvancedSection>
+                        </>
+                      )}
 
-                        <AdvancedSection
-                          label="More"
-                          defaultOpen={temporary || !!(existing?.validFrom || existing?.reason)}
-                          forceOpen={advancedErrors}
-                        >
-                          <GenericFormField
-                            control={form.control}
-                            name="validFrom"
-                            label="Starts"
-                            render={({ field }) => (
-                              <DatePicker
-                                mode="single"
-                                captionLayout="dropdown"
-                                className="w-full"
-                                placeholder="Now"
-                                date={field.value}
-                                onSelect={field.onChange}
-                                clearable
-                              />
-                            )}
-                          />
-                          <InputFormField
-                            control={form.control}
-                            name="reason"
-                            label="Reason (optional)"
-                            placeholder={
-                              temporary ? 'e.g. Pilot extension' : 'e.g. Contract amendment'
-                            }
-                          />
-                        </AdvancedSection>
-                      </>
-                    )}
+                      {!isDraft(props) && hasConsequence(source) && (
+                        <RowConsequence
+                          feature={feature}
+                          source={source}
+                          owner={props.owner}
+                          ownerName={props.ownerName}
+                          existingId={props.existing?.id}
+                          row={formRow}
+                          multiInstance={!!multiInstance}
+                        />
+                      )}
 
-                    {!isDraft(props) && hasConsequence(source) && (
-                      <RowConsequence
-                        feature={feature}
-                        source={source}
-                        owner={props.owner}
-                        ownerName={props.ownerName}
-                        existingId={props.existing?.id}
-                        row={formRow}
-                        multiInstance={!!multiInstance}
-                      />
-                    )}
+                      {previewCustomerId && (
+                        <OverridePreview
+                          customerId={previewCustomerId}
+                          resource={resource}
+                          feature={feature}
+                          typeId={levelTypeId(d.level as LevelKey, feature)}
+                          existingId={isDraft(props) ? undefined : props.existing?.id}
+                          row={formRow}
+                        />
+                      )}
 
-                    {previewCustomerId && (
-                      <OverridePreview
-                        customerId={previewCustomerId}
-                        resource={resource}
-                        feature={feature}
-                        typeId={levelTypeId(d.level as LevelKey, feature)}
-                        existingId={isDraft(props) ? undefined : props.existing?.id}
-                        row={formRow}
-                      />
-                    )}
+                      <Warnings feature={feature} effect={effect} level={d.level as LevelKey} />
+                    </>
+                  )}
+                </div>
+              </SidePanelBody>
 
-                    <Warnings feature={feature} effect={effect} level={d.level as LevelKey} />
-                  </>
-                )}
-              </div>
-            </SidePanelBody>
-
-            <SidePanelFooter>
-              <SidePanelCancel />
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                data-panel-primary
-                disabled={!feature || saving || (!!existing && !isDirty)}
-              >
-                {submitLabel}
-              </Button>
-            </SidePanelFooter>
-          </form>
-        </Form>
-      )}
+              <SidePanelFooter>
+                <SidePanelCancel />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  data-panel-primary
+                  disabled={!feature || saving || (!!existing && !isDirty)}
+                >
+                  {submitLabel}
+                </Button>
+              </SidePanelFooter>
+            </form>
+          </Form>
+        )}
+      </div>
     </SidePanel>
   )
 }
@@ -734,11 +773,7 @@ export const FeaturePicker = ({
       onSearchChange={setSearch}
       unit="feature"
       action={
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 px-2 py-1.5 text-sm hover:bg-accent"
-          onClick={onCreate}
-        >
+        <button type="button" onClick={onCreate}>
           <PlusIcon size={14} /> New feature
         </button>
       }

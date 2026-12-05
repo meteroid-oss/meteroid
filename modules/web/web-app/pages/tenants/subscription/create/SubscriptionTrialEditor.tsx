@@ -9,21 +9,26 @@ import {
   SidePanelCancel,
   SidePanelFooter,
   SidePanelHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Tabs,
   TabsList,
   TabsTrigger,
 } from '@md/ui'
 import { differenceInCalendarDays } from 'date-fns'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 
 import { TrialTermsFields } from '@/features/plans/trial/TrialTermsFields'
 import { SAME_OPTION, trialTermsShape } from '@/features/plans/trial/trialTerms'
 import { useZodForm } from '@/hooks/useZodForm'
 
-import { ownTrialSchema } from './trial'
+import { ownTrialSchema, sourceTrial } from './trial'
 
-import type { OwnTrial, OwnTrialForm, TrialEnd } from './trial'
+import type { OwnTrial, OwnTrialForm, TrialEnd, TrialSource } from './trial'
 
 const endOf = (form: OwnTrialForm): TrialEnd => ({
   atEnd: form.atEnd,
@@ -34,13 +39,34 @@ const endOf = (form: OwnTrialForm): TrialEnd => ({
   withoutCardOption: form.withoutCardOption,
 })
 
-/** The trial as the plan editor sets it, applied to this subscription only. */
+/** The form's values for `value`, lasting until a date only once the start is one. */
+const formOf = (value: OwnTrial, startDate?: Date) => ({
+  days: value.days,
+  length: (value.until && startDate ? 'until' : 'days') as 'days' | 'until',
+  until: value.until,
+  featuresOf: value.featuresOf,
+  card: 'required' as const,
+  ...value.end,
+  atEndOption: value.end.atEndOption ?? SAME_OPTION,
+  withoutCardOption: value.end.withoutCardOption ?? SAME_OPTION,
+})
+
+/** A trial of its own: no offer. */
+const CUSTOM = 'custom'
+
+/**
+ * The trial as the plan editor sets it, applied to this subscription only. "From" picks where it
+ * comes from: the plan's start offer, a catalog offer (with all it gives) or its own.
+ */
 export const SubscriptionTrialEditor = ({
   value,
   isFreePlan,
   planId,
   startDate,
   canReset,
+  sources = [],
+  source: current = CUSTOM,
+  planName,
   onApply,
   onReset,
   onClose,
@@ -52,33 +78,40 @@ export const SubscriptionTrialEditor = ({
   startDate?: Date
   /** It differs from the start offer's trial: Reset goes back to it. */
   canReset: boolean
-  onApply: (trial: OwnTrial) => void
+  /** The offers it can come from instead. */
+  sources?: TrialSource[]
+  /** Where it comes from now: a source's key, or `custom`. */
+  source?: string
+  planName?: string
+  /** The trial, from the source picked (a key, or `custom`). */
+  onApply: (trial: OwnTrial, source: string) => void
   onReset: () => void
   onClose: () => void
 }) => {
   const schema = useMemo(() => ownTrialSchema(startDate), [startDate])
-  const methods = useZodForm({
-    schema,
-    defaultValues: {
-      days: value.days,
-      length: value.until && startDate ? 'until' : 'days',
-      until: value.until,
-      featuresOf: value.featuresOf,
-      card: 'required',
-      ...value.end,
-      atEndOption: value.end.atEndOption ?? SAME_OPTION,
-      withoutCardOption: value.end.withoutCardOption ?? SAME_OPTION,
-    },
-    mode: 'onChange',
-  })
+  const methods = useZodForm({ schema, defaultValues: formOf(value, startDate), mode: 'onChange' })
   const length = useWatch({ control: methods.control, name: 'length' })
+  const [source, setSource] = useState(current)
+  const plan = sources.find(s => s.group === 'plan')
+  const catalog = sources.filter(s => s.group === 'catalog')
+  const picked = sources.find(s => s.key === source)
+  const from = source === CUSTOM ? CUSTOM : picked?.group === 'plan' ? 'plan' : 'offer'
+  // An offer picked brings its trial; a trial of its own starts from the one shown.
+  const pick = (key: string) => {
+    setSource(key)
+    const next = sources.find(s => s.key === key)
+    if (next)
+      methods.reset(formOf({ ...sourceTrial(next), until: undefined }, startDate), {
+        keepDefaultValues: true,
+      })
+  }
 
   return (
     <SidePanel
       open
       onOpenChange={open => !open && onClose()}
       size="md"
-      dirty={methods.formState.isDirty}
+      dirty={methods.formState.isDirty || source !== current}
     >
       <Form {...methods}>
         <form
@@ -95,13 +128,60 @@ export const SubscriptionTrialEditor = ({
                 until,
                 featuresOf: form.featuresOf,
                 end: endOf(form),
-              })
+              }, source)
             })(event)
           }}
           className="flex min-h-0 w-full flex-1 flex-col"
         >
           <SidePanelHeader title="Free trial" />
           <SidePanelBody className="space-y-6 pt-5">
+            {sources.length > 0 && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label>From</Label>
+                  <Tabs
+                    value={from}
+                    onValueChange={next =>
+                      pick(
+                        next === 'plan'
+                          ? (plan?.key ?? CUSTOM)
+                          : next === 'offer'
+                            ? (catalog[0]?.key ?? CUSTOM)
+                            : CUSTOM
+                      )
+                    }
+                  >
+                    <TabsList variant="field" aria-label="From" className="w-full">
+                      {plan && <TabsTrigger value="plan">Plan</TabsTrigger>}
+                      {catalog.length > 0 && <TabsTrigger value="offer">Offer</TabsTrigger>}
+                      <TabsTrigger value={CUSTOM}>Custom</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+                {from === 'offer' && (
+                  <div className="space-y-1.5">
+                    <Label>Offer</Label>
+                    <Select value={source} onValueChange={pick}>
+                      <SelectTrigger aria-label="Offer">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {catalog.map(s => (
+                          <SelectItem key={s.key} value={s.key}>
+                            {s.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {picked
+                    ? `${from === 'plan' ? `${picked.name}, the ${planName ? `${planName} plan` : 'plan'}’s start offer: ` : ''}${picked.detail}.`
+                    : 'Only for this subscription, without an offer.'}
+                </p>
+              </div>
+            )}
             <div className="space-y-3">
               {startDate && (
                 <div className="space-y-1.5">

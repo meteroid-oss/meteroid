@@ -64,9 +64,7 @@ const Explained = ({ reason, children }: { reason: string; children: ReactNode }
     <TooltipTrigger asChild>
       <span tabIndex={0}>{children}</span>
     </TooltipTrigger>
-    <TooltipContent className="max-w-xs">
-      {reason}
-    </TooltipContent>
+    <TooltipContent className="max-w-xs">{reason}</TooltipContent>
   </Tooltip>
 )
 
@@ -270,13 +268,15 @@ export const QuoteDetailHeader = ({
                 </Link>
               </Button>
             )}
+            {primary}
+            {/* More actions last: right of the page's primary one. */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   aria-label="More actions"
-                  className="w-7 px-0"
+                  className="w-7 px-0 text-muted-foreground hover:text-foreground"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
@@ -352,7 +352,6 @@ export const QuoteDetailHeader = ({
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-            {primary}
           </div>
         }
       />

@@ -1,7 +1,6 @@
 import { Button, Tooltip, TooltipContent, TooltipTrigger, cn } from '@md/ui'
 import { PanelRight, X } from 'lucide-react'
 import { createContext, useContext, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { useWizard } from 'react-use-wizard'
 
@@ -14,17 +13,12 @@ import type { ReactNode } from 'react'
 export const SUBSCRIPTION_EDITOR_ID = 'subscription-editor'
 
 interface EditorChrome {
-  /** The header's right end, where the step puts its actions. */
-  actions: HTMLElement | null
-  setActions: (element: HTMLElement | null) => void
   /** The summary beside the step, per step: shown while editing, hidden on Review. */
   railShown: (step: number) => boolean
   toggleRail: (step: number) => void
 }
 
 const EditorChromeContext = createContext<EditorChrome>({
-  actions: null,
-  setActions: () => {},
   railShown: () => false,
   toggleRail: () => {},
 })
@@ -34,14 +28,11 @@ const EditorChromeContext = createContext<EditorChrome>({
  * scrolls as one, its top bar held at the top.
  */
 export const SubscriptionEditorShell = ({ children }: { children: ReactNode }) => {
-  const [actions, setActions] = useState<HTMLElement | null>(null)
   // By step: the summary shows beside the deal, and waits to be asked for on Review.
   const [hidden, setHidden] = useState<Record<number, boolean>>({ 1: true })
   return (
     <EditorChromeContext.Provider
       value={{
-        actions,
-        setActions,
         railShown: step => !hidden[step],
         toggleRail: step => setHidden(prev => ({ ...prev, [step]: !prev[step] })),
       }}
@@ -57,13 +48,13 @@ export const SubscriptionEditorShell = ({ children }: { children: ReactNode }) =
 }
 
 /**
- * The top bar: close and name on the left; on the right the summary's toggle and the step's
- * actions (Continue to review, or Back and Create).
+ * The top bar: close and name on the left, the summary's toggle on the right. The step's actions
+ * are at its foot, not here: one Continue, one Create.
  */
 export const SubscriptionEditorHeader = () => {
   const basePath = useBasePath()
   const { activeStep } = useWizard()
-  const { setActions, railShown, toggleRail } = useContext(EditorChromeContext)
+  const { railShown, toggleRail } = useContext(EditorChromeContext)
   const shown = railShown(activeStep)
 
   return (
@@ -85,7 +76,7 @@ export const SubscriptionEditorHeader = () => {
         <h1 className="truncate text-[13px] font-medium text-foreground">New subscription</h1>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center">
         <Button
           type="button"
           variant="ghost"
@@ -98,7 +89,6 @@ export const SubscriptionEditorHeader = () => {
           <PanelRight size={14} />
           {shown ? 'Hide summary' : 'Show summary'}
         </Button>
-        <div ref={setActions} className="flex items-center gap-2" />
       </div>
     </header>
   )
@@ -132,17 +122,12 @@ export const SubscriptionEditorBody = ({ children }: { children?: ReactNode }) =
 }
 
 /**
- * The end of a step: its way back and forward on the right, under a 0.5px rule. The same actions
- * sit in the top bar, on the right.
+ * The end of a step: its way back and forward on the right, under a 0.5px rule, held at the
+ * bottom of the window while the step scrolls, so Back and the step's one action are always in
+ * reach.
  */
-export const StepActions = ({ children }: { children: ReactNode }) => {
-  const { actions } = useContext(EditorChromeContext)
-  return (
-    <>
-      <div className="mt-8 flex items-center justify-end gap-2 border-t-[0.5px] border-foreground/13 pb-6 pt-4">
-        {children}
-      </div>
-      {actions && createPortal(children, actions)}
-    </>
-  )
-}
+export const StepActions = ({ children }: { children: ReactNode }) => (
+  <div className="sticky bottom-0 z-20 mt-8 flex items-center justify-end gap-2 border-t-[0.5px] border-foreground/13 bg-background py-3">
+    {children}
+  </div>
+)

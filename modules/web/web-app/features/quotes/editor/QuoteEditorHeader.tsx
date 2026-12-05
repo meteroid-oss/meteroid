@@ -14,8 +14,7 @@ import { Link } from 'react-router'
 
 import { QuoteStatusBadge } from '@/features/quotes/QuoteStatusBadge'
 import { AutosaveIndicator } from '@/features/quotes/editor/AutosaveBanners'
-import { useEditorIssues } from '@/features/quotes/editor/QuoteSectionNav'
-import { QUOTE_STEPS, stepOfSection } from '@/features/quotes/editor/editorSections'
+import { QUOTE_STEPS } from '@/features/quotes/editor/editorSections'
 
 import type { QuoteStep, SectionIssue } from '@/features/quotes/editor/editorSections'
 import type { AutosaveStatus } from '@/features/quotes/editor/useQuoteAutosave'
@@ -56,8 +55,6 @@ interface QuoteEditorHeaderProps {
   stepsLocked?: boolean
   /** Discards the draft and leaves; left out where there is no draft (a template). */
   onDiscard?: () => void
-  /** The step's own way on: its next step, or saving on the last. */
-  primaryAction?: ReactNode
 }
 
 /** The editor's top bar: close, name and its draft state on the left, the steps in the middle;
@@ -73,17 +70,13 @@ export const QuoteEditorHeader = ({
   onTogglePreview,
   onPreview,
   previewDisabled,
-  template = false,
-  editorIssues,
   step,
   onStepChange,
   stepsLocked = false,
   onDiscard,
-  primaryAction,
 }: QuoteEditorHeaderProps) => {
   const current = crumbs[crumbs.length - 1]
   const back = crumbs[crumbs.length - 2]?.to
-  const issues = useEditorIssues(editorIssues, template)
 
   return (
     // Three columns, the outer two equal, so the steps sit in the middle of the bar.
@@ -121,7 +114,6 @@ export const QuoteEditorHeader = ({
 
       <nav aria-label="Steps" className="flex items-center gap-1">
         {QUOTE_STEPS.map(({ id, label }) => {
-          const count = issues.filter(issue => stepOfSection(issue.section) === id).length
           const locked = stepsLocked && id !== 1
           return (
             <button
@@ -146,14 +138,6 @@ export const QuoteEditorHeader = ({
                 {id}
               </span>
               <span className="hidden md:inline">{label}</span>
-              {count > 0 && !locked && (
-                <span
-                  className="text-[11px] tabular-nums text-warning"
-                  aria-label={`${count} to fix`}
-                >
-                  {count}
-                </span>
-              )}
             </button>
           )
         })}
@@ -182,7 +166,6 @@ export const QuoteEditorHeader = ({
         >
           Preview as customer
         </Button>
-        {primaryAction}
         {/* More: the templates, and discarding the draft (not shown when it has neither). */}
         {(templatesMenu || onDiscard) && (
           <DropdownMenu>

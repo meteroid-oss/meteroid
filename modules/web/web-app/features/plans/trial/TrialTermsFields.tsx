@@ -1,4 +1,4 @@
-import { InputFormField, SelectFormField, SelectItem } from '@md/ui'
+import { InputFormField, SelectFormField, SelectItem, cn } from '@md/ui'
 import { useEffect, useRef } from 'react'
 import { useController, useWatch } from 'react-hook-form'
 
@@ -98,7 +98,7 @@ export const TrialTermsFields = <T extends FieldValues>({
   ]
   const withoutCardOptions: ChoiceCardOption<WithoutCard>[] = [
     { value: 'await_payment', label: 'Await payment', hint: 'Invoice issued, paused until paid' },
-    { value: 'cancel', label: 'Cancel' },
+    { value: 'cancel', label: 'Cancel', hint: 'Ends unpaid' },
     { value: 'convert', label: 'Convert', hint: 'Active, its first invoice unpaid' },
     {
       value: 'switch',
@@ -107,13 +107,14 @@ export const TrialTermsFields = <T extends FieldValues>({
         : switchPlans.length === 1
           ? `Switch to ${switchPlans[0].label}`
           : 'Switch to a free plan',
+      hint: paidSwitch ? 'Choose a plan' : undefined,
       disabled: withoutCardPlans.length === 0,
     },
   ]
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3">
+      <div className={cn('grid gap-3', withDays && 'grid-cols-2')}>
         {withDays && (
           <InputFormField
             control={c}
@@ -151,6 +152,7 @@ export const TrialTermsFields = <T extends FieldValues>({
               control={c}
               name="atEnd"
               label="At the end"
+              layout="list"
               options={atEndOptions}
             />
             {atEnd === 'switch' && (
@@ -169,7 +171,7 @@ export const TrialTermsFields = <T extends FieldValues>({
                 control={c}
                 name="withoutCard"
                 label="If it can't be charged automatically"
-                columns={3}
+                layout="list"
                 options={withoutCardOptions}
               />
               {withoutCard === 'switch' && (

@@ -21,6 +21,7 @@ import {
   DraftRestoreBanner,
   StaleQuoteBanner,
 } from '@/features/quotes/editor/AutosaveBanners'
+import { commitmentStep } from '@/features/quotes/editor/CommitmentMenu'
 import { DetailsSection, ExpiryField } from '@/features/quotes/editor/DetailsSection'
 import { DocumentSection } from '@/features/quotes/editor/DocumentSection'
 import { EntitlementsBlock } from '@/features/quotes/editor/EntitlementsBlock'
@@ -49,6 +50,7 @@ import {
 import { buildPreviewQuote, useQuotePreviewLines } from '@/features/quotes/editor/quotePreview'
 import {
   emptySchedule,
+  lengthWords,
   scheduleRules,
   wholeMonthsBetween,
 } from '@/features/quotes/editor/quoteSchedule'
@@ -107,6 +109,7 @@ import {
   updateQuote,
 } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 import { CreateQuoteRequestSchema, UpdateQuoteRequestSchema } from '@/rpc/api/quotes/v1/quotes_pb'
+import { getPlanVersionTerm } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
 import { toMajor } from '@/utils/numbers'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
@@ -282,6 +285,10 @@ export const CreateQuote = ({
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   const contractEntitled = useEntitlement('contract_terms')
   const [customerId, planVersionId] = methods.watch(['customer_id', 'plan_version_id'])
+  const planTermMonths = useQuery(
+    getPlanVersionTerm,
+    planVersionId && hasSlot('quoteCreate.term') ? { planVersionId } : skipToken
+  ).data?.term?.termMonths
 
   // Component customizations reference the plan's components, so they don't survive a plan change.
   const [pricingPlanVersionId, setPricingPlanVersionId] = useState(planVersionId)
@@ -636,6 +643,7 @@ export const CreateQuote = ({
       if (hasDiscountError) throw new Error('A line discount is above 0 and at most 100')
       if (recipientIssue) throw new Error(recipientIssue)
       if (termIssue) throw new Error(termIssue)
+      if (phaseClash) throw new Error(phaseClash)
 
       const createQuoteData = buildCreateQuote({
         values: data,
@@ -747,6 +755,13 @@ export const CreateQuote = ({
     Boolean(planVersionId) &&
     pricingValid &&
     !priceComponentsQuery.isLoading
+  // The last phase starts within the commitment, as on a subscription: past its end, it would
+  // never bill.
+  const lastPhaseStart = Math.max(0, ...(schedule?.phases ?? []).map(p => p.offsetMonths))
+  const phaseClash =
+    schedule?.term && lastPhaseStart > 0 && schedule.term.termMonths <= lastPhaseStart
+      ? `The last phase starts after the commitment ends: make it longer than ${lengthWords(lastPhaseStart)}.`
+      : undefined
   const canSave = templateEditing
     ? templateEditing.canSave && !templateEditing.isSaving
     : !isSaving &&
@@ -754,7 +769,8 @@ export const CreateQuote = ({
       Boolean(planVersionId) &&
       pricingValid &&
       !recipientIssue &&
-      !termIssue
+      !termIssue &&
+      !phaseClash
   const save = templateEditing
     ? () => templateEditing.onSave(toTemplatePayload(getSnapshot()))
     : methods.handleSubmit(onSubmit)
@@ -868,6 +884,7 @@ export const CreateQuote = ({
       : []),
     ...(recipientIssue ? [{ section: 'quote-signers' as const, message: recipientIssue }] : []),
     ...(termIssue ? [{ section: 'quote-terms' as const, message: `Terms: ${termIssue}` }] : []),
+    ...(phaseClash ? [{ section: 'quote-lines' as const, message: phaseClash }] : []),
   ]
 
   // When the subscription starts and ends: one control in the pricing's header (a template has
@@ -877,13 +894,22 @@ export const CreateQuote = ({
       checkoutAvailable={hasOnlinePaymentProvider && paymentMethodsType === 'online'}
     />
   )
-  const timelineEnd = isTemplate ? undefined : (
-    <QuoteEndSegment
-      schedule={schedule ?? emptySchedule()}
-      onScheduleChange={setSchedule}
-      contractAvailable={contractEntitled && hasSlot('quoteCreate.term')}
-    />
-  )
+  // The commitment, chosen at the end of the timeline: the plan's length marked, lengths that end
+  // every fee's billing period.
+  const quoteTrialDays = Number(methods.watch('trial_duration')) || 0
+  const endSegment = (min?: number) =>
+    isTemplate ? undefined : (
+      <QuoteEndSegment
+        schedule={schedule ?? emptySchedule()}
+        onScheduleChange={setSchedule}
+        contractAvailable={contractEntitled && hasSlot('quoteCreate.term')}
+        planMonths={planTermMonths}
+        step={commitmentStep(planComponents)}
+        min={min}
+        trialDays={quoteTrialDays}
+      />
+    )
+  const timelineEnd = endSegment()
   const timeline =
     timelineStart && timelineEnd ? (
       <SpanFrame>
@@ -906,52 +932,38 @@ export const CreateQuote = ({
     .join(', ')
     .replace(/, ([^,]*)$/, ', and $1')
 
-  // The step's way on, in the top bar and under the step: the next step, or saving on the last.
-  const nextStep = QUOTE_STEPS.find(s => s.id === step + 1)
-  const primaryAction = awaitingCustomer ? undefined : nextStep ? (
-    <Button type="button" variant="primary" size="sm" onClick={() => changeStep(nextStep.id)}>
-      {QUOTE_STEPS.find(s => s.id === step)?.next}
-    </Button>
-  ) : (
-    <Button
-      type="button"
-      variant="primary"
-      size="sm"
-      onClick={() => void save()}
-      disabled={!canSave}
-    >
-      {saveLabel}
-    </Button>
-  )
-
   const minimumCommitmentField =
     planVersionId &&
     (customerId || isTemplate) &&
     planCurrency &&
     minimumListed &&
-    hasSlot('quoteCreate.minimumCommitment') ? (
-      <Slot
-        name="quoteCreate.minimumCommitment"
-        period={PERIOD_WORDS[salesCadence(planComponents ?? [])]}
-        currency={planCurrency}
-        planName={planQuery.data?.plan?.plan?.name}
-        allowPending
-        components={scopeOptionsWithPending([
-          ...(planComponents ?? []).filter(
-            c => !priceComponentsState.components.removed.includes(c.id)
-          ),
-          ...priceComponentsState.components.extra.map(e => ({
-            name: e.name,
-            productId: e.productId,
-          })),
-        ])}
-        planDefault={planDefaultMinimum}
-        override={minimumOverride}
-        dropped={false}
-        allowDrop={false}
-        onChange={({ override }) => setMinimumOverride(override)}
-      />
-    ) : undefined
+    hasSlot('quoteCreate.minimumCommitment')
+      ? // Its "+ Minimum" goes beside "+ Discount", as on a new subscription.
+        (addTarget: HTMLElement | null) => (
+          <Slot
+            name="quoteCreate.minimumCommitment"
+            addTarget={addTarget}
+            period={PERIOD_WORDS[salesCadence(planComponents ?? [])]}
+            currency={planCurrency}
+            planName={planQuery.data?.plan?.plan?.name}
+            allowPending
+            components={scopeOptionsWithPending([
+              ...(planComponents ?? []).filter(
+                c => !priceComponentsState.components.removed.includes(c.id)
+              ),
+              ...priceComponentsState.components.extra.map(e => ({
+                name: e.name,
+                productId: e.productId,
+              })),
+            ])}
+            planDefault={planDefaultMinimum}
+            override={minimumOverride}
+            dropped={false}
+            allowDrop={false}
+            onChange={({ override }) => setMinimumOverride(override)}
+          />
+        )
+      : undefined
 
   return (
     <Form {...methods}>
@@ -1003,7 +1015,6 @@ export const CreateQuote = ({
             step={step}
             onStepChange={changeStep}
             stepsLocked={awaitingCustomer}
-            primaryAction={primaryAction}
             onDiscard={
               templateEditing
                 ? undefined
@@ -1120,23 +1131,6 @@ export const CreateQuote = ({
                           planName={planName}
                           planTrial={planTrial}
                           timeline={timeline}
-                          features={
-                            env.entitlementsEnabled && planVersionId && !isEdit
-                              ? addTarget => (
-                                  <SelectionGrantsEditor
-                                    selection={{
-                                      planVersionId,
-                                      addOnIds: selectedAddOns.map(a => a.addOnId),
-                                      extraProductIds,
-                                      removedProductIds,
-                                    }}
-                                    drafts={pendingEntitlements}
-                                    onChange={setPendingEntitlements}
-                                    islandAddTarget={addTarget}
-                                  />
-                                )
-                              : undefined
-                          }
                           priceSchedule={
                             !isTemplate && hasSlot('quoteCreate.priceSchedule')
                               ? startTargets => (
@@ -1171,9 +1165,10 @@ export const CreateQuote = ({
                                     startTargets={startTargets}
                                     startControl={timelineStart}
                                     endControl={timelineEnd}
+                                    renderLastEnd={endSegment}
+                                    commitmentMonths={schedule?.term?.termMonths}
                                     onChange={setSchedule}
                                     onFigures={setPhaseFigures}
-                                    trialDays={Number(methods.watch('trial_duration')) || 0}
                                   />
                                 )
                               : undefined
@@ -1197,7 +1192,25 @@ export const CreateQuote = ({
                               addOnIds: selectedAddOns.map(a => a.addOnId),
                               extraProductIds,
                             }}
-                          />
+                          >
+                            {/* The features the deal grants on top: added here, with what the
+                                plan gives, not under the pricing. */}
+                            {addTarget => (
+                              <SelectionGrantsEditor
+                                selection={{
+                                  planVersionId,
+                                  addOnIds: selectedAddOns.map(a => a.addOnId),
+                                  extraProductIds,
+                                  removedProductIds,
+                                }}
+                                drafts={pendingEntitlements}
+                                onChange={setPendingEntitlements}
+                                inline
+                                addLabel="Add entitlement"
+                                islandAddTarget={addTarget}
+                              />
+                            )}
+                          </EntitlementsBlock>
                         )}
 
                         {/* A fixed fee is read in the currency once: mounted when it is known. */}
@@ -1205,7 +1218,9 @@ export const CreateQuote = ({
                           planCurrency &&
                           (hasSlot('quoteCreate.term') ||
                             hasSlot('quoteCreate.volumeAgreement')) && (
-                            <div className="border-b-[0.5px] border-foreground/13 py-8">
+                            // Hidden while both slots draw nothing (no commitment yet, no agreement):
+                            // otherwise its rule and padding show under Entitlements on their own.
+                            <div className="border-b-[0.5px] border-foreground/13 py-8 empty:hidden">
                               <Slot
                                 key={[
                                   'term',
@@ -1404,8 +1419,9 @@ const StepFooter = ({
   const first = stepIssues[0]
 
   return (
-    // Over the last section's bottom rule (-mt-px), so the two lines read as one.
-    <div className="-mt-px mb-6 flex items-center gap-3 border-t-[0.5px] border-foreground/13 pt-4">
+    // Over the last section's bottom rule (-mt-px), so the two lines read as one; held at the
+    // bottom of the window while the step scrolls, so Back and the step's one action are in reach.
+    <div className="sticky bottom-0 z-20 -mt-px flex items-center gap-3 border-t-[0.5px] border-foreground/13 bg-background py-3">
       {previous ? (
         <Button
           type="button"

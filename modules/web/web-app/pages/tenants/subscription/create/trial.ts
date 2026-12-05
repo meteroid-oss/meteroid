@@ -277,3 +277,23 @@ export const trialRefusal = (error: unknown): string | undefined => {
   const message = rpcErrorMessage(error, '')
   return /already had this (trial|offer)/i.test(message) ? message : undefined
 }
+
+/**
+ * Where a free trial can come from, as "+ Free trial" and its editor offer it: the plan's start
+ * offer (`plan`), a catalog offer (its id) with a trial, and with it whatever else it gives.
+ */
+export interface TrialSource {
+  key: string
+  group: 'plan' | 'catalog'
+  name: string
+  /** All it gives, in words: "14-day trial · 20% off for 3 months". */
+  detail: string
+  trial: TrialTerms
+}
+
+/** A source's trial as a trial of its own compares to it. */
+export const sourceTrial = (source: TrialSource): Omit<OwnTrial, 'until'> => ({
+  days: source.trial.durationDays,
+  featuresOf: source.trial.trialPlanId ?? THIS_PLAN,
+  end: trialEndOf(source.trial),
+})

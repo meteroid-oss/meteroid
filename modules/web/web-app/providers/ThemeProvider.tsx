@@ -5,7 +5,7 @@ export interface UseThemeProps {
   isDarkMode: boolean
   toggleTheme: () => void
   setDarkMode: (darkMode: boolean, options?: { persistent: boolean }) => void
-  /** An experimental dark theme layered over dark mode, or `default` for none. */
+  /** The dark theme layered over dark mode: Horizon (the default), Neutral (`default`) or Moss. */
   darkVariant: DarkVariant
   setDarkVariant: (variant: DarkVariant) => void
 }
@@ -19,7 +19,7 @@ export const ThemeContext = createContext<UseThemeProps>({
   isDarkMode: false,
   toggleTheme: () => {},
   setDarkMode: () => {},
-  darkVariant: 'default',
+  darkVariant: 'horizon',
   setDarkVariant: () => {},
 })
 
@@ -47,21 +47,23 @@ export const useForceTheme = (theme: 'dark' | 'light') => {
 }
 
 const LSK = 'userpreferences_DarkMode'
-// Experimental dark themes: a class on <body> that refines `.dark` (see main.css), shown only
-// while dark mode is on. Horizon leans warm, Moss green.
-export const DARK_VARIANTS = ['default', 'horizon', 'moss'] as const
+// Dark themes: a class on <body> that refines `.dark` (see main.css), shown only while dark mode
+// is on. Horizon, warm, is the default; Neutral (`default`: no class) the plain greys; Moss green.
+export const DARK_VARIANTS = ['horizon', 'default', 'moss'] as const
 export type DarkVariant = (typeof DARK_VARIANTS)[number]
 export const DARK_VARIANT_LABELS: Record<DarkVariant, string> = {
-  default: 'Default',
   horizon: 'Horizon',
+  default: 'Neutral',
   moss: 'Moss',
 }
+/** The theme a member who never picked one gets. */
+const DEFAULT_VARIANT: DarkVariant = 'horizon'
 const VARIANT_LSK = 'userpreferences_DarkVariant'
 const readVariant = (): DarkVariant => {
   const stored = localStorage.getItem(VARIANT_LSK)
   return (DARK_VARIANTS as readonly string[]).includes(stored ?? '')
     ? (stored as DarkVariant)
-    : 'default'
+    : DEFAULT_VARIANT
 }
 
 export const ThemeProvider = ({ children }: ThemeProviderProps) => {

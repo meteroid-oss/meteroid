@@ -679,8 +679,45 @@ div[data-radix-portal]:not(.portal--toast) {
   }
 }
 
+/* A panel moving to its next step (a feature made from "Add entitlement") and back: the new step
+   slides in from the side it comes from while it fades up, so the change reads as a move. */
+@keyframes mt-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mt-step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* In the components layer, so a utility class on a single use can still override a property. */
 @layer components {
+  /* A panel's step, forward or back: see mt-step-forward. */
+  .mt-step-forward {
+    animation: mt-step-forward 260ms var(--motion-ease-out) both;
+  }
+  .mt-step-back {
+    animation: mt-step-back 260ms var(--motion-ease-out) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mt-step-forward,
+    .mt-step-back {
+      animation: mt-fade-in 150ms linear both;
+    }
+  }
+
   /* Sections appearing in a flow (a form's next part): see mt-unfold. */
   .mt-unfold {
     animation: mt-unfold 220ms var(--motion-ease-out) both;

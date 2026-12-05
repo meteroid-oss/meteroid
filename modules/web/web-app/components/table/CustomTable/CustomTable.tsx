@@ -66,6 +66,27 @@ interface CustomTableProps<A> {
 
 const MAX_SKELETON_ROWS = 10
 
+/**
+ * A list page's table: rows 52px high, a 24px inset left, columns 20px apart, 32px column
+ * headers, and the hairlines and row tints of the table card. For a plain `Table` that should read
+ * as the list pages' (with `TableHeader className="border-t-0 bg-transparent"`).
+ */
+export const LIST_TABLE = cn(
+  // Uniform row height so cells with a stacked secondary line (e.g. a
+  // date plus relative time) don't make some rows taller than others;
+  // single-line content vertically centers to the same baseline.
+  '[&_tbody_tr]:h-[52px]',
+  // Rows run edge to edge with a 24px inset on the left; columns sit 20px apart.
+  '[&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-6 [&_th:first-child]:pl-6 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4',
+  // Column headers 32px in every density.
+  '[&_th]:!h-8 [&_th]:font-medium [&_th]:text-[13px] [&_th]:text-foreground/60 [&_td]:text-[13px]',
+  // Row dividers at white 10.2%, and a light tint on hovered and selected rows (a step more when
+  // both), all visible on the table card.
+  // Hairlines: 0.5px under the header and between rows (the last row keeps none). Drawn
+  // on the cells of a separated table: a collapsed one rounds row borders to whole pixels.
+  'border-separate border-spacing-0 [&_tr]:!border-b-0 [&_thead_th]:border-b-[0.5px] [&_tbody_tr:not(:last-child)>td]:border-b-[0.5px] [&_th]:border-foreground/[0.102] [&_td]:border-foreground/[0.102] [&_tbody_tr:hover]:bg-foreground/[0.04] [&_tbody_tr[data-state=selected]]:bg-foreground/[0.04] [&_tbody_tr[data-state=selected]:hover]:bg-foreground/[0.06]'
+)
+
 export const CustomTable = <A extends object>({
   columns,
   data,
@@ -297,7 +318,6 @@ export const CustomTable = <A extends object>({
     return rows.map(rowRenderer)
   })()
 
-
   return (
     <>
       {enableSelection && (
@@ -341,22 +361,7 @@ export const CustomTable = <A extends object>({
       {chart && showChart && <div className="shrink-0">{chart}</div>}
       <Table
         containerClassName="min-h-0 flex-1 grow"
-        className={cn(
-          // Uniform row height so cells with a stacked secondary line (e.g. a
-          // date plus relative time) don't make some rows taller than others;
-          // single-line content vertically centers to the same baseline.
-          '[&_tbody_tr]:h-[52px]',
-          // Rows run edge to edge with a 24px inset on the left; columns sit 20px apart.
-          '[&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-6 [&_th:first-child]:pl-6 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4',
-          // Column headers 32px in every density.
-          '[&_th]:!h-8 [&_th]:font-medium [&_th]:text-[13px] [&_th]:text-foreground/60 [&_td]:text-[13px]',
-          // Row dividers at white 10.2%, and a light tint on hovered and selected rows (a step more when
-          // both), all visible on the table card.
-          // Hairlines: 0.5px under the header and between rows (the last row keeps none). Drawn
-          // on the cells of a separated table: a collapsed one rounds row borders to whole pixels.
-          'border-separate border-spacing-0 [&_tr]:!border-b-0 [&_thead_th]:border-b-[0.5px] [&_tbody_tr:not(:last-child)>td]:border-b-[0.5px] [&_th]:border-foreground/[0.102] [&_td]:border-foreground/[0.102] [&_tbody_tr:hover]:bg-foreground/[0.04] [&_tbody_tr[data-state=selected]]:bg-foreground/[0.04] [&_tbody_tr[data-state=selected]:hover]:bg-foreground/[0.06]',
-          density === 'compact' && '[&_td]:!py-1 [&_tbody_tr]:!h-11'
-        )}
+        className={cn(LIST_TABLE, density === 'compact' && '[&_td]:!py-1 [&_tbody_tr]:!h-11')}
       >
         <TableHeader className="border-t-0 bg-transparent">
           <TableRow>
@@ -388,9 +393,7 @@ export const CustomTable = <A extends object>({
                       {columnName}
                     </div>
                   ) : (
-                    <>
-                      {columnName}
-                    </>
+                    <>{columnName}</>
                   )}
                 </TableHead>
               )

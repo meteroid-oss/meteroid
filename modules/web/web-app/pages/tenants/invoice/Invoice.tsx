@@ -38,6 +38,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -139,23 +140,15 @@ export const Invoice = () => {
   const data = invoiceQuery.data?.invoice
   const isLoading = invoiceQuery.isLoading
   const basePath = useBasePath()
+  const [actionsTarget, setActionsTarget] = useState<HTMLElement | null>(null)
 
   return (
     <DetailPageFrame
       section={{ label: 'Invoices', to: `${basePath}/invoices` }}
-      title={
-        data ? (
-          <span className="flex items-center gap-2">
-            <span className="truncate">{data.invoiceNumber}</span>
-            <InvoiceStatusBadge
-              status={data.status}
-              consolidatedInto={data.consolidatedIntoInvoiceId}
-            />
-          </span>
-        ) : (
-          'Invoice'
-        )
-      }
+      // The status shows once: beside the invoice's name in the panel's heading, not here too.
+      title={data ? <span className="truncate">{data.invoiceNumber}</span> : 'Invoice'}
+      // The invoice's actions, put here by its view.
+      actions={<div ref={setActionsTarget} className="flex items-center gap-2" />}
     >
       <Flex direction="column" className="h-full flex-1">
         {isLoading || !data ? (
@@ -164,7 +157,7 @@ export const Invoice = () => {
             <Skeleton height={44} />
           </div>
         ) : (
-          <InvoiceView invoice={data} invoiceId={invoiceId ?? ''} />
+          <InvoiceView invoice={data} invoiceId={invoiceId ?? ''} actionsTarget={actionsTarget} />
         )}
       </Flex>
     </DetailPageFrame>
@@ -354,7 +347,13 @@ const InvoicePreviewFrame: React.FC<{
   )
 }
 
-export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, invoiceId }) => {
+export const InvoiceView: React.FC<
+  Props & {
+    invoiceId: string
+    /** Where its actions go: the page's header; none, they are not shown. */
+    actionsTarget?: HTMLElement | null
+  }
+> = ({ invoice, invoiceId, actionsTarget }) => {
   const basePath = useBasePath()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -797,245 +796,254 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                 </Link>
               )}
             </div>
-            {!invoice.consolidatedIntoInvoiceId && canActOnInvoice && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="secondary" size="sm" hasIcon className="shrink-0">
-                    Actions
-                    <ChevronDown className="w-4 h-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem onClick={() => setIsEditMode(true)} disabled={!canEdit}>
-                            <Edit size="16" className="mr-2" />
-                            Edit invoice
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canEdit && (
-                        <TooltipContent>Only draft invoices can be edited</TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            onClick={doRefresh}
-                            disabled={!canRefresh || refresh.isPending}
-                          >
-                            <RefreshCcw
-                              size="16"
-                              className={cn(refresh.isPending && 'animate-spin', 'mr-2')}
-                            />
-                            Refresh
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canRefresh && (
-                        <TooltipContent>
-                          {!isDraft
-                            ? 'Only draft invoices can be refreshed'
-                            : 'Manual invoices cannot be refreshed'}
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {canSendInvoices &&
-                    invoice.paymentStatus !== InvoicePaymentStatus.PAID &&
-                    Number(invoice.amountDue) > 0 && (
-                      <DropdownMenuItem
-                        onClick={handlePayOnline}
-                        disabled={paymentTokenMutation.isPending}
-                      >
-                        <ExternalLink size="16" className="mr-2" />
-                        Share payment link
-                      </DropdownMenuItem>
+            {/* In the page's header, at its right, as on the other pages. */}
+            {!invoice.consolidatedIntoInvoiceId &&
+              canActOnInvoice &&
+              actionsTarget &&
+              createPortal(
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="secondary" size="sm" hasIcon className="shrink-0">
+                      Actions
+                      <ChevronDown className="w-4 h-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              onClick={() => setIsEditMode(true)}
+                              disabled={!canEdit}
+                            >
+                              <Edit size="16" className="mr-2" />
+                              Edit invoice
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canEdit && (
+                          <TooltipContent>Only draft invoices can be edited</TooltipContent>
+                        )}
+                      </Tooltip>
                     )}
-                  {!isExpress &&
-                    canManagePayments &&
-                    invoice.status === InvoiceStatus.FINALIZED &&
-                    Number(invoice.amountDue) > 0 && (
-                      <DropdownMenuItem onClick={() => setIsMarkAsPaidDialogOpen(true)}>
-                        <CheckCircleIcon size="16" className="mr-2" />
-                        Mark as paid
-                      </DropdownMenuItem>
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              onClick={doRefresh}
+                              disabled={!canRefresh || refresh.isPending}
+                            >
+                              <RefreshCcw
+                                size="16"
+                                className={cn(refresh.isPending && 'animate-spin', 'mr-2')}
+                              />
+                              Refresh
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canRefresh && (
+                          <TooltipContent>
+                            {!isDraft
+                              ? 'Only draft invoices can be refreshed'
+                              : 'Manual invoices cannot be refreshed'}
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
                     )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={!canFinalize}
-                            onClick={() => setShowFinalizeConfirmation(true)}
-                          >
-                            <CheckCircleIcon size="16" className="mr-2" />
-                            Finalize & Send
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canFinalize && (
-                        <TooltipContent>Only draft invoices can be finalized</TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={!canSendToPennylane}
-                            onClick={() => setShowSyncPennylaneModal(true)}
-                          >
-                            <FolderSyncIcon size="16" className="mr-2" />
-                            Sync to Pennylane
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canSendToPennylane && (
-                        <TooltipContent>Pennylane integration not connected</TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={!canCreateCreditNote}
-                            onClick={() => setShowCreateCreditNoteDialog(true)}
-                          >
-                            <FileText size="16" className="mr-2" />
-                            Create credit note
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canCreateCreditNote && (
-                        <TooltipContent>
-                          Only finalized invoices can have credit notes
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && totalCredited > 0 && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={
-                              !canCreateCorrectedInvoice || createCorrectedInvoiceMutation.isPending
-                            }
-                            onClick={handleCreateCorrectedInvoice}
-                          >
-                            <FilePlus2 size="16" className="mr-2" />
-                            Create corrected invoice
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {hasChildInvoice && (
-                        <TooltipContent>
-                          A corrected invoice already exists for this invoice
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span>
-                        <DropdownMenuItem disabled={!invoice.pdfDocumentId}>
-                          <a
-                            href={invoice.pdfDocumentId ? pdf_url : '#'}
-                            download={`invoice_${invoice.invoiceNumber}.pdf`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex items-center gap-2"
-                          >
-                            <Download size="16" />
-                            Download PDF
-                          </a>
+                    {canSendInvoices &&
+                      invoice.paymentStatus !== InvoicePaymentStatus.PAID &&
+                      Number(invoice.amountDue) > 0 && (
+                        <DropdownMenuItem
+                          onClick={handlePayOnline}
+                          disabled={paymentTokenMutation.isPending}
+                        >
+                          <ExternalLink size="16" className="mr-2" />
+                          Share payment link
                         </DropdownMenuItem>
-                      </span>
-                    </TooltipTrigger>
-                    {!invoice.pdfDocumentId && (
-                      <TooltipContent>PDF not yet generated</TooltipContent>
+                      )}
+                    {!isExpress &&
+                      canManagePayments &&
+                      invoice.status === InvoiceStatus.FINALIZED &&
+                      Number(invoice.amountDue) > 0 && (
+                        <DropdownMenuItem onClick={() => setIsMarkAsPaidDialogOpen(true)}>
+                          <CheckCircleIcon size="16" className="mr-2" />
+                          Mark as paid
+                        </DropdownMenuItem>
+                      )}
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canFinalize}
+                              onClick={() => setShowFinalizeConfirmation(true)}
+                            >
+                              <CheckCircleIcon size="16" className="mr-2" />
+                              Finalize & Send
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canFinalize && (
+                          <TooltipContent>Only draft invoices can be finalized</TooltipContent>
+                        )}
+                      </Tooltip>
                     )}
-                  </Tooltip>
-                  {!isExpress && canManageInvoices && (
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canSendToPennylane}
+                              onClick={() => setShowSyncPennylaneModal(true)}
+                            >
+                              <FolderSyncIcon size="16" className="mr-2" />
+                              Sync to Pennylane
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canSendToPennylane && (
+                          <TooltipContent>Pennylane integration not connected</TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canCreateCreditNote}
+                              onClick={() => setShowCreateCreditNoteDialog(true)}
+                            >
+                              <FileText size="16" className="mr-2" />
+                              Create credit note
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canCreateCreditNote && (
+                          <TooltipContent>
+                            Only finalized invoices can have credit notes
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
+                    {!isExpress && canManageInvoices && totalCredited > 0 && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={
+                                !canCreateCorrectedInvoice ||
+                                createCorrectedInvoiceMutation.isPending
+                              }
+                              onClick={handleCreateCorrectedInvoice}
+                            >
+                              <FilePlus2 size="16" className="mr-2" />
+                              Create corrected invoice
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {hasChildInvoice && (
+                          <TooltipContent>
+                            A corrected invoice already exists for this invoice
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
-                          <DropdownMenuItem
-                            disabled={!canDelete}
-                            onClick={() => setShowDeleteConfirmation(true)}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            <Trash2 size="16" className="mr-2" />
-                            Delete
+                          <DropdownMenuItem disabled={!invoice.pdfDocumentId}>
+                            <a
+                              href={invoice.pdfDocumentId ? pdf_url : '#'}
+                              download={`invoice_${invoice.invoiceNumber}.pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-2"
+                            >
+                              <Download size="16" />
+                              Download PDF
+                            </a>
                           </DropdownMenuItem>
                         </span>
                       </TooltipTrigger>
-                      {!canDelete && (
-                        <TooltipContent>Only draft invoices can be deleted</TooltipContent>
+                      {!invoice.pdfDocumentId && (
+                        <TooltipContent>PDF not yet generated</TooltipContent>
                       )}
                     </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={!canVoid}
-                            onClick={() => setShowVoidConfirmation(true)}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            <BanIcon size="16" className="mr-2" />
-                            Void
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canVoid && (
-                        <TooltipContent>Only finalized invoices can be voided</TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                  {!isExpress && canManageInvoices && canRegenerate && (
-                    <DropdownMenuItem
-                      disabled={regenerateInvoiceMutation.isPending}
-                      onClick={() => setShowRegenerateConfirmation(true)}
-                    >
-                      <RotateCcw size="16" className="mr-2" />
-                      Regenerate invoice
-                    </DropdownMenuItem>
-                  )}
-                  {!isExpress && canManageInvoices && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span>
-                          <DropdownMenuItem
-                            disabled={!canMarkAsUncollectible}
-                            onClick={() => setShowMarkAsUncollectibleConfirmation(true)}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            <FileX2Icon size="16" className="mr-2" />
-                            Mark as uncollectible
-                          </DropdownMenuItem>
-                        </span>
-                      </TooltipTrigger>
-                      {!canMarkAsUncollectible && (
-                        <TooltipContent>
-                          Only finalized invoices can be marked as uncollectible
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canDelete}
+                              onClick={() => setShowDeleteConfirmation(true)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 size="16" className="mr-2" />
+                              Delete
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canDelete && (
+                          <TooltipContent>Only draft invoices can be deleted</TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canVoid}
+                              onClick={() => setShowVoidConfirmation(true)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <BanIcon size="16" className="mr-2" />
+                              Void
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canVoid && (
+                          <TooltipContent>Only finalized invoices can be voided</TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
+                    {!isExpress && canManageInvoices && canRegenerate && (
+                      <DropdownMenuItem
+                        disabled={regenerateInvoiceMutation.isPending}
+                        onClick={() => setShowRegenerateConfirmation(true)}
+                      >
+                        <RotateCcw size="16" className="mr-2" />
+                        Regenerate invoice
+                      </DropdownMenuItem>
+                    )}
+                    {!isExpress && canManageInvoices && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <DropdownMenuItem
+                              disabled={!canMarkAsUncollectible}
+                              onClick={() => setShowMarkAsUncollectibleConfirmation(true)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <FileX2Icon size="16" className="mr-2" />
+                              Mark as uncollectible
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        {!canMarkAsUncollectible && (
+                          <TooltipContent>
+                            Only finalized invoices can be marked as uncollectible
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>,
+                actionsTarget
+              )}
           </div>
 
           {invoice.consolidatedIntoInvoiceId && (

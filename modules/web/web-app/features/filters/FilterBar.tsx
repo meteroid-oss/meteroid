@@ -18,13 +18,25 @@ export interface LocalFilter {
   set: (values: string[]) => void
   /** The operator the chip shows; the field's first by default. */
   op?: FilterOp
+  /**
+   * The values the list opens on (every status but the ended ones): no chip while they're the
+   * values, and removing the chip goes back to them. None: empty values mean the filter is off.
+   */
+  defaultValues?: string[]
 }
+
+const sameSet = (a: string[], b: string[]) =>
+  a.length === b.length && a.every(value => b.includes(value))
+
+/** Whether a page filter shows as a chip: it holds values, and not just its defaults. */
+const isOn = (l: LocalFilter) =>
+  l.values.length > 0 && !(l.defaultValues && sameSet(l.values, l.defaultValues))
 
 /** A choice from a fixed list: one value (`equals`) or several (`in`). */
 export const optionField = (
   field: string,
   label: string,
-  options: { value: string; label: string; group?: string }[],
+  options: { value: string; label: string; group?: string; outByDefault?: boolean }[],
   { multi = true, group = 'Filters' }: { multi?: boolean; group?: string } = {}
 ): ResolvedField => ({
   field,
@@ -47,6 +59,8 @@ interface Props {
   localFields?: ResolvedField[]
   /** One heading for every entity field (native and custom) when the page adds its own. */
   entityGroup?: string
+  /** The Filter button's own look (see `AddFilterPopover`). */
+  triggerClassName?: string
 }
 
 /**
@@ -61,17 +75,26 @@ export const FilterBar = ({
   local = [],
   localFields,
   entityGroup,
+  triggerClassName,
 }: Props) => {
   const query = useFilterFieldsQuery(entityType)
   const isLoaded = query.isLoaded
   const localKeys = new Set(local.map(l => l.field.field))
   // `local` is rebuilt each render; its fields and their options, which may load later, are what matter.
   const localSignature = local
-    .map(l => [l.field.field, ...(l.field.options ?? []).map(o => `${o.value}=${o.label}`)].join())
+    .map(l =>
+      [
+        l.field.field,
+        ...(l.field.options ?? []).map(o => `${o.value}=${o.label}`),
+        // Its current values: the picker starts on them.
+        `values=${l.values.join('|')}`,
+      ].join()
+    )
     .join('\u0000')
   const fields = useMemo(
     () => [
-      ...local.map(l => l.field),
+      // A page filter starts its picker where it stands, so adding it edits its values.
+      ...local.map(l => ({ ...l.field, startValues: l.values })),
       ...(localFields ?? []),
       ...(entityGroup ? query.fields.map(f => ({ ...f, group: entityGroup })) : query.fields),
     ],
@@ -82,7 +105,7 @@ export const FilterBar = ({
 
   const all: AppFilter[] = [
     ...local
-      .filter(l => l.values.length > 0)
+      .filter(isOn)
       .map(l => ({ field: l.field.field, op: l.op ?? l.field.ops[0], values: l.values })),
     ...filters,
   ]
@@ -90,7 +113,8 @@ export const FilterBar = ({
   // Each page filter takes its values back from the list; the rest are the entity's.
   const update = (next: AppFilter[]) => {
     for (const l of local) {
-      const values = next.find(f => f.field === l.field.field)?.values ?? []
+      // Gone from the chips: back to the values the list opens on (none, for most).
+      const values = next.find(f => f.field === l.field.field)?.values ?? l.defaultValues ?? []
       const current = l.values.join('\u0000')
       if (values.join('\u0000') !== current) l.set(values)
     }
@@ -102,6 +126,7 @@ export const FilterBar = ({
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <AddFilterPopover
         fields={fields}
+        triggerClassName={triggerClassName}
         // A page filter is one chip: picking it again edits that chip rather than adding one.
         onAdd={filter =>
           update(

@@ -212,8 +212,9 @@ function Tree({
           }}
           aria-expanded={isOpen}
           aria-controls={panelId}
-          // The section holding the current page takes the fill; its sub-item is marked on the guide.
-          isActive={isActive || isSubActive}
+          // Only the section's own page fills it: with one of its sub-pages open, the sub-item is
+          // marked on the guide and the section stays quiet.
+          isActive={isActive}
           className="group/nav cursor-pointer"
         >
           <Flex align="center" className="w-full min-w-0 gap-1.5">
@@ -221,11 +222,7 @@ function Tree({
                 pointing right while folded and down while open. */}
             <span className="relative flex size-5 shrink-0 items-center justify-center">
               <span className="flex transition-opacity duration-150 group-hover/nav:opacity-0 group-focus-visible/nav:opacity-0">
-                <NavItemIcon
-                  icon={item.icon}
-                  active={isActive || !!isSubActive}
-                  filled={isActive || !!isSubActive}
-                />
+                <NavItemIcon icon={item.icon} active={isActive} filled={isActive} />
               </span>
               <span
                 aria-hidden

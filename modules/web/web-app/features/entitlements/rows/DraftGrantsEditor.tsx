@@ -81,6 +81,13 @@ type Props = DraftScope & {
    * "Features" to add one put here while there is none.
    */
   islandAddTarget?: HTMLElement | null
+  /**
+   * Inside a frame of its own (a deal's Entitlements): its rows bare, at the frame's top, and the
+   * add always put in `islandAddTarget` (beside the frame's search).
+   */
+  inline?: boolean
+  /** The add's label. */
+  addLabel?: string
 }
 
 type Row = {
@@ -107,6 +114,8 @@ const DraftGrantsEditor = ({
   emptyText = 'No entitlements',
   actionsTarget,
   islandAddTarget,
+  inline = false,
+  addLabel = 'Add feature',
   ...scope
 }: Props) => {
   const [editing, setEditing] = useState<Editing>()
@@ -259,7 +268,7 @@ const DraftGrantsEditor = ({
     />
   )
 
-  if (islandAddTarget !== undefined) {
+  if (islandAddTarget !== undefined || inline) {
     const add = (label: string, quiet: boolean) => (
       <Button
         type="button"
@@ -273,49 +282,66 @@ const DraftGrantsEditor = ({
         {label}
       </Button>
     )
+    const draftRows = (
+      <>
+        {drafts.map(draft => (
+          <IslandRow
+            key={keyOf(draft)}
+            icon={<Check />}
+            title={draft.feature.name}
+            meta={`Granted on top of the plan · ${grantValueText(draft.spec, draft.feature, scope.source)}`}
+          >
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Options for ${draft.feature.name}`}
+                  className={ROW_MENU}
+                >
+                  <MoreVertical size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onSelect={() =>
+                    setEditing({
+                      feature: features.get(keyOf(draft)) ?? draft.feature,
+                      existing: draft,
+                    })
+                  }
+                >
+                  Edit…
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={() => remove(keyOf(draft))}
+                >
+                  Remove
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </IslandRow>
+        ))}
+      </>
+    )
+    if (inline)
+      return (
+        <>
+          {drafts.length > 0 && (
+            <div className="divide-y-[0.5px] divide-foreground/[0.08] border-b-[0.5px] border-foreground/[0.08]">
+              {draftRows}
+            </div>
+          )}
+          {islandAddTarget && createPortal(add(addLabel, false), islandAddTarget)}
+          {sheet}
+        </>
+      )
     return (
       <>
         {drafts.length > 0 && (
           <Island>
-            {drafts.map(draft => (
-              <IslandRow
-                key={keyOf(draft)}
-                icon={<Check />}
-                title={draft.feature.name}
-                meta={`Granted on top of the plan · ${grantValueText(draft.spec, draft.feature, scope.source)}`}
-              >
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`Options for ${draft.feature.name}`}
-                      className={ROW_MENU}
-                    >
-                      <MoreVertical size={14} />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        setEditing({
-                          feature: features.get(keyOf(draft)) ?? draft.feature,
-                          existing: draft,
-                        })
-                      }
-                    >
-                      Edit…
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onSelect={() => remove(keyOf(draft))}
-                    >
-                      Remove
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </IslandRow>
-            ))}
-            <IslandFoot>{add('Add feature', false)}</IslandFoot>
+            {draftRows}
+            <IslandFoot>{add(addLabel, false)}</IslandFoot>
           </Island>
         )}
         {drafts.length === 0 &&

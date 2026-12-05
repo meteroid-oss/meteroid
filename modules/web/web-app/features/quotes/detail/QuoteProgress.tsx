@@ -191,14 +191,16 @@ export const QuoteProgress = ({ quote, approval, nameOf }: Props) => {
             <span
               className={cn(
                 'inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium',
-                step.state === 'done' && 'bg-muted text-foreground',
+                step.state === 'done' && 'border border-foreground/15 bg-muted text-foreground',
                 step.state === 'current' && 'bg-accent text-foreground ring-1 ring-primary/40',
                 step.state === 'upcoming' &&
-                  'border border-dashed border-border text-muted-foreground',
+                  'border border-dashed border-foreground/30 text-muted-foreground',
                 step.state === 'stopped' && 'bg-destructive/10 text-destructive'
               )}
             >
-              {step.state === 'done' && <Check className="h-3.5 w-3.5 text-success" aria-hidden />}
+              {step.state === 'done' && (
+                <Check className="h-3.5 w-3.5 text-tag-success" aria-hidden />
+              )}
               {step.state === 'stopped' && <X className="h-3.5 w-3.5" aria-hidden />}
               {step.label}
               {step.state === 'done' && <span className="sr-only">(done)</span>}

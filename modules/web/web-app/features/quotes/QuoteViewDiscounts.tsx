@@ -7,12 +7,14 @@ export const QuoteDiscounts = ({ coupons }: { coupons: QuoteCouponTerms[] }) => 
   if (coupons.length === 0) return null
   return (
     <section className="mb-8">
-      <h3 className="border-b border-border pb-3 text-md font-medium text-foreground">Discounts</h3>
+      <h3 className="border-b border-foreground/15 pb-3 text-md font-medium text-muted-foreground">
+        Discounts
+      </h3>
       <dl className="text-sm">
         {coupons.map((coupon, index) => (
           <div
             key={`${coupon.code}-${index}`}
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-3 py-3 last:border-b-0 sm:px-4"
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-foreground/10 px-3 py-3 last:border-b-0 sm:px-4"
           >
             <dt className="min-w-0">
               <span className="font-mono font-medium text-foreground">{coupon.code}</span>

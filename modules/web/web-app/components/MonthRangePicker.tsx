@@ -1,5 +1,5 @@
 import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@md/ui'
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar as CalendarIcon, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react'
 
 import {
@@ -33,6 +33,8 @@ export interface MonthRangePickerProps extends MonthBounds {
   /** The accessible name of the trigger. */
   label?: string
   className?: string
+  /** A chevron after the range, as a select's. */
+  chevron?: boolean
 }
 
 /** A range of whole months: presets, or a start and an end month picked in a year's grid. */
@@ -45,6 +47,7 @@ export const MonthRangePicker = ({
   disabled,
   label = 'Period',
   className,
+  chevron = false,
 }: MonthRangePickerProps) => {
   const [open, setOpen] = useState(false)
   const bounds = { min, max }
@@ -70,6 +73,7 @@ export const MonthRangePicker = ({
         >
           <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
           {text}
+          {chevron && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto rounded-md p-0" align="end">

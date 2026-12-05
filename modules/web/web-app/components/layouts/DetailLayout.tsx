@@ -57,16 +57,20 @@ export const DetailColumns = ({ children }: { children: ReactNode }) => (
  */
 export const DetailMain = ({
   sidebar = true,
+  className,
   children,
 }: {
   /** Off for a page without a sidebar: no rule on the column's side. */
   sidebar?: boolean
+  /** The column's own spacing, e.g. a closer top (`pt-6`). */
+  className?: string
   children: ReactNode
 }) => (
   <div
     className={cn(
       'min-w-0 flex-1 px-6 pb-6 pt-12 lg:px-10',
-      sidebar && 'border-b-[0.5px] border-border lg:border-b-0 lg:border-r-[0.5px]'
+      sidebar && 'border-b-[0.5px] border-border lg:border-b-0 lg:border-r-[0.5px]',
+      className
     )}
   >
     <div className="mx-auto flex w-full max-w-[1170px] flex-col gap-4">{children}</div>

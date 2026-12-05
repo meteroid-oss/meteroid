@@ -8,13 +8,13 @@ import { grantsFromProto } from '@/features/offers/grants'
 import { offerSummary } from '@/features/offers/offers'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
-import { AddTrialButton, TrialCard, daysLabel, trialFrom } from '@/features/pricing/lines/TrialCard'
+import { AddTrialMenu, TrialCard, daysLabel, trialFrom } from '@/features/pricing/lines/TrialCard'
 import { useQuery } from '@/lib/connectrpc'
 import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { TrialAtEnd_Kind } from '@/rpc/api/plans/v1/models_pb'
 
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
-import type { BaseTrial, TrialDraft } from '@/features/pricing/lines/TrialCard'
+import type { BaseTrial, TrialDraft, TrialOfferChoice } from '@/features/pricing/lines/TrialCard'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 
@@ -24,10 +24,11 @@ const atEndOf = (terms: TrialTerms) =>
   terms.atEnd?.kind === TrialAtEnd_Kind.MANUAL ? ('manual' as const) : ('convert' as const)
 
 /**
- * What the quoted subscription starts with, as a new subscription's: its free trial in one line
- * (and "+ Free trial" while there is none), its start offer as a discount row of the first phase
- * (the plan's, or one from the catalog in its place) and the offers that can take its place. The
- * same fields as before: the offer, and the trial the quote carries.
+ * What the quoted subscription starts with, as a new subscription's: its free trial in one line,
+ * with its offer when the offer gives it ("+ Free trial" while there is none: the offers with a
+ * trial, or its own); an offer without a trial as a discount row of the first phase; and the
+ * offers that can take its place. The same fields as before: the offer, and the trial the quote
+ * carries.
  */
 export const useQuoteStart = ({
   planId,
@@ -76,18 +77,36 @@ export const useQuoteStart = ({
     : offerMode === 'plan'
       ? planTrial
       : undefined
+  const trialDays = Number(days) > 0 ? Number(days) : 0
+  const planGrants = planOffer?.grants ?? []
+  // The offer gives the trial: one line for both, not a discount row of its own.
+  const chosenOffer = catalogOffer ?? (offerMode === 'plan' ? planOffer : undefined)
+  const offerSource = catalogOffer
+    ? `Catalog offer${planOffer ? `, in place of the ${planName ?? ''} plan’s` : ''}`
+    : `Start offer of the ${planName ?? ''} plan`
+  const trialOffer =
+    chosenOffer && offerTrial && trialDays
+      ? {
+          name: chosenOffer.name,
+          gives:
+            chosenOffer.grants.length > 0
+              ? offerSummary({ grants: chosenOffer.grants }, grantNames)
+              : undefined,
+        }
+      : undefined
   const base: BaseTrial | undefined = offerTrial
     ? {
         days: offerTrial.durationDays,
         featuresOf: offerTrial.trialPlanId || THIS_PLAN,
-        source: catalogOffer
-          ? `From the ${catalogOffer.name} offer`
-          : planName
-            ? `From the ${planName} plan`
-            : 'From the plan',
+        source: trialOffer
+          ? offerSource
+          : catalogOffer
+            ? `From the ${catalogOffer.name} offer`
+            : planName
+              ? `From the ${planName} plan`
+              : 'From the plan',
       }
     : undefined
-  const trialDays = Number(days) > 0 ? Number(days) : 0
   const own = {
     days: trialDays,
     featuresOf: featuresOf || THIS_PLAN,
@@ -118,10 +137,10 @@ export const useQuoteStart = ({
     setValue('offer', mode, { shouldDirty: true })
     setValue('offer_id', mode === 'catalog' ? id : undefined, options)
   }
-  const planGrants = planOffer?.grants ?? []
 
-  const offer =
-    offerMode === 'plan' && planOffer && planGrants.length > 0
+  const offer = trialOffer
+    ? undefined
+    : offerMode === 'plan' && planOffer && planGrants.length > 0
       ? {
           name: planOffer.name,
           meta: `Start offer of the ${planName ?? ''} plan · ${offerSummary({ grants: planGrants }, grantNames)}`,
@@ -129,21 +148,22 @@ export const useQuoteStart = ({
       : catalogOffer
         ? {
             name: catalogOffer.name,
-            meta: `Catalog offer${planOffer ? `, in place of the ${planName ?? ''} plan’s` : ''} · ${offerSummary(catalogOffer, grantNames)}`,
+            meta: `${offerSource} · ${offerSummary(catalogOffer, grantNames)}`,
           }
         : undefined
 
+  const trialOf = (terms: TrialTerms) =>
+    setTrial({
+      days: terms.durationDays,
+      featuresOf: terms.trialPlanId || undefined,
+      atEnd: atEndOf(terms),
+    })
   const catalogChoices = useCatalogChoices({
     planId,
     pickedId: offerMode === 'catalog' ? offerId : undefined,
     onPick: o => {
       setOffer('catalog', o.id)
-      if (o.trial)
-        setTrial({
-          days: o.trial.durationDays,
-          featuresOf: o.trial.trialPlanId || undefined,
-          atEnd: atEndOf(o.trial),
-        })
+      if (o.trial) trialOf(o.trial)
     },
   })
   const offerChoices: DiscountChoices['offers'] = [
@@ -160,6 +180,48 @@ export const useQuoteStart = ({
     ...catalogChoices,
   ]
 
+  // The offers a free trial can come from: the plan's, the catalog's with a trial.
+  const trialSources: (TrialOfferChoice & { pick: () => void })[] = [
+    ...(planOffer && planTrial
+      ? [
+          {
+            key: 'plan',
+            group: 'plan' as const,
+            name: planOffer.name,
+            detail: offerSummary({ trial: planTrial, grants: planGrants }, grantNames),
+            pick: () => {
+              setOffer('plan')
+              trialOf(planTrial)
+            },
+          },
+        ]
+      : []),
+    ...(catalogOffer?.trial
+      ? [
+          {
+            key: catalogOffer.id,
+            group: 'catalog' as const,
+            name: catalogOffer.name,
+            detail: offerSummary(catalogOffer, grantNames),
+            pick: () => catalogOffer.trial && trialOf(catalogOffer.trial),
+          },
+        ]
+      : []),
+    ...catalogChoices.flatMap(c =>
+      c.trial
+        ? [
+            {
+              key: c.id,
+              group: 'catalog' as const,
+              name: c.name,
+              detail: c.detail ?? '',
+              pick: c.onPick,
+            },
+          ]
+        : []
+    ),
+  ]
+
   return {
     trialCard: trialDays ? (
       <TrialCard
@@ -173,9 +235,26 @@ export const useQuoteStart = ({
         subject="quote"
         allowAtEnd
         billingStarts={`after ${daysLabel(trialDays)}`}
+        offer={trialOffer}
+        onRemove={
+          trialOffer
+            ? () => {
+                setOffer('none')
+                setTrial({})
+              }
+            : undefined
+        }
       />
     ) : undefined,
-    addTrialButton: trialDays ? undefined : <AddTrialButton base={base} onChange={onChange} />,
+    addTrialButton: trialDays ? undefined : (
+      <AddTrialMenu
+        planName={planName}
+        subject="quote"
+        offers={trialSources}
+        onPick={key => trialSources.find(s => s.key === key)?.pick()}
+        onCustom={() => setTrial({ days: 14 })}
+      />
+    ),
     /** The start offer, while it gives something besides its trial. */
     offer: offer && { ...offer, remove: () => setOffer('none') },
     offerChoices,

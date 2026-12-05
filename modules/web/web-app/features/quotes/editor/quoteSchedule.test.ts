@@ -15,6 +15,7 @@ import {
   introDiscountError,
   introDiscountOf,
   newTerm,
+  withLength,
   scheduleRules,
   termIssues,
   termWords,
@@ -166,8 +167,14 @@ describe('the contract term', () => {
     expect(termIssues(newTerm())).toEqual([])
     expect(termIssues(create(QuoteTermSchema, { ...newTerm(), termMonths: 0 }))).toHaveLength(2)
     expect(termIssues(create(QuoteTermSchema, { ...newTerm(1), noticeDays: 30 }))).toEqual([
-      'The notice is shorter than the term',
+      'The notice is at most 27 days for a 1 month commitment',
     ])
+  })
+
+  it('cuts its notice to fit a short commitment', () => {
+    expect(newTerm(1).noticeDays).toBe(27)
+    expect(withLength(newTerm(), 1).noticeDays).toBe(27)
+    expect(withLength(newTerm(), 24).noticeDays).toBe(30)
   })
 })
 

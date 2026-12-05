@@ -1,7 +1,7 @@
 import { skipToken } from '@connectrpc/connect-query'
 import { Badge, Input, Tabs, TabsList, TabsTrigger, cn } from '@md/ui'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { ReactElement, useMemo, useState } from 'react'
+import { ReactElement, ReactNode, useMemo, useState } from 'react'
 
 import { FRAME_RULE } from '@/features/customers/cards/ContainedTableSection'
 import { FrameSkeleton, TabFrame } from '@/features/customers/cards/TabSection'
@@ -135,6 +135,12 @@ type Props = {
   isResolving: boolean
   preview: Preview
   onPreviewChange: (preview: Preview) => void
+  /** Right of the search, at the toolbar's end: e.g. the owner's own "Add entitlement". */
+  searchAction?: ReactNode
+  /** Inside the frame, above the features: e.g. the ones the owner adds. */
+  lead?: ReactNode
+  /** The features folded under one row of this name, open while searching. */
+  foldLabel?: string
 }
 
 /**
@@ -149,7 +155,11 @@ export const ProductEntitlements = ({
   isResolving,
   preview,
   onPreviewChange,
+  searchAction,
+  lead,
+  foldLabel,
 }: Props) => {
+  const [unfolded, setUnfolded] = useState(false)
   const { features, isLoading } = useCatalogFeatures()
   const attribute = usePreviewAttribute(features)
   const [search, setSearch] = useState('')
@@ -177,6 +187,9 @@ export const ProductEntitlements = ({
   )
   const heldGroups = groups.filter(g => !g.key || held.has(g.key))
   const notHeld = groups.filter(g => g.key && !held.has(g.key))
+  // Folded: one row naming how many the owner holds, until opened or searched.
+  const folded = !!foldLabel && !unfolded && !search.trim()
+  const shownCount = band.length + heldGroups.reduce((n, g) => n + g.items.length, 0)
 
   const toggle = (key: string) =>
     setClosed(prev => {
@@ -217,10 +230,7 @@ export const ProductEntitlements = ({
     inGroup = false
   ) => (
     <tr key={f.id} className={ROW}>
-      <th
-        scope="row"
-        className={cn(inGroup ? 'pl-14' : 'pl-[34px]', 'pr-3 text-left font-medium')}
-      >
+      <th scope="row" className={cn(inGroup ? 'pl-14' : 'pl-[34px]', 'pr-3 text-left font-medium')}>
         {f.name}
         {suffix && <span className="text-xs font-normal text-muted-foreground"> · {suffix}</span>}
       </th>
@@ -288,30 +298,33 @@ export const ProductEntitlements = ({
           aria-label="Search features"
           className="h-8 w-56"
         />
-        {attribute && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            Preview as
-            <Tabs
-              value={preview?.value ?? ANY}
-              onValueChange={v =>
-                onPreviewChange(v === ANY ? undefined : { key: attribute.key, value: v })
-              }
-            >
-              <TabsList
-                variant="field"
-                aria-label="Preview as"
-                className={fieldTabsFor(attribute.values.length + 1)}
+        <div className="ml-auto flex items-center gap-3">
+          {attribute && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              Preview as
+              <Tabs
+                value={preview?.value ?? ANY}
+                onValueChange={v =>
+                  onPreviewChange(v === ANY ? undefined : { key: attribute.key, value: v })
+                }
               >
-                <TabsTrigger value={ANY}>Any</TabsTrigger>
-                {attribute.values.map(v => (
-                  <TabsTrigger key={v} value={v}>
-                    {v}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          </div>
-        )}
+                <TabsList
+                  variant="field"
+                  aria-label="Preview as"
+                  className={fieldTabsFor(attribute.values.length + 1)}
+                >
+                  <TabsTrigger value={ANY}>Any</TabsTrigger>
+                  {attribute.values.map(v => (
+                    <TabsTrigger key={v} value={v}>
+                      {v}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
+          {searchAction}
+        </div>
       </div>
 
       {isLoading ? (
@@ -319,113 +332,131 @@ export const ProductEntitlements = ({
           <FrameSkeleton rows={4} />
         </TabFrame>
       ) : (
-        <div
-          className={cn('overflow-x-auto rounded-lg border-[0.5px] bg-contained', FRAME_RULE)}
-        >
-          <table className="w-full min-w-[640px] border-collapse text-[13px]">
-            <thead>
-              <tr className="h-8 text-left text-[13px] text-foreground/60">
-                <th scope="col" className="px-4 font-medium">
-                  Feature
-                </th>
-                <th scope="col" className="w-36 px-2.5 font-medium">
-                  Catalog default
-                </th>
-                <th scope="col" className="px-2.5 pr-4 font-medium">
-                  On {ownerName}
-                  {preview ? ` · ${preview.value}` : ''}
-                </th>
-              </tr>
-            </thead>
-            {band.length > 0 && (
-              <tbody>
-                <tr className={SUBHEAD_ROW}>
-                  <th scope="rowgroup" colSpan={3} className="px-3.5 text-left font-normal">
-                    <button
-                      type="button"
-                      onClick={() => toggle(EVERYONE)}
-                      aria-expanded={!closed.has(EVERYONE)}
-                      className={SUBHEAD_TOGGLE}
-                    >
-                      {closed.has(EVERYONE) ? (
-                        <ChevronRight size={14} />
-                      ) : (
-                        <ChevronDown size={14} />
-                      )}
-                      <span>Reaches everyone</span>
-                      <span className="tabular-nums text-faint-foreground">{band.length}</span>
-                    </button>
+        <div className={cn('overflow-x-auto rounded-lg border-[0.5px] bg-contained', FRAME_RULE)}>
+          {lead}
+          {foldLabel && (
+            <button
+              type="button"
+              onClick={() => setUnfolded(v => !v)}
+              aria-expanded={!folded}
+              className="flex h-10 w-full items-center gap-1.5 px-3.5 text-left text-[13px] text-muted-foreground hover:text-foreground"
+            >
+              {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <span>{foldLabel}</span>
+              <span className="tabular-nums text-faint-foreground">{shownCount}</span>
+            </button>
+          )}
+          {!folded && (
+            <table
+              className={cn(
+                'w-full min-w-[640px] border-collapse text-[13px]',
+                foldLabel && 'border-t-[0.5px] border-foreground/[0.08]'
+              )}
+            >
+              <thead>
+                <tr className="h-8 text-left text-[13px] text-foreground/60">
+                  <th scope="col" className="px-4 font-medium">
+                    Feature
+                  </th>
+                  <th scope="col" className="w-36 px-2.5 font-medium">
+                    Catalog default
+                  </th>
+                  <th scope="col" className="px-2.5 pr-4 font-medium">
+                    On {ownerName}
+                    {preview ? ` · ${preview.value}` : ''}
                   </th>
                 </tr>
-                {!closed.has(EVERYONE) &&
-                  grouped(EVERYONE, band, (f, inGroup) =>
-                    row(
-                      f,
-                      catalogDefault(f, 'everyone', preview),
-                      bandValueOf(f),
-                      f.product?.name,
-                      inGroup
-                    )
-                  )}
-              </tbody>
-            )}
-            {heldGroups.map(g => {
-              const isOpen = !closed.has(g.key)
-              return (
-                <tbody key={g.key || 'none'}>
+              </thead>
+              {band.length > 0 && (
+                <tbody>
                   <tr className={SUBHEAD_ROW}>
                     <th scope="rowgroup" colSpan={3} className="px-3.5 text-left font-normal">
                       <button
                         type="button"
-                        onClick={() => toggle(g.key)}
-                        aria-expanded={isOpen}
+                        onClick={() => toggle(EVERYONE)}
+                        aria-expanded={!closed.has(EVERYONE)}
                         className={SUBHEAD_TOGGLE}
                       >
-                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        <span>{g.name}</span>
-                        <span className="tabular-nums text-faint-foreground">
-                          {g.items.length}
-                        </span>
-                        <Badge
-                          variant={
-                            g.key && held.get(g.key)?.kind !== 'addOns' ? 'secondary' : 'outline'
-                          }
-                          size="sm"
-                          className="ml-auto font-normal"
-                        >
-                          {g.key ? holdingLabel(held.get(g.key)) : 'Every customer'}
-                        </Badge>
+                        {closed.has(EVERYONE) ? (
+                          <ChevronRight size={14} />
+                        ) : (
+                          <ChevronDown size={14} />
+                        )}
+                        <span>Reaches everyone</span>
+                        <span className="tabular-nums text-faint-foreground">{band.length}</span>
                       </button>
                     </th>
                   </tr>
-                  {isOpen &&
-                    grouped(g.key, g.items, (f, inGroup) =>
+                  {!closed.has(EVERYONE) &&
+                    grouped(EVERYONE, band, (f, inGroup) =>
                       row(
                         f,
-                        catalogDefault(f, 'held', preview),
-                        valueOf(f, true),
-                        undefined,
+                        catalogDefault(f, 'everyone', preview),
+                        bandValueOf(f),
+                        f.product?.name,
                         inGroup
                       )
                     )}
                 </tbody>
-              )
-            })}
-            {notHeld.length > 0 && (
-              <tbody>
-                <tr className={SUBHEAD_ROW}>
-                  <th
-                    scope="rowgroup"
-                    colSpan={3}
-                    className="px-3.5 pr-4 text-left text-xs font-normal text-muted-foreground"
-                  >
-                    {notHeld.length} products not on {ownerName}:{' '}
-                    {notHeld.map(g => g.name).join(', ')}
-                  </th>
-                </tr>
-              </tbody>
-            )}
-          </table>
+              )}
+              {heldGroups.map(g => {
+                const isOpen = !closed.has(g.key)
+                return (
+                  <tbody key={g.key || 'none'}>
+                    <tr className={SUBHEAD_ROW}>
+                      <th scope="rowgroup" colSpan={3} className="px-3.5 text-left font-normal">
+                        <button
+                          type="button"
+                          onClick={() => toggle(g.key)}
+                          aria-expanded={isOpen}
+                          className={SUBHEAD_TOGGLE}
+                        >
+                          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          <span>{g.name}</span>
+                          <span className="tabular-nums text-faint-foreground">
+                            {g.items.length}
+                          </span>
+                          <Badge
+                            variant={
+                              g.key && held.get(g.key)?.kind !== 'addOns' ? 'secondary' : 'outline'
+                            }
+                            size="sm"
+                            className="ml-auto font-normal"
+                          >
+                            {g.key ? holdingLabel(held.get(g.key)) : 'Every customer'}
+                          </Badge>
+                        </button>
+                      </th>
+                    </tr>
+                    {isOpen &&
+                      grouped(g.key, g.items, (f, inGroup) =>
+                        row(
+                          f,
+                          catalogDefault(f, 'held', preview),
+                          valueOf(f, true),
+                          undefined,
+                          inGroup
+                        )
+                      )}
+                  </tbody>
+                )
+              })}
+              {notHeld.length > 0 && (
+                <tbody>
+                  <tr className={SUBHEAD_ROW}>
+                    <th
+                      scope="rowgroup"
+                      colSpan={3}
+                      className="px-3.5 pr-4 text-left text-xs font-normal text-muted-foreground"
+                    >
+                      {notHeld.length} products not on {ownerName}:{' '}
+                      {notHeld.map(g => g.name).join(', ')}
+                    </th>
+                  </tr>
+                </tbody>
+              )}
+            </table>
+          )}
         </div>
       )}
     </section>

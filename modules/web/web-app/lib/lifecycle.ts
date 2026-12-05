@@ -51,7 +51,7 @@ const LIFECYCLE_VARIANTS: Record<LifecycleState, BadgeProps['variant']> = {
   churned: 'destructive',
   churned_trial: 'secondary',
   closed_lost: 'destructive',
-  lead: 'outline',
+  lead: 'secondary',
   dormant: 'ghost',
   unknown: 'ghost',
 }

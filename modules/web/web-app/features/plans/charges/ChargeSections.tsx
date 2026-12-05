@@ -14,11 +14,12 @@ import {
 import { useId, type ReactNode } from 'react'
 
 import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
-import { termFormValue, termLabel } from '@/features/plans/currencies/priceCells'
+import { termAdverb, termFormValue, termLabel } from '@/features/plans/currencies/priceCells'
 import { MetricCombobox } from '@/features/plans/pricecomponents/StructuralFields'
 import { FREQUENCY_LABELS, timingChoices } from '@/features/pricing/configure/priceChoices'
 
 import { FormFooter, ChargeLayout, Fields, UnitField, useChargeShape } from './InlineChargeFields'
+import { InvoicePreview } from './InvoicePreview'
 import { QuantityField } from './QuantityField'
 import { FIELD_BOX, FIELD_SELECT, PanelRow, PanelRows, PanelValue } from './fieldParts'
 import { includedUsage } from './kinds'
@@ -119,6 +120,10 @@ export interface ChargeSectionsSlots {
   planCadence?: BillingPeriod
   /** After Billing: the panel's own sections (discount, quantities). */
   after?: ReactNode
+  /** Billing's first rows: the panel's own. */
+  billingRows?: ReactNode
+  /** Price's first rows, before what it charges for: the currency it is priced in. */
+  priceRows?: ReactNode
 }
 
 /** How a charge bills, after its frequency: "in advance", "after use". */
@@ -140,7 +145,10 @@ export const ChargeSections = ({
   slots = {},
   readOnly = false,
   footer,
+  previewName,
 }: {
+  /** The charge's name, its invoice line's in the preview. */
+  previewName?: string
   shape: ChargeShape
   onShapeChange: (shape: ChargeShape) => void
   methods: Methods<z.ZodType>
@@ -169,6 +177,7 @@ export const ChargeSections = ({
     s,
     creditUnit,
     metricId,
+    metric,
     unit,
     moneyUnit,
     seat,
@@ -257,10 +266,29 @@ export const ChargeSections = ({
   const nameFirst = Boolean(slots.nameFirst)
 
   return (
-    <ChargeLayout footer={<FormFooter remove={footer.remove}>{footer.actions}</FormFooter>}>
+    <ChargeLayout
+      // Shown in the panel's rail, where it has one ("On the invoice").
+      preview={
+        <InvoicePreview
+          key={`${s.source}-${s.model === 'included'}`}
+          shape={s}
+          values={values}
+          name={previewName}
+          currency={currency}
+          per={per}
+          adverb={termAdverb(cadence)}
+          seat={seat}
+          unit={unit}
+          metricName={metric?.name}
+          creditUnitName={creditUnit?.pluralName || creditUnit?.name}
+        />
+      }
+      footer={<FormFooter remove={footer.remove}>{footer.actions}</FormFooter>}
+    >
       {slots.notice}
       {nameFirst && slots.name}
       <SidePanelSection title="Price">
+        {slots.priceRows && <PanelRows>{slots.priceRows}</PanelRows>}
         <fieldset disabled={readOnly} className="contents">
           {lead}
           {newProduct && s.source === 'metered' && (
@@ -340,6 +368,7 @@ export const ChargeSections = ({
 
       <SidePanelSection title="Billing">
         <PanelRows>
+          {slots.billingRows}
           <PanelRow
             label="Frequency"
             hint={frequencyHint || undefined}

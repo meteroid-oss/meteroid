@@ -9,7 +9,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@md/ui'
-import { format } from 'date-fns'
+import { addDays, addMonths, format } from 'date-fns'
 import {
   CalendarIcon,
   Clock,
@@ -21,7 +21,8 @@ import {
 } from 'lucide-react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
-import { newTerm } from '@/features/quotes/editor/quoteSchedule'
+import { CommitmentSub } from '@/features/quotes/editor/CommitmentMenu'
+import { lengthWords, newTerm, withLength } from '@/features/quotes/editor/quoteSchedule'
 import {
   DateFlyout,
   MENU_ITEM,
@@ -31,11 +32,6 @@ import {
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
-
-/** The contract lengths offered, in months. */
-const DURATIONS = [12, 24, 36, 6, 3, 1]
-
-const months = (n: number) => (n === 1 ? '1 month' : `${n} months`)
 
 const ACTIVATION_SHORT: Record<QuoteFormValues['activation_condition'], string | undefined> = {
   ON_START: undefined,
@@ -128,19 +124,31 @@ export const QuoteStartSegment = ({
 }
 
 /**
- * How long the subscription runs: forever, a contract of a number of months (its renewal and
- * cancellation set in the Contract block under the pricing), or until a date. One control for
- * what "Ends" and "Contract term" asked apart.
+ * How long the subscription runs: a commitment (its renewal and cancellation in Terms, under the
+ * pricing), until cancelled, or until a date; the three exclude each other. With phases, the last
+ * phase's end: the commitment then passes where that phase starts (`min`).
  */
 export const QuoteEndSegment = ({
   schedule,
   onScheduleChange,
   contractAvailable,
+  planMonths,
+  step = 1,
+  min,
+  trialDays = 0,
 }: {
   schedule: QuoteScheduleState
   onScheduleChange: (schedule: QuoteScheduleState) => void
   /** Contract terms are offered (the edition and the plan allow them). */
   contractAvailable: boolean
+  /** The plan's default length, marked among the presets. */
+  planMonths?: number
+  /** Every fee's billing period ends with the commitment: its length moves in this step. */
+  step?: number
+  /** Months from the billing start the commitment must pass: where the last phase starts. */
+  min?: number
+  /** The trial before the billing start, where the commitment starts. */
+  trialDays?: number
 }) => {
   const { control, setValue } = useFormContext<QuoteFormValues>()
   const [startDate, endDate] = useWatch({ control, name: ['start_date', 'end_date'] })
@@ -148,15 +156,15 @@ export const QuoteEndSegment = ({
   const setEnd = (date: Date | undefined) =>
     setValue('end_date', date, { shouldDirty: true, shouldValidate: true })
 
-  const chooseForever = () => {
+  const chooseUntilCancelled = () => {
     setEnd(undefined)
     if (term) onScheduleChange({ ...schedule, term: undefined })
   }
-  const chooseDuration = (n: number) => {
+  const chooseCommitment = (n: number) => {
     setEnd(undefined)
     onScheduleChange({
       ...schedule,
-      term: term ? { ...term, termMonths: n } : newTerm(n),
+      term: term ? withLength(term, n) : newTerm(n),
     })
   }
   const chooseDate = (date: Date) => {
@@ -164,49 +172,46 @@ export const QuoteEndSegment = ({
     if (term) onScheduleChange({ ...schedule, term: undefined })
   }
 
+  // Signed on a date: the commitment's end reads as one, counted from the billing start.
   const label = term
-    ? `${months(term.termMonths)}${term.autoRenew ? ', renews' : ''}`
+    ? startDate
+      ? `${lengthWords(term.termMonths)}, to ${format(addMonths(addDays(startDate, trialDays), term.termMonths), 'MMM d, yyyy')}`
+      : `${lengthWords(term.termMonths)}, ${term.autoRenew ? 'renews' : 'then ends'}`
     : endDate
-      ? format(endDate, 'MMM d, yyyy')
-      : 'Forever'
+      ? `Until ${format(endDate, 'MMM d, yyyy')}`
+      : 'Until cancelled'
 
   return (
     <DropdownMenu modal={false}>
       <SegmentTrigger icon={term ? <Clock /> : endDate ? <CalendarIcon /> : <InfinityIcon />}>
         {label}
       </SegmentTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={!contractAvailable}>
-            <Clock />
-            Duration
-            <Ticked on={Boolean(term)} />
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-44">
-            {DURATIONS.map(n => (
-              <DropdownMenuItem key={n} onSelect={() => chooseDuration(n)}>
-                {months(n)}
-                <Ticked on={term?.termMonths === n} />
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuItem onSelect={chooseForever}>
+      <DropdownMenuContent align="start" className="w-60">
+        <CommitmentSub
+          months={term?.termMonths}
+          planMonths={planMonths}
+          step={step}
+          min={min}
+          disabled={!contractAvailable}
+          onChoose={chooseCommitment}
+        />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className={MENU_ITEM} onSelect={chooseUntilCancelled}>
           <InfinityIcon />
-          Forever
+          Until cancelled
           <Ticked on={!term && !endDate} />
         </DropdownMenuItem>
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger className={MENU_ITEM}>
             <CalendarIcon />
-            Select date
+            Until a date
             <Ticked on={!term && Boolean(endDate)} />
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="p-0">
             <Calendar
               mode="single"
               captionLayout="dropdown"
-              selected={endDate}
+              selected={term ? undefined : endDate}
               defaultMonth={endDate ?? startDate}
               disabled={startDate ? { before: startDate } : undefined}
               onSelect={date => date && chooseDate(date)}

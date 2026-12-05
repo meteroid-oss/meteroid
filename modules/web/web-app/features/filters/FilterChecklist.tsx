@@ -1,6 +1,6 @@
 import { cn } from '@ui/lib'
 import { Check } from 'lucide-react'
-import { useRef } from 'react'
+import { Fragment, useRef } from 'react'
 
 import { CheckMark, SelectionSummary, useFilterSubmit } from './FilterPanel'
 
@@ -11,6 +11,11 @@ export interface ChecklistOption {
   label: string
   /** With a group, options sit under it, and the group's row toggles them all (several only). */
   group?: string
+  /**
+   * Out of the list by default (ended, archived): listed last, under a hairline, unticked until
+   * picked. Ticking one is what puts the filter's chip on the list.
+   */
+  outByDefault?: boolean
 }
 
 // Rows are 30px; past this many the list scrolls, by whole rows.
@@ -121,16 +126,24 @@ export const FilterChecklist = ({
                   {group}
                 </p>
               )}
-              {members.map(o => (
-                <Row
-                  key={o.value}
-                  label={o.label}
-                  checked={selected.has(o.value)}
-                  radio={!multi}
-                  onToggle={() => toggle(o.value)}
-                  autoFocus={autoFocusFirst()}
-                  inset={Boolean(group) && multi}
-                />
+              {[
+                ...members.filter(o => !o.outByDefault),
+                ...members.filter(o => o.outByDefault),
+              ].map((o, i, ordered) => (
+                <Fragment key={o.value}>
+                  {/* The values out by default, set off from the ones in it. */}
+                  {o.outByDefault && i > 0 && !ordered[i - 1].outByDefault && (
+                    <div aria-hidden className="mx-2 my-1 h-px bg-foreground/10" />
+                  )}
+                  <Row
+                    label={o.label}
+                    checked={selected.has(o.value)}
+                    radio={!multi}
+                    onToggle={() => toggle(o.value)}
+                    autoFocus={autoFocusFirst()}
+                    inset={Boolean(group) && multi}
+                  />
+                </Fragment>
               ))}
             </div>
           )

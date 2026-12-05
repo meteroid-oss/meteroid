@@ -7,10 +7,13 @@ const HEADER = 'bg-muted/40 py-1.5 text-xs font-medium text-muted-foreground'
 
 export const GroupHeaderRow = ({ colSpan, children }: { colSpan: number; children: ReactNode }) => (
   // `[&&]` outranks the table's row and cell rules (height, padding, text) in every density.
-  <TableRow className="[&&]:!h-9 [&&]:bg-foreground/[0.07] [&&]:hover:!bg-foreground/[0.07]">
+  // A quiet band over its rows: 32px, the title in the muted colour, the fill white at 4.2% on dark.
+  // The fill on the cell, inside its border (`bg-clip-padding`): the hairline under the band then
+  // lies on the table, as the one over it, not on the band, where it would read lighter.
+  <TableRow className="[&&]:!h-8 [&&]:hover:!bg-transparent">
     <TableCell
       colSpan={colSpan}
-      className="[&&]:!py-0 [&&]:text-[13px] [&&]:font-semibold [&&]:text-foreground"
+      className="bg-clip-padding [&&]:!py-0 [&&]:text-xs [&&]:font-medium [&&]:text-muted-foreground [&&]:bg-foreground/[0.07] dark:[&&]:bg-white/[0.042]"
     >
       {children}
     </TableCell>
@@ -30,7 +33,7 @@ export const SubGroupRow = ({
   children: ReactNode
 }) => (
   <TableRow className="[&&]:!h-9">
-    <TableCell colSpan={colSpan} className="[&&]:!py-0 [&&]:!pl-10">
+    <TableCell colSpan={colSpan} className="[&&]:!py-0">
       <button
         type="button"
         onClick={onToggle}

@@ -1,15 +1,12 @@
-import { Button, Separator, Skeleton, cn } from '@md/ui'
+import { Button, Skeleton, cn } from '@md/ui'
 import { SettingsIcon } from 'lucide-react'
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { QuickActions } from '@/features/dashboard/QuickActions'
 import { AttentionCard } from '@/features/dashboard/home/AttentionCard'
-import { BiggestMoves } from '@/features/dashboard/home/BiggestMoves'
-import { FigureTiles } from '@/features/dashboard/home/FigureTiles'
 import { NextThirtyDays } from '@/features/dashboard/home/NextThirtyDays'
-import { RangeBar } from '@/features/dashboard/home/RangeBar'
-import { RevenueCard } from '@/features/dashboard/home/RevenueCard'
+import { OverviewSection } from '@/features/dashboard/home/OverviewSection'
 import { useHomeRange } from '@/features/dashboard/home/range'
 import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
@@ -53,21 +50,38 @@ export const Dashboard = () => {
     return !defaultEntity.addressLine1 || !defaultEntity.city
   }, [defaultEntity, isLoadingEntity])
 
+  // One reading order: act (Needs attention), check (Overview), look ahead (Next 30 days); a
+  // divider before each section, 32px on either side.
+  const sections = [
+    <AttentionCard key="attention" />,
+    permissions.isLoading ? (
+      <Skeleton key="overview" height={124} className="w-full rounded-md" />
+    ) : analytics ? (
+      <OverviewSection
+        key="overview"
+        range={range}
+        onRangeChange={setRange}
+        chart={!isExpress}
+        aside={!isExpress}
+      />
+    ) : null,
+    !isExpress && !permissions.isLoading ? <NextThirtyDays key="next-30" /> : null,
+  ].filter(Boolean)
+
   return (
-    <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 pt-4 pb-10">
-      <div className="flex flex-col gap-4">
-        <header className="flex flex-col gap-3">
-          <h1 className="font-display text-2xl leading-none font-medium">
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-8 pb-10 pt-4">
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
+          <h1 className="font-display text-2xl font-medium leading-none">
             Good {timeOfDay}
             {username ? `, ${username}` : null}
           </h1>
           <span className="text-[13px] leading-none tracking-[-0.13px] text-foreground/60">
             {date}
           </span>
-        </header>
+        </div>
         {!isExpress && <QuickActions />}
-        <Separator className="bg-foreground/[0.07]" />
-      </div>
+      </header>
       {showAddressSetup && !isExpress && (
         <div className={cn(CONTAINER, 'flex items-center gap-3 py-3 pl-3.5 pr-3')}>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -84,35 +98,12 @@ export const Dashboard = () => {
           </Button>
         </div>
       )}
-      <AttentionCard />
-      {permissions.isLoading ? (
-        <Skeleton height={124} className="w-full rounded-lg" />
-      ) : (
-        <>
-          {(analytics || !isExpress) && (
-            <div className="flex flex-col gap-3">
-              <RangeBar
-                range={range}
-                onRangeChange={setRange}
-                showRange={analytics}
-                showAside={!isExpress}
-              />
-              {analytics && <FigureTiles range={range} />}
-            </div>
-          )}
-          {!isExpress && (
-            <>
-              {analytics && (
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                  <RevenueCard range={range} className="lg:col-span-2" />
-                  <BiggestMoves range={range} />
-                </div>
-              )}
-              <NextThirtyDays />
-            </>
-          )}
-        </>
-      )}
+      {sections.map((section, i) => (
+        <Fragment key={i}>
+          <div aria-hidden className="border-t-[0.5px] border-foreground/12" />
+          {section}
+        </Fragment>
+      ))}
     </div>
   )
 }

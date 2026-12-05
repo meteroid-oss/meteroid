@@ -103,8 +103,11 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
     // the signers, discussion and activity beside it, as before.
     <DetailPageFrame header={<QuoteDetailHeader part="bar" {...headerProps} />}>
       <QuoteDetailHeader part="title" {...headerProps} />
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 p-4 sm:p-6 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
+      {/* On a wide screen, a divider between the document and the cards, from the one under the
+          timeline down. */}
+      <div className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6 lg:flex-row lg:items-stretch lg:gap-0 lg:p-0">
+        {/* The document's column, a shade darker than the cards' so the sheet stands out. */}
+        <div className="flex min-w-0 flex-1 flex-col gap-4 lg:bg-foreground/[0.025] lg:p-6 lg:dark:bg-black/20">
           {quote.signatureCodesUnavailable &&
             (q.status === QuoteStatus.DRAFT || q.status === QuoteStatus.PENDING) && (
               <Band
@@ -191,6 +194,8 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
             </TabsList>
             <TabsContent value="document" className="mt-6">
               <QuoteView
+                // The document as a sheet on the page: lighter than it, square corners, a slight lift.
+                className="rounded-none border-[0.5px] border-foreground/12 bg-background shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:bg-white/[0.08]"
                 quote={quote}
                 mode="detailed"
                 minimumCommitment={effectiveMinimum}
@@ -224,7 +229,7 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
 
         <aside
           aria-label="Signers, discussion and activity"
-          className="flex w-full flex-col gap-4 lg:w-[380px] lg:shrink-0"
+          className="flex w-full flex-col gap-4 lg:w-[428px] lg:shrink-0 lg:border-l-[0.5px] lg:border-border lg:p-6"
         >
           <QuoteSigners
             quote={quote}
