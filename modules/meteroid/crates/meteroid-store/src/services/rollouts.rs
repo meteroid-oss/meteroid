@@ -104,19 +104,12 @@ impl RolloutEngine {
             Ok(proposal) => proposal,
             Err(refusal) => return Ok(context.prepared(Outcome::Blocked(refusal))),
         };
-        let track = match (
-            &context.contract,
-            context.protected(ask),
-            first.before,
-            first.after,
-        ) {
-            (None, true, Some(b), Some(a)) => self_serve_track(
-                b,
-                a,
-                any_rise(&first.proposal.lines),
-                ask.settings,
-                first.can_ramp,
-            ),
+        let rises = any_rise(&first.proposal.lines);
+        let track = match (&context.contract, first.before, first.after) {
+            (None, Some(b), Some(a)) if a <= b && !rises => Track::PayLess,
+            (None, Some(b), Some(a)) if context.protected(ask) => {
+                self_serve_track(b, a, rises, ask.settings, first.can_ramp)
+            }
             _ => first.proposal.track,
         };
         if track == first.proposal.track {
@@ -509,8 +502,6 @@ fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
 struct Contract {
     end: NaiveDate,
     uplift: Option<Decimal>,
-    /// Its opt-out notice: the price change is told a month before that deadline at least.
-    notice_days: u32,
 }
 
 struct Context {
@@ -591,7 +582,6 @@ async fn load_context(
     let contract = term_in_force.map(|(row, end)| Contract {
         end,
         uplift: row.uplift_percent.filter(|p| !p.is_zero()),
-        notice_days: u32::try_from(row.notice_days).unwrap_or_default(),
     });
     let context = Context {
         notice_days: ask.settings.notice_days,
@@ -742,12 +732,8 @@ async fn plan(
     let currency = context.currency();
     let precision = precision_of(&currency);
     let period_months = cycle_months(context.details.subscription.period);
-    // A contract is told a month before its own opt-out deadline at least, so it can opt out; a
-    // price cut needs no notice to wait for.
-    let notice = i64::from(match &context.contract {
-        Some(contract) => context.notice_days.max(contract.notice_days + 30),
-        None => context.notice_days,
-    });
+    // The notice is the rollout's, contracts included; a bill going no higher waits for none.
+    let notice = i64::from(context.notice_days);
     let waits = if track == Some(Track::PayLess) {
         0
     } else {
@@ -774,7 +760,7 @@ async fn plan(
         }
         if contract.end < earliest {
             return Ok(Err(Outcome::LeftOut(format!(
-                "it renews on {}, inside the {notice}-day notice its contract needs: include it after that renewal",
+                "it renews on {}, inside the {notice}-day notice: include it after that renewal",
                 contract.end
             ))));
         }

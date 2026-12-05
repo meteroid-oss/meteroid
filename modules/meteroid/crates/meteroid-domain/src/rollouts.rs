@@ -95,6 +95,13 @@ pub struct RolloutSettings {
     pub review_days: u32,
     #[serde(default)]
     pub review_default: ReviewDefault,
+    /// Whether its customers are told of their change; each row may still be set by hand.
+    #[serde(default = "default_notify")]
+    pub notify: bool,
+}
+
+fn default_notify() -> bool {
+    true
 }
 
 /// What an owner's silence decides at the review deadline.
@@ -136,6 +143,7 @@ impl Default for RolloutSettings {
             sales_led: SalesLedHandling::default(),
             review_days: default_review_days(),
             review_default: ReviewDefault::default(),
+            notify: default_notify(),
         }
     }
 }
@@ -246,6 +254,7 @@ pub enum Track {
     Ramp,
     /// Over the shock line: on a renewal `delay_months` later.
     Delayed,
+    /// Its bill goes no higher: on its next renewal, no notice to wait for.
     PayLess,
 }
 
@@ -261,7 +270,7 @@ pub fn any_rise(lines: &[PriceLine]) -> bool {
 }
 
 /// A self-serve track from the recurring amount before and after, at renewal; `rises`: some
-/// line may bill more, so a lower recurring amount is no price cut.
+/// line may bill more, so a recurring amount no higher is no price cut.
 pub fn self_serve_track(
     before: i64,
     after: i64,
@@ -269,7 +278,7 @@ pub fn self_serve_track(
     settings: &RolloutSettings,
     can_ramp: bool,
 ) -> Track {
-    if after < before && !rises {
+    if after <= before && !rises {
         return Track::PayLess;
     }
     let Some(shock) = settings.shock_percent else {
@@ -385,6 +394,11 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    /// Whether its notice would tell a price: a line or the recurring amount changes.
+    pub fn changes_a_price(&self) -> bool {
+        self.before != self.after || self.lines.iter().any(|l| l.change != LineChange::Kept)
+    }
+
     /// The option the move switches to, by alias.
     fn moved_option(&self) -> Option<&str> {
         self.renewal_terms
@@ -766,6 +780,11 @@ mod tests {
             self_serve_track(10_000, 9_000, true, &s, true),
             Track::AtRenewal,
             "a lower fee with a usage rate up is no price cut"
+        );
+        assert_eq!(
+            self_serve_track(10_000, 10_000, false, &s, true),
+            Track::PayLess,
+            "a move changing no price, features only, waits for nothing"
         );
         assert_eq!(
             self_serve_track(10_000, 10_500, false, &s, true),

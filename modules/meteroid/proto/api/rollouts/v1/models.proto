@@ -148,6 +148,8 @@ message RolloutSettings {
   // Days an owner has to decide once scheduled: 0 is the default, 14.
   uint32 review_days = 10;
   ReviewDefault review_default = 11;
+  // Whether customers are told of their change; unset: true.
+  optional bool notify = 12;
 }
 
 message RolloutCounts {
