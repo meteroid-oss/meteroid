@@ -347,7 +347,28 @@ pub struct Plan {
 pub struct PhaseSpec {
     pub offset_months: u32,
     pub label: &'static str,
-    pub prices: Vec<(&'static str, Decimal)>,
+    pub prices: Vec<(&'static str, PhasePrice)>,
+    /// Boolean features, by code, switched on by a promotion from the phase's start: for so many
+    /// months, else the whole phase.
+    pub features: Vec<(&'static str, Option<u32>)>,
+}
+
+/// A phase's price of a charge: one amount, or a share of its list price, which any price model
+/// takes (free units and tiers included).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PhasePrice {
+    Amount(Decimal),
+    Share(Decimal),
+}
+
+impl PhasePrice {
+    /// The price of a charge listed at `list`.
+    pub fn of(self, list: Decimal) -> Decimal {
+        match self {
+            PhasePrice::Amount(amount) => amount,
+            PhasePrice::Share(share) => list * share,
+        }
+    }
 }
 
 /// How a plan's invoices are collected.

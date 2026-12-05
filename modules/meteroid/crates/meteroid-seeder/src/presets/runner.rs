@@ -21,7 +21,7 @@ use chrono::Utc;
 
 use crate::presets::scenarios;
 use crate::presets::scenarios::domain::{
-    FeatureKind, HighlightSpec, MinimumSpec, OfferSpec, PhaseSpec, QuoteTemplateDraft,
+    FeatureKind, HighlightSpec, MinimumSpec, OfferSpec, PhasePrice, PhaseSpec, QuoteTemplateDraft,
     QuoteTemplateSpec, QuoteTemplateWriter, UsageProfile,
 };
 use crate::presets::scenarios::timeline::Clock;
@@ -642,7 +642,7 @@ async fn seed_sandbox_data(
                 .set_plan_version_phases(
                     tenant.id,
                     created.version.id,
-                    phase_templates(&plan.phases, &created)?,
+                    phase_templates(&plan.phases, &created, &feature_ids)?,
                 )
                 .await?;
         }
@@ -2570,12 +2570,15 @@ async fn seed_quotes(
     Ok(())
 }
 
-/// The plan's phases as a template of its version, each price set on the component it names.
+/// The plan's phases as a template of its version, each price set on the component it names and
+/// each feature switched on by a promotion over the phase.
 fn phase_templates(
     phases: &[PhaseSpec],
     plan: &FullPlan,
+    feature_ids: &HashMap<String, FeatureId>,
 ) -> StoreResult<Vec<store_domain::trial_offers::PlanPhaseTemplate>> {
-    use store_domain::subscription_phases::{PhaseComponent, PhaseTerms};
+    use store_domain::offers::{GrantDefinition, GrantEntitlement};
+    use store_domain::subscription_phases::{PhaseComponent, PhasePromotion, PhaseTerms};
     phases
         .iter()
         .map(|phase| {
@@ -2593,10 +2596,35 @@ fn phase_templates(
                                 phase.label
                             ))
                         })?;
+                    let (price, list_rate) = match price {
+                        PhasePrice::Amount(amount) => (Some(*amount), None),
+                        PhasePrice::Share(share) => (None, Some(*share)),
+                    };
                     Ok(PhaseComponent {
                         plan_component: Some(component.id),
-                        price: Some(*price),
+                        price,
+                        list_rate,
                         ..Default::default()
+                    })
+                })
+                .collect::<StoreResult<Vec<_>>>()?;
+            let promotions = phase
+                .features
+                .iter()
+                .map(|(code, months)| {
+                    let feature_id = feature_ids.get(*code).copied().ok_or_else(|| {
+                        StoreError::ValueNotFound(format!(
+                            "Phase {} grants an unknown feature {code}",
+                            phase.label
+                        ))
+                    })?;
+                    Ok(PhasePromotion {
+                        definition: GrantDefinition::Entitlement(GrantEntitlement {
+                            feature_id,
+                            value: GrantValue::Boolean(true),
+                            effect: None,
+                        }),
+                        months: *months,
                     })
                 })
                 .collect::<StoreResult<Vec<_>>>()?;
@@ -2605,6 +2633,7 @@ fn phase_templates(
                 label: Some(phase.label.to_string()),
                 terms: PhaseTerms {
                     components,
+                    promotions,
                     ..Default::default()
                 },
             })

@@ -5,8 +5,9 @@
 //! costs each resolution by channel.
 //!
 //! - Starter and Growth are self-serve, Growth the popular one; Enterprise is sold by sales.
-//! - Startup Program is unlisted, for approved startups: six months without its platform fee, then
-//!   the fee, as two phases.
+//! - Startup Program is unlisted, for approved startups: Growth's prices reached in three phases,
+//!   no platform fee and half-price seats for six months, SAML SSO for the first three of them,
+//!   then half the fee and seats at three quarters for six more.
 //! - Two quote templates: the Enterprise annual agreement, and a Growth team rollout.
 //! - Starter v2 raised the seat price; its accounts stay on v1.
 //!
@@ -26,9 +27,9 @@ use crate::presets::scenarios::common::{add_on, customer, metric, org};
 use crate::presets::scenarios::domain::{
     AcquisitionSpec, AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, ChangeTo, Collection,
     CouponSpec, CreditUnitSpec, Customer, CustomerPropertySpec, EventProperty, FeatureKind,
-    FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhaseSpec, Plan, PriceComponent, PromoCodeSpec,
-    QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec, Scenario,
-    SpendLimitSpec, Subscription, TermSpec, UnitLabel, UnitPricing, UsageSample,
+    FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhasePrice, PhaseSpec, Plan, PriceComponent,
+    PromoCodeSpec, QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec,
+    Scenario, SpendLimitSpec, Subscription, TermSpec, UnitLabel, UnitPricing, UsageSample,
 };
 use crate::presets::scenarios::timeline::{Action, Event, When};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
@@ -52,9 +53,9 @@ use HighlightSpec::{Feature, Text};
 /// The template's code, as the tenant API names it.
 pub const HYBRID_SAAS: &str = "hybrid_saas";
 /// Bump the version when the seed changes enough to offer existing sandboxes a fresh one.
-pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 3);
+pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 4);
 /// Beacon without what Enterprise gates: core's default sandbox.
-pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 3);
+pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 4);
 const USD: &str = "USD";
 
 pub const STARTER: &str = "Starter";
@@ -89,7 +90,7 @@ const ENTERPRISE_OVERAGE: Decimal = dec!(0.79);
 const ENTERPRISE_API_MULTIPLIER: Decimal = dec!(0.8);
 
 const RESOLUTIONS_FEATURE: &str = "ai_resolutions_per_month";
-const SSO: &str = "sso";
+pub const SSO: &str = "sso";
 const AUDIT_LOG: &str = "audit_log";
 
 const STARTUP_PROPERTY: &str = "startup_program";
@@ -426,14 +427,15 @@ fn plans() -> Vec<Plan> {
         )
         .sold_by_sales("Talk to sales", CONTACT_SALES, true),
         // Unlisted: never on the pricing page nor offered in the portal, sold to approved startups.
+        // Its list prices are Growth's, which its phases ramp up to.
         Plan::new(
             STARTUP_PROGRAM,
             USD,
             PlanTypeEnum::Standard,
             vec![
                 monthly(PLATFORM_FEE, dec!(199)),
-                seats(dec!(29), Some(5)),
-                included_credits(dec!(1000), None),
+                seats(dec!(49), Some(3)),
+                included_credits(dec!(1000), Some(dec!(500))),
                 resolutions(OVERAGE),
                 api_tokens(None),
             ],
@@ -452,12 +454,30 @@ fn plans() -> Vec<Plan> {
             PhaseSpec {
                 offset_months: 0,
                 label: "Launch",
-                prices: vec![(PLATFORM_FEE, Decimal::ZERO)],
+                prices: vec![
+                    (PLATFORM_FEE, PhasePrice::Amount(Decimal::ZERO)),
+                    // A share: the seats' price has free seats included.
+                    (SEATS, PhasePrice::Share(dec!(0.5))),
+                ],
+                features: vec![(SSO, Some(3))],
             },
             PhaseSpec {
                 offset_months: 6,
+                label: "Ramp",
+                prices: vec![
+                    (PLATFORM_FEE, PhasePrice::Amount(dec!(99))),
+                    (SEATS, PhasePrice::Share(dec!(0.75))),
+                ],
+                features: vec![],
+            },
+            PhaseSpec {
+                offset_months: 12,
                 label: "Standard",
-                prices: vec![(PLATFORM_FEE, dec!(199))],
+                prices: vec![
+                    (PLATFORM_FEE, PhasePrice::Amount(dec!(199))),
+                    (SEATS, PhasePrice::Share(Decimal::ONE)),
+                ],
+                features: vec![],
             },
         ]),
     ]
@@ -961,7 +981,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
                 .collect(),
         )
         .with_acquisition(from_webinar(Via::Checkout, 10)),
-        // A startup since month one: its six free months are over.
+        // A startup since month one: its six launch months are over, it pays half the fee.
         startup(
             "Saltmarsh Games",
             "US",
@@ -1055,7 +1075,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             true,
         )])
         .with_acquisition(from_search(Via::App, "ai agent for hotels", 20)),
-        // A startup in its free launch months.
+        // A startup in its launch months: no platform fee, half-price seats and, its first three, SSO.
         startup(
             "Tandem Robotics",
             "US",
@@ -1221,7 +1241,7 @@ pub fn hybrid_saas_scenario(
 
 /// Beacon as core seeds it, without what Enterprise gates: the AI credits plans include become a
 /// free tier of resolutions, past which each bills at the overage rate; the Startup Program has no
-/// phases nor Enterprise a minimum; no contract terms, cost cards, quote templates, credit on
+/// phases, selling at its ramp's prices for good, nor Enterprise a minimum; no contract terms, cost cards, quote templates, credit on
 /// account, cards nor spend limits.
 pub fn core_scenario(now: NaiveDate) -> Scenario {
     let mut scenario = hybrid_saas_scenario(now, None);
@@ -1240,6 +1260,10 @@ pub fn core_scenario(now: NaiveDate) -> Scenario {
     for plan in &mut scenario.plans {
         plan.minimum = None;
         plan.credit_exhausted_rule = None;
+        // No phases: a plan that ramps sells at its prices after the launch, for good.
+        if let Some(after_launch) = plan.phases.get(1) {
+            reprice(&mut plan.components, &after_launch.prices);
+        }
         plan.phases.clear();
         plan.components = without_credit(std::mem::take(&mut plan.components));
         plan.revision = plan.revision.take().map(without_credit);
@@ -1267,6 +1291,20 @@ pub fn core_scenario(now: NaiveDate) -> Scenario {
         }
     }
     scenario
+}
+
+/// Each monthly fee or seat named priced as given.
+fn reprice(components: &mut [PriceComponent], prices: &[(&str, PhasePrice)]) {
+    for component in components {
+        let Some((_, price)) = prices.iter().find(|(name, _)| *name == component.name) else {
+            continue;
+        };
+        if let FeeType::Rate { rates } | FeeType::Slot { rates, .. } = &mut component.fee {
+            for rate in rates {
+                rate.price = price.of(rate.price);
+            }
+        }
+    }
 }
 
 /// The credit a plan includes becomes free units of the usage drawing it, each past them billed
@@ -1331,6 +1369,16 @@ mod tests {
             .expect(name)
     }
 
+    /// A monthly fee's or a seat's price.
+    fn list_price(component: &PriceComponent) -> Option<Decimal> {
+        match &component.fee {
+            FeeType::Rate { rates } | FeeType::Slot { rates, .. } => {
+                rates.first().map(|rate| rate.price)
+            }
+            _ => None,
+        }
+    }
+
     /// Core's cut passes the seed preconditions, with nothing Enterprise gates, the credit a plan
     /// included being free resolutions.
     #[test]
@@ -1345,6 +1393,20 @@ mod tests {
         )
         .expect("the core cut passes the preconditions");
         assert_eq!(core.template, CORE_TEMPLATE);
+        let startup = core
+            .plans
+            .iter()
+            .find(|p| p.name == STARTUP_PROGRAM)
+            .unwrap();
+        assert_eq!(
+            [PLATFORM_FEE, SEATS].map(|name| startup
+                .components
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(list_price)),
+            [Some(dec!(99)), Some(dec!(36.75))],
+            "the startups keep their ramp's prices"
+        );
         assert!(core.credit_units.is_empty());
         assert!(core.quote_templates.is_empty());
         assert!(
@@ -1470,19 +1532,32 @@ mod tests {
         assert!(plan(STARTUP_PROGRAM).eligibility.is_some());
     }
 
-    /// Terms are absolute: every phase prices what the first one does, a whole month later.
+    /// Terms are absolute: every phase prices what the first one does, a whole month later, the
+    /// last at the plan's list prices; only the launch grants SSO, for its first three months.
     #[test]
-    fn the_startup_program_waives_its_platform_fee_for_six_months() {
-        let phases = plan(STARTUP_PROGRAM).phases;
+    fn the_startup_program_ramps_up_to_its_list_prices() {
+        let startup = plan(STARTUP_PROGRAM);
+        let phases = &startup.phases;
         assert_eq!(
             phases.iter().map(|p| p.offset_months).collect::<Vec<_>>(),
-            vec![0, 6]
+            vec![0, 6, 12]
         );
-        for phase in &phases {
+        for phase in phases {
             let names: Vec<&str> = phase.prices.iter().map(|(name, _)| *name).collect();
-            assert_eq!(names, vec![PLATFORM_FEE]);
+            assert_eq!(names, vec![PLATFORM_FEE, SEATS]);
         }
-        assert_eq!(phases[0].prices[0].1, Decimal::ZERO);
+        assert_eq!(phases[0].prices[0].1, PhasePrice::Amount(Decimal::ZERO));
+        for (name, price) in &phases[2].prices {
+            let list = startup
+                .components
+                .iter()
+                .find(|c| c.name == *name)
+                .and_then(list_price)
+                .expect(name);
+            assert_eq!(price.of(list), list, "{name} ends at its list price");
+        }
+        assert_eq!(phases[0].features, vec![(SSO, Some(3))]);
+        assert!(phases[1..].iter().all(|p| p.features.is_empty()));
     }
 
     /// The price and cost cards rate the same metric by the same dimensions, the AI module's.
