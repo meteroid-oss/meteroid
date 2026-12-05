@@ -57,6 +57,8 @@ message SalesByRateRow {
   int64 gross_amount = 6;
 }
 
+// One document of the trail. A credit note row names the invoice it credits in `invoice_number`
+// and itself in `document_number`; a void row reverses its document on the void day (`date`).
 message TaxTransactionRow {
   string invoice_number = 1;
   string invoice_date = 2;
@@ -69,6 +71,11 @@ message TaxTransactionRow {
   int64 gross_amount = 9;
   string status = 10;
   optional string exemption = 11;
+  // invoice | credit_note | invoice_void | credit_note_void
+  string document_type = 12;
+  string document_number = 13;
+  // The day the row counts in.
+  string date = 14;
 }
 
 message ExportTaxReportRequest {

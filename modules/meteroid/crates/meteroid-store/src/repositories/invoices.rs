@@ -305,9 +305,9 @@ pub trait InvoiceInterface {
         ids: Vec<InvoiceId>,
     ) -> StoreResult<Vec<DetailedInvoice>>;
 
-    /// A cursor-paginated page of the tax report's invoices, as domain `Invoice`s in
-    /// `(invoice_date, id)` order. Backs the streaming export worker and the tax reports;
-    /// the caller derives the next cursor from the last returned invoice's `(invoice_date, id)`.
+    /// A page of the finalized or uncollectible invoices dated within the period, in
+    /// `(invoice_date, id)` order after the previous page's last. The tax reports read
+    /// `TaxReportInterface` instead, which counts voids and credit notes in their own period.
     async fn list_invoices_for_tax_report_page(
         &self,
         tenant_id: TenantId,

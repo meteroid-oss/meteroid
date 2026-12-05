@@ -34,6 +34,7 @@ pub struct SubscriptionBuilder {
     trial_offer_id: Option<common_domain::ids::OfferId>,
     trial: Option<meteroid_domain::trials::TrialRequest>,
     offer: meteroid_domain::offers::OfferRequest,
+    purchase_order: Option<String>,
 }
 
 impl Default for SubscriptionBuilder {
@@ -57,6 +58,7 @@ impl Default for SubscriptionBuilder {
             trial_offer_id: None,
             trial: None,
             offer: Default::default(),
+            purchase_order: None,
         }
     }
 }
@@ -206,6 +208,12 @@ impl SubscriptionBuilder {
         self
     }
 
+    /// Set the purchase order its invoices state; part of the consolidation merge key.
+    pub fn purchase_order(mut self, purchase_order: &str) -> Self {
+        self.purchase_order = Some(purchase_order.to_owned());
+        self
+    }
+
     /// Set the day of the month its periods renew on.
     pub fn billing_day_anchor(mut self, day: u16) -> Self {
         self.billing_day_anchor = Some(day);
@@ -266,7 +274,7 @@ impl SubscriptionBuilder {
                 payment_methods_config: self.payment_methods_config,
                 auto_advance_invoices: self.auto_advance_invoices,
                 charge_automatically: self.charge_automatically,
-                purchase_order: None,
+                purchase_order: self.purchase_order,
                 backdate_invoices: self.backdate_invoices,
                 skip_checkout_session: false,
                 skip_past_invoices: self.skip_past_invoices,

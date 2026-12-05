@@ -26,7 +26,8 @@ use std::collections::{HashMap, HashSet};
 
 /// One page of events per `search_events` call; we paginate until exhausted.
 const EVENT_PAGE_SIZE: u32 = 500;
-/// Hard cap so a misconfigured annex can never page forever.
+/// Most events one annex reads: every page is held in memory, and in the usage pass that serves
+/// it again. An annex reaching it says so on the document (see [`Truncation`]).
 pub(crate) const MAX_EVENTS: u32 = 50_000;
 
 impl Services {
@@ -53,17 +54,27 @@ impl Services {
                     )
                     .into());
                 }
+                // A merged draft's annexes are its consolidated invoice's: regenerated from there.
+                invoice.ensure_not_consolidated_child("regenerate the annexes of")?;
 
-                let annexes = services
-                    .resolve_invoice_annexes(
-                        conn,
-                        tenant_id,
-                        invoice.plan_version_id,
-                        invoice.customer_id,
-                        invoice.subscription_id,
-                        &invoice.line_items,
-                    )
-                    .await?;
+                let annexes = match services
+                    .regenerate_consolidated_annexes(conn, &invoice)
+                    .await?
+                {
+                    Some(annexes) => annexes,
+                    None => {
+                        services
+                            .resolve_invoice_annexes(
+                                conn,
+                                tenant_id,
+                                invoice.plan_version_id,
+                                invoice.customer_id,
+                                invoice.subscription_id,
+                                &invoice.line_items,
+                            )
+                            .await?
+                    }
+                };
 
                 let serialized = serde_json::to_value(&annexes).map_err(|e| {
                     StoreError::SerdeError("Failed to serialize annexes".to_string(), e)
@@ -79,6 +90,46 @@ impl Services {
             .scope_boxed()
         })
         .await
+    }
+
+    /// A consolidated draft's annexes, each merged draft's resolved again and written to it first;
+    /// `None` for any other invoice.
+    async fn regenerate_consolidated_annexes(
+        &self,
+        conn: &mut PgConn,
+        invoice: &domain::Invoice,
+    ) -> StoreResult<Option<Vec<InvoiceAnnex>>> {
+        let Some(mut children) = consolidated_children(conn, invoice).await? else {
+            return Ok(None);
+        };
+        for child in &mut children {
+            child.annexes = self
+                .resolve_invoice_annexes(
+                    conn,
+                    child.tenant_id,
+                    child.plan_version_id,
+                    child.customer_id,
+                    child.subscription_id,
+                    &child.line_items,
+                )
+                .await?;
+            let serialized = serde_json::to_value(&child.annexes).map_err(|e| {
+                StoreError::SerdeError("Failed to serialize annexes".to_string(), e)
+            })?;
+            InvoiceRow::update_annexes(conn, child.id, child.tenant_id, serialized).await?;
+        }
+        Ok(Some(consolidated_annexes(&children)))
+    }
+
+    /// The annexes of a consolidated invoice, from its merged drafts; `None` for any other invoice.
+    pub(in crate::services) async fn consolidated_parent_annexes(
+        &self,
+        conn: &mut PgConn,
+        invoice: &domain::Invoice,
+    ) -> StoreResult<Option<Vec<InvoiceAnnex>>> {
+        Ok(consolidated_children(conn, invoice)
+            .await?
+            .map(|children| consolidated_annexes(&children)))
     }
 
     /// Resolves the annexes (appendices) to attach to an invoice for the given plan version,
@@ -168,14 +219,22 @@ impl Services {
             return Ok(None);
         }
 
-        let mut events = self
+        let ReadEvents {
+            mut events,
+            truncation,
+        } = self
             .fetch_all_events(tenant_id, customer_id, from, to, &def.source.event_codes)
             .await?;
         if let Some(attribution) = attribution {
             events.retain(|event| attribution.bills(event));
         }
 
-        Ok(build_event_annex(def, &events, &billed_rates(line_items)))
+        Ok(build_event_annex(
+            def,
+            &events,
+            &billed_rates(line_items),
+            truncation.as_ref(),
+        ))
     }
 
     async fn fetch_all_events(
@@ -185,41 +244,122 @@ impl Services {
         from: NaiveDateTime,
         to: NaiveDateTime,
         event_codes: &[String],
-    ) -> StoreResult<Vec<Event>> {
-        let from_ts = to_timestamp(from);
-        let to_ts = to_timestamp(to);
+    ) -> StoreResult<ReadEvents> {
+        let page = |offset: u32, limit: u32| EventSearchOptions {
+            from: Some(to_timestamp(from)),
+            to: Some(to_timestamp(to)),
+            limit,
+            offset,
+            search: None,
+            event_codes: event_codes.to_vec(),
+            customer_ids: vec![customer_id.to_string()],
+            filters: vec![],
+            sort_order: SortOrder::TimestampAsc as i32,
+        };
 
         let mut events: Vec<Event> = Vec::new();
         let mut offset = 0u32;
         loop {
             let result = self
                 .usage_client
-                .search_events(
-                    &tenant_id,
-                    EventSearchOptions {
-                        from: Some(from_ts),
-                        to: Some(to_ts),
-                        limit: EVENT_PAGE_SIZE,
-                        offset,
-                        search: None,
-                        event_codes: event_codes.to_vec(),
-                        customer_ids: vec![customer_id.to_string()],
-                        filters: vec![],
-                        sort_order: SortOrder::TimestampAsc as i32,
-                    },
-                )
+                .search_events(&tenant_id, page(offset, EVENT_PAGE_SIZE))
                 .await?;
 
             let fetched = result.events.len() as u32;
             events.extend(result.events);
 
-            if fetched < EVENT_PAGE_SIZE || events.len() as u32 >= MAX_EVENTS {
+            if fetched < EVENT_PAGE_SIZE {
+                return Ok(ReadEvents {
+                    events,
+                    truncation: None,
+                });
+            }
+            if events.len() as u32 >= MAX_EVENTS {
                 break;
             }
             offset += EVENT_PAGE_SIZE;
         }
 
-        Ok(events)
+        // At the limit: one event more tells a period of exactly that many from one cut short.
+        let beyond = self
+            .usage_client
+            .search_events(&tenant_id, page(events.len() as u32, 1))
+            .await?;
+        let truncation = (!beyond.events.is_empty()).then(|| Truncation {
+            last_read: events.last().and_then(|event| parse_ts(&event.timestamp)),
+        });
+        Ok(ReadEvents { events, truncation })
+    }
+}
+
+/// Merged drafts of a consolidated invoice, by id (the order their lines were merged in); `None`
+/// for any other invoice.
+async fn consolidated_children(
+    conn: &mut PgConn,
+    invoice: &domain::Invoice,
+) -> StoreResult<Option<Vec<domain::Invoice>>> {
+    if invoice.subscription_id.is_some() {
+        return Ok(None);
+    }
+    let children = InvoiceRow::list_consolidated_children(conn, invoice.tenant_id, invoice.id)
+        .await
+        .map_err(Into::<error_stack::Report<StoreError>>::into)?
+        .into_iter()
+        .map(domain::Invoice::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((!children.is_empty()).then_some(children))
+}
+
+/// Each merged draft's annexes, in the order its lines were merged (by draft id), titled with the
+/// plan it bills, as the consolidated document groups its lines. Derived whole from the drafts
+/// every time, so a consolidation run again never lists one twice.
+pub(in crate::services) fn consolidated_annexes(members: &[domain::Invoice]) -> Vec<InvoiceAnnex> {
+    let mut ordered: Vec<&domain::Invoice> = members.iter().collect();
+    ordered.sort_by_key(|member| member.id);
+    let mut annexes: Vec<InvoiceAnnex> = Vec::new();
+    for member in ordered {
+        let label = member.plan_name.as_deref().unwrap_or("Subscription");
+        for annex in &member.annexes {
+            let attributed = InvoiceAnnex {
+                title: format!("{} — {label}", annex.title),
+                ..annex.clone()
+            };
+            // One plan's text page, gathered from two of its subscriptions, is kept once.
+            if attributed.table.columns.is_empty() && annexes.contains(&attributed) {
+                continue;
+            }
+            annexes.push(attributed);
+        }
+    }
+    annexes
+}
+
+struct ReadEvents {
+    events: Vec<Event>,
+    truncation: Option<Truncation>,
+}
+
+/// The read stopped at [`MAX_EVENTS`] with events of the period left unread.
+struct Truncation {
+    /// When the last event read happened (sorted oldest first); `None` if unparsable.
+    last_read: Option<NaiveDateTime>,
+}
+
+impl Truncation {
+    fn notice(&self, aggregated: bool) -> String {
+        let cut = match self.last_read {
+            Some(at) => format!(
+                "events from {} UTC on are not all listed",
+                at.format("%Y-%m-%d %H:%M:%S")
+            ),
+            None => "later events of the period are not listed".to_string(),
+        };
+        let totals = if aggregated {
+            " Figures and totals cover the listed events only."
+        } else {
+            ""
+        };
+        format!("Truncated at {MAX_EVENTS} events: {cut}.{totals}")
     }
 }
 
@@ -284,23 +424,35 @@ struct ProjectedRow {
 }
 
 /// Pure projection: turns raw events into the annex snapshot for an event-table definition.
-/// Returns `None` when there is nothing to render. In aggregated mode (`aggregate_by` set)
-/// events collapse into one row per key with per-column aggregations, optional per-group
+/// Returns `None` when there is nothing to render; a table cut short at [`MAX_EVENTS`] opens with
+/// a row saying so, even with none of the events read its own. In aggregated mode (`aggregate_by`
+/// set) events collapse into one row per key with per-column aggregations, optional per-group
 /// subtotals and a grand total; otherwise every event is listed individually.
 fn build_event_annex(
     def: &EventTableDefinition,
     events: &[Event],
     rates: &BilledRates,
+    truncation: Option<&Truncation>,
 ) -> Option<InvoiceAnnex> {
-    if def.columns.is_empty() || events.is_empty() {
+    if def.columns.is_empty() || (events.is_empty() && truncation.is_none()) {
         return None;
     }
 
-    let groups = if def.aggregate_by.is_empty() {
-        build_listed_groups(def, events)
-    } else {
-        build_aggregated_groups(def, events, rates)
-    };
+    let aggregated = !def.aggregate_by.is_empty();
+    let mut groups: Vec<InvoiceAnnexGroup> = truncation
+        .map(|truncation| InvoiceAnnexGroup {
+            heading: Some(truncation.notice(aggregated)),
+            rows: vec![],
+        })
+        .into_iter()
+        .collect();
+    if !events.is_empty() {
+        groups.extend(if aggregated {
+            build_aggregated_groups(def, events, rates)
+        } else {
+            build_listed_groups(def, events)
+        });
+    }
 
     Some(InvoiceAnnex {
         title: def.title.clone(),
@@ -809,7 +961,7 @@ mod tests {
             ),
         ];
 
-        let annex = build_event_annex(&def(), &events, &BilledRates::none()).expect("annex");
+        let annex = build_event_annex(&def(), &events, &BilledRates::none(), None).expect("annex");
 
         assert_eq!(annex.table.columns, vec!["Project", "Period"]);
         // Two groups, alphabetically ordered, Acme first with its two events.
@@ -847,23 +999,65 @@ mod tests {
         d.group_by = vec![];
         let events = vec![event(&[("project_id", "PRJ-1")], "2025-01-05T00:00:00Z")];
 
-        let annex = build_event_annex(&d, &events, &BilledRates::none()).expect("annex");
+        let annex = build_event_annex(&d, &events, &BilledRates::none(), None).expect("annex");
         assert_eq!(annex.table.groups.len(), 1);
         assert!(annex.table.groups[0].heading.is_none());
     }
 
     #[test]
     fn none_when_no_events_or_columns() {
-        assert!(build_event_annex(&def(), &[], &BilledRates::none()).is_none());
+        assert!(build_event_annex(&def(), &[], &BilledRates::none(), None).is_none());
         let mut d = def();
         d.columns = vec![];
         assert!(
             build_event_annex(
                 &d,
                 &[event(&[], "2025-01-05T00:00:00Z")],
-                &BilledRates::none()
+                &BilledRates::none(),
+                None,
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_truncated_table_opens_with_its_notice() {
+        let truncation = Truncation {
+            last_read: Some(ndt("2025-01-05T10:30:00Z")),
+        };
+        let events = vec![event(
+            &[("client", "Acme"), ("project_id", "PRJ-1")],
+            "2025-01-05T10:30:00Z",
+        )];
+
+        let annex = build_event_annex(&def(), &events, &BilledRates::none(), Some(&truncation))
+            .expect("annex");
+        assert_eq!(annex.table.groups.len(), 2);
+        assert_eq!(
+            annex.table.groups[0].heading.as_deref(),
+            Some(
+                "Truncated at 50000 events: events from 2025-01-05 10:30:00 UTC on are not all listed."
+            )
+        );
+        assert!(annex.table.groups[0].rows.is_empty());
+        assert_eq!(annex.table.groups[1].heading.as_deref(), Some("Acme"));
+
+        // None of the events read are its own: the table still says it is cut short.
+        let annex =
+            build_event_annex(&def(), &[], &BilledRates::none(), Some(&truncation)).expect("annex");
+        assert_eq!(annex.table.groups.len(), 1);
+        assert!(annex.table.groups[0].rows.is_empty());
+
+        // Aggregated figures are partial too.
+        let mut d = def();
+        d.aggregate_by = vec!["client".to_string()];
+        let annex =
+            build_event_annex(&d, &events, &BilledRates::none(), Some(&truncation)).expect("annex");
+        assert!(
+            annex.table.groups[0]
+                .heading
+                .as_deref()
+                .is_some_and(|notice| notice.ends_with("totals cover the listed events only."))
         );
     }
 
@@ -924,7 +1118,7 @@ mod tests {
             fallback: Some(Decimal::from(2200)),
         };
 
-        let annex = build_event_annex(&d, &events, &rates).expect("annex");
+        let annex = build_event_annex(&d, &events, &rates, None).expect("annex");
         let rows = &annex.table.groups[0].rows;
 
         // 2 data rows + 1 subtotal + 1 grand total.
@@ -1111,7 +1305,7 @@ mod tests {
             fallback: None,
         };
 
-        let annex = build_event_annex(&d, &events, &rates).expect("annex");
+        let annex = build_event_annex(&d, &events, &rates, None).expect("annex");
         let rows = &annex.table.groups[0].rows;
         let find = |client: &str| {
             rows.iter()

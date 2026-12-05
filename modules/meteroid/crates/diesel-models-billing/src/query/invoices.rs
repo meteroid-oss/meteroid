@@ -27,6 +27,17 @@ use diesel::{
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
 use error_stack::ResultExt;
 
+/// The static merge key of recurring drafts consolidated together, besides the customer.
+#[derive(Debug, Clone, Copy)]
+pub struct ConsolidationKey<'a> {
+    pub invoice_date: chrono::NaiveDate,
+    pub currency: &'a str,
+    pub auto_advance: bool,
+    pub invoicing_entity_id: InvoicingEntityId,
+    pub net_terms: i32,
+    pub purchase_order: Option<&'a str>,
+}
+
 impl InvoiceRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<InvoiceRow> {
         use crate::schema::invoice::dsl::invoice;
@@ -1645,16 +1656,13 @@ impl InvoiceRow {
     pub async fn find_consolidation_candidates(
         conn: &mut PgConn,
         lock: &CustomerLock,
-        param_invoice_date: chrono::NaiveDate,
-        param_currency: &str,
-        param_auto_advance: bool,
-        param_invoicing_entity_id: InvoicingEntityId,
-        param_net_terms: i32,
+        key: &ConsolidationKey<'_>,
     ) -> DbResult<Vec<InvoiceRow>> {
         use crate::enums::InvoiceType;
         use crate::query::payment_transactions::LIVE_PAYMENT_STATUSES;
         use crate::schema::invoice::dsl as i_dsl;
         use crate::schema::payment_transaction::dsl as pt_dsl;
+        use diesel::PgExpressionMethods;
         use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
@@ -1663,13 +1671,18 @@ impl InvoiceRow {
             .select(InvoiceRow::as_select())
             .filter(i_dsl::tenant_id.eq(param_tenant_id))
             .filter(i_dsl::customer_id.eq(param_customer_id))
-            .filter(i_dsl::billing_period_start.eq(param_invoice_date))
-            .filter(i_dsl::currency.eq(param_currency.to_string()))
-            .filter(i_dsl::auto_advance.eq(param_auto_advance))
-            .filter(i_dsl::invoicing_entity_id.eq(param_invoicing_entity_id))
+            .filter(i_dsl::billing_period_start.eq(key.invoice_date))
+            .filter(i_dsl::currency.eq(key.currency.to_string()))
+            .filter(i_dsl::auto_advance.eq(key.auto_advance))
+            .filter(i_dsl::invoicing_entity_id.eq(key.invoicing_entity_id))
             // net_terms drives the due date, which the parent inherits from the trigger; only
             // merge subscriptions that share it so the consolidated due date is well-defined.
-            .filter(i_dsl::net_terms.eq(param_net_terms))
+            .filter(i_dsl::net_terms.eq(key.net_terms))
+            // The consolidated invoice states one purchase order: drafts under different ones
+            // (or one with and one without) are issued apart.
+            .filter(
+                i_dsl::purchase_order.is_not_distinct_from(key.purchase_order.map(str::to_owned)),
+            )
             .filter(i_dsl::invoice_type.eq(InvoiceType::Recurring))
             .filter(i_dsl::status.eq(InvoiceStatusEnum::Draft))
             .filter(i_dsl::manual.eq(false))

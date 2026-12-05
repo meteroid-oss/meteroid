@@ -50,10 +50,10 @@ pub use diesel_models_quotes::{
 
 pub mod query {
     pub use diesel_models_billing::query::{
-        billing_controller, credit_forecast, credit_notes, customer_payment_methods,
+        billing_controller, credit_forecast, credit_notes, customer_payment_methods, frozen_usage,
         invoice_finalize_failures, invoices, payment_transactions, subscription_add_ons,
         subscription_adjustments, subscription_components, subscription_events, subscription_facts,
-        subscriptions, subscriptions_lifecycle,
+        subscriptions, subscriptions_lifecycle, tax_reports,
     };
     pub use diesel_models_catalog::query::{
         add_ons, billable_metrics, catalog_codes, contract_milestones, credit_units, eligibility,

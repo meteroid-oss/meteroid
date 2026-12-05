@@ -56,6 +56,7 @@ pub mod plans;
 pub mod portal_policies;
 pub mod production_revenue;
 pub mod tax_categories;
+pub mod tax_report;
 pub mod tenant_copy;
 pub mod tenant_modules;
 pub mod tenants;

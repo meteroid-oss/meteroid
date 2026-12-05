@@ -208,7 +208,13 @@ impl Services {
         // of an already issued document), and any draft whose lines or discount were hand-edited.
         // Re-deriving there would publish an appendix that contradicts the edited lines — and the
         // preview the operator approved.
+        // A consolidated invoice carries its drafts' annexes, read from them each time; an invoice
+        // with no plan version (a manual one) has no template to re-derive from.
         let annexes = if invoice.is_correction() || invoice.manually_edited_at.is_some() {
+            invoice.annexes.clone()
+        } else if let Some(annexes) = self.consolidated_parent_annexes(conn, invoice).await? {
+            annexes
+        } else if invoice.plan_version_id.is_none() {
             invoice.annexes.clone()
         } else {
             self.resolve_invoice_annexes(

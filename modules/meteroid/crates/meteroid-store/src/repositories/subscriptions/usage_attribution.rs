@@ -10,6 +10,7 @@ use diesel_models::PgConn;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::enums::{SubscriptionActivationConditionEnum, SubscriptionStatusEnum};
 use diesel_models::errors::IntoDbResult;
+use diesel_models::query::frozen_usage::{FROZEN_INVOICE_SQL, PARENT_JOIN_SQL};
 use diesel_models::resources::{ResourceRow, ResourceTypeKeyRow};
 use diesel_models::run::RunQueryDsl;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
@@ -242,15 +243,6 @@ impl Ground {
     }
 }
 
-/// Invoice `i`, its parent `parent` when consolidated, is no longer a draft: read through the one a
-/// draft was consolidated into, or a draft edited by hand, which nothing recomputes. Void ones are
-/// billed again.
-pub(crate) const FINALIZED_SQL: &str = "
-    (COALESCE(parent.status, i.status) NOT IN ('DRAFT', 'VOID')
-     OR (COALESCE(parent.status, i.status) = 'DRAFT'
-         AND CASE WHEN parent.id IS NULL THEN i.manually_edited_at
-                  ELSE parent.manually_edited_at END IS NOT NULL))";
-
 /// A line cut at an instant (an immediate cancellation) reaches that instant, else its end date's
 /// midnight. A recurring document bills usage up to its period's start, a final one to the ending.
 async fn finalized_ground(
@@ -264,9 +256,9 @@ async fn finalized_ground(
                 max(COALESCE((l->>'usage_ends_at')::timestamptz AT TIME ZONE 'UTC',
                              (l->>'end_date')::date::timestamp)) AS until
          FROM invoice i
-         LEFT JOIN invoice parent ON parent.id = i.consolidated_into_invoice_id
+         {PARENT_JOIN_SQL}
          CROSS JOIN LATERAL jsonb_array_elements(i.line_items) l
-         WHERE {FINALIZED_SQL}
+         WHERE {FROZEN_INVOICE_SQL}
            AND l->>'metric_id' IS NOT NULL
            AND i.tenant_id = $1 AND i.subscription_id = ANY($2)
          GROUP BY 1, 2"
@@ -283,10 +275,10 @@ async fn finalized_ground(
                          THEN COALESCE(e.at, s.terminated_at, i.invoice_date::timestamp)
                          ELSE i.billing_period_start::timestamp END) AS until
          FROM invoice i
-         LEFT JOIN invoice parent ON parent.id = i.consolidated_into_invoice_id
+         {PARENT_JOIN_SQL}
          JOIN subscription s ON s.id = i.subscription_id
          LEFT JOIN subscription_ending e ON e.subscription_id = s.id AND e.kind = 'CANCEL'
-         WHERE {FINALIZED_SQL}
+         WHERE {FROZEN_INVOICE_SQL}
            AND i.tenant_id = $1 AND i.subscription_id = ANY($2)
            AND i.invoice_type IN ('RECURRING', 'FINAL')
          GROUP BY 1"
@@ -1293,8 +1285,8 @@ pub(crate) async fn refuse_key_change(
                           AND s.status <> 'ABORTED'
                           AND COALESCE(parent.status, i.status) = 'DRAFT') AS draft,
                 EXISTS (SELECT 1 FROM invoice i
-                        LEFT JOIN invoice parent ON parent.id = i.consolidated_into_invoice_id
-                        WHERE {FINALIZED_SQL}
+                        {PARENT_JOIN_SQL}
+                        WHERE {FROZEN_INVOICE_SQL}
                           AND i.tenant_id = $1
                           AND EXISTS (SELECT 1 FROM subscription s
                                       JOIN resource r ON r.id = s.resource_id

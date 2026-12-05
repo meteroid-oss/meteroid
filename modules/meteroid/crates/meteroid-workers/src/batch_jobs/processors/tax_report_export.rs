@@ -1,10 +1,10 @@
 //! Tax-report transactions CSV export processor — the scalable replacement for building
-//! the (potentially huge) per-invoice transaction trail in one synchronous response.
+//! the (potentially huge) per-document transaction trail in one synchronous response.
 //!
 //! Only the transaction trail can grow without bound (100k+ rows); the three summary
 //! reports are small aggregates served inline by the synchronous endpoint. So this job
 //! exports just the transactions, chunked by date sub-range (see `csv_export`).
-//! Contiguous date sub-ranges are already `(invoice_date, id)`-ordered, so the segments
+//! Each sub-range is in trail order (day, then document type), so the segments
 //! concatenate into globally sorted transactions with no global sort.
 
 use std::sync::Arc;
@@ -13,13 +13,11 @@ use super::csv_export::{self, PAGE_SIZE};
 use crate::batch_jobs::engine::{BatchJobProcessor, ChunkDefinition, ChunkResult};
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::NaiveDate;
-use common_domain::ids::InvoiceId;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
-use meteroid_domain::tax_report::{TaxTransactionRow, transaction_row};
+use meteroid_domain::tax_report::{TaxDocumentKey, TaxTransactionRow, transaction_row};
 use meteroid_store::Store;
-use meteroid_store::repositories::invoices::InvoiceInterface;
+use meteroid_store::repositories::tax_report::TaxReportInterface;
 
 pub use meteroid_app::workers::batch_jobs::TaxReportExportParams;
 
@@ -37,7 +35,9 @@ impl TaxReportExportProcessor {
     }
 }
 
-const TRANSACTION_HEADER: [&str; 11] = [
+// Columns past `exemption` were appended when credit notes and voids joined the trail: files
+// read by position keep reading.
+const TRANSACTION_HEADER: [&str; 14] = [
     "invoice_number",
     "invoice_date",
     "customer_name",
@@ -49,6 +49,9 @@ const TRANSACTION_HEADER: [&str; 11] = [
     "gross_amount",
     "status",
     "exemption",
+    "document_type",
+    "document_number",
+    "date",
 ];
 
 fn transaction_fields(r: &TaxTransactionRow) -> Vec<String> {
@@ -64,6 +67,9 @@ fn transaction_fields(r: &TaxTransactionRow) -> Vec<String> {
         r.gross_amount.to_string(),
         r.status.clone(),
         r.exemption.clone().unwrap_or_default(),
+        r.document_type.as_str().to_string(),
+        r.document_number.clone(),
+        r.date.to_string(),
     ]
 }
 
@@ -89,13 +95,13 @@ impl BatchJobProcessor for TaxReportExportProcessor {
         let (sub_from, sub_to) = csv_export::chunk_days(params.period_start, chunk)?;
 
         let mut wtr = csv_export::segment_writer();
-        let mut invoice_count: i64 = 0;
-        let mut after: Option<(NaiveDate, InvoiceId)> = None;
+        let mut document_count: i64 = 0;
+        let mut after: Option<TaxDocumentKey> = None;
 
         loop {
             let page = self
                 .store
-                .list_invoices_for_tax_report_page(
+                .list_tax_documents_page(
                     tenant_id,
                     sub_from,
                     sub_to,
@@ -104,23 +110,23 @@ impl BatchJobProcessor for TaxReportExportProcessor {
                     PAGE_SIZE,
                 )
                 .await
-                .map_err(|e| format!("list invoices page: {e:?}"))?;
+                .map_err(|e| format!("list tax documents page: {e:?}"))?;
 
             if page.is_empty() {
                 break;
             }
 
-            for inv in &page {
-                csv_export::write_record(&mut wtr, transaction_fields(&transaction_row(inv)))?;
+            for doc in &page {
+                csv_export::write_record(&mut wtr, transaction_fields(&transaction_row(doc)))?;
             }
-            invoice_count += page.len() as i64;
+            document_count += page.len() as i64;
 
             if (page.len() as i64) < PAGE_SIZE {
                 break;
             }
             // Advance the keyset cursor past the last row of this page.
             if let Some(last) = page.last() {
-                after = Some((last.invoice_date, last.id));
+                after = Some(last.key);
             }
         }
 
@@ -135,16 +141,16 @@ impl BatchJobProcessor for TaxReportExportProcessor {
         .await?;
 
         log::debug!(
-            "Tax report job {} chunk {} ({}..={}): {} invoices",
+            "Tax report job {} chunk {} ({}..={}): {} documents",
             job.id,
             chunk.chunk_index,
             sub_from,
             sub_to,
-            invoice_count
+            document_count
         );
 
         // Progress is measured in the same unit the chunks were sized in (days), so the
-        // job's processed_items reconciles with total_items; the invoice count is logged.
+        // job's processed_items reconciles with total_items; the document count is logged.
         Ok(ChunkResult {
             processed: chunk.item_count,
             failures: vec![],

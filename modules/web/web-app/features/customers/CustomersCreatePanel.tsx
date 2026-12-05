@@ -55,6 +55,8 @@ interface CustomersCreatePanelProps {
   closePanel: () => void
 }
 
+const NO_CURRENCY = '__none__'
+
 export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePanelProps) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -218,13 +220,19 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Account currency</FormLabel>
-                          <Select onValueChange={field.onChange} defaultValue={field.value}>
+                          <Select
+                            value={field.value || NO_CURRENCY}
+                            onValueChange={value =>
+                              field.onChange(value === NO_CURRENCY ? undefined : value)
+                            }
+                          >
                             <FormControl>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select a currency" />
+                                <SelectValue />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
+                              <SelectItem value={NO_CURRENCY}>None</SelectItem>
                               {activeCurrencies.map((a, i) => (
                                 <SelectItem value={a} key={`item` + i}>
                                   {a}

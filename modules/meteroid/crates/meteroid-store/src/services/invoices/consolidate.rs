@@ -14,6 +14,7 @@ use common_domain::ids::{
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::invoices::InvoiceRowLinesPatch;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
+use diesel_models::query::invoices::ConsolidationKey;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -33,12 +34,14 @@ impl Services {
     ///
     /// Either finalizes the triggering recurring draft on its own, or — when it has eligible
     /// siblings for the same customer sharing the merge key (same invoice date, currency,
-    /// payment method, auto-advance flag and invoicing entity) — merges them into a single
-    /// consolidated invoice which becomes the one finalized and charged.
+    /// payment method, charge mode, auto-advance flag, net terms, invoicing entity and purchase
+    /// order) — merges them into a single consolidated invoice which becomes the one finalized
+    /// and charged.
     ///
     /// The per-subscription drafts are retained as consolidated children (linked via
     /// `consolidated_into_invoice_id`) so their MRR movements and per-subscription idempotency
-    /// stay intact; only the consolidated parent is finalized/charged/rendered.
+    /// stay intact; only the consolidated parent is finalized/charged/rendered, carrying their
+    /// annexes.
     pub(in crate::services) async fn consolidate_and_finalize(
         &self,
         conn: &mut PgConn,
@@ -159,11 +162,14 @@ impl Services {
             let candidates = InvoiceRow::find_consolidation_candidates(
                 conn,
                 &lock,
-                trigger.invoice_date,
-                &trigger.currency,
-                trigger.auto_advance,
-                trigger.invoicing_entity_id,
-                trigger.net_terms,
+                &ConsolidationKey {
+                    invoice_date: trigger.invoice_date,
+                    currency: &trigger.currency,
+                    auto_advance: trigger.auto_advance,
+                    invoicing_entity_id: trigger.invoicing_entity_id,
+                    net_terms: trigger.net_terms,
+                    purchase_order: trigger.purchase_order.as_deref(),
+                },
             )
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
@@ -399,9 +405,7 @@ impl Services {
                 invoicing_entity_id: trigger.invoicing_entity_id,
                 parent_invoice_id: None,
                 consolidated_into_invoice_id: None,
-                // Annexes live on the per-subscription child drafts; the consolidated parent does
-                // not re-derive them. (Aggregating children's annexes is a future refinement.)
-                annexes: vec![],
+                annexes: crate::services::annexes::consolidated_annexes(&refreshed),
                 custom_properties: serde_json::Value::Null,
             };
 
