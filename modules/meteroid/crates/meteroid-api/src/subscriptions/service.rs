@@ -210,6 +210,39 @@ impl SubscriptionServiceComponents {
         .map_err(Status::invalid_argument)
     }
 
+    /// A customer without a currency buys in the one named: the app asks it, the plan selling
+    /// several (a plan billing nothing excepted, ADR-0028). The customer's own needs no naming,
+    /// and another is refused by the store.
+    async fn ensure_currency_named(
+        &self,
+        tenant_id: TenantId,
+        creates: &[meteroid_domain::CreateSubscription],
+    ) -> Result<(), Status> {
+        use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+        for create in creates.iter().filter(|c| c.currency.is_none()) {
+            let customer = self
+                .store
+                .find_customer_by_id(create.subscription.customer_id, tenant_id)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+            if customer.currency.is_some() {
+                continue;
+            }
+            let free = self
+                .store
+                .plan_version_bills_nothing(create.subscription.plan_version_id, tenant_id)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+            if !free {
+                return Err(Status::invalid_argument(format!(
+                    "{} has no currency yet: name the one this subscription is sold in",
+                    customer.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
     async fn ensure_terms_allowed(
         &self,
         organization_id: OrganizationId,
@@ -306,6 +339,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             std::slice::from_ref(&subscription),
         )
         .await?;
+        self.ensure_currency_named(tenant_id, std::slice::from_ref(&subscription))
+            .await?;
         self.ensure_minimum_overrides_allowed(
             organization_id,
             tenant_id,
@@ -365,6 +400,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .collect::<Result<Vec<_>, _>>()?;
         self.ensure_starts_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
+        self.ensure_currency_named(tenant_id, &subscriptions)
+            .await?;
         self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
@@ -410,6 +447,10 @@ impl SubscriptionsService for SubscriptionServiceComponents {
 
         let create = mapping::subscriptions::create_proto_to_domain(subscription)?;
         // The preview answers what the create would, refusal included.
+        self.ensure_starts_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
+            .await?;
+        self.ensure_currency_named(tenant_id, std::slice::from_ref(&create))
+            .await?;
         self.ensure_minimum_overrides_allowed(
             organization_id,
             tenant_id,

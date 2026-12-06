@@ -139,6 +139,20 @@ export interface PlanStartPricesSource {
     planVersionId?: string
     offsetMonths?: number
   }) => StartPrices | undefined
+  /** A draft's phase priced charge by charge on the plan page, in the option and currency shown. */
+  usePhasePriceEditor?: (ctx: { planVersionId?: string; offsetMonths?: number }) => PhasePriceEditor
+}
+
+export interface PhasePriceEditor {
+  /** A draft with that phase. */
+  canEdit: boolean
+  saving: boolean
+  /** Opens the price form on the phase's price for the charge there. */
+  edit: (componentId: string, optionId: string, currency: string) => void
+  /** The list price there again. */
+  toList: (componentId: string, optionId: string, currency: string) => void
+  /** The open price form. */
+  dialog: ReactNode
 }
 
 /** One of the plan's optional sections, as a card of "More for this plan"; none when it doesn't apply. */
@@ -1046,8 +1060,8 @@ export interface ComponentSlots {
   /** Right under a draft version's prices: how they change over a subscription's life. */
   'planDetail.pricing': PlanVersionContext
   /**
-   * Above a published version's prices: its phases, one picked (`?phase=<offset months>`) for the
-   * prices to show.
+   * Above a version's prices: its phases, one picked (`?phase=<offset months>`) for the prices to
+   * show; a draft's list prices without one picked.
    */
   'planDetail.phases': PlanVersionContext
   /** At the end of the plan page, after the core sections and above the version footer. */

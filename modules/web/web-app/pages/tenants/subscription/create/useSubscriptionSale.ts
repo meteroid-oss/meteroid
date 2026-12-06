@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 
+import { pricedCurrencies } from '@/features/plans/currencies/priceCells'
 import {
   byPosition,
   inOption,
@@ -29,6 +30,11 @@ export interface SubscriptionSale {
   components?: PriceComponent[]
   /** Set when the customer's currency is one the plan is not sold in: it can't be subscribed. */
   unsold?: UnsoldIn
+  /**
+   * The customer has no currency and the plan bills: the currencies it is sold in, one to be
+   * chosen (`currency` unset until then), which the customer adopts once billed.
+   */
+  choices?: string[]
 }
 
 /** The option and currency the new subscription is sold in, and its charges' prices there. */
@@ -36,12 +42,15 @@ export const useSubscriptionSale = ({
   planVersionId,
   customerId,
   option,
+  currency: chosen,
   components,
   addOns,
 }: {
   planVersionId?: string
   customerId?: string
   option?: string
+  /** For a customer without a currency: the one chosen. */
+  currency?: string
   /** The charges the subscription adds: on a plan that bills nothing, they decide its currency. */
   components?: Pick<CreateSubscriptionState['components'], 'extra' | 'overridden'>
   addOns?: unknown[]
@@ -75,8 +84,24 @@ export const useSubscriptionSale = ({
   return useMemo(() => {
     const options = version ? byPosition(version.options) : NO_OPTIONS
     if (!version || !raw) return { options }
+    // A customer without a currency buys in the one chosen among those the plan sells: the plan's
+    // alone is no choice. One billing nothing fixes none (ADR-0028).
+    const sold = [
+      ...new Set(
+        [version.currency, ...pricedCurrencies(raw)]
+          .filter(c => Boolean(c?.trim()))
+          .map(c => c.trim().toUpperCase())
+      ),
+    ]
+    const choices =
+      !customerQuery.data?.customer || customerCurrency || billsNothing ? undefined : sold
+    const picked =
+      choices &&
+      (choices.find(c => c === chosen?.trim().toUpperCase()) ??
+        (choices.length === 1 ? choices[0] : undefined))
+    if (choices && !picked) return { options, choices }
     const sale = newSubscriptionSale(options, raw, {
-      customerCurrency,
+      customerCurrency: customerCurrency || picked,
       planCurrency: version.currency,
       handle: option,
       free: billsNothing
@@ -90,6 +115,17 @@ export const useSubscriptionSale = ({
       currency: sale.currency,
       components: inOption(raw, sale.option, sale.currency),
       unsold: sale.unsold,
+      choices,
     }
-  }, [version, raw, customerCurrency, option, billsNothing, tenantCurrency, addsCharge])
+  }, [
+    version,
+    raw,
+    customerQuery.data?.customer,
+    customerCurrency,
+    chosen,
+    option,
+    billsNothing,
+    tenantCurrency,
+    addsCharge,
+  ])
 }

@@ -3187,6 +3187,32 @@ impl ServicesEdge {
         self.store.insert_invoice(invoice).await
     }
 
+    /// The customer's currency: its own, else `currency`, which it takes on (a checkout sold in
+    /// it for a customer without one, before it is paid).
+    pub async fn adopt_customer_currency(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        currency: &str,
+    ) -> StoreResult<String> {
+        let currency = currency.to_owned();
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let lock = CustomerRow::lock(conn, tenant_id, customer_id).await?;
+                    crate::repositories::customers::adopt_customer_currency(
+                        conn,
+                        &*self.store.hooks.credit,
+                        &lock,
+                        &currency,
+                    )
+                    .await
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
     pub async fn create_corrected_invoice_from(
         &self,
         tenant_id: TenantId,

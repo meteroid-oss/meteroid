@@ -1075,8 +1075,9 @@ pub struct CreateSubscription {
     /// A published version's number; the active one when left out.
     #[serde(default)]
     pub version: Option<i32>,
-    /// Checked when sent: a subscription is sold in its customer's currency when the plan sells
-    /// it, else in the plan's.
+    /// What it is sold in (ISO 4217): its customer's, another refused (no need to send it). A
+    /// customer without one buys in the one sent, required unless the plan bills nothing, and
+    /// adopts it once billed.
     #[serde(default)]
     pub currency: Option<String>,
     /// The integrator's own id, unique per tenant, 1 to 255 bytes; paths take it in place of the

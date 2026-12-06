@@ -1865,6 +1865,7 @@ fn seats_at_custom_price(
     initial_slots: u32,
 ) -> CreateSubscription {
     CreateSubscription {
+        currency: None,
         portal: None,
         option: None,
         subscription: SubscriptionNew {

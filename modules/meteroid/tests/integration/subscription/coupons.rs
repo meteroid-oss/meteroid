@@ -804,6 +804,7 @@ async fn test_plan_restricted_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1024,6 +1025,7 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1094,6 +1096,7 @@ async fn test_disabled_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1159,6 +1162,7 @@ async fn test_archived_coupon_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1237,6 +1241,7 @@ async fn test_non_reusable_coupon_same_customer_rejected(#[future] test_env: Tes
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1415,6 +1420,7 @@ async fn test_redemption_limit_reached(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1487,6 +1493,7 @@ async fn test_currency_mismatch_rejected(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -1693,6 +1700,7 @@ async fn test_multiple_coupons_one_fails_plan_restriction(#[future] test_env: Te
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {

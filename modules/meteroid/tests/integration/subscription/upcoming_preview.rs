@@ -28,6 +28,7 @@ use meteroid_domain::UsagePricingModel;
 /// The customer on usage at €1.00 a unit only (the plan's fee removed).
 fn usage_request(start: NaiveDate, trial_duration: Option<u32>) -> CreateSubscription {
     CreateSubscription {
+        currency: None,
         portal: None,
         option: None,
         subscription: SubscriptionNew {

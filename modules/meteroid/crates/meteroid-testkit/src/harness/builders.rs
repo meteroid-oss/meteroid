@@ -250,6 +250,7 @@ impl SubscriptionBuilder {
         };
 
         CreateSubscription {
+            currency: None,
             portal: None,
             option: self.option,
             subscription: SubscriptionNew {

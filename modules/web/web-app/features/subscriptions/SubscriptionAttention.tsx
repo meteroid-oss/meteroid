@@ -302,8 +302,10 @@ export const SubscriptionAttention = ({
     )
   }
 
+  // A phase's boundary or a dated item reads in the timeline, named and dated, and is edited
+  // there: a bare "scheduled event" here would tell nothing more.
   pendingEvents
-    .filter(event => !told.has(event.id))
+    .filter(event => !told.has(event.id) && !event.timeline)
     .forEach(event =>
       bands.push(
         <ScheduledEventBanner

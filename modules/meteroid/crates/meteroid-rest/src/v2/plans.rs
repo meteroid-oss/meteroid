@@ -932,6 +932,21 @@ async fn render_version(
 /// once: as a template is written, and alike in every version (a draft reads the same as the
 /// version it copies).
 fn own_charges_by_code(fp: &FullPlan, phases: &mut [PlanPhase]) {
+    // A price by option names the option by its alias.
+    for price in phases
+        .iter_mut()
+        .flat_map(|phase| phase.charges.iter_mut())
+        .flat_map(|charge| charge.prices.iter_mut())
+    {
+        if let Some(option) = fp
+            .version
+            .options
+            .iter()
+            .find(|option| option.id.to_string() == price.option)
+        {
+            price.option = option.alias.clone();
+        }
+    }
     for charge in phases.iter_mut().flat_map(|phase| phase.charges.iter_mut()) {
         let Some(id) = charge
             .plan_charge

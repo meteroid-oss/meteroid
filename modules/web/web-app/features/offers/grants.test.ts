@@ -17,6 +17,7 @@ import {
   grantDefinitionLabel,
   grantFromProto,
   grantKinds,
+  grantMonths,
   grantToProto,
   shortWindowLabel,
   windowFromProto,
@@ -43,7 +44,9 @@ describe('windowLabel', () => {
     expect(windowLabel({ anchor: 'billing', duration: 'months', count: 3 })).toBe(
       '3 months from billing'
     )
-    expect(windowLabel({ anchor: 'start', duration: 'months', count: 1 })).toBe('1 month from start')
+    expect(windowLabel({ anchor: 'start', duration: 'months', count: 1 })).toBe(
+      '1 month from start'
+    )
     expect(windowLabel({ anchor: 'start', duration: 'untilBilling' })).toBe('until the trial ends')
     expect(windowLabel({ anchor: 'start', duration: 'forever' })).toBe('forever')
     expect(windowLabel({ anchor: 'billing', duration: 'invoices', count: 3 })).toBe(
@@ -59,18 +62,55 @@ describe('windowLabel', () => {
   })
 })
 
+describe('grantMonths', () => {
+  const window = (w: Partial<WindowForm>): WindowForm => ({
+    anchor: 'start',
+    duration: 'forever',
+    ...w,
+  })
+
+  it('starts a window from the start in the trial, before billing start', () => {
+    const { from, to } = grantMonths(window({ duration: 'untilBilling' }), 30.44)
+    expect(from).toBeCloseTo(-1)
+    expect(to).toBe(0)
+  })
+
+  it('counts a window from billing start from month 0', () => {
+    expect(grantMonths(window({ anchor: 'billing', duration: 'months', count: 3 }), 14)).toEqual({
+      from: 0,
+      to: 3,
+    })
+  })
+
+  it('ends days from the start past the trial in months', () => {
+    const { from, to } = grantMonths(window({ duration: 'days', count: 91.32 }), 30.44)
+    expect(from).toBeCloseTo(-1)
+    expect(to).toBeCloseTo(2)
+  })
+
+  it('starts at billing start without a trial, and a forever window never ends', () => {
+    expect(grantMonths(window({}))).toEqual({ from: -0, to: undefined })
+  })
+})
+
 describe('windowIssue', () => {
   it('keeps each kind to the windows its engine supports', () => {
     expect(windowIssue('discount', { anchor: 'start', duration: 'months', count: 3 })).toBeDefined()
     expect(windowIssue('discount', { anchor: 'billing', duration: 'days', count: 3 })).toBeDefined()
-    expect(windowIssue('discount', { anchor: 'billing', duration: 'months', count: 3 })).toBeUndefined()
+    expect(
+      windowIssue('discount', { anchor: 'billing', duration: 'months', count: 3 })
+    ).toBeUndefined()
     expect(windowIssue('credit', { anchor: 'start', duration: 'untilBilling' })).toBeDefined()
     expect(windowIssue('addOn', { anchor: 'start', duration: 'days', count: 30 })).toBeDefined()
-    expect(windowIssue('entitlement', { anchor: 'start', duration: 'untilBilling' })).toBeUndefined()
+    expect(
+      windowIssue('entitlement', { anchor: 'start', duration: 'untilBilling' })
+    ).toBeUndefined()
   })
 
   it('counts a trial-bound window from the start, and needs a count where it has one', () => {
-    expect(windowIssue('entitlement', { anchor: 'billing', duration: 'untilBilling' })).toBeDefined()
+    expect(
+      windowIssue('entitlement', { anchor: 'billing', duration: 'untilBilling' })
+    ).toBeDefined()
     expect(windowIssue('credit', { anchor: 'start', duration: 'days', count: 0 })).toBeDefined()
     expect(windowIssue('credit', { anchor: 'start', duration: 'days', count: 1.5 })).toBeDefined()
     expect(windowIssue('credit', { anchor: 'start', duration: 'months', count: 121 })).toBeDefined()
@@ -175,7 +215,11 @@ describe('grant ↔ proto', () => {
     })
     expect(grantFromProto(asStored(addOn, Grant_Kind.ADD_ON))).toEqual(addOn)
     const readFeature = grantFromProto(asStored(feature, Grant_Kind.ENTITLEMENT))
-    expect(readFeature).toMatchObject({ kind: 'entitlement', featureId: 'feat_sso', window: feature.window })
+    expect(readFeature).toMatchObject({
+      kind: 'entitlement',
+      featureId: 'feat_sso',
+      window: feature.window,
+    })
     expect(grantFromProto(asStored(discount, Grant_Kind.DISCOUNT))).toEqual({
       ...discount,
       discount: { ...discount.discount, otherAmounts: [{ currency: 'USD', amount: '11' }] },
@@ -246,7 +290,14 @@ describe('grant labels', () => {
 
   it('makes chips of a grant and its window', () => {
     expect(
-      grantChip({ key: 'c', kind: 'credit', window, currency: 'USD', amount: '50', scope: 'customer' })
+      grantChip({
+        key: 'c',
+        kind: 'credit',
+        window,
+        currency: 'USD',
+        amount: '50',
+        scope: 'customer',
+      })
     ).toEqual({
       key: 'c',
       label: `Credit ${formatCurrencyNoRounding('50', 'USD')} · 30 d`,

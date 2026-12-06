@@ -245,8 +245,9 @@ pub struct CreateCheckoutSessionBody {
     /// A published version's number; the active one when left out.
     #[serde(default)]
     pub version: Option<i32>,
-    /// Checked when sent: a checkout is sold in its customer's currency when the plan sells it,
-    /// else in the plan's.
+    /// What it is sold in (ISO 4217): its customer's, another refused (no need to send it). A
+    /// customer without one buys in the one sent, required unless the plan bills nothing, and
+    /// takes it on with the session.
     #[serde(default)]
     pub currency: Option<String>,
     /// A stored resource of the customer the subscription is for, `{"id": …}` or
@@ -792,6 +793,17 @@ pub async fn create_checkout_session(
     )
     .await?;
     let coupon_codes = purchase.coupon_codes.clone();
+    // A customer without a currency takes on the one sent with the session: its hosted page and
+    // its completion sell in the customer's (a plan billing nothing fixes none, ADR-0028).
+    if customer.currency.is_none()
+        && !crate::v2::subscriptions::resolve::bills_nothing(&purchase.fp)
+    {
+        state
+            .services
+            .adopt_customer_currency(tenant_id, customer.id, &purchase.currency)
+            .await
+            .map_err(|error| Problem::resource_or(Some("/currency"), error))?;
+    }
     let invoicing = body.invoicing;
     let to_i32 = |value: u32, path: &str| {
         i32::try_from(value).map_err(|_| Problem::field(path, "invalid", "The number is too large"))

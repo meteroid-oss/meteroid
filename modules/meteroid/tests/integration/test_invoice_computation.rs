@@ -62,6 +62,7 @@ async fn test_compute_invoice_basic(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -165,6 +166,7 @@ async fn test_compute_invoice_with_eu_vat(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -329,6 +331,7 @@ async fn test_compute_invoice_with_reverse_charge(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -434,6 +437,7 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -528,6 +532,7 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -660,6 +665,7 @@ async fn test_compute_invoice_rounds_vat_once_over_the_invoice(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -1045,6 +1051,7 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

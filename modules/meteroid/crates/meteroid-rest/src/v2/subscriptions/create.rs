@@ -285,6 +285,8 @@ pub async fn create_subscription(
     let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
         portal,
+        // Resolved and checked here: the store sells the currency `purchase` names.
+        currency: Some(purchase.currency.clone()),
         subscription: SubscriptionNew {
             customer_id: customer.id,
             plan_version_id: purchase.fp.version.id,
@@ -640,14 +642,53 @@ pub(crate) async fn resolve_purchase(
         None => None,
     };
     let free = crate::v2::subscriptions::resolve::bills_nothing(&fp);
-    let tenant_currency = match customer.currency {
+    let sent = asked
+        .currency
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+    // The customer's currency, the only one sold to them; a customer without one buys in the one
+    // sent, which a plan billing something needs (ADR-0028: one billing nothing fixes none).
+    if let (Some(held), Some(sent)) = (customer.currency.as_deref(), sent.as_deref())
+        && !held.trim().eq_ignore_ascii_case(sent)
+    {
+        return Err(Problem::field(
+            "/currency",
+            "invalid",
+            format!(
+                "The customer is billed in {held}: a subscription of theirs is sold in {held}, not {sent}"
+            ),
+        ));
+    }
+    if customer.currency.is_none() && !free {
+        let Some(sent) = sent.as_deref() else {
+            return Err(Problem::field(
+                "/currency",
+                "required",
+                "The customer has no currency yet: send the one this subscription is sold in",
+            ));
+        };
+        let sold = std::iter::once(fp.version.currency.clone())
+            .chain(meteroid_domain::price_cells::currencies(
+                &fp.price_components,
+            ))
+            .any(|c| c.trim().eq_ignore_ascii_case(sent));
+        if !sold {
+            return Err(Problem::field(
+                "/currency",
+                "invalid",
+                format!("The plan is not sold in {sent}"),
+            ));
+        }
+    }
+    let chosen = customer.currency.clone().or_else(|| sent.clone());
+    let tenant_currency = match chosen {
         None if free => {
             Some(crate::v2::subscriptions::resolve::reporting_currency(state, tenant_id).await?)
         }
         _ => None,
     };
     let (currency, option) = sale(
-        customer.currency.as_deref(),
+        chosen.as_deref(),
         &fp,
         named,
         free.then(|| crate::v2::subscriptions::resolve::FreeSale {
@@ -658,28 +699,6 @@ pub(crate) async fn resolve_purchase(
                 || asked.bills_beside,
         }),
     );
-    if let Some(sent) = asked.currency
-        && !sent.trim().eq_ignore_ascii_case(&currency)
-    {
-        return Err(Problem::field(
-            "/currency",
-            "invalid",
-            match customer.currency.as_deref() {
-                Some(held) => format!(
-                    "This subscription is sold in {currency}: a customer billed in {held} is \
-                     sold only in {held}"
-                ),
-                None if free => format!(
-                    "This subscription is sold in {currency}: the plan bills nothing, and a \
-                     customer without a currency takes it in the tenant's currency until billed"
-                ),
-                None => format!(
-                    "This subscription is sold in {currency}: a customer without a currency \
-                     buys in the plan's currency when the plan sells it there"
-                ),
-            },
-        ));
-    }
     let cells = cells(&fp, option.as_ref(), &currency);
 
     let mut components = CreateSubscriptionComponents {

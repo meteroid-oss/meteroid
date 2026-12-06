@@ -235,6 +235,7 @@ pub fn rest_to_domain_create_request(
     sub: SubscriptionCreateRequest,
 ) -> Result<CreateSubscription, RestApiError> {
     let converted = CreateSubscription {
+        currency: None,
         portal: None,
         subscription: SubscriptionNew {
             plan_version_id: resolved_plan_version_id,

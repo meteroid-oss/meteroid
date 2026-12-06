@@ -43,6 +43,7 @@ async fn subscribe(
         .insert_subscription(
             Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

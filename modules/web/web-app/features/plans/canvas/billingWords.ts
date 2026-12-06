@@ -55,8 +55,10 @@ export const money =
     }
   }
 
-const credits: Money = amount =>
-  `${countFormat.format(new Decimal(amount || 0).toNumber())} credits`
+const credits: Money = amount => {
+  const count = new Decimal(amount || 0)
+  return `${countFormat.format(count.toNumber())} ${count.eq(1) ? 'credit' : 'credits'}`
+}
 
 /** The fee's money, and usage's: credits when the price is in a credit unit. */
 const formatters = (price: Priced) => {

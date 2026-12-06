@@ -1001,6 +1001,7 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

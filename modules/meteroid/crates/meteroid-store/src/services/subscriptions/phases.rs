@@ -366,7 +366,7 @@ fn validate_terms(phase: &SubscriptionPhaseInput) -> StoreResult<()> {
         )
     };
     for component in &phase.terms.components {
-        if component.list_rate.is_some() {
+        if component.list_rate.is_some() || !component.cells.is_empty() {
             return Err(share());
         }
         let pricing = component.pricing().map_err(Report::new)?;

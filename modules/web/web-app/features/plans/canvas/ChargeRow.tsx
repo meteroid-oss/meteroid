@@ -222,7 +222,7 @@ export const PriceChip = ({
   ctx: ChargeContext
   isDraft: boolean
   onEdit: () => void
-  /** `phase`: a phase's price in place of the list one, read only. */
+  /** `phase`: a phase's price in place of the list one. */
   tone?: 'phase'
 }) => {
   const words = rowWords(prices, currency, ctx)
@@ -241,7 +241,9 @@ export const PriceChip = ({
       title="Edit this price"
       className={cn(
         chip,
-        'border-border bg-background hover:border-muted-foreground/50 hover:bg-accent'
+        tone === 'phase'
+          ? 'border-transparent bg-tag-info-bg/70 hover:bg-tag-info-bg [&>span]:text-tag-info'
+          : 'border-border bg-background hover:border-muted-foreground/50 hover:bg-accent'
       )}
     >
       {body}

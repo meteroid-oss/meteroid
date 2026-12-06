@@ -400,6 +400,9 @@ message CreateSubscription {
   optional CreationPhases phases = 35;
   // Unset: the plan version's default term, if any.
   optional CreationTerm term = 36;
+  // The currency it is sold in: the customer's, another refused; required for a customer without
+  // one (a plan billing nothing excepted), who adopts it once billed.
+  optional string currency = 37;
 }
 
 // The contract term a subscription is created with, in place of its plan version's default;

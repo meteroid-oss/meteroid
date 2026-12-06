@@ -245,6 +245,7 @@ async fn test_migration_rejects_future_start_date(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -300,6 +301,7 @@ async fn test_migration_rejects_manual_activation(#[future] test_env: TestEnv) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {
@@ -355,6 +357,7 @@ async fn test_migration_rejects_on_checkout_activation(#[future] test_env: TestE
         .insert_subscription(
             common_domain::actor::Actor::System,
             meteroid_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: meteroid_domain::SubscriptionNew {

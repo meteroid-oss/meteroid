@@ -101,6 +101,7 @@ async fn test_credit_note_partial_credits() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -529,6 +530,7 @@ async fn test_credit_note_race_condition() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -710,6 +712,7 @@ async fn test_credit_note_refund_with_applied_credits() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -1002,6 +1005,7 @@ async fn test_credit_note_partial_amounts() {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {
@@ -1337,6 +1341,7 @@ async fn setup_unpaid_invoice_with_credit(
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

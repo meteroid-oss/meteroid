@@ -230,6 +230,7 @@ impl CheckoutSession {
         };
 
         Ok(CreateSubscription {
+            currency: None,
             portal: None,
             subscription: self.to_subscription_new(start_date)?,
             option: self.option_ref(),

@@ -30225,7 +30225,7 @@
               "string",
               "null"
             ],
-            "description": "Checked when sent: a checkout is sold in its customer's currency when the plan sells it,\nelse in the plan's.",
+            "description": "What it is sold in (ISO 4217): its customer's, another refused (no need to send it). A\ncustomer without one buys in the one sent, required unless the plan bills nothing, and\ntakes it on with the session.",
             "pattern": "^[A-Z]{3}$"
           },
           "customer": {
@@ -31886,7 +31886,7 @@
               "string",
               "null"
             ],
-            "description": "Checked when sent: a subscription is sold in its customer's currency when the plan sells\nit, else in the plan's.",
+            "description": "What it is sold in (ISO 4217): its customer's, another refused (no need to send it). A\ncustomer without one buys in the one sent, required unless the plan bills nothing, and\nadopts it once billed.",
             "pattern": "^[A-Z]{3}$"
           },
           "custom_properties": {
@@ -41437,7 +41437,7 @@
       },
       "PhaseCharge": {
         "type": "object",
-        "description": "A charge a phase prices, adds or removes: one of the subscription's (`charge`), one of the\nplan's (`plan_charge`), or one it adds (`added`, or `new_product` for a product it makes). A\ncharge named is priced by one amount (`price`), a price of any model (`model`) or a catalog\nprice of its product (`price_id`), or `removed`.",
+        "description": "A charge a phase prices, adds or removes: one of the subscription's (`charge`), one of the\nplan's (`plan_charge`), or one it adds (`added`, or `new_product` for a product it makes). A\ncharge named is priced by one amount (`price`), an amount in each option and currency the plan\nsells it in (`prices`, a plan's phases, as its charges list them), a price of any model\n(`model`) or a catalog price of its product (`price_id`), or `removed`.",
         "properties": {
           "added": {
             "description": "A charge the phase adds, with one price in the subscription's currency, or none and a\ncatalog price of its product (`price_id`): the next phase restating it continues it, one\nleaving it out ends it.",
@@ -41471,6 +41471,13 @@
           "price_id": {
             "description": "A catalog price of the charge's product, in the subscription's currency.",
             "$ref": "#/components/schemas/PriceId"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargePrice"
+            },
+            "description": "A plan's phase: the plan charge's price in each option and currency the plan sells it in,\nas its `charges` list them (any model; `option` `*` for every option), every one of them;\na subscription takes its own option's and currency's. Needed for a charge sold at several\nprices, where one `price` or `model` would name none."
           },
           "removed": {
             "type": "boolean",

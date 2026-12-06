@@ -20,7 +20,7 @@ import {
   Waypoints,
 } from 'lucide-react'
 import { ReactNode, useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { InlineLoading } from '@/components/Loading'
 import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
@@ -34,8 +34,7 @@ import {
 import { Slot, hasSlot, slotItems } from '@/edition'
 import { ContainedTableSection } from '@/features/customers/cards/ContainedTableSection'
 import { eligibilitySummary, isOpen } from '@/features/eligibility/eligibility'
-import { useGrantNames } from '@/features/offers/GrantChips'
-import { grantChip, grantsFromProto } from '@/features/offers/grants'
+import { grantChip } from '@/features/offers/grants'
 import { ListPlanVersionTab } from '@/features/plans/ListPlanVersion'
 import { AddRow, MoreForPlan } from '@/features/plans/MoreForPlan'
 import { PlanActions, usePlanRolloutLinks } from '@/features/plans/PlanActions'
@@ -56,8 +55,7 @@ import { PriceComponentSection } from '@/features/plans/pricecomponents/PriceCom
 import { editedComponentsAtom, priceCellRequestAtom } from '@/features/plans/pricecomponents/utils'
 import { PlanPricingPageSheet } from '@/features/plans/pricingpage/PlanPricingPageSheet'
 import { PlanStartOffer } from '@/features/plans/trial/PlanTrial'
-import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
-import { toTrialForm, trialChips } from '@/features/plans/trial/trialTerms'
+import { usePlanStart } from '@/features/plans/trial/planStart'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { CreditRateOptionalContext } from '@/features/pricing/CreditUnitPriceFields'
 import { CouponCreatePanel } from '@/features/productCatalog/coupons/CouponCreatePanel'
@@ -75,7 +73,6 @@ import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
-import { getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { CreditExhaustedRule_Kind, PlanStatus, PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { getPlanPricingPage } from '@/rpc/api/pricingpage/v1/pricingpage-PricingPageService_connectquery'
@@ -391,6 +388,9 @@ const PlanBody = () => {
   const current = planData.version
   const extras = usePlanExtras()
   const location = useLocation()
+  // A draft's phase picked on the strip (`?phase=<offset months>`): its prices in place of the list.
+  const [params] = useSearchParams()
+  const phasePicked = params.has('phase')
   const loaded = !!planData.plan && !!planData.version
 
   // "Edit in pricing" links here from a credit limit's grant, "Not granted to …" to the grants.
@@ -416,12 +416,10 @@ const PlanBody = () => {
       {/* Sections 32px apart with a divider halfway, as on the customer page. */}
       <DetailSections>
         {/* A Free plan holds products without a price. */}
-        {/* Published: the phases first, the prices those of the phase picked there. */}
+        {/* The phases first, the prices those of the phase picked there; a draft's list without one. */}
         <div id="pricing" className="flex flex-col gap-8">
-          {priced && !isDraft && (
-            <Slot name="planDetail.phases" planId={plan.id} planVersionId={current.id} />
-          )}
-          {isDraft ? <PriceComponentSection /> : <LockedPrices />}
+          {priced && <Slot name="planDetail.phases" planId={plan.id} planVersionId={current.id} />}
+          {isDraft && !phasePicked ? <PriceComponentSection /> : <LockedPrices />}
         </div>
         {priced && isDraft && (
           <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />
@@ -530,11 +528,13 @@ const usePlanExtras = (): PlanExtra[] => {
     listPurchaseLinks,
     sellsLinks && plan ? { planId: plan.id, includeArchived: false } : skipToken
   ).data?.links
-  const { planName: trialPlanName, optionName: trialOptionName } = useTrialPlans(plan?.id)
-  const startOffer = useQuery(getPlanStartOffer, plan ? { planId: plan.id } : skipToken).data
-    ?.startOffer
-  const startGrants = grantsFromProto(startOffer?.offer?.grants ?? [])
-  const grantNames = useGrantNames(startGrants)
+  const {
+    startOffer,
+    trial: trialTerms,
+    trialLabels,
+    grants: startGrants,
+    grantNames,
+  } = usePlanStart()
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   // Once shown, the section stays: lifting the restriction in its popover must not unmount it.
   const restricted = !!plan && !isOpen(plan.eligibility)
@@ -547,7 +547,6 @@ const usePlanExtras = (): PlanExtra[] => {
   if (!plan || !version) return []
 
   const free = plan.planType === PlanType.FREE
-  const trialTerms = startOffer ? startOffer.offer?.trial : trial?.terms
   const highlights = page?.highlights.length ?? 0
   const extras: PlanExtra[] = [
     {
@@ -561,14 +560,7 @@ const usePlanExtras = (): PlanExtra[] => {
       summary:
         startOffer || trialTerms
           ? [
-              ...(trialTerms
-                ? trialChips(toTrialForm(trialTerms), {
-                    isFreePlan: free,
-                    planName: trialPlanName,
-                    optionName: trialOptionName,
-                    ownName: plan.name,
-                  }).map(chip => chip.label)
-                : []),
+              ...trialLabels,
               ...startGrants.map(grant => grantChip(grant, grantNames).label),
               startOffer?.offer?.standalone && `offer ${startOffer.offer.name}`,
               !startOffer?.offer?.standalone &&

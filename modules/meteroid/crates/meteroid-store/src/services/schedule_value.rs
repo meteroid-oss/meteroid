@@ -115,6 +115,7 @@ impl ServicesEdge {
                         None => preview_customer_tx(conn, tenant_id, currency).await?,
                     };
                     let create = CreateSubscription {
+                        currency: None,
                         portal: None,
                         subscription: SubscriptionNew {
                             billing_day_anchor: ask.billing_day_anchor,

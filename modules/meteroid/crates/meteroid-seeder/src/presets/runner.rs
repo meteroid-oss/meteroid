@@ -1080,6 +1080,7 @@ async fn seed_sandbox_data(
                 })?;
 
             subscriptions_to_create.push(store_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 subscription,
                 option: sub

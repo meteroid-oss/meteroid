@@ -19,6 +19,7 @@ import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
+import { rpcErrorMessage } from '@/lib/rpcError'
 import {
   useDefaultNetTerms,
   useSaleCharges,
@@ -168,9 +169,7 @@ export const StepReviewAndCreate = () => {
       leaveOnPurpose()
       navigate(`${basePath}/subscriptions/${created.subscription?.id}`)
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to create subscription'
-      toast.error(errorMessage)
-      console.error(error)
+      toast.error(rpcErrorMessage(error, 'The subscription could not be created'))
     }
   }
 
@@ -220,33 +219,33 @@ export const StepReviewAndCreate = () => {
     ...(noInvoice
       ? [['First invoice', 'No invoice · nothing to bill'] as [string, ReactNode]]
       : invoice
-      ? [
-          [
-            'First invoice',
-            formatCurrency(invoice.total, currency),
+        ? [
             [
-              billingStart ? `Issued ${firstOn}` : 'Issued when billing starts',
-              netTerms === 0
-                ? 'due on receipt'
-                : billingStart
-                  ? `due ${day(addDays(billingStart, netTerms))}`
-                  : `net ${netTerms}`,
-            ].join(' · '),
-          ] as [string, ReactNode, ReactNode],
-        ]
-      : []),
-    ...(state.skipPastInvoices
-      ? [['Past periods', 'Not invoiced'] as [string, ReactNode]]
-      : []),
+              'First invoice',
+              formatCurrency(invoice.total, currency),
+              [
+                billingStart ? `Issued ${firstOn}` : 'Issued when billing starts',
+                netTerms === 0
+                  ? 'due on receipt'
+                  : billingStart
+                    ? `due ${day(addDays(billingStart, netTerms))}`
+                    : `net ${netTerms}`,
+              ].join(' · '),
+            ] as [string, ReactNode, ReactNode],
+          ]
+        : []),
+    ...(state.skipPastInvoices ? [['Past periods', 'Not invoiced'] as [string, ReactNode]] : []),
   ]
 
   const regular = invoice?.lineItems.filter(l => l.kind !== LineItemKind.MINIMUM_SHORTFALL) ?? []
   const topUp = invoice?.lineItems.filter(l => l.kind === LineItemKind.MINIMUM_SHORTFALL) ?? []
   const topUpAmount = topUp.reduce((sum, l) => sum + Number(l.subtotal), 0)
   const regularAmount = regular.reduce((sum, l) => sum + Number(l.subtotal), 0)
-  const discount =
-    Number(invoice?.discount ?? 0) +
-    (invoice?.couponLineItems.reduce((sum, c) => sum + Number(c.total), 0) ?? 0)
+  // The invoice's discount holds its coupon rows (a start offer's among them): counted once.
+  const discount = Math.max(
+    Number(invoice?.discount ?? 0),
+    invoice?.couponLineItems.reduce((sum, c) => sum + Number(c.total), 0) ?? 0
+  )
   const prorated = invoice?.lineItems.find(l => l.isProrated)
 
   const minimums = figures
@@ -294,7 +293,10 @@ export const StepReviewAndCreate = () => {
           </div>
         ) : !invoice ? (
           <p className={cn(CONTAINER, 'px-4 py-6 text-center text-muted-foreground')}>
-            The first invoice can’t be computed
+            {/* The server's refusal, which creating would meet too (a start too far back). */}
+            {previewQuery.error && !refusal
+              ? rpcErrorMessage(previewQuery.error, 'The first invoice can’t be computed')
+              : 'The first invoice can’t be computed'}
           </p>
         ) : (
           <div className={cn(CONTAINER, 'overflow-x-auto')}>
@@ -429,10 +431,10 @@ export const StepReviewAndCreate = () => {
             ['Ends', ends[0], ends[1]],
             ...(state.term
               ? [
-                  [
-                    'Term',
-                    state.term.term ? termWords(state.term.term) : 'No term',
-                  ] as [string, ReactNode],
+                  ['Term', state.term.term ? termWords(state.term.term) : 'No term'] as [
+                    string,
+                    ReactNode,
+                  ],
                 ]
               : []),
           ]}
@@ -525,6 +527,15 @@ export const StepReviewAndCreate = () => {
       )}
 
       <StepActions>
+        {/* Refused: why, by the button, until another try (a toast is gone before it is read). */}
+        {createSubscriptionMutation.error && !refusal && (
+          <p role="alert" className="mr-auto text-xs text-destructive">
+            {rpcErrorMessage(
+              createSubscriptionMutation.error,
+              'The subscription could not be created'
+            )}
+          </p>
+        )}
         <Button type="button" variant="secondary" size="sm" onClick={previousStep}>
           Back
         </Button>

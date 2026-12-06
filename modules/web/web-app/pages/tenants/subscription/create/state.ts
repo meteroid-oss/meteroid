@@ -180,6 +180,8 @@ export interface CreateSubscriptionState {
   planVersionId?: string
   // The plan option bought (its alias); unset: the default one sold in the customer's currency.
   option?: string
+  /** For a customer without a currency: the one chosen, which it adopts once billed. */
+  currency?: string
 
   // Timing & billing
   startDate: Date
@@ -256,6 +258,7 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   customerId: undefined,
   planVersionId: undefined,
   option: undefined,
+  currency: undefined,
 
   startDate: new Date(),
   startsToday: true,

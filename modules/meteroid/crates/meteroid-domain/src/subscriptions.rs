@@ -487,6 +487,9 @@ impl SubscriptionNewEnriched<'_> {
 #[derive(Debug, Clone)]
 pub struct CreateSubscription {
     pub subscription: SubscriptionNew,
+    /// The currency it is sold in: its customer's (another refused), else for a customer without
+    /// one the one asked, which an entry point may require (the app's, API v2's).
+    pub currency: Option<String>,
     /// The plan option bought; none: the first sold in the subscription's currency, or the one
     /// whose cells bill the cadences `price_components` asks (as before options).
     pub option: Option<crate::plan_options::PlanOptionRef>,

@@ -434,6 +434,7 @@ async fn test_metering_e2e() {
                 portal: None,
                 subscription: Some(
                     api::subscriptions::v1::CreateSubscription {
+                        currency: None,
                         option: None,
                         plan_version_id: plan_version_id.clone(),
                         start_date: Some(period_1_start.date_naive().to_string()),

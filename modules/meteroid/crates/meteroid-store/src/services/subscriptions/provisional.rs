@@ -1370,6 +1370,7 @@ pub(crate) async fn currency_on_leaving_tx(
         .unwrap_or_default();
     let sold = SubscriptionCurrency::for_new_subscription(
         None,
+        None,
         &version.currency,
         &options,
         &components,

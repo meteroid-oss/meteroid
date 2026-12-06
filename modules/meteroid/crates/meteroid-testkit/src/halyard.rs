@@ -522,6 +522,7 @@ impl Halyard {
         start: NaiveDate,
     ) -> CreateSubscription {
         CreateSubscription {
+            currency: None,
             portal: None,
             option: None,
             subscription: SubscriptionNew {

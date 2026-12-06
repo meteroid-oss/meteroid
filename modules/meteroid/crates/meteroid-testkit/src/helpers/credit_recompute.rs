@@ -470,6 +470,7 @@ async fn try_subscribe_with(
         .insert_subscription(
             Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

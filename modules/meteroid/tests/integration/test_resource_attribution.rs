@@ -229,6 +229,7 @@ impl Stack {
             label: None,
         };
         CreateSubscription {
+            currency: None,
             portal: None,
             option: None,
             subscription: SubscriptionNew {

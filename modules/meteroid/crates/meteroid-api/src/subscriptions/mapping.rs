@@ -298,6 +298,11 @@ pub mod subscriptions {
             .map_err(Status::invalid_argument)?;
 
         let res = domain::CreateSubscription {
+            currency: param
+                .currency
+                .clone()
+                .map(|c| c.trim().to_ascii_uppercase())
+                .filter(|c| !c.is_empty()),
             portal: None,
             subscription: subscription_new,
             price_components: param

@@ -215,6 +215,11 @@ impl DetailedSubscription {
             .map(|component| (component.price_component_id, &component.fee))
             .collect();
         let precision = u32::from(self.currency.precision);
+        meteroid_domain::subscription_phases::price_cells(
+            &mut phases,
+            self.plan_option_id,
+            self.currency.code,
+        )?;
         meteroid_domain::subscription_phases::price_list_rates(&mut phases, &fees, precision)?;
         let priced =
             meteroid_domain::subscription_phases::priced_at_start(&phases, &fees, precision)?;
@@ -280,6 +285,7 @@ impl Services {
 
         for (idx, params) in batch.iter().enumerate() {
             let CreateSubscription {
+                currency: _,
                 subscription,
                 option: _,
                 price_components,

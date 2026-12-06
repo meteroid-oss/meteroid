@@ -91,6 +91,7 @@ impl Services {
         .await?;
         let sold_in = SubscriptionCurrency::for_new_subscription(
             customer.currency.as_deref(),
+            None,
             &plan_version.currency,
             &plan_version.options,
             &price_components,
@@ -431,6 +432,7 @@ impl Services {
         .await?;
         let sold_in = SubscriptionCurrency::for_new_subscription(
             customer_currency.as_deref(),
+            create.currency.as_deref(),
             &version_currency,
             &options,
             &price_components,

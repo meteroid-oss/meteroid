@@ -267,7 +267,9 @@ async fn test_rest_v2_plan_draft_phases_and_term() {
         "at_term_end"
     );
 
-    let phases = f
+    // The platform fee is 59 a month in one option and 1990 a year in the other: one amount
+    // would bill 39 a month in one and 39 a year in the other.
+    let one_figure = f
         .put(
             "/api/v2/plans/studio/draft/phases",
             json!({"phases": [
@@ -277,11 +279,28 @@ async fn test_rest_v2_plan_draft_phases_and_term() {
             ]}),
         )
         .await;
+    assert_eq!(
+        one_figure.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        one_figure.body
+    );
+
+    let phases = f
+        .put(
+            "/api/v2/plans/studio/draft/phases",
+            json!({"phases": [
+                {"offset_months": 0, "label": "Launch",
+                 "charges": [{"plan_charge": "seat", "price": "8"}]},
+                {"offset_months": 12, "label": "List price"}
+            ]}),
+        )
+        .await;
     assert_eq!(phases.status, StatusCode::OK, "{:#}", phases.body);
     let read = &phases.body["version"]["phases"];
     assert_eq!(read.as_array().map(Vec::len), Some(2), "{:#}", phases.body);
     assert_eq!(read[0]["label"], "Launch");
-    assert_eq!(read[0]["charges"][0]["plan_charge"], "platform");
+    assert_eq!(read[0]["charges"][0]["plan_charge"], "seat");
 
     // Written again without them, the draft keeps both.
     let rewritten = f
@@ -290,7 +309,7 @@ async fn test_rest_v2_plan_draft_phases_and_term() {
     assert_eq!(rewritten.status, StatusCode::OK, "{:#}", rewritten.body);
     assert_eq!(rewritten.body["version"]["term"]["term_months"], 12);
     assert_eq!(
-        rewritten.body["version"]["phases"][0]["charges"][0]["plan_charge"], "platform",
+        rewritten.body["version"]["phases"][0]["charges"][0]["plan_charge"], "seat",
         "{:#}",
         rewritten.body
     );
@@ -327,4 +346,91 @@ async fn test_rest_v2_plan_draft_phases_and_term() {
         .await;
     assert_eq!(no_draft.status, StatusCode::CONFLICT, "{:#}", no_draft.body);
     assert_eq!(no_draft.body["code"], "no_draft");
+}
+
+/// A plan's phase prices a charge sold at several prices in each option and currency (`prices`,
+/// as the plan's charges list theirs: options by alias, any model): read back so, kept when the
+/// draft is written again and published; one option left out is refused.
+/// Rules: R-154
+#[tokio::test]
+async fn test_rest_v2_plan_draft_phases_priced_by_option() {
+    let f = open_fixture().await;
+    seed(&f).await;
+    let draft = f
+        .put("/api/v2/plans/studio/draft", version("59", "10"))
+        .await;
+    assert_eq!(draft.status, StatusCode::OK, "{:#}", draft.body);
+
+    let monthly_only = f
+        .put(
+            "/api/v2/plans/studio/draft/phases",
+            json!({"phases": [
+                {"offset_months": 0, "label": "Launch",
+                 "charges": [{"plan_charge": "platform", "prices": [
+                     {"option": "monthly", "currency": "EUR", "cadence": "monthly",
+                      "model": {"type": "flat", "price": "29"}}
+                 ]}]},
+                {"offset_months": 12, "label": "List price"}
+            ]}),
+        )
+        .await;
+    assert_eq!(
+        monthly_only.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        monthly_only.body
+    );
+
+    let phases = f
+        .put(
+            "/api/v2/plans/studio/draft/phases",
+            json!({"phases": [
+                {"offset_months": 0, "label": "Launch",
+                 "charges": [{"plan_charge": "platform", "prices": [
+                     {"option": "monthly", "currency": "eur", "cadence": "monthly",
+                      "model": {"type": "flat", "price": "29"}},
+                     {"option": "annual", "currency": "EUR", "cadence": "annual",
+                      "model": {"type": "flat", "price": "990"}}
+                 ]}]},
+                {"offset_months": 12, "label": "List price"}
+            ]}),
+        )
+        .await;
+    assert_eq!(phases.status, StatusCode::OK, "{:#}", phases.body);
+    let prices = &phases.body["version"]["phases"][0]["charges"][0]["prices"];
+    assert_eq!(
+        prices.as_array().map(Vec::len),
+        Some(2),
+        "{:#}",
+        phases.body
+    );
+    assert!(
+        prices
+            .as_array()
+            .is_some_and(|all| all.iter().any(|p| p["option"] == "annual"
+                && p["currency"] == "EUR"
+                && p["cadence"] == "annual"
+                && p["model"]["price"].to_string().trim_matches('"') == "990")),
+        "{:#}",
+        phases.body
+    );
+
+    // Written again, the draft's new options keep their prices by alias.
+    let rewritten = f
+        .put("/api/v2/plans/studio/draft", version("59", "11"))
+        .await;
+    assert_eq!(rewritten.status, StatusCode::OK, "{:#}", rewritten.body);
+    assert_eq!(
+        rewritten.body["version"]["phases"][0]["charges"][0]["prices"]
+            .as_array()
+            .map(Vec::len),
+        Some(2),
+        "{:#}",
+        rewritten.body
+    );
+
+    let published = f
+        .post("/api/v2/plans/studio/draft/publish", json!({}))
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{:#}", published.body);
 }

@@ -5,7 +5,7 @@ import { PriceComponentSchema } from '@/rpc/api/pricecomponents/v1/models_pb'
 import { PriceSchema } from '@/rpc/api/prices/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
-import { firstInvoice, firstInvoiceLine, gapSentence, sellingGaps } from './planLines'
+import { atPhasePrice, firstInvoice, firstInvoiceLine, gapSentence, sellingGaps } from './planLines'
 
 const { MONTHLY, ANNUAL } = BillingPeriod
 
@@ -156,5 +156,36 @@ describe('sellingGaps', () => {
   it('a charge included without a price never lacks one', () => {
     const plan = [charge('SSO', {}), charge('Platform fee', { [standard.id]: [rate('USD', MONTHLY, '9')] })]
     expect(sellingGaps(plan, [standard], ['USD'])).toEqual([])
+  })
+})
+
+describe('atPhasePrice', () => {
+  it('a share of a tiered price scales every tier, as the phase bills it', () => {
+    const tiered = price('USD', MONTHLY, {
+      case: 'usagePricing',
+      value: {
+        model: {
+          case: 'tiered',
+          value: {
+            rows: [
+              { firstUnit: 0n, unitPrice: '2', flatFee: '10' },
+              { firstUnit: 100n, unitPrice: '1' },
+            ],
+          },
+        },
+      },
+    })
+    const half = atPhasePrice(tiered, { share: '0.5' })
+    const model = half.pricing.case === 'usagePricing' ? half.pricing.value.model : undefined
+    const rows = model?.case === 'tiered' ? model.value.rows : []
+    expect(rows.map(row => [row.unitPrice, row.flatFee])).toEqual([
+      ['1', '5'],
+      ['0.5', undefined],
+    ])
+  })
+
+  it('a share of a seat price scales the seat rate', () => {
+    const half = atPhasePrice(seats('USD'), { share: '0.5' })
+    expect(half.pricing.case === 'slotPricing' && half.pricing.value.unitRate).toBe('6')
   })
 })

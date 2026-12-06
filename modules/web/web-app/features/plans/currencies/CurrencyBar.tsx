@@ -30,6 +30,7 @@ export const CurrencyBar = ({
   options,
   isDraft,
   readOnly,
+  warns,
   onCurrency,
 }: {
   tabs: string[]
@@ -40,6 +41,8 @@ export const CurrencyBar = ({
   isDraft: boolean
   /** The switch alone, without "+". */
   readOnly?: boolean
+  /** The tab lacks a price: a dot on it. Unset: a charge has no list price in it. */
+  warns?: (currency: string) => boolean
   onCurrency: (currency: string) => void
 }) => (
   <div className="flex items-center gap-1.5">
@@ -53,7 +56,7 @@ export const CurrencyBar = ({
             className="font-mono text-xs"
           >
             {tab}
-            {tabWarns(components, options, tab) && (
+            {(warns ? warns(tab) : tabWarns(components, options, tab)) && (
               <span
                 role="img"
                 aria-label={`A charge has no price in ${tab}`}

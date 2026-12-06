@@ -80,6 +80,19 @@ message PhaseComponent {
   // A fee sold at the start besides the plan's, by its name: how a phase at an offset (a quote's,
   // a creation's) prices or removes it before the subscription exists.
   optional string start_fee = 9;
+  // A template's price in each option and currency the plan sells the fee in, in place of `price`,
+  // `price_entry` or `list_rate`: a subscription takes its option's and currency's. Templates and
+  // creations only.
+  repeated PhaseCell cells = 10;
+}
+
+// A template's price for a fee in one option and currency, as the plan lists one: a catalog price
+// of its product, or a price of its own of any model in the cell's currency.
+message PhaseCell {
+  string option_id = 1;
+  string currency = 2;
+  reserved 3;
+  meteroid.api.components.v1.PriceEntry price = 4;
 }
 
 // A charge a phase adds: a catalog product, billed as `fee_structure` says; or, with

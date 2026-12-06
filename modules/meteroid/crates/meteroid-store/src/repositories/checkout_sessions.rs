@@ -563,6 +563,7 @@ async fn checkout_offer(
     .await?;
     SubscriptionCurrency::for_new_subscription(
         customer_currency.as_deref(),
+        None,
         version_currency,
         options,
         components,

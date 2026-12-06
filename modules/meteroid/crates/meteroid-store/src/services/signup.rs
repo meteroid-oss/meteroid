@@ -457,6 +457,7 @@ impl ServicesEdge {
             SubscriptionActivationCondition::OnStart
         };
         let batch = vec![CreateSubscription {
+            currency: None,
             portal: None,
             option: offer
                 .option

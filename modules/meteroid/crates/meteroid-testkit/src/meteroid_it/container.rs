@@ -1242,6 +1242,7 @@ async fn seed_subscriptions(services: &Services) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription,

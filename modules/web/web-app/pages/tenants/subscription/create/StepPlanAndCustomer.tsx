@@ -1,5 +1,6 @@
 import { equals } from '@bufbuild/protobuf'
 import { skipToken } from '@connectrpc/connect-query'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
 import { Alert, AlertDescription, Button, Form, GenericFormField, Label } from '@ui/components'
 import { addDays, differenceInCalendarMonths, format, isToday } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
@@ -171,6 +172,7 @@ export const StepPlanAndCustomer = () => {
     planVersionId,
     customerId,
     option: state.option,
+    currency: state.currency,
     components: state.components,
     addOns: state.addOns,
   })
@@ -661,9 +663,41 @@ export const StepPlanAndCustomer = () => {
               <OptionSelect
                 options={sale.options}
                 value={sale.option}
-                onChange={handle => setState(prev => pricingTransitions.changeOption(prev, handle))}
+                // The plan's phases are priced by option: another option reads them again.
+                onChange={handle =>
+                  setState(prev => ({
+                    ...pricingTransitions.changeOption(prev, handle),
+                    phases: undefined,
+                  }))
+                }
                 className="w-full"
               />
+            </div>
+          )}
+          {planVersionId && customerId && sale.choices && (
+            <div className="space-y-1">
+              <Label className={FIELD_LABEL}>Currency</Label>
+              <Select
+                value={sale.currency ?? ''}
+                // Another currency prices the plan otherwise: its phases are read again.
+                onValueChange={currency =>
+                  setState(prev => ({ ...prev, currency, phases: undefined }))
+                }
+              >
+                <SelectTrigger aria-label="Currency" className="w-full">
+                  <SelectValue placeholder="Choose the currency it is sold in" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sale.choices.map(currency => (
+                    <SelectItem key={currency} value={currency}>
+                      {currency}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                The customer has no currency yet: it takes this one once billed.
+              </p>
             </div>
           )}
           {sale.unsold && plan && (
@@ -736,11 +770,14 @@ export const StepPlanAndCustomer = () => {
                 )}
               {scheduled && (
                 <Slot
+                  // Read again for another option or currency: the start's prices fold into its lines.
+                  key={`${sale.handle ?? ''}:${sale.currency}`}
                   name="subscriptionCreate.schedule"
                   planVersionId={planVersionId}
                   currency={sale.currency}
                   customerId={customerId}
-                  option={state.option}
+                  // The option sold, the default one resolved: its phases and figures alike.
+                  option={sale.handle}
                   baseline={phaseBaseline(
                     saleComponents,
                     state,

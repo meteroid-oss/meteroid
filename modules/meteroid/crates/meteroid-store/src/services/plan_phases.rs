@@ -93,37 +93,9 @@ impl Services {
                             .list_price_components_with_conn(conn, plan_version_id, tenant_id)
                             .await?
                     };
-                    let currencies = meteroid_domain::price_cells::currencies(&components);
-                    validate_tx(conn, tenant_id, plan_version_id, &mut phases, true).await?;
+                    validate_tx(conn, tenant_id, plan_version_id, &mut phases, true, true).await?;
                     on_every_period(&phases, &template_fees(&components))?;
-                    if currencies.len() > 1
-                        && phases
-                            .iter()
-                            .flat_map(|phase| &phase.terms.components)
-                            .any(|component| component.list_rate.is_none() && !component.removed)
-                    {
-                        return Err(invalid(format!(
-                            "the plan is sold in {}: a template prices each fee as a share of its list price",
-                            currencies.join(", ")
-                        )));
-                    }
-                    // An amount names one currency: in a plan sold in several it would bill the
-                    // same figure in each.
-                    if currencies.len() > 1
-                        && phases.iter().any(|phase| {
-                            matches!(phase.terms.minimum, PhaseMinimum::Amount { .. })
-                                || phase.terms.add_ons.iter().any(|add_on| {
-                                    add_on.price.is_some()
-                                        || add_on.fee.is_some()
-                                        || add_on.price_entry.is_some()
-                                })
-                        })
-                    {
-                        return Err(invalid(format!(
-                            "the plan is sold in {}: a template's minimum and add-on prices are set on each subscription, not in an amount",
-                            currencies.join(", ")
-                        )));
-                    }
+                    refuse_ambiguous_amounts(&phases, &components)?;
                     let now = common_clock::now().naive_utc();
                     let mut rows = Vec::new();
                     for (seq, phase) in phases.iter().enumerate() {
@@ -398,6 +370,7 @@ pub(crate) async fn write_quote_schedule_tx(
         detailed.quote.plan_version_id,
         &mut phases,
         true,
+        false,
     )
     .await?;
     // A share is of the line as sold, its discount in: what the subscription bills from the start
@@ -632,6 +605,8 @@ async fn validate_tx(
     plan_version_id: PlanVersionId,
     phases: &mut [PlanPhaseTemplate],
     make_products: bool,
+    // A template's or a creation's: it may price a fee by option and currency.
+    template: bool,
 ) -> StoreResult<()> {
     let mut components = components_of(conn, tenant_id, plan_version_id).await?;
     let own: Vec<PriceComponentId> = components.keys().copied().collect();
@@ -689,6 +664,53 @@ async fn validate_tx(
                 return Err(invalid(
                     "a charge a phase adds is priced in every phase stating it: it has no price before",
                 ));
+            }
+            if !component.cells.is_empty() {
+                if !template {
+                    return Err(invalid(
+                        "a quote's phase prices by amounts in its currency: prices by option and currency are a plan's",
+                    ));
+                }
+                if !component.plan_component.is_some_and(|id| own.contains(&id)) {
+                    return Err(invalid(
+                        "prices by option and currency price a fee of the template's own plan",
+                    ));
+                }
+                let mut seen = std::collections::HashSet::new();
+                for cell in &mut component.cells {
+                    cell.currency = cell.currency.trim().to_ascii_uppercase();
+                    match &cell.price {
+                        // A price of its own is in the cell's currency, as a subscription's is
+                        // in its own.
+                        meteroid_domain::price_components::PriceEntry::New(input) => {
+                            if !input.currency.trim().eq_ignore_ascii_case(&cell.currency) {
+                                return Err(invalid(format!(
+                                    "a price by option and currency is in its cell's currency, {}",
+                                    cell.currency
+                                )));
+                            }
+                        }
+                        meteroid_domain::price_components::PriceEntry::Existing(price_id) => {
+                            let price =
+                                db(diesel_models::prices::PriceRow::find_by_id_and_tenant_id(
+                                    conn, *price_id, tenant_id,
+                                )
+                                .await)?;
+                            if !price.currency.trim().eq_ignore_ascii_case(&cell.currency) {
+                                return Err(invalid(format!(
+                                    "a catalog price by option and currency is in its cell's currency, {}",
+                                    cell.currency
+                                )));
+                            }
+                        }
+                    }
+                    if !seen.insert((cell.option, cell.currency.clone())) {
+                        return Err(invalid(format!(
+                            "a phase prices a fee once in {} for each option",
+                            cell.currency
+                        )));
+                    }
+                }
             }
             if let Some(rate) = component.list_rate {
                 crate::services::subscriptions::phases::validate_price(rate)?;
@@ -828,6 +850,138 @@ async fn validate_tx(
     Ok(())
 }
 
+/// An amount names one price: a template prices a plan charge sold at several (by option,
+/// currency or cadence) as a share of its list price, else one figure would bill 10 a month in
+/// one option and 10 a year in another. On a plan sold in several currencies it prices every
+/// fee so, and sets no minimum or add-on amount (R-154).
+pub(crate) fn refuse_ambiguous_amounts(
+    phases: &[PlanPhaseTemplate],
+    components: &[meteroid_domain::price_components::PriceComponent],
+) -> StoreResult<()> {
+    for phase in phases {
+        for component in &phase.terms.components {
+            if component.list_rate.is_some() || component.removed {
+                continue;
+            }
+            let Some(sold) = component
+                .plan_component
+                .and_then(|id| components.iter().find(|c| c.id == id))
+            else {
+                continue;
+            };
+            if !component.cells.is_empty() {
+                every_cell_priced(phase, component, sold)?;
+                continue;
+            }
+            if sold.prices.len() > 1 {
+                return Err(invalid(format!(
+                    "{} is sold at several prices (by option, currency or cadence): a template prices it by option and currency, or as a share of its list price",
+                    sold.name
+                )));
+            }
+        }
+    }
+    let currencies = meteroid_domain::price_cells::currencies(components);
+    if currencies.len() < 2 {
+        return Ok(());
+    }
+    if phases
+        .iter()
+        .flat_map(|phase| &phase.terms.components)
+        .any(|component| {
+            component.list_rate.is_none() && component.cells.is_empty() && !component.removed
+        })
+    {
+        return Err(invalid(format!(
+            "the plan is sold in {}: a template prices each fee by option and currency, or as a share of its list price",
+            currencies.join(", ")
+        )));
+    }
+    if phases.iter().any(|phase| {
+        matches!(phase.terms.minimum, PhaseMinimum::Amount { .. })
+            || phase.terms.add_ons.iter().any(|add_on| {
+                add_on.price.is_some() || add_on.fee.is_some() || add_on.price_entry.is_some()
+            })
+    }) {
+        return Err(invalid(format!(
+            "the plan is sold in {}: a template's minimum and add-on prices are set on each subscription, not in an amount",
+            currencies.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// A fee a phase prices by option and currency has one amount for each option and currency the
+/// plan sells it in, and none for another: a subscription finds its own, whichever it buys.
+fn every_cell_priced(
+    phase: &PlanPhaseTemplate,
+    component: &PhaseComponent,
+    sold: &meteroid_domain::price_components::PriceComponent,
+) -> StoreResult<()> {
+    let currency_of = |price_id| {
+        sold.prices
+            .iter()
+            .find(|price| price.id == price_id)
+            .map(|price| price.currency.trim().to_ascii_uppercase())
+    };
+    let mut sold_in: Vec<_> = sold
+        .option_prices
+        .iter()
+        .filter_map(|cell| currency_of(cell.price_id).map(|currency| (cell.option_id, currency)))
+        .collect();
+    sold_in.sort();
+    sold_in.dedup();
+    let mut priced: Vec<_> = component
+        .cells
+        .iter()
+        .map(|cell| (cell.option, cell.currency.trim().to_ascii_uppercase()))
+        .collect();
+    priced.sort();
+    let at = match phase
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        Some(label) => label.to_string(),
+        None => format!("the phase at {} months", phase.offset_months),
+    };
+    if let Some((_, currency)) = sold_in.iter().find(|cell| !priced.contains(cell)) {
+        return Err(invalid(format!(
+            "{}: {at} has no price in {currency} for an option the plan sells it in",
+            sold.name
+        )));
+    }
+    if let Some((_, currency)) = priced.iter().find(|cell| !sold_in.contains(cell)) {
+        return Err(invalid(format!(
+            "{}: {at} prices it in {currency} for an option the plan does not sell it in",
+            sold.name
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses publishing a version whose template no longer fits its prices: amounts copied from
+/// a version selling a charge at one price onto a draft that sells it in another currency,
+/// option or cadence as well (R-154).
+pub(crate) async fn ensure_template_fits_prices_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+) -> StoreResult<()> {
+    let phases = template_tx(conn, tenant_id, plan_version_id).await?;
+    if phases.is_empty() {
+        return Ok(());
+    }
+    let components = crate::repositories::price_components::price_components_of(
+        conn,
+        plan_version_id,
+        tenant_id,
+    )
+    .await?;
+    refuse_ambiguous_amounts(&phases, &components)
+}
+
 /// The plan version's template, in order.
 pub(crate) async fn template_tx(
     conn: &mut PgConn,
@@ -860,7 +1014,17 @@ pub(crate) async fn creation_phases_tx(
         )
         .await?;
     }
-    validate_tx(conn, tenant_id, plan_version_id, &mut phases, make_products).await?;
+    // A creation (and a template's preview) may name prices by option and currency: it takes
+    // its own option's and currency's.
+    validate_tx(
+        conn,
+        tenant_id,
+        plan_version_id,
+        &mut phases,
+        make_products,
+        true,
+    )
+    .await?;
     let components = crate::repositories::price_components::price_components_of(
         conn,
         plan_version_id,
