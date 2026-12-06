@@ -158,6 +158,12 @@ pub(in crate::services) async fn details_after(
     Ok(after)
 }
 
+/// `after` billing from `on`, on its day, as a change starting billing writes its row.
+pub(in crate::services) fn billing_from_change(after: &mut SubscriptionDetails, on: NaiveDate) {
+    after.subscription.billing_start_date = Some(on);
+    after.subscription.billing_day_anchor = on.day() as u16;
+}
+
 /// `after`, the subscription a change dated `on` leaves, put on the period that change stores:
 /// the one its facts hold at `on`, read as the step writing the change derives it. A change of
 /// cadence inside the period moves it onto the new cadence's period, whose end is the renewal.
@@ -389,7 +395,7 @@ impl Services {
 
     /// The rows an immediate plan change prepared as `prepared` writes on `change_date`: those a
     /// scheduled one would, a component billed as before continuing its lineage, and a change
-    /// ending a free trial starting the grid on its day.
+    /// starting billing starting the grid on its day, as created (R-084).
     pub(in crate::services) async fn plan_change_overlay(
         &self,
         conn: &mut PgConn,
@@ -420,17 +426,30 @@ impl Services {
                 row.lineage_id = Some(*root);
             }
         }
-        if prepared.is_trial() && prepared.is_free_trial() {
+        if prepared.starts_billing_on(change_date) {
             if let Some(window) = overlay.rows.plan_window.as_mut() {
                 window.cadence_origin = window.from_date;
+                window.cadence = crate::services::facts::cadence_of_change(
+                    conn,
+                    sub.id,
+                    change_date,
+                    window.cadence.into(),
+                    true,
+                    &overlay.rows.closes_add_ons,
+                )
+                .await?
+                .into();
             }
             overlay.billing_day_anchor = Some(change_date.day());
+            if !prepared.is_trial() {
+                overlay.settled_before = Some(change_date);
+            }
         }
         Ok(overlay)
     }
 
     /// What paying for an immediate plan change settles: the first invoice of the new plan when
-    /// it ends a free trial, else its adjustment, after what its notes return to the balance.
+    /// it starts billing, else its adjustment, after what its notes return to the balance.
     pub(in crate::services) async fn plan_change_quote(
         &self,
         conn: &mut PgConn,
@@ -443,8 +462,12 @@ impl Services {
             let overlay = self
                 .plan_change_overlay(conn, prepared, new_plan_version_id, change_date)
                 .await?;
-            if prepared.is_free_trial() {
-                let after = details_after(conn, &prepared.subscription_details, &overlay).await?;
+            if prepared.starts_billing() {
+                let mut after =
+                    details_after(conn, &prepared.subscription_details, &overlay).await?;
+                billing_from_change(&mut after, change_date);
+                after.subscription.current_period_start = change_date;
+                after.subscription.cycle_index = Some(0);
                 return self
                     .compute_invoice_from_facts_with(
                         conn,

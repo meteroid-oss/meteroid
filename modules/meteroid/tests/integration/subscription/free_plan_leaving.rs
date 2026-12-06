@@ -45,7 +45,7 @@ async fn set_draft(env: &TestEnv, version: PlanVersionId, draft: bool) {
 }
 
 /// A typed Free plan of an included product, its column in USD.
-async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
+pub(super) async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
     let version = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), name, version)
         .currency("USD")
@@ -62,7 +62,7 @@ async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
 }
 
 /// A published plan, its column in USD, its platform fee priced monthly at `prices`.
-async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
+pub(super) async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
     let version = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Pro", version)
         .currency("USD")
@@ -96,7 +96,7 @@ async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
 }
 
 /// A new customer without a currency.
-async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
+pub(super) async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
     use meteroid_store::repositories::customers::CustomersInterface;
     env.store()
         .insert_customer(
@@ -134,7 +134,7 @@ async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
 }
 
 /// Sets `customer`'s currency as a merchant does while it is still changeable.
-async fn set_currency(env: &TestEnv, customer: CustomerId, currency: &str) {
+pub(super) async fn set_currency(env: &TestEnv, customer: CustomerId, currency: &str) {
     use meteroid_store::repositories::customers::CustomersInterface;
     env.store()
         .patch_customer(
@@ -180,7 +180,7 @@ async fn customer_currency(env: &TestEnv, customer: CustomerId) -> Option<String
         .currency
 }
 
-async fn subscribe(
+pub(super) async fn subscribe(
     env: &TestEnv,
     customer: CustomerId,
     version: PlanVersionId,

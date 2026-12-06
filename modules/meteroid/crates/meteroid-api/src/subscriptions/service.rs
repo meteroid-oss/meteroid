@@ -1087,7 +1087,10 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 Ok(Response::new(SchedulePlanChangeResponse {
                     event_id: None,
                     effective_date: result.effective_date.to_string(),
-                    invoice_id: result.adjustment_invoice_id.map(|id| id.to_string()),
+                    invoice_id: result
+                        .adjustment_invoice_id
+                        .or(result.first_invoice_id)
+                        .map(|id| id.to_string()),
                 }))
             }
             meteroid_domain::subscription_changes::PlanChangeMode::EndOfPeriod => {

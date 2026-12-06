@@ -1405,6 +1405,37 @@ impl InvoiceRow {
             .into_db_result()
     }
 
+    /// Whether an invoice of the subscription's own (a consolidated member's included) billed it or
+    /// may still: a draft, a voided one, or one issued for an amount. One closed with nothing to
+    /// bill, or issued at zero, did not.
+    pub async fn subscription_billed(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        param_subscription_id: SubscriptionId,
+    ) -> DbResult<bool> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel::dsl::exists;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::select(exists(
+            i_dsl::invoice
+                .filter(i_dsl::tenant_id.eq(param_tenant_id))
+                .filter(i_dsl::subscription_id.eq(param_subscription_id))
+                .filter(i_dsl::status.ne(InvoiceStatusEnum::Closed))
+                .filter(
+                    i_dsl::status
+                        .eq(InvoiceStatusEnum::Draft)
+                        .or(i_dsl::status.eq(InvoiceStatusEnum::Void))
+                        .or(i_dsl::subtotal.ne(0))
+                        .or(i_dsl::total.ne(0)),
+                ),
+        ))
+        .get_result(conn)
+        .await
+        .attach("Error while checking whether the subscription was billed")
+        .into_db_result()
+    }
+
     /// The consolidated invoices the subscription's drafts were merged into: they bill it, though
     /// they carry no subscription of their own.
     pub async fn consolidated_parent_ids(

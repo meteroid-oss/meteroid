@@ -28,6 +28,7 @@ mod subscription {
     mod free_plan_currency;
     mod free_plan_every_currency;
     mod free_plan_leaving;
+    mod free_plan_upgrade;
     mod grpc_creation;
     mod hosted_invoice_payment;
     mod invoice_deadlines;

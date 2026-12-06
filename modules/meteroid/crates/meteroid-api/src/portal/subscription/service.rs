@@ -1085,7 +1085,8 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                         scheduled_event_id: None,
                         invoice_pending: invoice_pending(
                             &details,
-                            result.adjustment_invoice_id.is_some(),
+                            result.adjustment_invoice_id.is_some()
+                                || result.first_invoice_id.is_some(),
                         ),
                         adjustment_invoice_id: result
                             .adjustment_invoice_id

@@ -707,6 +707,18 @@ impl SubscriptionDetails {
                 .any(|event| event.timeline || event.new_plan_version_id.is_some())
     }
 
+    /// No minimum, and no fee or add-on that charges or includes credit: nothing runs on its
+    /// billing cycle, whatever its trial or pending changes. Included credit counts here, unlike
+    /// in [`Self::bills_nothing`]: it is minted per period (ADR-0028).
+    pub fn cycle_bills_nothing(&self) -> bool {
+        self.minimum.is_none()
+            && !self
+                .price_components
+                .iter()
+                .any(|c| c.fee.bills_on_its_cycle())
+            && !self.add_ons.iter().any(|a| a.fee.bills_on_its_cycle())
+    }
+
     /// Its checkout may start it without a payment method: free, or a trial asking no card.
     pub fn card_optional(&self) -> bool {
         self.bills_nothing()

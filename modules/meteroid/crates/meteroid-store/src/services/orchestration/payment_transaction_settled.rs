@@ -1154,18 +1154,21 @@ impl Services {
 
                             // Applied in a savepoint: a payment collected is never rolled back
                             // by a change that can no longer apply; it is kept as credit instead.
-                            // None: a free trial, billed by its first invoice; Some(None): the
-                            // change billed nothing.
+                            // None: billing starting on the change, billed by its first invoice;
+                            // Some(None): the change billed nothing.
                             let actor = Actor::Customer {
                                 id: session.customer_id,
                             };
+                            // Paid as quoted: billing starting on the change only when the
+                            // checkout recorded it so (an older release's checkout never did).
+                            let quoted_start = session.billing_start_date.is_some();
                             let applied = {
                                 let (actor, event, make_billing_mode, component_params) =
                                     (&actor, &event, &make_billing_mode, &component_params);
                                 services.store
                                     .transaction_with(conn, |conn| {
                                         async move {
-                                            let prepared = services
+                                            let mut prepared = services
                                                 .prepare_plan_change_tx(
                                                     conn,
                                                     subscription_id,
@@ -1175,7 +1178,15 @@ impl Services {
                                                     today,
                                                 )
                                                 .await?;
-                                            if prepared.is_free_trial() {
+                                            if !prepared.follow_quote(quoted_start) {
+                                                log::error!(
+                                                    "Plan-change checkout {checkout_session_id} of subscription {subscription_id} was paid ({} {}, transaction {}) for billing starting on the change, which no longer applies on {today}: applied within its period instead",
+                                                    event.amount,
+                                                    event.currency,
+                                                    event.payment_transaction_id,
+                                                );
+                                            }
+                                            if prepared.starts_billing() {
                                                 services.execute_plan_change_tx(
                                                     conn,
                                                     actor,

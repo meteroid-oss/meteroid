@@ -352,11 +352,13 @@ export const StepConfirm = () => {
                       {formatCurrency(preview.proration.netAmountCents, currency)}
                     </span>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-2">
-                    {preview.proration.daysRemaining} of {preview.proration.daysInPeriod} days
-                    remaining in current period (
-                    {Math.round(preview.proration.prorationFactor * 100)}% prorated)
-                  </div>
+                  {preview.proration.daysInPeriod > 0 && (
+                    <div className="text-xs text-muted-foreground mt-2">
+                      {preview.proration.daysRemaining} of {preview.proration.daysInPeriod} days
+                      remaining in current period (
+                      {Math.round(preview.proration.prorationFactor * 100)}% prorated)
+                    </div>
+                  )}
                   {preview.proration.packChanges.length > 0 && (
                     <div className="border-t border-border mt-3 pt-3 space-y-2">
                       <div className="text-xs font-medium text-muted-foreground">Credits</div>

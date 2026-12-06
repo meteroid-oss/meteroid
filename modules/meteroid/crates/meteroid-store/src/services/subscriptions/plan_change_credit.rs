@@ -1440,7 +1440,7 @@ impl Services {
 
     /// The metering an immediate plan change reads, read outside any transaction or lock: the
     /// checkout that applies it is served these under its locks, as its old packs' settlement
-    /// reads them. None for a free trial.
+    /// reads them. None for a change starting billing: it settles nothing of the old plan.
     pub(crate) async fn plan_change_checkout_usage(
         &self,
         tenant_id: TenantId,
@@ -1462,7 +1462,7 @@ impl Services {
                     change_date,
                 )
                 .await?;
-            if prepared.is_free_trial() {
+            if prepared.starts_billing() {
                 return Ok(None);
             }
             let ending = Ending::of_change(&prepared, change_date);

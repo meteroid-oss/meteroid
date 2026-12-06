@@ -3565,6 +3565,17 @@ impl ServicesEdge {
                     )
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                    if session.checkout_type == CheckoutType::PlanChange {
+                        let quoted = self.quoted_billing_start(conn, tenant_id, &session).await?;
+                        CheckoutSessionRow::record_billing_start(
+                            conn,
+                            tenant_id,
+                            checkout_session_id,
+                            quoted,
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    }
 
                     let transaction_id = common_domain::ids::PaymentTransactionId::new();
 
@@ -5195,6 +5206,33 @@ impl ServicesEdge {
         .await
     }
 
+    /// The billing start a plan-change checkout's payment is quoted with, recorded on it so its
+    /// settlement applies what was paid for: the change's day when it starts billing then.
+    async fn quoted_billing_start(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        session: &CheckoutSession,
+    ) -> StoreResult<Option<NaiveDate>> {
+        let (Some(subscription_id), Some(change_date)) =
+            (session.subscription_id, session.change_date)
+        else {
+            return Ok(None);
+        };
+        let prepared = self
+            .services
+            .prepare_plan_change_readonly(
+                conn,
+                subscription_id,
+                tenant_id,
+                session.plan_target()?,
+                &session.component_params(),
+                change_date,
+            )
+            .await?;
+        Ok(prepared.starts_billing().then_some(change_date))
+    }
+
     /// Completes checkout for PlanChange type.
     /// The subscription already exists; we recompute proration, charge, and apply the plan change.
     async fn complete_checkout_plan_change_tx(
@@ -5243,7 +5281,7 @@ impl ServicesEdge {
         )
         .await?;
 
-        let is_free_trial = prepared.is_free_trial();
+        let starts_billing = prepared.starts_billing();
         let currency = prepared.subscription_details.subscription.currency.clone();
 
         if currency != currency_confirmation {
@@ -5253,9 +5291,10 @@ impl ServicesEdge {
             )));
         }
 
-        // Free trial: the new plan's first invoice, priced from the facts with the change's rows
-        // laid over them; charged, then the plan change is executed and the invoice created.
-        if is_free_trial {
+        // Billing starting on the change (a free trial ended, a plan billing nothing left): the new
+        // plan's first invoice, priced from the facts with the change's rows laid over them;
+        // charged, then the plan change is executed and the invoice created.
+        if starts_billing {
             let invoice_content = self
                 .services
                 .plan_change_quote(conn, &prepared, new_plan_version_id, change_date)
@@ -5272,17 +5311,28 @@ impl ServicesEdge {
             }
 
             if invoice_content.total <= 0 {
+                let actor = Actor::Customer {
+                    id: session.customer_id,
+                };
                 self.services
                     .execute_plan_change_tx(
                         conn,
-                        &Actor::Customer {
-                            id: session.customer_id,
-                        },
+                        &actor,
                         &prepared,
                         subscription_id,
                         tenant_id,
                         new_plan_version_id,
                         change_date,
+                    )
+                    .await?;
+                // Nothing to charge: its opening invoice is issued now, as a direct change does.
+                self.services
+                    .bill_subscription_tx(
+                        conn,
+                        &actor,
+                        tenant_id,
+                        subscription_id,
+                        crate::services::InvoiceBillingMode::Immediate,
                     )
                     .await?;
 
@@ -5357,6 +5407,14 @@ impl ServicesEdge {
                         charge_result,
                     )
                     .await?;
+                CheckoutSessionRow::record_billing_start(
+                    conn,
+                    tenant_id,
+                    checkout_session_id,
+                    Some(change_date),
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
 
                 CheckoutSessionRow::mark_awaiting_payment(
                     conn,
@@ -5372,7 +5430,7 @@ impl ServicesEdge {
                     next_action: charge_result.payment_intent.next_action.clone(),
                 })
             } else {
-                // Execute plan change (trial→Active + components)
+                // Execute plan change (billing from its day, a trial it ends Active)
                 self.services
                     .execute_plan_change_tx(
                         conn,
@@ -5529,6 +5587,9 @@ impl ServicesEdge {
                         &charge_result,
                     )
                     .await?;
+                CheckoutSessionRow::record_billing_start(conn, tenant_id, checkout_session_id, None)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
                 CheckoutSessionRow::mark_awaiting_payment(
                     conn,
                     tenant_id,
