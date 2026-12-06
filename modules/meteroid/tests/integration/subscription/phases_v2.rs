@@ -407,6 +407,167 @@ async fn a_creation_phases_replace_the_template(#[future] test_env: TestEnv) {
     );
 }
 
+/// Starter created at 19.00 with at least 3 seats for three months, then 29.00 with one: its
+/// timeline lists both phases as asked, the first from the billing start with its label, its price
+/// and its floor, though its rows already bill them; January to March bill 1900 + 3 × 1000 and
+/// April 2900 + 3 × 1000, as with the first phase held in the rows alone, and the opening invoice
+/// is never credited.
+/// Rules: R-193
+#[rstest]
+#[tokio::test]
+async fn a_creation_s_first_phase_is_listed_whole(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.phases = Some(launch_then_list());
+    let sub_id = env
+        .services()
+        .insert_subscription(Actor::System, request, TENANT_ID)
+        .await
+        .expect("created")
+        .id;
+
+    assert_launch_then_list(&env, sub_id, day(1, 1), day(4, 1)).await;
+    env.run_until(day(4, 2)).await;
+    let mut invoices = env.get_invoices(sub_id).await;
+    invoices.sort_by_key(|invoice| invoice.billing_period_start);
+    assert_eq!(
+        invoices
+            .iter()
+            .map(|invoice| (invoice.billing_period_start, invoice.subtotal))
+            .collect::<Vec<_>>(),
+        vec![
+            (day(1, 1), 4900),
+            (day(2, 1), 4900),
+            (day(3, 1), 4900),
+            (day(4, 1), 5900),
+        ]
+    );
+    assert!(
+        !documents(&env, sub_id)
+            .await
+            .iter()
+            .any(|line| line.starts_with("note:")),
+        "the opening invoice stands"
+    );
+}
+
+/// The same phases as Starter's template: a subscription created on it lists both.
+/// Rules: R-154, R-193
+#[rstest]
+#[tokio::test]
+async fn a_template_s_first_phase_is_listed_whole(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    env.services()
+        .set_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID, launch_then_list())
+        .await
+        .expect("the plan's template");
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    assert_launch_then_list(&env, sub_id, day(1, 1), day(4, 1)).await;
+}
+
+/// The same template under a 14-day trial: "Launch" starts at the trial's end, the billing start.
+/// Rules: R-193
+#[rstest]
+#[tokio::test]
+async fn a_first_phase_starts_at_the_trial_s_end(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    env.services()
+        .set_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID, launch_then_list())
+        .await
+        .expect("the plan's template");
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_days(14)
+        .create(env.services())
+        .await;
+    assert_launch_then_list(&env, sub_id, day(1, 15), day(4, 15)).await;
+}
+
+/// "Launch": the platform fee at 19.00 and at least 3 seats; "List" from month 3: 29.00, 1 seat.
+fn launch_then_list() -> Vec<PlanPhaseTemplate> {
+    use meteroid_domain::scheduled_events::PhaseSeats;
+    let terms = |price: Decimal, slots: u32| PhaseTerms {
+        components: vec![PhaseComponent {
+            plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+            price: Some(price),
+            ..PhaseComponent::default()
+        }],
+        min_seats: vec![PhaseSeats {
+            quantity_id: QUANTITY_SEATS_ID,
+            code: String::new(),
+            slots,
+        }],
+        ..PhaseTerms::default()
+    };
+    vec![
+        PlanPhaseTemplate {
+            offset_months: 0,
+            label: Some("Launch".into()),
+            terms: terms(dec!(19.00), 3),
+        },
+        PlanPhaseTemplate {
+            offset_months: 3,
+            label: Some("List".into()),
+            terms: terms(dec!(29.00), 1),
+        },
+    ]
+}
+
+async fn assert_launch_then_list(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    start: chrono::NaiveDate,
+    list_from: chrono::NaiveDate,
+) {
+    let phases = env
+        .services()
+        .list_subscription_phases(TENANT_ID, sub_id)
+        .await
+        .expect("phases");
+    assert_eq!(
+        phases
+            .iter()
+            .map(|phase| (phase.label.clone(), phase.start_date, phase.end_date))
+            .collect::<Vec<_>>(),
+        vec![
+            (Some("Launch".to_string()), start, Some(list_from)),
+            (Some("List".to_string()), list_from, None),
+        ]
+    );
+    let launch = &phases[0].terms;
+    assert!(
+        launch
+            .components
+            .iter()
+            .any(|component| component.price == Some(dec!(19.00))),
+        "{launch:?}"
+    );
+    assert_eq!(
+        launch
+            .min_seats
+            .iter()
+            .map(|floor| floor.slots)
+            .collect::<Vec<_>>(),
+        vec![3]
+    );
+}
+
 /// A template at 19.00 for three months, then a phase leaving the platform fee as sold: that
 /// phase bills it at its list price again, 29.00, and reads back as a share of 1 of it; the intro,
 /// priced into the subscription's own rows, bills January in full.
@@ -479,8 +640,11 @@ async fn a_template_returns_to_the_list_price(#[future] test_env: TestEnv) {
             .iter()
             .map(|phase| (phase.start_date, phase.label.clone()))
             .collect::<Vec<_>>(),
-        vec![(day(4, 1), Some("List price".to_owned()))],
-        "the intro prices the subscription's own rows: no phase of its own"
+        vec![
+            (day(1, 1), Some("Intro".to_owned())),
+            (day(4, 1), Some("List price".to_owned()))
+        ],
+        "the intro prices the subscription's own rows and is listed from its start"
     );
 
     env.run_until(day(4, 2)).await;

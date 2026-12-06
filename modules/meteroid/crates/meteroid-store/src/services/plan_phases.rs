@@ -623,23 +623,6 @@ async fn components_of(
     )
 }
 
-/// Which of a template's or quote's `phases` a creation writes as phases: every later one, and the
-/// one at offset 0 when it states more than the creation's rows take (R-193).
-pub(crate) fn written_as_phases(phases: Vec<PlanPhaseTemplate>) -> Vec<PlanPhaseTemplate> {
-    phases
-        .into_iter()
-        .filter(|phase| phase.offset_months > 0 || starts_as_phase(&phase.terms))
-        .collect()
-}
-
-/// Whether the phase at offset 0 states more than the creation's rows take ([`baked`]): it is
-/// then also written as a phase from the billing start (R-193).
-pub(crate) fn starts_as_phase(terms: &meteroid_domain::subscription_phases::PhaseTerms) -> bool {
-    terms.components.iter().any(|component| !baked(component))
-        || !terms.add_ons.is_empty()
-        || !terms.promotions.is_empty()
-}
-
 /// Phases at offsets, charges by plan component of the plan version or of a plan a phase before
 /// switched to, or by the product a phase adds (R-190). What offset 0 prices into the creation's
 /// rows, every later phase restates: a charge it leaves as sold, at its list price.
@@ -900,9 +883,10 @@ pub(crate) async fn quote_phases_tx(
         .collect()
 }
 
-/// The phases of a template or quote a creation writes ([`written_as_phases`]) for the
-/// subscription just inserted, on its renewals from its billing start (a free trial's end); the
-/// phase at offset 0 without what the creation's rows took (R-193).
+/// Every phase of a template or quote a creation writes for the subscription just inserted, on its
+/// renewals from its billing start (a free trial's end). The phase at offset 0 is written whole,
+/// its label and the prices and seat floors its rows already took included: applied at the billing
+/// start, it changes nothing they bill, and the timeline lists each phase asked (R-193).
 pub(in crate::services) async fn materialize_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -940,7 +924,7 @@ pub(in crate::services) async fn materialize_tx(
     )
     .await?
     .len();
-    for (seq, template) in written_as_phases(phases.to_vec()).iter().enumerate() {
+    for (seq, template) in phases.iter().enumerate() {
         let due = billing_start
             .checked_add_months(Months::new(template.offset_months))
             .ok_or_else(|| invalid("a phase's start is out of range"))?;
@@ -952,10 +936,6 @@ pub(in crate::services) async fn materialize_tx(
         )
         .unwrap_or(due);
         let mut terms = template.terms.clone();
-        if template.offset_months == 0 {
-            terms.components.retain(|component| !baked(component));
-            terms.min_seats.clear();
-        }
         resolve_start_fees(&rows, &mut terms)?;
         crate::services::subscriptions::phases::write_phase_tx(
             services,

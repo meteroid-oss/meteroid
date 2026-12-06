@@ -1601,8 +1601,15 @@ async fn a_template_prices_each_currency_by_its_list_price() {
         .expect("in USD");
     assert_eq!(fee_of(&env, eur, "Platform").await.0, dec!(10));
     assert_eq!(fee_of(&env, usd, "Platform").await.0, dec!(11));
-    assert_eq!(later_prices(&env, eur).await, vec![(dec!(20), None)]);
-    assert_eq!(later_prices(&env, usd).await, vec![(dec!(22), None)]);
+    // Each phase in the subscription's own currency, the first listed from its start (R-193).
+    assert_eq!(
+        phase_prices(&env, eur).await,
+        vec![(dec!(10), None), (dec!(20), None)]
+    );
+    assert_eq!(
+        phase_prices(&env, usd).await,
+        vec![(dec!(11), None), (dec!(22), None)]
+    );
 }
 
 /// A minimum names one currency: on a plan sold in EUR and USD, a template's minimum of 100.00
@@ -1644,7 +1651,7 @@ async fn a_template_on_several_currencies_sets_no_minimum_amount() {
     );
 }
 
-async fn later_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Option<Decimal>)> {
+async fn phase_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Option<Decimal>)> {
     env.services()
         .list_subscription_phases(TENANT_ID, sub)
         .await
