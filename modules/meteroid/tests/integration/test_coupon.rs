@@ -142,9 +142,9 @@ async fn test_coupons_basic() {
 }
 
 /// A code is checked without being redeemed (R-181): unknown, it is `not_found`; live, valid;
-/// disabled, `not_redeemable` for being disabled. A code giving a catalog offer is Enterprise.
+/// disabled, `not_redeemable` for being disabled. A coupon may give a catalog offer.
 #[tokio::test]
-async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterprise() {
+async fn a_coupon_code_check_answers_its_refusal_and_a_coupon_gives_an_offer() {
     helpers::init::logging();
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
     let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
@@ -257,7 +257,7 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
         )
         .await
         .expect("a catalog offer");
-    let refused = coupons
+    let launch = coupons
         .create_coupon(api::coupons::v1::CreateCouponRequest {
             code: "LAUNCH".into(),
             terms: Some(api::coupons::v1::create_coupon_request::Terms::OfferId(
@@ -266,10 +266,9 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
             ..Default::default()
         })
         .await
-        .expect_err("a coupon giving an offer is Enterprise");
-    assert_eq!(refused.code(), tonic::Code::PermissionDenied, "{refused:?}");
-    assert_eq!(
-        refused.message(),
-        "Coupons giving an offer are not included in your plan"
-    );
+        .expect("a coupon giving an offer")
+        .into_inner()
+        .coupon
+        .expect("the coupon");
+    assert_eq!(launch.offer.map(|o| o.id), Some(offer.id.as_proto()));
 }

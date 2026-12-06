@@ -709,8 +709,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)"
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/IdempotencyConflict"
@@ -1077,7 +1076,7 @@
           "Coupons"
         ],
         "summary": "Create a coupon",
-        "description": "Creates an enabled coupon giving either a `discount` (or promotional credit) or a catalog\n`offer` (Enterprise), never both. A code a live coupon holds, ignoring case, is refused\n(`409 code_taken`). Promotional credit takes no duration and is never `reusable`; an offer\ntakes no duration or add-ons, and is not `reusable` when it gives credit.",
+        "description": "Creates an enabled coupon giving either a `discount` (or promotional credit) or a catalog\n`offer`, never both. A code a live coupon holds, ignoring case, is refused\n(`409 code_taken`). Promotional credit takes no duration and is never `reusable`; an offer\ntakes no duration or add-ons, and is not `reusable` when it gives credit.",
         "operationId": "create_coupon",
         "requestBody": {
           "content": {
@@ -1109,7 +1108,7 @@
                   }
                 },
                 "offer": {
-                  "summary": "A coupon giving a catalog offer (Enterprise)",
+                  "summary": "A coupon giving a catalog offer",
                   "value": {
                     "code": "LAUNCH",
                     "offer": "launch",
@@ -1167,7 +1166,7 @@
                     }
                   },
                   "offer": {
-                    "summary": "A coupon giving a catalog offer (Enterprise)",
+                    "summary": "A coupon giving a catalog offer",
                     "value": {
                       "id": "cou_6Hj3nP9sV2wB5xM8qL1tR7",
                       "code": "LAUNCH",
@@ -1215,8 +1214,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "Coupons giving an offer are not included in the organization's plan"
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
@@ -1374,8 +1372,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden2",
-            "description": "Coupons giving an offer are not included in the organization's plan"
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -1492,7 +1489,7 @@
           "Coupons"
         ],
         "summary": "Check a code",
-        "description": "Whether the code would be redeemed now, and what it would give; nothing is written or held.\nChecked on a running `subscription` (Enterprise), a new subscription of a `plan`, or the code\nalone, with the `customer`'s eligibility if sent. Always `200` for a well-formed request, even\nfor an unknown code (`valid: false`, `not_found`).",
+        "description": "Whether the code would be redeemed now, and what it would give; nothing is written or held.\nChecked on a running `subscription`, a new subscription of a `plan`, or the code alone, with\nthe `customer`'s eligibility if sent. Always `200` for a well-formed request, even\nfor an unknown code (`valid: false`, `not_found`).",
         "operationId": "check_coupon",
         "parameters": [
           {
@@ -1579,8 +1576,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden2",
-            "description": "Applying offers to running subscriptions is not included in the organization's plan"
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/Conflict",
@@ -13376,7 +13372,7 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A draft with what your plan does not include: minimum commitments, catalog offers, add-on grants (`feature_not_available`)"
+            "description": "A draft with what your plan does not include: minimum commitments (`feature_not_available`)"
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey"
@@ -13913,8 +13909,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden2",
-            "description": "A catalog offer, an add-on grant, an eligibility other than once per product family, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)"
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -15600,7 +15595,8 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenWithKey",
+            "description": "The tenant holds as many product families as the organization's plan allows"
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey"
@@ -15914,7 +15910,8 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenWithKey",
+            "description": "The tenant holds as many product families as the organization's plan allows"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundWithKey"
@@ -19061,7 +19058,7 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenWithKey",
-            "description": "A catalog offer, phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, a trial switching to a paid plan, or a `portal`, are not included in your plan (`feature_not_available`)"
+            "description": "Phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, or a `portal`, are not included in your plan (`feature_not_available`)"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundWithKey",
@@ -28715,7 +28712,7 @@
       },
       "CheckCoupon": {
         "type": "object",
-        "description": "What a code is checked for. With `subscription`, its redemption on that running subscription\n(Enterprise); else with `plan`, a new subscription's; else the code alone, and the customer's\nwhen named.",
+        "description": "What a code is checked for. With `subscription`, its redemption on that running subscription;\nelse with `plan`, a new subscription's; else the code alone, and the customer's when named.",
         "properties": {
           "add_ons": {
             "type": "array",
@@ -29550,7 +29547,7 @@
       },
       "Coupon": {
         "type": "object",
-        "description": "A code customers redeem: it gives its own discount or promotional credit, or a catalog offer\n(Enterprise), fixed when it is created.",
+        "description": "A code customers redeem: it gives its own discount or promotional credit, or a catalog offer,\nfixed when it is created.",
         "required": [
           "id",
           "code",
@@ -30288,7 +30285,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the subscription it creates is given beside its plan: its trial and grants. Left\nout, the plan's start offer, nothing when the customer already had it; `plan` or a\ncatalog offer (Enterprise) the customer already had is refused (`already_redeemed`)."
+            "description": "What the subscription it creates is given beside its plan: its trial and grants. Left\nout, the plan's start offer, nothing when the customer already had it; `plan` or a\ncatalog offer the customer already had is refused (`already_redeemed`)."
           },
           "option": {
             "type": [
@@ -30432,7 +30429,7 @@
               "string",
               "null"
             ],
-            "description": "The catalog offer it gives, by code or id (Enterprise): live, not archived."
+            "description": "The catalog offer it gives, by code or id: live, not archived."
           },
           "redemption_limit": {
             "type": [
@@ -31619,7 +31616,7 @@
                 "type": "null"
               }
             ],
-            "description": "The offer it gives with its subscription: its plan's start offer when left out; `none`\nfor none; a catalog offer by id (Enterprise)."
+            "description": "The offer it gives with its subscription: its plan's start offer when left out; `none`\nfor none; a catalog offer by id."
           },
           "option": {
             "type": [
@@ -31965,7 +31962,7 @@
                 "type": "null"
               }
             ],
-            "description": "What it is given beside its plan: its trial and grants. Left out, the plan's start offer,\nnothing when the customer already had it; `plan` or a catalog offer (Enterprise) the\ncustomer already had is refused (`already_redeemed` at `/offer`)."
+            "description": "What it is given beside its plan: its trial and grants. Left out, the plan's start offer,\nnothing when the customer already had it; `plan` or a catalog offer the\ncustomer already had is refused (`already_redeemed` at `/offer`)."
           },
           "option": {
             "type": [
@@ -33447,7 +33444,7 @@
         ],
         "properties": {
           "at_end": {
-            "description": "What its end does; the chosen offer's trial's when left out, else `convert`. A switch to\na paid plan is Enterprise.",
+            "description": "What its end does; the chosen offer's trial's when left out, else `convert`.",
             "$ref": "#/components/schemas/TrialAtEndInput"
           },
           "days": {
@@ -33467,7 +33464,7 @@
             "description": "The plan whose entitlements it gives, by code or id; the chosen offer's trial's when left\nout."
           },
           "missing_payment_method": {
-            "description": "What a converting end does without a payment method; the chosen offer's trial's when left\nout, else `await_payment`. A switch to a paid plan is Enterprise.",
+            "description": "What a converting end does without a payment method; the chosen offer's trial's when left\nout, else `await_payment`.",
             "$ref": "#/components/schemas/TrialMissingPaymentMethodInput"
           },
           "type": {
@@ -39708,7 +39705,7 @@
       },
       "NamedOffer": {
         "type": "object",
-        "description": "A catalog offer in place of the plan's (Enterprise): refused when the customer already had it.",
+        "description": "A catalog offer in place of the plan's: refused when the customer already had it.",
         "required": [
           "offer",
           "type"
@@ -39859,7 +39856,7 @@
       },
       "OfferAddOnGrant": {
         "type": "object",
-        "description": "An add-on given free for the window (Enterprise).",
+        "description": "An add-on given free for the window.",
         "required": [
           "id",
           "window",
@@ -39897,7 +39894,7 @@
       },
       "OfferAddOnGrantInput": {
         "type": "object",
-        "description": "An add-on given free for the window, as written (Enterprise).",
+        "description": "An add-on given free for the window, as written.",
         "required": [
           "window",
           "add_on",
@@ -42019,7 +42016,7 @@
       },
       "PlanCatalogOffer": {
         "type": "object",
-        "description": "A catalog offer as the plan's start offer (Enterprise), edited in the catalog.",
+        "description": "A catalog offer as the plan's start offer, edited in the catalog.",
         "required": [
           "offer",
           "type"
@@ -42264,7 +42261,7 @@
         "properties": {
           "catalog": {
             "type": "boolean",
-            "description": "A catalog offer the plan names (Enterprise); false for the plan's own."
+            "description": "A catalog offer the plan names; false for the plan's own."
           },
           "code": {
             "type": "string",
@@ -42364,7 +42361,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whom it is given once; `product_family` for a new start offer. Another is Enterprise."
+            "description": "Whom it is given once; `product_family` for a new start offer."
           },
           "grants": {
             "type": [
@@ -42374,7 +42371,7 @@
             "items": {
               "$ref": "#/components/schemas/OfferGrantInput"
             },
-            "description": "Replaces its grants, 50 at most; `[]` removes them. An add-on grant is Enterprise.",
+            "description": "Replaces its grants, 50 at most; `[]` removes them.",
             "maxItems": 50
           },
           "trial": {
@@ -42386,7 +42383,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its trial; `null` removes it. A switch to a paid plan is Enterprise."
+            "description": "Its trial; `null` removes it."
           },
           "type": {
             "type": "string",
@@ -46822,7 +46819,7 @@
       },
       "SubscriptionAddOnGrant": {
         "type": "object",
-        "description": "An add-on grant on the subscription (Enterprise).",
+        "description": "An add-on grant on the subscription.",
         "required": [
           "id",
           "window",
@@ -49235,7 +49232,7 @@
               "string",
               "null"
             ],
-            "description": "The catalog offer it gives from its next redemption, by code or id (Enterprise); past\nredemptions keep what they were given."
+            "description": "The catalog offer it gives from its next redemption, by code or id; past redemptions keep\nwhat they were given."
           },
           "valid_from": {
             "type": [
@@ -49898,7 +49895,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its start offer, on every version at once: its own (`own`, what is left out kept), a\ncatalog offer (`catalog`, Enterprise); `null` removes it."
+            "description": "Its start offer, on every version at once: its own (`own`, what is left out kept), a\ncatalog offer (`catalog`); `null` removes it."
           },
           "sold_for": {
             "type": [
@@ -52545,7 +52542,7 @@
     },
     {
       "name": "Coupons",
-      "description": "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer (Enterprise): for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."
+      "description": "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer: for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."
     },
     {
       "name": "Credentials",

@@ -193,8 +193,7 @@ async fn the_plans_offer_asked_over_grpc_is_refused_once_had_and_left_out_by_def
 }
 
 /// A trial of its own asked over gRPC carries what its end does and what it does without a
-/// payment method, and lasts days or until a date; a switch to a paid plan is the Enterprise
-/// `offers` gate's, to Free is Core.
+/// payment method, and lasts days or until a date, switching to a paid or a free plan.
 /// Rules: R-153, R-179
 #[rstest]
 #[tokio::test]
@@ -293,8 +292,11 @@ async fn a_trial_of_its_own_over_grpc_carries_its_end_and_its_end_without_a_paym
         },
     )
     .await
-    .expect_err("a switch to a paid plan without the offers gate");
-    assert_eq!(to_paid.code(), Code::PermissionDenied, "{to_paid:?}");
+    .expect("a switch to a paid plan");
+    assert_eq!(
+        trial_of(&env, to_paid).await.map(|t| t.end_action),
+        Some(TrialEnd::Fallback)
+    );
 
     let to_free = create(
         &mut client,
@@ -310,7 +312,7 @@ async fn a_trial_of_its_own_over_grpc_carries_its_end_and_its_end_without_a_paym
         },
     )
     .await
-    .expect("a switch to a free plan is Core");
+    .expect("a switch to a free plan");
     assert_eq!(
         trial_of(&env, to_free).await.map(|t| t.end_action),
         Some(TrialEnd::Fallback)

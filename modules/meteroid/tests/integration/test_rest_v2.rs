@@ -2,8 +2,8 @@
 //! back as its canonical composition; codes in paths; cursor pagination; problem errors; the
 //! version header; idempotent POSTs.
 use crate::helpers::rest_v2::{
-    Answer, charge, fixture, forget_write_mark, granted, left_unanswered, listed, pro_version,
-    refused, row_id, second_tenant_key, seed_catalog,
+    Answer, charge, fixture, fixture_with, forget_write_mark, granted, left_unanswered, listed,
+    pro_version, refused, row_id, second_tenant_key, seed_catalog,
 };
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -1891,4 +1891,46 @@ async fn test_rest_v2_me() {
     assert_ne!(theirs.body["key"]["id"], key["id"]);
     let anonymous = f.send(f.client.get(f.url("/api/v2/me"))).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_rest_v2_oss_holds_one_live_product_family() {
+    let f = fixture_with(meteroid::module::Modules::core()).await;
+    let seeded = f.get("/api/v2/product-families?limit=10").await;
+    let seeded = listed(&seeded)[0]["id"].as_str().unwrap().to_owned();
+
+    let refused = f
+        .post("/api/v2/product-families", json!({"name": "Second"}))
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
+    assert_eq!(
+        refused.body["code"], "feature_not_available",
+        "{:#}",
+        refused.body
+    );
+
+    // An archived family frees its place, and takes it back only while it is free.
+    let archived = f
+        .post(
+            &format!("/api/v2/product-families/{seeded}/archive"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(archived.status, StatusCode::OK, "{:#}", archived.body);
+    let second = f
+        .post("/api/v2/product-families", json!({"name": "Second"}))
+        .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{:#}", second.body);
+    let unarchived = f
+        .post(
+            &format!("/api/v2/product-families/{seeded}/unarchive"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        unarchived.status,
+        StatusCode::FORBIDDEN,
+        "{:#}",
+        unarchived.body
+    );
 }

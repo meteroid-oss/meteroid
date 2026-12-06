@@ -175,7 +175,7 @@ const refineValidity = (
 
 const givesDiscount = { gives: z.literal('discount') }
 
-// An offer coupon (Enterprise) gives a live catalog offer: no discount, duration or add-ons.
+// An offer coupon gives a live catalog offer: no discount, duration or add-ons.
 const givesOffer = {
   gives: z.literal('offer'),
   offerId: z.string().min(1, 'Select an offer'),

@@ -17,6 +17,7 @@ import { pendingCountersignerFor } from '@/features/quotes/detail/signers'
 import { QuoteActionDialogs, useQuoteActions } from '@/features/quotes/detail/useQuoteActions'
 import { Band } from '@/features/subscriptions/SubscriptionAttention'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useScrollFade } from '@/hooks/useScrollFade'
 import { useQuery } from '@/lib/connectrpc'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
@@ -73,12 +74,18 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
   const lineComments = useLineComments(quote)
   const hasRail = hasSlot('quoteDetail.rail')
 
+  // Revisions and the audit trail are CPQ; the signers keep who signed and when.
+  const cpq = useGate(entitlementCodes.CPQ) === 'open'
   const moduleTabs = useVisibleItems(slotItems('quoteDetail.tabs'), { quote, onChanged })
   const tabList = placeAfter<{ id: string; label: string; after?: string }>(
     [
       { id: 'document', label: 'Document' },
-      { id: 'revisions', label: 'Revisions' },
-      { id: 'audit', label: 'Audit trail' },
+      ...(cpq
+        ? [
+            { id: 'revisions', label: 'Revisions' },
+            { id: 'audit', label: 'Audit trail' },
+          ]
+        : []),
       { id: 'settings', label: 'Settings' },
     ],
     moduleTabs,
@@ -206,12 +213,16 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
                 selectedLine={anchor}
               />
             </TabsContent>
-            <TabsContent value="revisions" className="mt-6">
-              <QuoteHistory quoteId={q.id} />
-            </TabsContent>
-            <TabsContent value="audit" className="mt-6">
-              <QuoteEvidence quoteId={q.id} />
-            </TabsContent>
+            {cpq && (
+              <>
+                <TabsContent value="revisions" className="mt-6">
+                  <QuoteHistory quoteId={q.id} />
+                </TabsContent>
+                <TabsContent value="audit" className="mt-6">
+                  <QuoteEvidence quoteId={q.id} />
+                </TabsContent>
+              </>
+            )}
             <TabsContent value="settings" className="mt-6">
               <QuoteSettingsTab
                 quote={quote}

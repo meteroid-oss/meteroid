@@ -443,8 +443,8 @@ export const GRANT_SOURCE_LABELS: Record<SubscriptionGrant_Source, string> = {
   [SubscriptionGrant_Source.PHASE]: 'Phase',
 }
 
-/** The kinds an editor offers: add-ons only where allowed, features only with entitlements on. */
-export const grantKinds = ({ addOns, features }: { addOns: boolean; features: boolean }): GrantKind[] =>
+/** The kinds an editor offers: features only with entitlements on. */
+export const grantKinds = ({ features }: { features: boolean }): GrantKind[] =>
   (['credit', 'entitlement', 'discount', 'addOn'] as const).filter(
-    kind => (kind !== 'addOn' || addOns) && (kind !== 'entitlement' || features)
+    kind => kind !== 'entitlement' || features
   )

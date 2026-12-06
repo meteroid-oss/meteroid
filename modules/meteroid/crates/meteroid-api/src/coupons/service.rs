@@ -1,11 +1,10 @@
 use crate::coupons::error::CouponApiError;
 use crate::coupons::mapping::applied::AppliedCouponForDisplayWrapper;
 use crate::coupons::{CouponsServiceComponents, mapping};
-use crate::offers::{OFFER_COUPONS_NOT_IN_PLAN, ensure_gate, offer_keys, store_status};
+use crate::offers::{offer_keys, store_status};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    AddOnId, CouponId, CustomerId, OfferId, OrganizationId, PlanId, PlanVersionId, SubscriptionId,
-    TenantId,
+    AddOnId, CouponId, CustomerId, OfferId, PlanId, PlanVersionId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
@@ -50,23 +49,6 @@ impl CouponsServiceComponents {
         let ids = mapping::coupons::offer_ids(std::iter::once(&coupon));
         let keys = offer_keys(&self.services, tenant_id, &ids).await?;
         Ok(mapping::coupons::coupon_to_proto(coupon, &keys))
-    }
-
-    /// A coupon giving an offer is Enterprise to create, or to make give another offer.
-    async fn ensure_offer_coupons_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        changes: bool,
-    ) -> Result<(), Status> {
-        ensure_gate(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            changes,
-            OFFER_COUPONS_NOT_IN_PLAN,
-        )
-        .await
     }
 }
 
@@ -169,7 +151,6 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<CreateCouponRequest>,
     ) -> Result<Response<CreateCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
@@ -191,13 +172,6 @@ impl CouponsService for CouponsServiceComponents {
                 ));
             }
         };
-        self.ensure_offer_coupons_allowed(
-            organization_id,
-            tenant_id,
-            matches!(terms, CouponTerms::Offer(_)),
-        )
-        .await?;
-
         let plan_ids = req
             .plan_ids
             .into_iter()
@@ -259,7 +233,6 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<EditCouponRequest>,
     ) -> Result<Response<EditCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
@@ -314,19 +287,6 @@ impl CouponsService for CouponsServiceComponents {
             offer_id,
         };
 
-        if let Some(offer_id) = offer_id {
-            let current = self
-                .store
-                .get_listed_coupon(tenant_id, coupon_id)
-                .await
-                .map_err(Into::<CouponApiError>::into)?;
-            self.ensure_offer_coupons_allowed(
-                organization_id,
-                tenant_id,
-                current.offer_id != Some(offer_id),
-            )
-            .await?;
-        }
         let updated = self
             .store
             .update_coupon(actor, patch)

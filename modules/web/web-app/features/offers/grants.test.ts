@@ -277,8 +277,8 @@ describe('grant labels', () => {
     ).toBe('Add-on · free 1 month')
   })
 
-  it('offers add-ons and features only where allowed', () => {
-    expect(grantKinds({ addOns: false, features: true })).toEqual(['credit', 'entitlement', 'discount'])
-    expect(grantKinds({ addOns: true, features: false })).toEqual(['credit', 'discount', 'addOn'])
+  it('offers features only with entitlements on', () => {
+    expect(grantKinds({ features: true })).toEqual(['credit', 'entitlement', 'discount', 'addOn'])
+    expect(grantKinds({ features: false })).toEqual(['credit', 'discount', 'addOn'])
   })
 })

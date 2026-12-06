@@ -10,6 +10,7 @@ pub mod product_family {
                 id: domain_family.id.as_proto(),
                 name: domain_family.name,
                 local_id: domain_family.id.as_proto(), //todo remove me
+                archived: domain_family.archived_at.is_some(),
             })
         }
     }

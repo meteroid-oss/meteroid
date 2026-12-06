@@ -226,6 +226,7 @@ pub async fn get_product_family(
     request_body(content = CreateProductFamily, example = json!(crate::v2::examples::request("create_product_family"))),
     responses(
         (status = 201, description = "Created", body = ProductFamily),
+        (status = 403, description = "The tenant holds as many product families as the organization's plan allows", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -246,6 +247,7 @@ pub async fn create_product_family(
     }
     crate::v2::bounds::name(&name, "/name")?;
     ids::check_code(body.code.as_deref(), ProductFamilyId::PREFIX)?;
+    ensure_product_line_allowed(&state, &auth).await?;
     let code = body.code.clone();
     let family = state
         .store
@@ -348,6 +350,7 @@ pub async fn archive_product_family(
     params(("id_or_code" = String, Path, description = "Product family id or code")),
     responses(
         (status = 200, description = "Unarchived", body = ProductFamily),
+        (status = 403, description = "The tenant holds as many product families as the organization's plan allows", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -358,11 +361,34 @@ pub async fn unarchive_product_family(
     Path(id_or_code): Path<String>,
 ) -> Result<Json<ProductFamily>, Problem> {
     let id = ids::product_family_id(&state, auth.tenant_id, &id_or_code).await?;
+    let archived = state
+        .store
+        .find_product_family_by_id(id, auth.tenant_id)
+        .await?
+        .archived_at
+        .is_some();
+    if archived {
+        ensure_product_line_allowed(&state, &auth).await?;
+    }
     let family = state
         .store
         .unarchive_product_family(id, auth.tenant_id)
         .await?;
     Ok(Json(to_api(family)))
+}
+
+async fn ensure_product_line_allowed(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+) -> Result<(), Problem> {
+    meteroid_app::features::ensure_product_line_allowed(
+        state.feature_resolver.as_ref(),
+        &state.store,
+        auth.organization_id,
+        auth.tenant_id,
+    )
+    .await
+    .map_err(Problem::gated)
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {

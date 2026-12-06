@@ -95,6 +95,13 @@ pub async fn create_product_family(
     State(app_state): State<AppState>,
     ApiValid(ApiJson(payload)): ApiValid<ApiJson<ProductFamilyCreateRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    meteroid_app::features::ensure_product_line_allowed(
+        app_state.feature_resolver.as_ref(),
+        &app_state.store,
+        authorized_state.organization_id,
+        authorized_state.tenant_id,
+    )
+    .await?;
     app_state
         .store
         .insert_product_family(

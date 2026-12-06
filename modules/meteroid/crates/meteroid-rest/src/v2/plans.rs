@@ -176,7 +176,7 @@ pub struct PlanOffer {
     pub code: String,
     /// Its name.
     pub name: String,
-    /// A catalog offer the plan names (Enterprise); false for the plan's own.
+    /// A catalog offer the plan names; false for the plan's own.
     pub catalog: bool,
     /// Its trial; null when it gives none.
     #[schema(required)]
@@ -193,19 +193,19 @@ pub struct PlanOffer {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PlanOwnOffer {
-    /// Its trial; `null` removes it. A switch to a paid plan is Enterprise.
+    /// Its trial; `null` removes it.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<crate::v2::trials::OfferTrialInput>)]
     pub trial: Option<Option<crate::v2::trials::OfferTrialInput>>,
-    /// Replaces its grants, 50 at most; `[]` removes them. An add-on grant is Enterprise.
+    /// Replaces its grants, 50 at most; `[]` removes them.
     #[serde(default)]
     pub grants: Option<Vec<crate::v2::offers::OfferGrantInput>>,
-    /// Whom it is given once; `product_family` for a new start offer. Another is Enterprise.
+    /// Whom it is given once; `product_family` for a new start offer.
     #[serde(default)]
     pub eligibility: Option<crate::v2::offers::OfferEligibility>,
 }
 
-/// A catalog offer as the plan's start offer (Enterprise), edited in the catalog.
+/// A catalog offer as the plan's start offer, edited in the catalog.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanCatalogOffer {
@@ -630,7 +630,7 @@ pub struct UpdatePlan {
     #[serde(default)]
     pub listing: Option<ListingPatch>,
     /// Its start offer, on every version at once: its own (`own`, what is left out kept), a
-    /// catalog offer (`catalog`, Enterprise); `null` removes it.
+    /// catalog offer (`catalog`); `null` removes it.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<PlanOfferInput>)]
     pub offer: Option<Option<PlanOfferInput>>,
@@ -1015,31 +1015,13 @@ async fn plan_offer(
     }))
 }
 
-/// The start offer change `input` asks of the plan, checked at `/offer` with its Enterprise
-/// parts: a catalog offer, add-on grants, an eligibility other than once per product family, a
-/// trial switching to a paid plan. Each part kept as it is stays open.
+/// The start offer change `input` asks of the plan, checked at `/offer`.
 async fn start_offer_change(
     state: &AppState,
-    auth: &AuthorizedAsTenant,
-    plan_id: PlanId,
+    tenant_id: TenantId,
     input: Option<&PlanOfferInput>,
 ) -> Result<StartOfferChange, Problem> {
-    use crate::v2::offers::{OFFERS_NOT_IN_PLAN, PAID_TRIAL_SWITCH_NOT_IN_PLAN, offers_included};
-    use meteroid_domain::offers::{GrantDefinition, Keep};
-    use meteroid_domain::trials::TrialEligibility;
-    let tenant_id = auth.tenant_id;
-    let current = state
-        .services
-        .plan_start_offers(tenant_id, &[plan_id])
-        .await?
-        .remove(&plan_id)
-        .map(|start| start.offer);
-    let entitled = |needed: bool| async move {
-        if needed && !offers_included(state, auth).await {
-            return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
-        }
-        Ok(())
-    };
+    use meteroid_domain::offers::Keep;
     let own = match input {
         None => return Ok(StartOfferChange::None),
         Some(PlanOfferInput::Catalog(named)) => {
@@ -1051,11 +1033,6 @@ async fn start_offer_change(
                     format!("offer {raw} not found"),
                 )
             };
-            let kept = current.as_ref().is_some_and(|offer| {
-                offer.code == raw
-                    || ids::parse_id::<common_domain::ids::OfferId>(raw) == Some(offer.id)
-            });
-            entitled(!kept).await?;
             let id = ids::offer_in(&state.store, tenant_id, raw, "/offer/offer").await?;
             let offer = state
                 .services
@@ -1098,43 +1075,6 @@ async fn start_offer_change(
         ),
     };
     let eligibility = own.eligibility.map(|eligibility| eligibility.to_domain());
-    if let Some(eligibility) = eligibility {
-        let had = current
-            .as_ref()
-            .map_or(TrialEligibility::ProductFamily, |offer| offer.eligibility);
-        entitled(eligibility != TrialEligibility::ProductFamily && eligibility != had).await?;
-    }
-    if let Keep::Set(grants) = &grants {
-        let new_add_on = grants
-            .iter()
-            .filter(|grant| matches!(grant.definition, GrantDefinition::AddOn(_)))
-            .any(|grant| {
-                current.as_ref().is_none_or(|offer| {
-                    !offer
-                        .grants
-                        .iter()
-                        .any(|had| had.window == grant.window && had.definition == grant.definition)
-                })
-            });
-        entitled(new_add_on).await?;
-    }
-    if let Keep::Set(Some(terms)) = &trial {
-        let switches_to_paid = state
-            .store
-            .trial_switches_to_paid(tenant_id, plan_id, terms)
-            .await
-            .map_err(|error| Problem::at("/offer/trial", error))?;
-        meteroid_app::features::ensure_change_allowed(
-            state.feature_resolver.as_ref(),
-            auth.organization_id,
-            auth.tenant_id,
-            meteroid_app::features::gates::OFFERS,
-            switches_to_paid,
-            PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-        )
-        .await
-        .map_err(Problem::gated)?;
-    }
     Ok(StartOfferChange::Inline {
         trial,
         grants,
@@ -1893,7 +1833,7 @@ pub async fn get_plan(
     request_body(content = CreatePlan, example = json!(crate::v2::examples::request("create_plan"))),
     responses(
         (status = 201, description = "Created, with its draft", body = Plan, example = json!(crate::v2::examples::response("create_plan"))),
-        (status = 403, description = "A draft with what your plan does not include: minimum commitments, catalog offers, add-on grants (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A draft with what your plan does not include: minimum commitments (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused, or the model cannot express a charge", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1961,7 +1901,6 @@ pub async fn create_plan(
     request_body(content = UpdatePlan, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_plan"))),
     responses(
         (status = 200, description = "Updated, with its active version (else its draft)", body = Plan, example = json!(crate::v2::examples::response("update_plan"))),
-        (status = 403, description = "A catalog offer, an add-on grant, an eligibility other than once per product family, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The plan's state refuses the change", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -2044,7 +1983,7 @@ pub async fn update_plan(
     let offer = match &body.offer {
         None => None,
         Some(input) => Some(meteroid_domain::trials::PlanTrialChange::StartOffer(
-            start_offer_change(&state, &auth, plan_id, input.as_ref()).await?,
+            start_offer_change(&state, auth.tenant_id, input.as_ref()).await?,
         )),
     };
     // A store refusal points at the one part that could refuse it.
@@ -2595,7 +2534,7 @@ pub async fn put_draft_term(
             ensure_gate(
                 &state,
                 &auth,
-                meteroid_app::features::gates::CONTRACT_TERMS_FULL,
+                meteroid_app::features::gates::ENFORCED_TERMS,
                 "Lock-ins and early-termination fees are not included in your plan",
             )
             .await?;

@@ -22,7 +22,6 @@ export const entitlementCodes = {
   CUSTOMER_EMAILS: 'customer_emails',
   CPQ: 'cpq',
   MINIMUM_COMMITMENTS: 'minimum_commitments',
-  OFFERS: 'offers',
   MULTIPLE_PHASES: 'multiple_phases',
   AI_MONETIZATION: 'ai_monetization',
   INVOICE_CONSOLIDATION: 'invoice_consolidation',

@@ -325,7 +325,7 @@ message QuoteOffer {
   oneof asked {
     // Its plan's start offer.
     bool plan = 1;
-    // A catalog offer (Enterprise).
+    // A catalog offer.
     string offer_id = 2;
   }
 }

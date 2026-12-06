@@ -32,7 +32,7 @@ message Coupon {
   // Billing periods starting within this many months of the first paid period. Unset with
   // recurring_value set: the first invoices, as older coupons count; neither: forever.
   optional int32 duration_months = 19;
-  // The catalog offer its code gives, in place of a discount of its own (Enterprise).
+  // The catalog offer its code gives, in place of a discount of its own.
   optional meteroid.api.offers.v1.OfferRef offer = 21;
 }
 

@@ -198,12 +198,11 @@ pub struct CustomTrial {
     /// out.
     #[serde(default)]
     pub entitlements_from: Option<String>,
-    /// What its end does; the chosen offer's trial's when left out, else `convert`. A switch to
-    /// a paid plan is Enterprise.
+    /// What its end does; the chosen offer's trial's when left out, else `convert`.
     #[serde(default)]
     pub at_end: Option<crate::v2::trials::TrialAtEndInput>,
     /// What a converting end does without a payment method; the chosen offer's trial's when left
-    /// out, else `await_payment`. A switch to a paid plan is Enterprise.
+    /// out, else `await_payment`.
     #[serde(default)]
     pub missing_payment_method: Option<crate::v2::trials::TrialMissingPaymentMethodInput>,
 }
@@ -1103,7 +1102,7 @@ pub struct CreateSubscription {
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
     /// What it is given beside its plan: its trial and grants. Left out, the plan's start offer,
-    /// nothing when the customer already had it; `plan` or a catalog offer (Enterprise) the
+    /// nothing when the customer already had it; `plan` or a catalog offer the
     /// customer already had is refused (`already_redeemed` at `/offer`).
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,

@@ -23,6 +23,7 @@ import {
   SIDEBAR_MENU_ITEM_CURRENT,
   SIDEBAR_MENU_SEPARATOR,
 } from '@/components/layouts/shared/sidebarMenuStyles'
+import { editionId } from '@/edition'
 import { CreateTenantModal } from '@/features/tenants/CreateTenant'
 import { useOrganizationSlug } from '@/hooks/useOrganization'
 import { useTenant } from '@/hooks/useTenant'
@@ -39,6 +40,8 @@ const getColor = (environment: TenantEnvironmentEnum | undefined) => {
   }
 }
 
+const OSS_TENANTS = 3
+
 export const TenantDropdown = () => {
   const { tenant } = useTenant()
   const org = useOrganizationSlug()
@@ -50,6 +53,8 @@ export const TenantDropdown = () => {
 
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  // OSS holds three tenants (Production, Development and the sandbox): only a deleted one comes back.
+  const canCreate = editionId() !== 'oss' || tenants.length < OSS_TENANTS
 
   useEffect(() => {
     setOpen(false)
@@ -112,11 +117,15 @@ export const TenantDropdown = () => {
                 </Link>
               </DropdownMenuItem>
             ))}
-          <DropdownMenuSeparator className={SIDEBAR_MENU_SEPARATOR} />
-          <DropdownMenuItem className={SIDEBAR_MENU_ITEM} onSelect={() => setCreating(true)}>
-            <PlusIcon size={16} strokeWidth={1.5} className="shrink-0" />
-            Create new tenant
-          </DropdownMenuItem>
+          {canCreate && (
+            <>
+              <DropdownMenuSeparator className={SIDEBAR_MENU_SEPARATOR} />
+              <DropdownMenuItem className={SIDEBAR_MENU_ITEM} onSelect={() => setCreating(true)}>
+                <PlusIcon size={16} strokeWidth={1.5} className="shrink-0" />
+                Create new tenant
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     )

@@ -38,7 +38,7 @@ message CreateCouponRequest {
   // What the code gives, fixed once created (R-182).
   oneof terms {
     CouponDiscount discount = 3;
-    // A live catalog offer (Enterprise); the coupon is then scoped to plans only.
+    // A live catalog offer; the coupon is then scoped to plans only.
     string offer_id = 13;
   }
   optional string expires_at = 4;
@@ -70,7 +70,7 @@ message EditCouponRequest {
   // Unset keeps them; a coupon never switches between a discount and an offer.
   oneof terms {
     CouponDiscount discount = 3;
-    // Another catalog offer, for redemptions to come (Enterprise).
+    // Another catalog offer, for redemptions to come.
     string offer_id = 11;
   }
   repeated string plan_ids = 4;

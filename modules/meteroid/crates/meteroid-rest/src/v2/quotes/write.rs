@@ -11,7 +11,6 @@ use crate::auth::DelegatedCredentials;
 use crate::v2::extract::{Body, Path, read_optional_body as optional};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::offers::OFFERS_NOT_IN_PLAN;
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::subscriptions::create::{
     PurchaseAsked, Terms, check_terms, phases_in, resolve_purchase,
@@ -37,8 +36,7 @@ use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::quote_document::{discount_fee, takes_discount};
 use meteroid_domain::quotes::{
     DetailedQuote, QuoteAddOnNew, QuoteContractParts, QuoteCountersigner, QuoteCouponNew, QuoteNew,
-    QuoteOfferAsk, QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd,
-    RecipientDetails,
+    QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd, RecipientDetails,
 };
 use meteroid_domain::subscription_phases::PhaseTerms;
 use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents, SubscriptionFee};
@@ -596,7 +594,7 @@ async fn gates_on(
     gated(
         state,
         auth,
-        gates::CONTRACT_TERMS_FULL,
+        gates::ENFORCED_TERMS,
         full_terms,
         FULL_TERMS_NOT_IN_PLAN,
     )
@@ -1346,14 +1344,6 @@ pub async fn duplicate_quote(
         .await?;
     let actor = auth.as_actor();
     let copy = source.copy_as(QuoteId::new(), customer_id, owner(&actor));
-    gated(
-        &state,
-        &auth,
-        gates::OFFERS,
-        matches!(copy.quote.offer, Some(QuoteOfferAsk::Offer(_))),
-        OFFERS_NOT_IN_PLAN,
-    )
-    .await?;
     gates_on(
         &state,
         &auth,

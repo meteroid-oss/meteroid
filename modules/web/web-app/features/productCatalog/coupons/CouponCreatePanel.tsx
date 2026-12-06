@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { DiscardChangesDialog, PanelFooter, PanelHead } from '@/components/layouts'
+import { hasSlot } from '@/edition'
 import { emptyEligibility, fromDraft, isOpen } from '@/features/eligibility/eligibility'
 import {
   CouponDiscountField,
@@ -156,7 +157,8 @@ export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
         />
       </div>
 
-      <CouponGivesField control={termsControl} />
+      {/* Without the offers editor's module there is no catalog offer to give. */}
+      {hasSlot('offers.editor') && <CouponGivesField control={termsControl} />}
 
       {gives === 'offer' ? (
         <CouponOfferField control={termsControl} />

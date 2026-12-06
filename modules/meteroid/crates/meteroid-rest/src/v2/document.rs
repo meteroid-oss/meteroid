@@ -3262,22 +3262,12 @@ mod tests {
         assert_eq!(names, sorted, "schemas stay sorted");
     }
 
-    /// A `403` names the feature refused, never the gate (ADR-0013 §3); the offers' texts end
-    /// alike.
+    /// A `403` names the feature refused, never the gate (ADR-0013 §3).
     #[test]
     fn no_problem_text_names_an_internal_gate() {
         let published = serde_json::to_string(&published()).expect("a document");
         let gate = meteroid_app::features::gates::MULTIPLE_PHASES.as_str();
         assert!(!published.contains(gate), "the document names `{gate}`");
-        for text in [
-            crate::v2::offers::OFFERS_NOT_IN_PLAN,
-            crate::v2::offers::OFFER_COUPONS_NOT_IN_PLAN,
-            crate::v2::offers::RUNNING_OFFERS_NOT_IN_PLAN,
-            crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-        ] {
-            assert!(!text.contains(gate), "{text}");
-            assert!(text.ends_with("not included in your plan"), "{text}");
-        }
     }
 
     /// Integrators read the v2 and client documents: none of the engine's own words, the v1

@@ -631,24 +631,6 @@ impl TrialRequest {
             .and_then(|w| w.plan_version_id().map(|v| (v, w.option())));
         at_end.into_iter().chain(without_card).collect()
     }
-
-    /// The plan versions its own terms switch to, at its end or without a payment method.
-    pub fn switches_to(&self) -> Vec<PlanVersionId> {
-        let TrialRequest::Custom {
-            at_end,
-            without_card,
-            ..
-        } = self
-        else {
-            return Vec::new();
-        };
-        at_end
-            .as_ref()
-            .and_then(TrialEndAction::fallback_version)
-            .into_iter()
-            .chain(without_card.as_ref().and_then(|w| w.plan_version_id()))
-            .collect()
-    }
 }
 
 /// The trial a creation gets, resolved once (`trials::resolve_trial_tx`) from its billing start.

@@ -1,14 +1,13 @@
 //! `/api/v2/coupons`: codes customers redeem, each giving its own discount or promotional credit,
-//! or a catalog offer (Enterprise). A coupon is addressed by its id or its code: the live coupon
-//! of that code, else the newest archived one (a code is free again once its coupon is archived).
+//! or a catalog offer. A coupon is addressed by its id or its code: the live coupon of that code,
+//! else the newest archived one (a code is free again once its coupon is archived).
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::offers::{
-    OFFER_COUPONS_NOT_IN_PLAN, OfferRef, RUNNING_OFFERS_NOT_IN_PLAN, discount_value_in,
-    discount_value_out, offer_ref, offer_refs, offers_included, unread_offer_ref,
+    OfferRef, discount_value_in, discount_value_out, offer_ref, offer_refs, unread_offer_ref,
 };
 use crate::v2::pagination::{ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
@@ -132,8 +131,8 @@ pub struct Eligibility {
     pub properties: Vec<PropertyMatch>,
 }
 
-/// A code customers redeem: it gives its own discount or promotional credit, or a catalog offer
-/// (Enterprise), fixed when it is created.
+/// A code customers redeem: it gives its own discount or promotional credit, or a catalog offer,
+/// fixed when it is created.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Coupon {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -229,7 +228,7 @@ pub struct CreateCoupon {
     /// giving an offer take none.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives, by code or id (Enterprise): live, not archived.
+    /// The catalog offer it gives, by code or id: live, not archived.
     #[serde(default)]
     pub offer: Option<String>,
     /// The plans and add-ons it may be redeemed with; anything when left out. A coupon giving
@@ -269,8 +268,8 @@ pub struct UpdateCoupon {
     /// `forever` or `months`; past redemptions keep theirs.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives from its next redemption, by code or id (Enterprise); past
-    /// redemptions keep what they were given.
+    /// The catalog offer it gives from its next redemption, by code or id; past redemptions keep
+    /// what they were given.
     #[serde(default)]
     pub offer: Option<String>,
     #[serde(default)]
@@ -286,9 +285,8 @@ pub struct UpdateCoupon {
     pub expires_at: Option<Option<ApiDateTime>>,
 }
 
-/// What a code is checked for. With `subscription`, its redemption on that running subscription
-/// (Enterprise); else with `plan`, a new subscription's; else the code alone, and the customer's
-/// when named.
+/// What a code is checked for. With `subscription`, its redemption on that running subscription;
+/// else with `plan`, a new subscription's; else the code alone, and the customer's when named.
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCoupon {
@@ -791,17 +789,14 @@ fn refuse_valid_after_expiry(
     Ok(())
 }
 
-/// The catalog offer a coupon is made to give, at `/offer`: Enterprise, live, and not giving
-/// credit to a reusable code.
+/// The catalog offer a coupon is made to give, at `/offer`: live, and not giving credit to a
+/// reusable code.
 async fn offer_given(
     state: &AppState,
     auth: &AuthorizedAsTenant,
     raw: &str,
     reusable: bool,
 ) -> Result<OfferId, Problem> {
-    if !offers_included(state, auth).await {
-        return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
-    }
     let raw = raw.trim();
     let id = ids::offer_in(&state.store, auth.tenant_id, raw, "/offer").await?;
     let not_found = || Problem::field("/offer", "not_found", format!("No catalog offer {raw}"));
@@ -1135,7 +1130,7 @@ pub async fn get_coupon(
 /// Create a coupon
 ///
 /// Creates an enabled coupon giving either a `discount` (or promotional credit) or a catalog
-/// `offer` (Enterprise), never both. A code a live coupon holds, ignoring case, is refused
+/// `offer`, never both. A code a live coupon holds, ignoring case, is refused
 /// (`409 code_taken`). Promotional credit takes no duration and is never `reusable`; an offer
 /// takes no duration or add-ons, and is not `reusable` when it gives credit.
 #[utoipa::path(
@@ -1144,14 +1139,13 @@ pub async fn get_coupon(
     path = "/api/v2/coupons",
     request_body(content = CreateCoupon, examples(
         ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::create_discount_request()))),
-        ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::create_offer_request()))),
+        ("offer" = (summary = "A coupon giving a catalog offer", value = json!(examples::create_offer_request()))),
     )),
     responses(
         (status = 201, description = "Created", body = Coupon, examples(
             ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::discount_coupon()))),
-            ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::offer_coupon()))),
+            ("offer" = (summary = "A coupon giving a catalog offer", value = json!(examples::offer_coupon()))),
         )),
-        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "A live coupon holds the code", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1215,9 +1209,6 @@ pub async fn create_coupon(
             )
         }
         (None, Some(raw)) => {
-            if !offers_included(&state, &auth).await {
-                return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
-            }
             if body.duration.is_some() {
                 return Err(Problem::not_expressible(
                     "/duration",
@@ -1296,7 +1287,6 @@ pub async fn create_coupon(
     request_body(content = UpdateCoupon, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_coupon"))),
     responses(
         (status = 200, description = "Updated", body = Coupon),
-        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "An open quote offers the coupon", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -1430,8 +1420,8 @@ pub async fn update_coupon(
 /// Check a code
 ///
 /// Whether the code would be redeemed now, and what it would give; nothing is written or held.
-/// Checked on a running `subscription` (Enterprise), a new subscription of a `plan`, or the code
-/// alone, with the `customer`'s eligibility if sent. Always `200` for a well-formed request, even
+/// Checked on a running `subscription`, a new subscription of a `plan`, or the code alone, with
+/// the `customer`'s eligibility if sent. Always `200` for a well-formed request, even
 /// for an unknown code (`valid: false`, `not_found`).
 #[utoipa::path(
     post,
@@ -1444,7 +1434,6 @@ pub async fn update_coupon(
             ("valid" = (summary = "A code that would be redeemed", value = json!(examples::check_valid()))),
             ("refused" = (summary = "A code refused", value = json!(examples::check_refused()))),
         )),
-        (status = 403, description = "Applying offers to running subscriptions is not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The subscription has a cancellation or a plan change pending", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The customer, subscription, plan, option or an add-on is unknown, or the subscription is not running", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1480,17 +1469,6 @@ pub async fn check_coupon(
                     error,
                 ))
             })?;
-        // A discount on a running subscription is Core; a catalog offer needs `offers`.
-        let gives_offer = match &checked {
-            Ok(checked) => checked.coupon.discount.is_none(),
-            Err(refused) => refused
-                .coupon
-                .as_ref()
-                .is_some_and(|coupon| coupon.discount.is_none()),
-        };
-        if gives_offer && !offers_included(&state, &auth).await {
-            return Err(Problem::feature_not_available(RUNNING_OFFERS_NOT_IN_PLAN));
-        }
         return Ok(Json(check_out(&state, tenant_id, checked).await?));
     }
 

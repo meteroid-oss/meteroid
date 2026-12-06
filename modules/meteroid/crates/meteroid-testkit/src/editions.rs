@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use common_domain::ids::{OrganizationId, SubscriptionId, TenantId};
 use meteroid::module::{ApiModule, Edition, Modules, PortalPolicies};
-use meteroid_app::features::{Entitlements, FeatureGate, ResolvedEntitlements, gates};
+use meteroid_app::features::{
+    Entitlements, FeatureGate, OssEntitlements, ResolvedEntitlements, gates, quotas,
+};
 use meteroid_domain::portal_policy::PortalPolicy;
 use meteroid_store::Store;
 use meteroid_store::repositories::PortalPoliciesInterface;
@@ -80,7 +82,39 @@ impl PortalPolicies for StorePortalPolicies {
 pub fn core_test_modules() -> Modules {
     Modules {
         api: vec![Arc::new(CoreTestedGates)],
-        ..Modules::core()
+        ..Modules::new(Arc::new(CoreTestEdition))
+    }
+}
+
+/// OSS, but with as many workspace tenants and product lines as a test makes: OSS holds one of
+/// each, which tests of isolation and catalogs would trip (the real edition's caps are checked by
+/// `test_organization` and `test_product_family`).
+struct CoreTestEdition;
+
+impl Edition for CoreTestEdition {
+    fn entitlements(&self, _store: &Store) -> Arc<dyn Entitlements> {
+        Arc::new(UncappedWorkspace)
+    }
+}
+
+struct UncappedWorkspace;
+
+#[async_trait::async_trait]
+impl Entitlements for UncappedWorkspace {
+    async fn resolve(&self, org_id: OrganizationId) -> ResolvedEntitlements {
+        OssEntitlements.resolve(org_id).await
+    }
+
+    async fn limit(
+        &self,
+        org_id: OrganizationId,
+        tenant_id: Option<TenantId>,
+        gate: &FeatureGate,
+    ) -> Option<u32> {
+        if [quotas::TENANTS.code, quotas::PRODUCT_LINES.code].contains(&gate.code) {
+            return None;
+        }
+        OssEntitlements.limit(org_id, tenant_id, gate).await
     }
 }
 

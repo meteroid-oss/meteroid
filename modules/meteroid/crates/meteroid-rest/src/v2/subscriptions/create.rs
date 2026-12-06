@@ -164,7 +164,7 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created; with `activation: on_checkout`, its `checkout_session`", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 403, description = "A catalog offer, phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, a trial switching to a paid plan, or a `portal`, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, or a `portal`, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused (a portal policy not found at `/portal/policy_id`), or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
@@ -411,8 +411,7 @@ const READ_BACK_RETRIES: [std::time::Duration; 2] = [
 ];
 
 /// The trial asked at `pointer` for a subscription billed from `billing_start`, as the store
-/// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms. A switch
-/// to a paid plan, at its end or without a payment method, is Enterprise (decision 126).
+/// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms.
 pub(crate) async fn trial_request(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -478,29 +477,13 @@ pub(crate) async fn trial_request(
         ),
         None => None,
     };
-    let request = TrialRequest::Custom {
+    Ok(TrialRequest::Custom {
         length,
         free: None,
         trial_plan,
         at_end,
         without_card,
-    };
-    let switches_to_paid = state
-        .store
-        .trial_request_switches_to_paid(tenant_id, &request)
-        .await
-        .map_err(|error| Problem::at(pointer, error))?;
-    meteroid_app::features::ensure_change_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        meteroid_app::features::gates::OFFERS,
-        switches_to_paid,
-        crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-    )
-    .await
-    .map_err(Problem::gated)?;
-    Ok(request)
+    })
 }
 
 /// An offer or a code the store refused when writing (R-181), at its field: the coupon its
@@ -1111,7 +1094,7 @@ async fn terms_allowed(
             "Contract terms are not available for your plan",
         ));
     }
-    if !term.cancellation.is_anytime() && !resolved.is_enabled(gates::CONTRACT_TERMS_FULL) {
+    if !term.cancellation.is_anytime() && !resolved.is_enabled(gates::ENFORCED_TERMS) {
         return Err(Problem::feature_not_available(
             "Lock-ins and early-termination fees are not available for your plan",
         ));

@@ -17,7 +17,7 @@ import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 import type { OfferRequestSchema, TrialRequestSchema } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
-/** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
+/** The plan's start offer, none, or a catalog offer in its place. */
 export type StartOfferMode = 'plan' | 'none' | 'catalog'
 
 /** The chosen start offer's trial (`plan`), none, or one of its own. */

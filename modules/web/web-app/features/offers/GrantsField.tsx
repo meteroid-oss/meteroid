@@ -15,8 +15,6 @@ import {
 import { ChevronDown, Pencil, PlusIcon, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
-
 import { useGrantNames } from './GrantChips'
 import {
   AddOnGrantDialog,
@@ -53,8 +51,6 @@ interface GrantsFieldProps {
   value: GrantForm[]
   onChange: (grants: GrantForm[]) => void
   kinds: GrantKind[]
-  /** Kinds shown with a lock: the organization's plan doesn't include them. */
-  lockedKinds?: GrantKind[]
   /** The currency credit and fixed discounts start in. */
   defaultCurrency?: string
   disabled?: boolean
@@ -66,7 +62,6 @@ export const GrantsField = ({
   value,
   onChange,
   kinds,
-  lockedKinds = [],
   defaultCurrency,
   disabled,
   error,
@@ -150,23 +145,18 @@ export const GrantsField = ({
       )}
       {!disabled && (
         <div className="flex flex-wrap items-center gap-2">
-          {kinds.map(kind => {
-            const locked = lockedKinds.includes(kind)
-            return (
-              <Button
-                key={kind}
-                type="button"
-                variant="outline"
-                size="sm"
-                hasIcon
-                disabled={locked}
-                onClick={() => setEditing({ kind })}
-              >
-                <PlusIcon size={12} /> {ADD_LABELS[kind]}
-                {locked && <PlanLockChip noLabel className="ml-1" />}
-              </Button>
-            )
-          })}
+          {kinds.map(kind => (
+            <Button
+              key={kind}
+              type="button"
+              variant="outline"
+              size="sm"
+              hasIcon
+              onClick={() => setEditing({ kind })}
+            >
+              <PlusIcon size={12} /> {ADD_LABELS[kind]}
+            </Button>
+          ))}
         </div>
       )}
       {error && <p className="text-xs text-destructive">{error}</p>}

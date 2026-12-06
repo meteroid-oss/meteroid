@@ -1,12 +1,8 @@
-//! Offers (ADR 0019): reads, a plan's own start offer and the plan's or no offer at creation are
-//! Core; the catalog, a catalog offer anywhere, add-on grants and mid-life application are behind
-//! `offers`.
+//! Offers (ADR 0019).
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use common_domain::ids::{OfferId, OrganizationId, TenantId};
+use common_domain::ids::{OfferId, TenantId};
 use error_stack::Report;
-use meteroid_app::features::{Entitlements, gates};
 use meteroid_domain::errors::{OfferRefusal, StoreError};
 use meteroid_domain::offers::OfferKeys;
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_server::OffersServiceServer;
@@ -16,59 +12,12 @@ use tonic::Status;
 pub(crate) mod mapping;
 mod service;
 
-pub const OFFERS_NOT_IN_PLAN: &str = "Offers are not included in your plan";
-pub const OFFER_COUPONS_NOT_IN_PLAN: &str = "Coupons giving an offer are not included in your plan";
-pub const RUNNING_OFFERS_NOT_IN_PLAN: &str =
-    "Applying offers to running subscriptions is not included in your plan";
-
 pub struct OfferServiceComponents {
     pub services: Services,
-    pub feature_resolver: Arc<dyn Entitlements>,
 }
 
-pub fn service(
-    services: Services,
-    feature_resolver: Arc<dyn Entitlements>,
-) -> OffersServiceServer<OfferServiceComponents> {
-    OffersServiceServer::new(OfferServiceComponents {
-        services,
-        feature_resolver,
-    })
-}
-
-pub(crate) async fn ensure_offers_allowed(
-    resolver: &dyn Entitlements,
-    organization_id: OrganizationId,
-    tenant_id: TenantId,
-    changes: bool,
-) -> Result<(), Status> {
-    ensure_gate(
-        resolver,
-        organization_id,
-        tenant_id,
-        changes,
-        OFFERS_NOT_IN_PLAN,
-    )
-    .await
-}
-
-/// `offers` with the words naming what it refuses.
-pub(crate) async fn ensure_gate(
-    resolver: &dyn Entitlements,
-    organization_id: OrganizationId,
-    tenant_id: TenantId,
-    changes: bool,
-    refusal: &'static str,
-) -> Result<(), Status> {
-    meteroid_app::features::ensure_change_allowed(
-        resolver,
-        organization_id,
-        tenant_id,
-        gates::OFFERS,
-        changes,
-        refusal,
-    )
-    .await
+pub fn service(services: Services) -> OffersServiceServer<OfferServiceComponents> {
+    OffersServiceServer::new(OfferServiceComponents { services })
 }
 
 /// A refused offer or code answers with its message (R-181): not found when nothing is named,

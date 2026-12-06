@@ -204,7 +204,7 @@ message OfferRequest {
     // The plan's start offer, asked explicitly: refused when the customer already had it.
     bool plan = 1;
     bool none = 2;
-    // A catalog offer in place of the plan's (Enterprise).
+    // A catalog offer in place of the plan's.
     string offer_id = 3;
   }
 }

@@ -236,11 +236,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
         ))
         .add_service(api::connectors::service(store.clone(), services.clone()))
-        .add_service(api::coupons::service(
-            store.clone(),
-            services.clone(),
-            feature_resolver.clone(),
-        ))
+        .add_service(api::coupons::service(store.clone(), services.clone()))
         .add_service(api::creditnotes::service(
             store.clone(),
             services.clone(),
@@ -287,20 +283,19 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
         ))
         .add_service(api::plans::service(store.clone(), feature_resolver.clone()))
-        .add_service(api::offers::service(
-            services.clone(),
-            feature_resolver.clone(),
-        ))
+        .add_service(api::offers::service(services.clone()))
         .add_service(api::prices::service(store.clone(), services.clone()))
         .add_service(api::productitems::service(
             store.clone(),
             feature_resolver.clone(),
         ))
-        .add_service(api::productfamilies::service(store.clone()))
+        .add_service(api::productfamilies::service(
+            store.clone(),
+            feature_resolver.clone(),
+        ))
         .add_service(api::purchaselinks::service(
             store.clone(),
             config.public_url.clone(),
-            feature_resolver.clone(),
         ))
         .add_service(api::quotes::service(
             store.clone(),

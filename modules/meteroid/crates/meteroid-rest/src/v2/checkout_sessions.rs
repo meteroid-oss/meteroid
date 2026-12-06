@@ -277,7 +277,7 @@ pub struct CreateCheckoutSessionBody {
     pub end_date: Option<NaiveDate>,
     /// What the subscription it creates is given beside its plan: its trial and grants. Left
     /// out, the plan's start offer, nothing when the customer already had it; `plan` or a
-    /// catalog offer (Enterprise) the customer already had is refused (`already_redeemed`).
+    /// catalog offer the customer already had is refused (`already_redeemed`).
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,
     /// A trial in place of the chosen offer's: none, or one of its own terms. Left out, the
@@ -708,7 +708,6 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     request_body(content = CreateCheckoutSessionBody, example = json!(crate::v2::examples::request("create_checkout_session"))),
     responses(
         (status = 201, description = "Created, with its hosted page", body = CheckoutSession),
-        (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s), a start date in the past…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

@@ -188,7 +188,7 @@ export interface CreateSubscriptionState {
   endDate?: Date
   // The day of the month periods start on (1-31); unset: the billing start's anniversary.
   billingDayAnchor?: number
-  /** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
+  /** The plan's start offer, none, or a catalog offer in its place. */
   startOfferMode: StartOfferMode
   startOfferId?: string
   /** The start offer's trial, none, or one of its own (days or an end date). */

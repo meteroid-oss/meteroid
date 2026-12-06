@@ -156,6 +156,49 @@ async fn test_delete_organization_blocked_by_a_production_tenant_with_customers(
 }
 
 #[tokio::test]
+async fn test_oss_holds_one_workspace_tenant() {
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let modules = meteroid::module::Modules::core();
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::MINIMAL,
+        instance,
+        modules,
+    )
+    .await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+
+    // The seed's Development tenant is the one.
+    let refused = clients
+        .tenants
+        .clone()
+        .create_tenant(api::tenants::v1::CreateTenantRequest {
+            name: "Staging".to_string(),
+            environment: api::tenants::v1::TenantEnvironmentEnum::Staging as i32,
+            disable_emails: None,
+            email_delivery_mode: None,
+            sandbox_preset: 0,
+            copy_from: None,
+            sandbox_template: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        tonic::Code::FailedPrecondition,
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
 async fn test_delete_tenant_and_last_drops_organization() {
     helpers::init::logging();
     let postgres_connection_string =

@@ -4,7 +4,6 @@ import { useController, useWatch } from 'react-hook-form'
 
 import { ChoiceCardsFormField } from '@/components/form'
 import { billsNothing } from '@/features/plans/storefront/planPrice'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
@@ -20,10 +19,9 @@ interface PlanOption {
   label: string
 }
 
-/** The plans a trial can give the features of, and switch to at its end (free ones in Core). */
+/** The plans a trial can give the features of, and switch to at its end. */
 export const useTrialPlans = (currentPlanId?: string) => {
   const plans = useQuery(listPlans, {}).data?.plans ?? []
-  const paidSwitch = useEntitlement(entitlementCodes.OFFERS)
   const planName: PlanNamer = id =>
     id ? plans.find(p => p.id === id || p.activeVersion?.id === id)?.name : undefined
   // The options a switch to a version can name: its plan's active version's, shown and sold;
@@ -46,11 +44,9 @@ export const useTrialPlans = (currentPlanId?: string) => {
     .filter(p => p.planType !== PlanType.FREE)
     .map(p => ({ value: p.id, label: p.name }))
   const switchPlans: PlanOption[] = others.flatMap(p =>
-    p.activeVersion && (paidSwitch || p.free || p.planType === PlanType.FREE)
-      ? [{ value: p.activeVersion.id, label: p.name }]
-      : []
+    p.activeVersion ? [{ value: p.activeVersion.id, label: p.name }] : []
   )
-  return { planName, optionName, switchOptions, featurePlans, switchPlans, paidSwitch }
+  return { planName, optionName, switchOptions, featurePlans, switchPlans }
 }
 
 const CARD_OPTIONS: ChoiceCardOption<'required' | 'optional'>[] = [
@@ -85,8 +81,7 @@ export const TrialTermsFields = <T extends FieldValues>({
     control: c,
     name: ['atEnd', 'withoutCard', 'atEndPlanVersionId', 'withoutCardPlanVersionId'],
   })
-  const { planName, switchOptions, featurePlans, switchPlans, paidSwitch } =
-    useTrialPlans(currentPlanId)
+  const { planName, switchOptions, featurePlans, switchPlans } = useTrialPlans(currentPlanId)
   const atEndPlans = withSaved(switchPlans, atEndPlan, planName)
   const withoutCardPlans = withSaved(switchPlans, withoutCardPlan, planName)
 
@@ -107,12 +102,8 @@ export const TrialTermsFields = <T extends FieldValues>({
     { value: 'convert', label: 'Convert', hint: 'Active, its first invoice unpaid' },
     {
       value: 'switch',
-      label: paidSwitch
-        ? 'Switch plan'
-        : switchPlans.length === 1
-          ? `Switch to ${switchPlans[0].label}`
-          : 'Switch to a free plan',
-      hint: paidSwitch ? 'Choose a plan' : undefined,
+      label: 'Switch plan',
+      hint: 'Choose a plan',
       disabled: withoutCardPlans.length === 0,
     },
   ]

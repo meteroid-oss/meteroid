@@ -18,7 +18,6 @@ use common_domain::ids::{
     SubscriptionAddOnId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_app::features::gates;
 use meteroid_domain::coupons::CouponDiscount;
 use meteroid_domain::entitlement_fold::{Effect, Tier};
 use meteroid_domain::enums::FeatureStatusEnum;
@@ -36,22 +35,6 @@ use utoipa::ToSchema;
 pub const MAX_GRANTS: usize = 50;
 /// The most an add-on grant gives: the store counts quantities as `i32`.
 const MAX_QUANTITY: u32 = i32::MAX as u32;
-
-pub const OFFERS_NOT_IN_PLAN: &str = "Offers are not included in your plan";
-pub const OFFER_COUPONS_NOT_IN_PLAN: &str = "Coupons giving an offer are not included in your plan";
-pub const RUNNING_OFFERS_NOT_IN_PLAN: &str =
-    "Applying offers to running subscriptions is not included in your plan";
-pub const PAID_TRIAL_SWITCH_NOT_IN_PLAN: &str =
-    "Switching a trial to a paid plan is not included in your plan";
-
-/// Whether the tenant's plan includes offers beyond a plan's own start offer.
-pub async fn offers_included(state: &AppState, auth: &AuthorizedAsTenant) -> bool {
-    state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(gates::OFFERS)
-}
 
 // ── Naming an offer ─────────────────────────────────────────────────
 
@@ -154,7 +137,7 @@ pub struct OfferOfThePlan {}
 #[serde(deny_unknown_fields)]
 pub struct NoOffer {}
 
-/// A catalog offer in place of the plan's (Enterprise): refused when the customer already had it.
+/// A catalog offer in place of the plan's: refused when the customer already had it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NamedOffer {
@@ -175,7 +158,6 @@ pub enum OfferInput {
 }
 
 /// The offer asked at `pointer`: the plan's by default when left out, asked explicitly when sent.
-/// A catalog offer is Enterprise.
 pub async fn offer_request(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -187,9 +169,6 @@ pub async fn offer_request(
         Some(OfferInput::Plan(_)) => domain::OfferRequest::PlanAsked,
         Some(OfferInput::None(_)) => domain::OfferRequest::None,
         Some(OfferInput::Offer(named)) => {
-            if !offers_included(state, auth).await {
-                return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
-            }
             let id = ids::offer_in(
                 &state.store,
                 auth.tenant_id,
@@ -333,7 +312,7 @@ pub struct OfferEntitlementGrant {
     pub effect: EntitlementEffect,
 }
 
-/// An add-on given free for the window (Enterprise).
+/// An add-on given free for the window.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct OfferAddOnGrant {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -408,7 +387,7 @@ pub struct OfferEntitlementGrantInput {
     pub effect: Option<EntitlementEffect>,
 }
 
-/// An add-on given free for the window, as written (Enterprise).
+/// An add-on given free for the window, as written.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct OfferAddOnGrantInput {
@@ -901,7 +880,7 @@ pub struct SubscriptionEntitlementGrant {
     pub entitlement: Option<EntitlementId>,
 }
 
-/// An add-on grant on the subscription (Enterprise).
+/// An add-on grant on the subscription.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct SubscriptionAddOnGrant {
     /// The offer's grant.
@@ -1439,18 +1418,5 @@ mod tests {
         assert!(
             serde_json::from_value::<OfferInput>(json!({"type": "plan", "offer": "x"})).is_err()
         );
-    }
-
-    #[test]
-    fn gate_texts_name_the_feature() {
-        for text in [
-            OFFERS_NOT_IN_PLAN,
-            OFFER_COUPONS_NOT_IN_PLAN,
-            RUNNING_OFFERS_NOT_IN_PLAN,
-            PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-        ] {
-            assert!(text.ends_with("not included in your plan"), "{text}");
-            assert!(!text.contains(gates::MULTIPLE_PHASES.as_str()), "{text}");
-        }
     }
 }

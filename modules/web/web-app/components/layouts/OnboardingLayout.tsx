@@ -41,7 +41,7 @@ export const OnboardingLayout = () => {
   // One scene per step: you (a badge with a person), your workspace (the meteoroid), sample data
   // coming in (rising bars), your team around you (a planet and its moon).
   const scene: SceneName = match(pathname)
-    .with('/onboarding/organization', () => 'products' as const)
+    .with('/onboarding/organization', () => 'workspace' as const)
     .with('/onboarding/invite', () => 'subscriptions' as const)
     .when(
       path => path.startsWith('/onboarding/demo/'),

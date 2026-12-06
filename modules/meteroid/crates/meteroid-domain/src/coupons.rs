@@ -496,7 +496,7 @@ impl TryInto<Coupon> for CouponRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CouponTerms {
     Discount(CouponDiscount),
-    /// A catalog offer (Enterprise): no discount of its own.
+    /// A catalog offer: no discount of its own.
     Offer(OfferId),
 }
 

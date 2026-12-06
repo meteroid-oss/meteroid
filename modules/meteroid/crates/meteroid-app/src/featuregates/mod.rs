@@ -146,6 +146,11 @@ impl FeaturesService for FeaturesServiceComponents {
             .limit(organization, tenant, &quotas::INVOICING_ENTITIES)
             .await;
 
+        let product_line_limit = self
+            .feature_resolver
+            .limit(organization, tenant, &quotas::PRODUCT_LINES)
+            .await;
+
         let production_tenant_limit = self
             .feature_resolver
             .limit(organization, None, &quotas::PRODUCTION_TENANTS)
@@ -155,6 +160,7 @@ impl FeaturesService for FeaturesServiceComponents {
             entitlements,
             invoicing_entity_limit,
             production_tenant_limit,
+            product_line_limit,
         }))
     }
 }

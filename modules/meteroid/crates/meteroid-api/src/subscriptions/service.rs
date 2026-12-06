@@ -172,58 +172,6 @@ impl SubscriptionServiceComponents {
         .await
     }
 
-    /// A catalog offer named at creation is Enterprise; the plan's, or none, is Core.
-    async fn ensure_offers_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        creates: &[meteroid_domain::CreateSubscription],
-    ) -> Result<(), Status> {
-        crate::offers::ensure_offers_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            creates.iter().any(|c| {
-                matches!(
-                    c.subscription.offer,
-                    meteroid_domain::offers::OfferRequest::Offer(_)
-                )
-            }),
-        )
-        .await
-    }
-
-    /// A trial of its own switching to a paid plan, at its end or without a payment method, is
-    /// gated as on a plan's trial (`offers`); switching to a free plan is Core.
-    async fn ensure_trial_switches_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        creates: &[meteroid_domain::CreateSubscription],
-    ) -> Result<(), Status> {
-        let mut switches_to_paid = false;
-        for create in creates {
-            if self
-                .store
-                .trial_request_switches_to_paid(tenant_id, &create.subscription.trial)
-                .await
-                .map_err(Into::<SubscriptionApiError>::into)?
-            {
-                switches_to_paid = true;
-                break;
-            }
-        }
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            gates::OFFERS,
-            switches_to_paid,
-            meteroid_app::features::TRIAL_PAID_SWITCH_NOT_IN_PLAN,
-        )
-        .await
-    }
-
     /// A creation's own phases are Enterprise's, as setting phases is (`multiple_phases`).
     async fn ensure_phases_allowed(
         &self,
@@ -245,7 +193,7 @@ impl SubscriptionServiceComponents {
     }
 
     /// A creation's own term is gated as setting one is (`contract_terms`, a lock-in or fee
-    /// `contract_terms_full`); the plan's default, or none, stays open.
+    /// `enforced_terms`); the plan's default, or none, stays open.
     async fn ensure_starts_allowed(
         &self,
         organization_id: OrganizationId,
@@ -287,7 +235,7 @@ impl SubscriptionServiceComponents {
             self.feature_resolver.as_ref(),
             organization_id,
             tenant_id,
-            meteroid_app::features::gates::CONTRACT_TERMS_FULL,
+            meteroid_app::features::gates::ENFORCED_TERMS,
             own().any(|term| !term.cancellation.is_anytime()),
             "Lock-ins and early-termination fees are not available for your plan",
         )
@@ -364,18 +312,6 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             std::slice::from_ref(&subscription),
         )
         .await?;
-        self.ensure_offers_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
-        self.ensure_trial_switches_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
         self.ensure_phases_allowed(
             organization_id,
             tenant_id,
@@ -431,10 +367,6 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await?;
         self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
-        self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
-        self.ensure_trial_switches_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
         self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_terms_allowed(organization_id, tenant_id, &subscriptions)
@@ -479,14 +411,6 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let create = mapping::subscriptions::create_proto_to_domain(subscription)?;
         // The preview answers what the create would, refusal included.
         self.ensure_minimum_overrides_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&create),
-        )
-        .await?;
-        self.ensure_offers_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
-            .await?;
-        self.ensure_trial_switches_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&create),

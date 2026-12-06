@@ -34,9 +34,7 @@ import { offerSummary } from '@/features/offers/offers'
 import { Segmented } from '@/features/plans/charges/ChargeComposer'
 import { couponTermsSummary } from '@/features/productCatalog/coupons/couponTerms'
 import { CREDIT_COUPON_HINT } from '@/features/productCatalog/coupons/discountLabel'
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { getCountryName } from '@/features/settings/utils'
-import { entitlementCodes, useEntitlement, useGate } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
 import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
@@ -219,44 +217,34 @@ export const CouponScopeFields = ({ control }: FieldsControl) => {
   )
 }
 
-/** What the code gives: its own discount, or a catalog offer (Enterprise). `fixed`: a saved coupon's. */
+/** What the code gives: its own discount, or a catalog offer. `fixed`: a saved coupon's. */
 export const CouponGivesField = ({
   control,
   fixed = false,
-}: FieldsControl & { fixed?: boolean }) => {
-  const gate = useGate(entitlementCodes.OFFERS)
-  const gives = useWatch({ control, name: 'gives' })
-  // Unlisted, only the discount is left to choose, unless the coupon already gives an offer.
-  if (gate === 'hidden' && gives !== 'offer') return null
-  const entitled = gate === 'open'
-  return (
-    <GenericFormField
-      control={control}
-      name="gives"
-      label="Gives"
-      render={({ field }) => (
-        <div className="flex h-9 items-center gap-2">
-          <Segmented<CouponGives>
-            label="Gives"
-            value={field.value ?? 'discount'}
-            options={[
-              { value: 'discount', label: 'Discount', disabled: fixed },
-              { value: 'offer', label: 'Offer', disabled: fixed || !entitled },
-            ]}
-            onChange={field.onChange}
-          />
-          {gate === 'locked' && (!fixed || field.value === 'offer') && <PlanLockChip />}
-        </div>
-      )}
-    />
-  )
-}
+}: FieldsControl & { fixed?: boolean }) => (
+  <GenericFormField
+    control={control}
+    name="gives"
+    label="Gives"
+    render={({ field }) => (
+      <div className="flex h-9 items-center gap-2">
+        <Segmented<CouponGives>
+          label="Gives"
+          value={field.value ?? 'discount'}
+          options={[
+            { value: 'discount', label: 'Discount', disabled: fixed },
+            { value: 'offer', label: 'Offer', disabled: fixed },
+          ]}
+          onChange={field.onChange}
+        />
+      </div>
+    )}
+  />
+)
 
 /** A live catalog offer; `current`, the coupon's, stays listed when it is no longer live. */
 export const CouponOfferField = ({ control, current }: FieldsControl & { current?: OfferRef }) => {
-  const entitled = useEntitlement(entitlementCodes.OFFERS)
-  const offers =
-    useQuery(listOffers, { includeArchived: false }, { enabled: entitled }).data?.offers ?? []
+  const offers = useQuery(listOffers, { includeArchived: false }).data?.offers ?? []
   const allGrants = useMemo(() => offers.flatMap(offer => grantsFromProto(offer.grants)), [offers])
   const names = useGrantNames(allGrants)
   const listed = !current || offers.some(offer => offer.id === current.id)
@@ -266,7 +254,6 @@ export const CouponOfferField = ({ control, current }: FieldsControl & { current
       label="Offer"
       control={control}
       placeholder={offers.length || current ? 'Select an offer' : 'No offer'}
-      disabled={!entitled}
     >
       {!listed && current && <SelectItem value={current.id}>{current.name}</SelectItem>}
       {offers.map(offer => (

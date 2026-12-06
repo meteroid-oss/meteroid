@@ -2479,8 +2479,8 @@ async fn test_rest_v2_subscription_entitlement_overrides() {
 }
 
 /// A creation's trial is the chosen offer's (the plan's start offer by default), none, or one of
-/// its own terms with its own end action and end without a payment method; a catalog offer and
-/// a switch to a paid plan are Enterprise. Lists carry each trial's status and dates.
+/// its own terms with its own end action and end without a payment method. Lists carry each
+/// trial's status and dates.
 /// Rules: R-153, R-170
 #[tokio::test]
 async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
@@ -2602,33 +2602,6 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
             refused.body
         );
     }
-
-    // Enterprise: a catalog offer named, a trial switching to a paid plan.
-    let named = create(
-        "trial-catalog",
-        "uber",
-        json!({"offer": {"type": "offer", "offer": plan_offer}}),
-    )
-    .await;
-    assert_eq!(named.status, StatusCode::FORBIDDEN, "{:#}", named.body);
-    assert_eq!(named.body["code"], "feature_not_available");
-    assert_eq!(named.body["detail"], "Offers are not included in your plan");
-    let paid_switch = create(
-        "trial-paid-switch",
-        "uber",
-        json!({"trial": {"type": "custom", "days": 7, "at_end": {"type": "switch", "plan": "scale"}}}),
-    )
-    .await;
-    assert_eq!(
-        paid_switch.status,
-        StatusCode::FORBIDDEN,
-        "{:#}",
-        paid_switch.body
-    );
-    assert_eq!(
-        paid_switch.body["detail"],
-        "Switching a trial to a paid plan is not included in your plan"
-    );
 }
 
 /// List items carry their trial's status, days and dates, without what a single read adds.

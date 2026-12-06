@@ -64,7 +64,6 @@ env slot=local_slot:
     METERING_API_LISTEN_ADDRESS=0.0.0.0:$metering
     METERING_API_EXTERNAL_URL=http://127.0.0.1:$metering
     METEROID_PUBLIC_URL=http://localhost:$web
-    REDIS_URL=redis://localhost:$((6379 + o))
     KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:$((9092 + o))
     CLICKHOUSE_HTTP_ADDRESS=http://127.0.0.1:$((8123 + o))
     CLICKHOUSE_TCP_ADDRESS=127.0.0.1:$((9000 + o))

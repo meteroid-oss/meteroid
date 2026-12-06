@@ -66,7 +66,6 @@ mod test_sandbox_credits;
 mod test_slots;
 mod test_subscription;
 mod test_terminal_events_stay_dead;
-mod test_trial_switch_gate;
 mod test_volume_agreements;
 mod test_wallet_guards;
 mod subscription {

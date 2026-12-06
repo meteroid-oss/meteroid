@@ -2134,30 +2134,6 @@ async fn a_quote_updated_without_an_offer_states_none() {
     );
 }
 
-/// Naming a catalog offer on a quote is Enterprise; the plan's offer is not.
-/// Rules: R-187
-#[tokio::test]
-async fn a_catalog_offer_on_a_quote_is_refused_without_enterprise() {
-    let env = env().await;
-    let offer = catalog_offer(&env).await;
-    let refused = env
-        .clients
-        .quotes
-        .clone()
-        .create_quote(api::quotes::v1::CreateQuoteRequest {
-            quote: Some(api::quotes::v1::CreateQuote {
-                offer: asks(api::quotes::v1::quote_offer::Asked::OfferId(
-                    offer.id.as_proto(),
-                )),
-                ..quote()
-            }),
-        })
-        .await
-        .expect_err("a catalog offer is Enterprise");
-    assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    assert_eq!(refused.message(), "Offers are not included in your plan");
-}
-
 /// In Enterprise a quote names a catalog offer and reads it back by name with its grants.
 /// Rules: R-187
 #[tokio::test]
