@@ -136,13 +136,3 @@ export const creditExhaustedCopy = (limit: CreditLimitStatus) => {
     text: `${limit.name} is unavailable until you add ${plural}.`,
   }
 }
-
-/** A new limit typed by the customer, as sent: a positive number or `unlimited`; else undefined. */
-export const requestedLimit = (raw: string): string | undefined => {
-  const value = raw
-    .trim()
-    .replace(/[\s,_]/g, '')
-    .toLowerCase()
-  if (value === 'unlimited') return value
-  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0 ? value : undefined
-}

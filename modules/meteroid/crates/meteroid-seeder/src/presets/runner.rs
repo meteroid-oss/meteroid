@@ -531,9 +531,10 @@ async fn seed_sandbox_data(
         let currency = plan.currency.clone();
         let revision = plan.revision.clone();
         let net_terms = plan.payment.net_terms as i32;
-        // A minimum, a price in another currency or an option is only set on a draft, published
-        // right after.
+        // A minimum, a default term, a price in another currency or an option is only set on a
+        // draft, published right after.
         let draft = plan.minimum.is_some()
+            || plan.default_term.is_some()
             || !plan.currency_prices.is_empty()
             || !plan.cadence_options.is_empty();
         let entitlements = plan
@@ -603,6 +604,11 @@ async fn seed_sandbox_data(
                     subunits(minimum, &currency)?,
                     store_domain::plan_minimums::MinimumScope::AllComponents,
                 )
+                .await?;
+        }
+        if let Some(term) = &plan.default_term {
+            services
+                .set_plan_version_term(tenant.id, created.version.id, Some(quote_term(term)))
                 .await?;
         }
         let options = cadence_options(
@@ -1201,7 +1207,9 @@ async fn seed_sandbox_data(
         }
         None => HashMap::new(),
     };
-    if let Err(e) = seed_quotes(
+    // The edition writing quote templates is the one recording revisions (CPQ).
+    let quote_revisions = scenario.quote_template_writer.is_some();
+    seed_quotes(
         store,
         services,
         tenant.id,
@@ -1211,14 +1219,9 @@ async fn seed_sandbox_data(
         &scenario.customers,
         &customer_map,
         &plan_map,
+        quote_revisions,
     )
-    .await
-    {
-        log::warn!(
-            "sandbox seed: quotes failed for tenant {}: {e:?}",
-            tenant.id
-        );
-    }
+    .await;
     analytics
         .sandbox_seeded(
             store,
@@ -1289,14 +1292,18 @@ fn churn_requested_at(start: NaiveDate, end: NaiveDate) -> chrono::DateTime<Utc>
 const CHURN_NOTICE_DAYS: u64 = 12;
 
 fn creation_term(term: &scenarios::domain::TermSpec) -> store_domain::CreationTerm {
-    store_domain::CreationTerm::Own(store_domain::subscription_phases::QuoteTerm {
+    store_domain::CreationTerm::Own(quote_term(term))
+}
+
+fn quote_term(term: &scenarios::domain::TermSpec) -> store_domain::subscription_phases::QuoteTerm {
+    store_domain::subscription_phases::QuoteTerm {
         term_months: term.months,
         auto_renew: term.auto_renew,
         renewal_months: term.renewal_months,
         notice_days: term.notice_days,
         uplift_percent: term.uplift_percent,
         cancellation: Default::default(),
-    })
+    }
 }
 
 /// Each customer's arrival as its acquisition: the channel, the first touch before it signed
@@ -2383,9 +2390,8 @@ async fn publish_revisions(
     Ok(())
 }
 
-/// Seed quotes from the scenario: publish each, and for `convert` specs also accept
-/// and convert it into a subscription. The plan is re-fetched fully hydrated because
-/// `insert_plan` returns an empty products map, which the fee resolution needs.
+/// Seeds the scenario's quotes, each on its own: one that fails is logged and left out.
+#[allow(clippy::too_many_arguments)]
 async fn seed_quotes(
     store: &Store,
     services: &Services,
@@ -2396,176 +2402,425 @@ async fn seed_quotes(
     customers: &[scenarios::domain::Customer],
     customer_map: &HashMap<String, CustomerId>,
     plan_map: &HashMap<String, FullPlan>,
-) -> StoreResult<()> {
-    use meteroid_domain::quotes::{QuoteNew, QuotePriceComponentNew, RecipientDetails};
-
+    quote_revisions: bool,
+) {
     for (i, spec) in quotes.iter().enumerate() {
-        let Some(&customer_id) = customer_map.get(&spec.customer) else {
+        let seeded = seed_quote(
+            store,
+            services,
+            tenant_id,
+            format!("Q-SEED-{:04}", i + 1),
+            spec,
+            templates,
+            template_ids,
+            customers,
+            customer_map,
+            plan_map,
+            quote_revisions,
+        )
+        .await;
+        if let Err(e) = seeded {
             log::warn!(
-                "sandbox seed: quote references unknown customer '{}'",
+                "sandbox seed: the quote to {} failed for tenant {tenant_id}: {e:?}",
                 spec.customer
             );
-            continue;
-        };
-        let Some(plan) = plan_map.get(&spec.plan_name) else {
-            log::warn!(
-                "sandbox seed: quote references unknown plan '{}'",
-                spec.plan_name
-            );
-            continue;
-        };
+        }
+    }
+}
 
-        let full = store
-            .get_full_plan(
-                plan.plan.id,
-                tenant_id,
-                store_domain::plans::PlanVersionFilter::Active,
-            )
-            .await?;
+/// Someone signing a seeded quote for its customer.
+struct QuoteSigner {
+    name: String,
+    email: String,
+    title: Option<String>,
+}
 
-        // Address the quote to the customer so it reads as a sendable document.
-        let recipients = customers
-            .iter()
-            .find(|c| c.name == spec.customer)
-            .map(|c| {
-                vec![RecipientDetails {
-                    name: c.name.clone(),
-                    email: c.email.clone(),
-                }]
-            })
-            .unwrap_or_default();
+/// A quote written and published as the quote editor does; one to `convert` is then signed
+/// through the portal and the app, and converted into its subscription. The plan is re-fetched
+/// fully hydrated because `insert_plan` returns an empty products map, which fees resolve from.
+#[allow(clippy::too_many_arguments)]
+async fn seed_quote(
+    store: &Store,
+    services: &Services,
+    tenant_id: TenantId,
+    quote_number: String,
+    spec: &scenarios::domain::QuoteSpec,
+    templates: &[QuoteTemplateSpec],
+    template_ids: &HashMap<&'static str, QuoteTemplateId>,
+    customers: &[scenarios::domain::Customer],
+    customer_map: &HashMap<String, CustomerId>,
+    plan_map: &HashMap<String, FullPlan>,
+    quote_revisions: bool,
+) -> StoreResult<()> {
+    use meteroid_domain::enums::QuoteSignatureLevelEnum;
+    use meteroid_domain::quote_signing::SignatureCodeChannel;
+    use meteroid_domain::quotes::{
+        QuoteCountersigner, QuoteNew, QuotePriceComponentNew, QuoteSchedule, RecipientDetails,
+    };
 
-        let units = store
-            .get_credit_units_by_ids(
-                tenant_id,
-                full.price_components
-                    .iter()
-                    .flat_map(|pc| pc.credit_unit_ids())
-                    .collect(),
-            )
-            .await?;
-        let template = spec
-            .template
-            .and_then(|name| templates.iter().find(|t| t.name == name));
-        let quote_id = QuoteId::new();
-        let components: Vec<QuotePriceComponentNew> = full
-            .price_components
-            .iter()
-            .filter_map(|pc| {
-                let seats = spec
-                    .seats
-                    .filter(|_| pc.name.eq_ignore_ascii_case("Seats"))
-                    .map(
-                        |seats| store_domain::subscription_components::ComponentParameters {
-                            initial_slot_count: Some(seats),
-                            billing_period: None,
-                            committed_capacity: None,
-                        },
-                    );
-                let resolved = pc.resolve_subscription_fee(&units, seats.as_ref()).ok()?;
-                Some(QuotePriceComponentNew {
-                    name: pc.name.clone(),
-                    quote_id,
-                    price_component_id: Some(pc.id),
-                    product_id: pc.product_id,
-                    period: resolved.period,
-                    fee: resolved.fee,
-                    is_override: false,
-                    price_id: resolved.price_id,
-                    example_usage_quantity: None,
-                    description: None,
-                    sort_order: 0,
-                    discount_percent: None,
-                    list_fee: None,
-                })
-            })
-            .collect();
+    let unknown = |what: &str, name: &str| {
+        StoreError::ValueNotFound(format!("the quote names an unknown {what} {name}"))
+    };
+    let customer_id = *customer_map
+        .get(&spec.customer)
+        .ok_or_else(|| unknown("customer", &spec.customer))?;
+    let customer = customers
+        .iter()
+        .find(|c| c.name == spec.customer)
+        .ok_or_else(|| unknown("customer", &spec.customer))?;
+    let plan = plan_map
+        .get(&spec.plan_name)
+        .ok_or_else(|| unknown("plan", &spec.plan_name))?;
 
-        let quote = QuoteNew {
-            id: quote_id,
-            status: store_domain::enums::QuoteStatusEnum::Draft,
+    let full = store
+        .get_full_plan(
+            plan.plan.id,
             tenant_id,
-            customer_id,
-            plan_version_id: full.version.id,
-            currency: full.version.currency.clone(),
-            quote_number: format!("Q-SEED-{:04}", i + 1),
-            trial_duration_days: None,
-            trial_free: None,
-            trial_plan_id: None,
-            trial_end_action: Default::default(),
-            billing_start_date: spec.starts_on,
-            billing_end_date: None,
-            billing_day_anchor: None,
-            activation_condition: SubscriptionActivationCondition::OnStart,
-            valid_until: None,
-            expires_at: template.and_then(|t| {
-                Utc::now()
-                    .naive_utc()
-                    .checked_add_days(Days::new(u64::from(t.expires_after_days)))
-            }),
-            internal_notes: None,
-            cover_image: None,
-            overview: None,
-            terms_and_services: None,
-            net_terms: template.map_or(30, |t| t.net_terms as i32),
-            attachments: vec![],
-            pdf_document_id: None,
-            sharing_key: Some(uuid::Uuid::new_v4().to_string()),
-            recipients,
-            auto_advance_invoices: true,
-            charge_automatically: false,
-            invoice_memo: None,
-            create_subscription_on_acceptance: false,
-            payment_methods_config: None,
-            custom_properties: serde_json::Value::Null,
-            resource_id: None,
-            entitlements: vec![],
-            owner_id: None,
-            template_id: template.and_then(|t| template_ids.get(t.name).copied()),
-            display_options: Default::default(),
-            sections: template.map(quote_sections).unwrap_or_default(),
-            signature_level: Default::default(),
-            consent_text: None,
-            countersigners: vec![],
-            hubspot_deal_id: None,
-            max_discount_percent: None,
-            allow_questions: true,
-            allow_change_requests: true,
-            allow_decline: true,
-            plan_option: None,
-            offer: None,
-        };
+            store_domain::plans::PlanVersionFilter::Active,
+        )
+        .await?;
 
-        store
-            .insert_quote_with_details(
-                quote,
-                components,
-                vec![],
-                vec![],
-                vec![],
-                None,
-                None,
-                Actor::System,
+    // Addressed to its signers, else to the customer, so it reads as a sendable document.
+    let signers: Vec<QuoteSigner> = if spec.signers.is_empty() {
+        vec![QuoteSigner {
+            name: customer.name.clone(),
+            email: customer.email.clone(),
+            title: None,
+        }]
+    } else {
+        spec.signers
+            .iter()
+            .map(|signer| QuoteSigner {
+                name: signer.name.to_string(),
+                email: signer.email(&customer.email),
+                title: Some(signer.title.to_string()),
+            })
+            .collect()
+    };
+    let recipients = signers
+        .iter()
+        .map(|signer| RecipientDetails {
+            name: signer.name.clone(),
+            email: signer.email.clone(),
+        })
+        .collect();
+
+    // A seeded signer's code is only ever shown by a test-mode workspace, never emailed.
+    let codes_shown = spec.verified
+        && store
+            .signature_code_channels(
+                tenant_id,
+                &signers.iter().map(|s| s.email.clone()).collect::<Vec<_>>(),
             )
-            .await?;
-        store.refresh_quote_document(tenant_id, quote_id).await?;
-        store
-            .publish_quote(Actor::System, quote_id, tenant_id)
-            .await?;
+            .await?
+            .iter()
+            .all(|channel| *channel == SignatureCodeChannel::TestModeDisplay);
+    if spec.verified && !codes_shown {
+        log::warn!(
+            "sandbox seed: tenant {tenant_id} would email signature codes, the quote to {} is \
+             signed without one",
+            spec.customer
+        );
+    }
+    let signature_level = if codes_shown {
+        QuoteSignatureLevelEnum::Verified
+    } else {
+        QuoteSignatureLevelEnum::Simple
+    };
 
-        if spec.convert {
+    let units = store
+        .get_credit_units_by_ids(
+            tenant_id,
+            full.price_components
+                .iter()
+                .flat_map(|pc| pc.credit_unit_ids())
+                .collect(),
+        )
+        .await?;
+    let template = spec
+        .template
+        .and_then(|name| templates.iter().find(|t| t.name == name));
+    let quote_id = QuoteId::new();
+    let components: Vec<QuotePriceComponentNew> = full
+        .price_components
+        .iter()
+        .filter_map(|pc| {
+            let seats = spec
+                .seats
+                .filter(|_| pc.name.eq_ignore_ascii_case("Seats"))
+                .map(
+                    |seats| store_domain::subscription_components::ComponentParameters {
+                        initial_slot_count: Some(seats),
+                        billing_period: None,
+                        committed_capacity: None,
+                    },
+                );
+            let resolved = pc.resolve_subscription_fee(&units, seats.as_ref()).ok()?;
+            Some(QuotePriceComponentNew {
+                name: pc.name.clone(),
+                quote_id,
+                price_component_id: Some(pc.id),
+                product_id: pc.product_id,
+                period: resolved.period,
+                fee: resolved.fee,
+                is_override: false,
+                price_id: resolved.price_id,
+                example_usage_quantity: None,
+                description: None,
+                sort_order: 0,
+                discount_percent: None,
+                list_fee: None,
+            })
+        })
+        .collect();
+    let minimum = spec
+        .minimum
+        .map(|amount| {
+            subunits(amount, &full.version.currency)
+                .map(|subunit| (subunit, CreateMinimumScope::AllComponents))
+        })
+        .transpose()?;
+    let schedule = spec.term.as_ref().map(|term| QuoteSchedule {
+        phases: vec![],
+        term: Some(quote_term(term)),
+    });
+
+    let quote = QuoteNew {
+        id: quote_id,
+        status: store_domain::enums::QuoteStatusEnum::Draft,
+        tenant_id,
+        customer_id,
+        plan_version_id: full.version.id,
+        currency: full.version.currency.clone(),
+        quote_number,
+        trial_duration_days: None,
+        trial_free: None,
+        trial_plan_id: None,
+        trial_end_action: Default::default(),
+        billing_start_date: spec.starts_on,
+        billing_end_date: None,
+        billing_day_anchor: None,
+        activation_condition: SubscriptionActivationCondition::OnStart,
+        valid_until: None,
+        expires_at: template.and_then(|t| {
+            Utc::now()
+                .naive_utc()
+                .checked_add_days(Days::new(u64::from(t.expires_after_days)))
+        }),
+        internal_notes: None,
+        cover_image: None,
+        overview: None,
+        terms_and_services: None,
+        net_terms: template.map_or(30, |t| t.net_terms as i32),
+        attachments: vec![],
+        pdf_document_id: None,
+        sharing_key: Some(uuid::Uuid::new_v4().to_string()),
+        recipients,
+        auto_advance_invoices: true,
+        charge_automatically: false,
+        invoice_memo: None,
+        create_subscription_on_acceptance: false,
+        payment_methods_config: None,
+        custom_properties: serde_json::Value::Null,
+        resource_id: None,
+        entitlements: vec![],
+        owner_id: None,
+        template_id: template.and_then(|t| template_ids.get(t.name).copied()),
+        display_options: Default::default(),
+        sections: template.map(quote_sections).unwrap_or_default(),
+        signature_level,
+        consent_text: None,
+        countersigners: spec
+            .countersigners
+            .iter()
+            .map(|c| QuoteCountersigner {
+                name: c.name.to_string(),
+                email: c.email.to_string(),
+                title: Some(c.title.to_string()),
+                automatic: false,
+            })
+            .collect(),
+        hubspot_deal_id: None,
+        max_discount_percent: None,
+        allow_questions: true,
+        allow_change_requests: true,
+        allow_decline: true,
+        plan_option: None,
+        offer: None,
+    };
+
+    store
+        .insert_quote_with_details(
+            quote,
+            components,
+            vec![],
+            vec![],
+            vec![],
+            minimum,
+            schedule,
+            Actor::System,
+        )
+        .await?;
+    services.after_quote_write(tenant_id, quote_id).await?;
+    store
+        .publish_quote(Actor::System, quote_id, tenant_id)
+        .await?;
+    services
+        .after_quote_publish(tenant_id, quote_id, quote_revisions, &Actor::System)
+        .await?;
+
+    if spec.convert {
+        sign_seeded_quote(
+            store,
+            services,
+            tenant_id,
+            quote_id,
+            &signers,
+            &spec.countersigners,
+        )
+        .await?;
+        let converted = services
+            .convert_quote_to_subscription(Actor::System, tenant_id, quote_id)
+            .await?;
+        if spec.starts_on.is_some() {
             store
-                .accept_quote(Actor::System, quote_id, tenant_id)
+                .backdate_seeded_invoices(tenant_id, converted.subscription.id)
                 .await?;
-            let converted = services
-                .convert_quote_to_subscription(Actor::System, tenant_id, quote_id)
+        }
+    }
+    Ok(())
+}
+
+/// The acceptance statement the portal shows a quote without its own.
+const PORTAL_CONSENT: &str = "I have read this quote and accept it, with its terms and pricing, on behalf of my organization.";
+const SIGNER_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \
+    AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/// Where a seeded signature comes from: an address of a documentation range (RFC 5737), the
+/// customer's or the seller's, and a desktop browser.
+fn signer_origin(network: &str, index: usize) -> store_domain::quote_signing::RequestOrigin {
+    store_domain::quote_signing::RequestOrigin {
+        ip_address: Some(format!("{network}.{}", 10 + index)),
+        user_agent: Some(SIGNER_USER_AGENT.to_string()),
+    }
+}
+
+/// Signs a published quote as its signers do: each customer signer opens it in the portal,
+/// confirms the code a verified quote asks for, and signs; each countersigner then signs from
+/// the app, the last signature accepting it.
+async fn sign_seeded_quote(
+    store: &Store,
+    services: &Services,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    signers: &[QuoteSigner],
+    countersigners: &[scenarios::domain::CountersignerSpec],
+) -> StoreResult<()> {
+    use meteroid_domain::enums::{QuoteSignatureLevelEnum, QuoteSignerRoleEnum};
+    use meteroid_store::repositories::quote_signing::SignQuoteInput;
+
+    let quote = store.get_quote_by_id(tenant_id, quote_id).await?;
+    let consent_text = Some(
+        quote
+            .consent_text
+            .clone()
+            .unwrap_or_else(|| PORTAL_CONSENT.to_string()),
+    );
+    let mut accepted = false;
+    for (i, signer) in signers.iter().enumerate() {
+        let origin = signer_origin("203.0.113", i);
+        store
+            .record_quote_view(tenant_id, quote_id, signer.email.clone(), origin.clone())
+            .await?;
+        if quote.signature_level == QuoteSignatureLevelEnum::Verified {
+            let code = store
+                .send_quote_signature_code(
+                    tenant_id,
+                    quote_id,
+                    signer.email.clone(),
+                    origin.clone(),
+                )
+                .await?
+                .ok_or_else(|| {
+                    StoreError::InvalidArgument(format!(
+                        "the signature code of {} was emailed, not shown",
+                        signer.email
+                    ))
+                })?;
+            let confirmed = store
+                .verify_quote_signature_code(
+                    tenant_id,
+                    quote_id,
+                    signer.email.clone(),
+                    code,
+                    origin.clone(),
+                )
                 .await?;
-            if spec.starts_on.is_some() {
-                store
-                    .backdate_seeded_invoices(tenant_id, converted.subscription.id)
-                    .await?;
+            if !confirmed {
+                return Err(StoreError::InvalidArgument(format!(
+                    "the signature code of {} was refused",
+                    signer.email
+                ))
+                .into());
             }
         }
+        accepted = store
+            .sign_quote(
+                tenant_id,
+                SignQuoteInput {
+                    quote_id,
+                    role: QuoteSignerRoleEnum::Customer,
+                    signed_by_name: signer.name.clone(),
+                    signed_by_email: signer.email.clone(),
+                    signed_by_title: signer.title.clone(),
+                    signature_data: None,
+                    signature_method: "typed".to_string(),
+                    document_hash: quote.document_hash.clone(),
+                    consent_text: consent_text.clone(),
+                    authenticated: false,
+                    origin,
+                    actor: Actor::QuoteRecipient {
+                        email: signer.email.clone(),
+                    },
+                },
+            )
+            .await?
+            .accepted;
+    }
+    for (i, countersigner) in countersigners.iter().enumerate() {
+        accepted = store
+            .sign_quote(
+                tenant_id,
+                SignQuoteInput {
+                    quote_id,
+                    role: QuoteSignerRoleEnum::Countersigner,
+                    signed_by_name: countersigner.name.to_string(),
+                    signed_by_email: countersigner.email.to_string(),
+                    signed_by_title: Some(countersigner.title.to_string()),
+                    signature_data: None,
+                    signature_method: "countersignature".to_string(),
+                    document_hash: quote.document_hash.clone(),
+                    consent_text: consent_text.clone(),
+                    authenticated: true,
+                    origin: signer_origin("198.51.100", i),
+                    actor: Actor::System,
+                },
+            )
+            .await?
+            .accepted;
+    }
+    if !accepted {
+        return Err(StoreError::InvalidArgument(
+            "the quote is signed by all, yet not accepted".to_string(),
+        )
+        .into());
+    }
+    // Accepted, it is valued from the day it starts on.
+    if let Err(error) = services
+        .refresh_quote_contract_value(tenant_id, quote_id)
+        .await
+    {
+        log::warn!("sandbox seed: quote {quote_id:?} accepted, not revalued: {error:?}");
     }
     Ok(())
 }

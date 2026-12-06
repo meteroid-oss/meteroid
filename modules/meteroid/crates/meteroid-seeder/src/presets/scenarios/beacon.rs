@@ -8,11 +8,13 @@
 //! - Startup Program is unlisted, for approved startups: Growth's prices reached in three phases,
 //!   no platform fee and half-price seats for six months, SAML SSO for the first three of them,
 //!   then half the fee and seats at three quarters for six more.
-//! - Two quote templates: the Enterprise annual agreement, and a Growth team rollout.
+//! - Two quote templates: the Enterprise annual agreement, and a Growth team rollout. Enterprise
+//!   sells a twelve-month term renewing with an uplift by default.
 //! - Starter v2 raised the seat price; its accounts stay on v1.
 //!
 //! Twelve months of customers: new logos, an upgrade, a downgrade, a churn, trials, a quote won
-//! and two open, a seat expansion and a contraction in the last weeks, a prepaid commitment, a
+//! (signed by two of the customer's executives with a confirmed code, then countersigned) and two
+//! open, a seat expansion and a contraction in the last weeks, a prepaid commitment, a
 //! welcome credit, a credit pack topped up by card and a spend limit. Every built-in account signal has a
 //! staged example: an account near its AI limit and one past it, a usage collapse, a minimum short,
 //! a notice given, a failed payment, the Starter accounts on v1, and one gone dark.
@@ -26,10 +28,11 @@ use std::sync::Arc;
 use crate::presets::scenarios::common::{add_on, customer, metric, org};
 use crate::presets::scenarios::domain::{
     AcquisitionSpec, AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, ChangeTo, Collection,
-    CouponSpec, CreditUnitSpec, Customer, CustomerPropertySpec, EventProperty, FeatureKind,
-    FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhasePrice, PhaseSpec, Plan, PriceComponent,
-    PromoCodeSpec, QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec, RateSpec,
-    Scenario, SpendLimitSpec, Subscription, TermSpec, UnitLabel, UnitPricing, UsageSample,
+    CountersignerSpec, CouponSpec, CreditUnitSpec, Customer, CustomerPropertySpec, EventProperty,
+    FeatureKind, FeatureSpec, FeeType, HighlightSpec, OfferSpec, PhasePrice, PhaseSpec, Plan,
+    PriceComponent, PromoCodeSpec, QuoteSpec, QuoteTemplateSpec, QuoteTemplateWriter, RateCardSpec,
+    RateSpec, Scenario, SignerSpec, SpendLimitSpec, Subscription, TermSpec, UnitLabel, UnitPricing,
+    UsageSample,
 };
 use crate::presets::scenarios::timeline::{Action, Event, When};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
@@ -53,7 +56,7 @@ use HighlightSpec::{Feature, Text};
 /// The template's code, as the tenant API names it.
 pub const HYBRID_SAAS: &str = "hybrid_saas";
 /// Bump the version when the seed changes enough to offer existing sandboxes a fresh one.
-pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 4);
+pub const TEMPLATE: SandboxTemplate = SandboxTemplate::new(HYBRID_SAAS, 5);
 /// Beacon without what Enterprise gates: core's default sandbox.
 pub const CORE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("beacon_core", 4);
 const USD: &str = "USD";
@@ -104,6 +107,14 @@ pub const STAY_CODE: &str = "STAY25";
 pub const WEBINAR_CREDIT: &str = "Webinar attendee credit";
 
 pub const ENTERPRISE_AGREEMENT: &str = "Enterprise annual agreement";
+/// Enterprise's committed spend a month, which its agreements state.
+const ENTERPRISE_MINIMUM: Decimal = dec!(6000);
+/// Signs Beacon's Enterprise agreements once the customer has.
+const BEACON_COUNTERSIGNER: CountersignerSpec = CountersignerSpec {
+    name: "Elena Ruiz",
+    title: "VP of Sales",
+    email: "elena.ruiz@beacon.test",
+};
 pub const GROWTH_ROLLOUT: &str = "Growth team rollout";
 const CONTACT_SALES: &str = "https://example.com/beacon/contact-sales";
 
@@ -405,7 +416,8 @@ fn plans() -> Vec<Plan> {
                 api_tokens(Some(ENTERPRISE_API_MULTIPLIER)),
             ],
         )
-        .with_minimum(dec!(6000))
+        .with_minimum(ENTERPRISE_MINIMUM)
+        .with_default_term(annual_agreement())
         .with_credit_exhausted_rule(CreditExhaustedRule::Invoice)
         .with_self_service_rank(3)
         .with_payment(
@@ -597,7 +609,9 @@ pub const COPPERLEAF_SEATS: u32 = 40;
 fn quotes(now: NaiveDate) -> Vec<QuoteSpec> {
     let ago = |days: u64| now.checked_sub_days(Days::new(days)).unwrap_or(now);
     vec![
-        // Signed: the agreement converted into its subscription.
+        // Signed by its CFO and its head of operations, each with a confirmed code, countersigned
+        // by Beacon's VP of Sales: the annual agreement converted into its subscription, with its
+        // term and committed spend.
         QuoteSpec {
             customer: "Copperleaf Insurance".to_string(),
             plan_name: ENTERPRISE.to_string(),
@@ -605,8 +619,25 @@ fn quotes(now: NaiveDate) -> Vec<QuoteSpec> {
             template: Some(ENTERPRISE_AGREEMENT),
             starts_on: Some(ago(COPPERLEAF_SIGNED_DAYS_AGO)),
             seats: Some(COPPERLEAF_SEATS),
+            signers: vec![
+                SignerSpec {
+                    name: "Dana Whitfield",
+                    title: "Chief Financial Officer",
+                    mailbox: "dana.whitfield",
+                },
+                SignerSpec {
+                    name: "Marcus Bell",
+                    title: "Head of Customer Operations",
+                    mailbox: "marcus.bell",
+                },
+            ],
+            countersigners: vec![BEACON_COUNTERSIGNER],
+            verified: true,
+            term: Some(annual_agreement()),
+            minimum: Some(ENTERPRISE_MINIMUM),
         },
-        // Out for signature: Parcelpoint outgrew Growth's AI limit.
+        // Out for signature to its COO and its head of support: Parcelpoint outgrew Growth's AI
+        // limit.
         QuoteSpec {
             customer: "Parcelpoint Logistics".to_string(),
             plan_name: ENTERPRISE.to_string(),
@@ -614,6 +645,22 @@ fn quotes(now: NaiveDate) -> Vec<QuoteSpec> {
             template: Some(ENTERPRISE_AGREEMENT),
             starts_on: None,
             seats: Some(30),
+            signers: vec![
+                SignerSpec {
+                    name: "Priya Natarajan",
+                    title: "Chief Operating Officer",
+                    mailbox: "priya.natarajan",
+                },
+                SignerSpec {
+                    name: "Tom Ashworth",
+                    title: "Head of Customer Support",
+                    mailbox: "tom.ashworth",
+                },
+            ],
+            countersigners: vec![BEACON_COUNTERSIGNER],
+            verified: true,
+            term: Some(annual_agreement()),
+            minimum: Some(ENTERPRISE_MINIMUM),
         },
         QuoteSpec {
             customer: "Pinecrest Dental".to_string(),
@@ -622,6 +669,11 @@ fn quotes(now: NaiveDate) -> Vec<QuoteSpec> {
             template: Some(GROWTH_ROLLOUT),
             starts_on: None,
             seats: Some(6),
+            signers: vec![],
+            countersigners: vec![],
+            verified: false,
+            term: None,
+            minimum: None,
         },
     ]
 }
@@ -769,6 +821,11 @@ fn declining_then_replaced(
     ]
 }
 
+/// Enterprise's agreement: a year, renewing yearly with 30 days' notice and a 5% uplift.
+fn annual_agreement() -> TermSpec {
+    commitment(12, 30, Some(dec!(5)))
+}
+
 /// An annual or six-month commitment, renewing for as long with `notice_days` to opt out.
 fn commitment(months: u32, notice_days: u32, uplift_percent: Option<Decimal>) -> TermSpec {
     TermSpec {
@@ -887,7 +944,7 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
                 Subscription::active(ENTERPRISE, ago(BRIGHTLINE_STARTED_DAYS_AGO))
                     .with_seats(85)
                     .with_add_on(HIPAA, 1)
-                    .with_term(commitment(12, 30, Some(dec!(5)))),
+                    .with_term(annual_agreement()),
             ],
         )
         .with_credit(prepaid_commitment(80))
@@ -1242,7 +1299,7 @@ pub fn hybrid_saas_scenario(
 /// Beacon as core seeds it, without what Enterprise gates: the AI credits plans include become a
 /// free tier of resolutions, past which each bills at the overage rate; the Startup Program has no
 /// phases, selling at its ramp's prices for good, nor Enterprise a minimum; no contract terms, cost cards, quote templates, credit on
-/// account, cards nor spend limits.
+/// account, cards nor spend limits; a quote has one signer, no countersigner and no code.
 pub fn core_scenario(now: NaiveDate) -> Scenario {
     let mut scenario = hybrid_saas_scenario(now, None);
     scenario.template = CORE_TEMPLATE;
@@ -1256,9 +1313,15 @@ pub fn core_scenario(now: NaiveDate) -> Scenario {
     scenario.quote_templates.clear();
     for quote in &mut scenario.quotes {
         quote.template = None;
+        quote.signers.truncate(1);
+        quote.countersigners.clear();
+        quote.verified = false;
+        quote.term = None;
+        quote.minimum = None;
     }
     for plan in &mut scenario.plans {
         plan.minimum = None;
+        plan.default_term = None;
         plan.credit_exhausted_rule = None;
         // No phases: a plan that ramps sells at its prices after the launch, for good.
         if let Some(after_launch) = plan.phases.get(1) {
@@ -1416,7 +1479,7 @@ mod tests {
         );
         for plan in &core.plans {
             assert!(
-                plan.phases.is_empty() && plan.minimum.is_none(),
+                plan.phases.is_empty() && plan.minimum.is_none() && plan.default_term.is_none(),
                 "{}",
                 plan.name
             );
@@ -1429,6 +1492,17 @@ mod tests {
             );
         }
         assert!(core.customers.iter().all(|c| c.credit.is_empty()));
+        for quote in &core.quotes {
+            assert!(
+                quote.signers.len() <= 1
+                    && quote.countersigners.is_empty()
+                    && !quote.verified
+                    && quote.term.is_none()
+                    && quote.minimum.is_none(),
+                "{}: one signer, no contract",
+                quote.customer
+            );
+        }
         assert!(
             core.customers
                 .iter()
@@ -1717,6 +1791,58 @@ mod tests {
             campaigns,
             [LAUNCH_CAMPAIGN, SEARCH_CAMPAIGN, WEBINAR_CAMPAIGN].into()
         );
+    }
+
+    /// The agreement won shows what CPQ and contracts sell: two of the customer's executives
+    /// sign it with a code at its domain, Beacon countersigns, and it states Enterprise's term and
+    /// committed spend; an open agreement awaits two signers too.
+    #[test]
+    fn the_enterprise_agreements_are_signed_by_several_for_a_term_and_a_minimum() {
+        let scenario = scenario();
+        let enterprise = plan(ENTERPRISE);
+        let term = enterprise.default_term.clone().expect("Enterprise's term");
+        assert_eq!(
+            (
+                term.months,
+                term.auto_renew,
+                term.notice_days,
+                term.uplift_percent
+            ),
+            (12, true, 30, Some(dec!(5)))
+        );
+
+        let won: Vec<&QuoteSpec> = scenario.quotes.iter().filter(|q| q.convert).collect();
+        let [signed] = won.as_slice() else {
+            panic!("one quote won");
+        };
+        assert_eq!(signed.customer, "Copperleaf Insurance");
+        assert!(signed.verified);
+        assert_eq!((signed.signers.len(), signed.countersigners.len()), (2, 1));
+        assert_eq!(signed.term.as_ref(), Some(&term));
+        assert_eq!(signed.minimum, enterprise.minimum);
+        let contact = &scenario
+            .customers
+            .iter()
+            .find(|c| c.name == signed.customer)
+            .expect("its customer")
+            .email;
+        let domain = contact.split_once('@').expect("an address").1;
+        for signer in &signed.signers {
+            let email = signer.email(contact);
+            assert_eq!(
+                email.split_once('@').map(|(_, d)| d),
+                Some(domain),
+                "{email}"
+            );
+            assert_ne!(&email, contact);
+        }
+
+        let open_to_several = scenario
+            .quotes
+            .iter()
+            .filter(|q| !q.convert && q.signers.len() > 1)
+            .count();
+        assert_eq!(open_to_several, 1);
     }
 
     #[test]

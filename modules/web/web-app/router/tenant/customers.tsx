@@ -32,6 +32,7 @@ export const customersRoutes: RouteObject = {
           ),
           handle: { title: 'Wallets' },
         },
+        // Beta, out of the tabs until its page is designed: a customer's requests show on its page.
         {
           path: 'feature-requests',
           element: (

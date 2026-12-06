@@ -298,8 +298,8 @@ pub struct SpendLimitSpec {
     pub stop: bool,
 }
 
-/// A quote for a customer on a plan. When `convert` is set the quote is published,
-/// accepted and converted into a subscription; otherwise it is left open (Pending).
+/// A quote for a customer on a plan, published. When `convert` is set each signer signs it, then
+/// each countersigner, and it is converted into a subscription; otherwise it is left open (Pending).
 #[derive(Clone)]
 pub struct QuoteSpec {
     pub customer: String,
@@ -311,6 +311,42 @@ pub struct QuoteSpec {
     pub starts_on: Option<NaiveDate>,
     /// Quoted on its "Seats" component; the plan's minimum when unset.
     pub seats: Option<u32>,
+    /// Who signs for the customer; its billing contact when empty.
+    pub signers: Vec<SignerSpec>,
+    /// Who signs for the seller once the customer has.
+    pub countersigners: Vec<CountersignerSpec>,
+    /// Each customer signer confirms a one-time code before signing.
+    pub verified: bool,
+    /// The contract term its subscription is signed for.
+    pub term: Option<TermSpec>,
+    /// A minimum commitment per period over every component, replacing the plan's.
+    pub minimum: Option<Decimal>,
+}
+
+/// Someone signing a quote for the customer, with a mailbox at the domain of its email.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignerSpec {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub mailbox: &'static str,
+}
+
+impl SignerSpec {
+    /// The signer's address at the domain of `customer_email`.
+    pub fn email(&self, customer_email: &str) -> String {
+        let domain = customer_email
+            .rsplit_once('@')
+            .map_or(customer_email, |(_, domain)| domain);
+        format!("{}@{domain}", self.mailbox)
+    }
+}
+
+/// Someone signing a quote for the seller, from the app, once the customer has signed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CountersignerSpec {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub email: &'static str,
 }
 
 #[derive(Clone)]
@@ -325,6 +361,8 @@ pub struct Plan {
     pub payment: PlanPayment,
     /// Period minimum commitment over every component, in the plan currency.
     pub minimum: Option<Decimal>,
+    /// The contract term its subscriptions and quotes start from.
+    pub default_term: Option<TermSpec>,
     /// Offered for self-service plan changes in the portal, in this order.
     pub self_service_rank: Option<i32>,
     /// What usage does once the credit runs out; unset takes the default of the components.
@@ -414,6 +452,7 @@ impl Plan {
             revision: None,
             payment: PlanPayment::default(),
             minimum: None,
+            default_term: None,
             self_service_rank: None,
             credit_exhausted_rule: None,
             currency_prices: vec![],
@@ -576,6 +615,11 @@ impl Plan {
 
     pub fn with_minimum(mut self, amount: Decimal) -> Self {
         self.minimum = Some(amount);
+        self
+    }
+
+    pub fn with_default_term(mut self, term: TermSpec) -> Self {
+        self.default_term = Some(term);
         self
     }
 

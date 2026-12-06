@@ -167,6 +167,17 @@ pub fn strip_unreleased(root: &mut Map<String, Value>) {
             webhooks.remove(event);
         }
     }
+    // A union of event payloads (`WebhookEvent`) names them in its discriminator mapping, and the
+    // event type enum lists them: both lose them, so their payload schemas are dropped below.
+    if let Some(schemas) = root
+        .get_mut("components")
+        .and_then(|components| components.get_mut("schemas"))
+        .and_then(Value::as_object_mut)
+    {
+        for schema in schemas.values_mut() {
+            drop_unreleased_variants(schema);
+        }
+    }
 
     let tags_after = used_tags(root);
     if let Some(tags) = root.get_mut("tags").and_then(Value::as_array_mut) {
@@ -182,6 +193,35 @@ pub fn strip_unreleased(root: &mut Map<String, Value>) {
         .and_then(Value::as_object_mut)
     {
         schemas.retain(|name, _| schemas_after.contains(name) || !schemas_before.contains(name));
+    }
+}
+
+fn drop_unreleased_variants(schema: &mut Value) {
+    for key in ["enum", "x-extensible-enum"] {
+        if let Some(values) = schema.get_mut(key).and_then(Value::as_array_mut) {
+            values.retain(|value| {
+                !value
+                    .as_str()
+                    .is_some_and(|value| unreleased_webhook_events().any(|event| event == value))
+            });
+        }
+    }
+    let Some(mapping) = schema
+        .pointer_mut("/discriminator/mapping")
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let refs: Vec<Value> = unreleased_webhook_events()
+        .filter_map(|event| mapping.remove(event))
+        .collect();
+    if refs.is_empty() {
+        return;
+    }
+    for key in ["oneOf", "anyOf"] {
+        if let Some(variants) = schema.get_mut(key).and_then(Value::as_array_mut) {
+            variants.retain(|variant| !refs.contains(variant.get("$ref").unwrap_or(&Value::Null)));
+        }
     }
 }
 
@@ -266,5 +306,48 @@ mod tests {
             .map(|tag| tag["name"].as_str().unwrap())
             .collect();
         assert_eq!(tags, ["Plans", "Declared", "Webhook events"]);
+    }
+
+    #[test]
+    fn an_event_union_loses_the_variants_held_back_and_their_payloads() {
+        let mut root = json!({
+            "paths": {"/api/v2/webhooks/events": {"get": {"responses": {"200": {
+                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebhookEvent"}}}
+            }}}}, "/api/v2/webhooks/event-types": {"get": {"responses": {"200": {
+                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EventType"}}}
+            }}}}},
+            "components": {"schemas": {
+                "WebhookEvent": {
+                    "oneOf": [
+                        {"$ref": "#/components/schemas/InvoicePaidEvent"},
+                        {"$ref": "#/components/schemas/WorkflowRunFailedEvent"}
+                    ],
+                    "discriminator": {"propertyName": "type", "mapping": {
+                        "invoice.paid": "#/components/schemas/InvoicePaidEvent",
+                        "workflow_run.failed": "#/components/schemas/WorkflowRunFailedEvent"
+                    }}
+                },
+        "EventType": {"type": "string", "enum": ["invoice.paid", "workflow_run.failed"]},
+                "InvoicePaidEvent": {"type": "object"},
+                "WorkflowRunFailedEvent": {"properties": {"data": {"$ref": "#/components/schemas/WorkflowRunEventData"}}},
+                "WorkflowRunEventData": {"type": "object"}
+            }}
+        });
+        let root = root.as_object_mut().unwrap();
+        strip_unreleased(root);
+        let schemas = &root["components"]["schemas"];
+        assert_eq!(
+            schemas.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["WebhookEvent", "EventType", "InvoicePaidEvent"]
+        );
+        assert_eq!(
+            schemas["WebhookEvent"]["oneOf"],
+            json!([{"$ref": "#/components/schemas/InvoicePaidEvent"}])
+        );
+        assert_eq!(
+            schemas["WebhookEvent"]["discriminator"]["mapping"],
+            json!({"invoice.paid": "#/components/schemas/InvoicePaidEvent"})
+        );
+        assert_eq!(schemas["EventType"]["enum"], json!(["invoice.paid"]));
     }
 }

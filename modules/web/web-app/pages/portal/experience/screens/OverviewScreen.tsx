@@ -31,7 +31,6 @@ import {
 
 import { PortalAlerts } from './AlertBanner'
 import { CreditSummary } from './CreditCards'
-import { FeatureRequestsCard } from './FeatureRequestsCard'
 import { LimitsCard, PlanLimitCard } from './LimitsCard'
 import { PlanPriceHeadline } from './PlanPriceHeadline'
 import { RecentInvoices } from './RecentInvoices'
@@ -382,8 +381,6 @@ export const OverviewScreen = () => {
       )}
 
       <RecentInvoices invoices={overview.recentInvoices} />
-
-      <FeatureRequestsCard />
 
       <Slot name="portal.overview.sections" />
     </div>

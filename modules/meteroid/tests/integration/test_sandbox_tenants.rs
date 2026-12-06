@@ -35,7 +35,7 @@ async fn await_seeded(setup: &MeteroidSetup, tenant_id: TenantId) {
 }
 
 /// Core's default sandbox, Beacon Core: no credit units nor credit, phases, contract terms,
-/// minimums, spend limits, saved cards, quote templates or cost cards.
+/// minimums, spend limits, saved cards, quote templates, countersigned quotes or cost cards.
 async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id: TenantId) {
     use common_domain::ids::BaseId;
     use diesel_models::run::RunQueryDsl;
@@ -50,6 +50,8 @@ async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id:
         "credit_unit",
         "plan_version_phase",
         "subscription_term",
+        "plan_version_term",
+        "quote_term",
         "customer_credit_grant",
         "customer_payment_method",
         "spend_limit",
@@ -71,6 +73,12 @@ async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id:
         (
             "cost rate_card",
             "SELECT count(*) FROM rate_card WHERE tenant_id = $1 AND purpose = 'COST'".to_string(),
+        ),
+        (
+            "quote with several signers, a countersigner or a code",
+            "SELECT count(*) FROM quote WHERE tenant_id = $1 AND (jsonb_array_length(recipients) > 1 \
+             OR jsonb_array_length(countersigners) > 0 OR signature_level = 'VERIFIED')"
+                .to_string(),
         ),
     ];
     let mut conn = setup.store.get_conn().await.unwrap();

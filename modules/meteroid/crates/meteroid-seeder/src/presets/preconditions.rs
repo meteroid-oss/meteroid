@@ -34,6 +34,23 @@ pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()
         CreditUnitCode::new(unit.code)?;
     }
     for quote in &scenario.quotes {
+        let mailboxes: HashSet<&str> = quote.signers.iter().map(|s| s.mailbox).collect();
+        ensure(mailboxes.len() == quote.signers.len(), || {
+            format!("the quote to {} names a signer twice", quote.customer)
+        })?;
+        if let (Some(term), Some(start)) = (&quote.term, quote.starts_on) {
+            ensure(
+                start
+                    .checked_add_months(Months::new(term.months))
+                    .is_some_and(|end| end > now.date()),
+                || {
+                    format!(
+                        "the quote to {} is sent after its term ended",
+                        quote.customer
+                    )
+                },
+            )?;
+        }
         let Some(name) = quote.template else {
             continue;
         };
@@ -628,7 +645,7 @@ fn facts_of(customer: &Customer) -> CustomerFacts {
 mod tests {
     use super::*;
     use crate::presets::scenarios::domain::Subscription;
-    use crate::presets::scenarios::{ai_credits, currencies, pulse};
+    use crate::presets::scenarios::{ai_credits, beacon, currencies, pulse};
 
     #[test]
     fn every_sandbox_passes() {
@@ -636,6 +653,21 @@ mod tests {
         check_scenario(&pulse::pulse_scenario(now.date()), now).unwrap();
         check_scenario(&ai_credits::ai_credits_scenario(), now).unwrap();
         check_scenario(&currencies::currencies_scenario(now.date()), now).unwrap();
+    }
+
+    #[test]
+    fn a_quote_is_published_before_its_term_ends() {
+        let now = chrono::Utc::now().naive_utc();
+        let mut scenario = beacon::hybrid_saas_scenario(now.date(), None);
+        check_scenario(&scenario, now).unwrap();
+        let quote = scenario
+            .quotes
+            .iter_mut()
+            .find(|q| q.term.is_some() && q.starts_on.is_some())
+            .expect("a quote with a term, signed in the past");
+        quote.starts_on = now.date().checked_sub_months(Months::new(13));
+        let refused = check_scenario(&scenario, now).unwrap_err();
+        assert!(format!("{refused:?}").contains("after its term ended"));
     }
 
     #[test]
