@@ -65,7 +65,7 @@ pub(crate) fn amount(lang: &str, value: Decimal, currency: &iso::Currency) -> St
     };
     let number = format!("{sign}{digits}");
     let symbol = document_symbol(currency, lang);
-    if lang.starts_with("fr") {
+    if lang.starts_with("fr") || lang == "sv-SE" {
         format!("{number}\u{00A0}{symbol}")
     } else if symbol_touches_digits(lang) && !symbol.chars().all(char::is_alphabetic) {
         format!("{sign}{symbol}{digits}")
@@ -78,7 +78,7 @@ pub(crate) fn amount(lang: &str, value: Decimal, currency: &iso::Currency) -> St
 /// inherit the German ones by accident.
 fn grouped(lang: &str, text: String) -> String {
     let (group, decimal) = match lang {
-        "fr-FR" | "pt-PT" => ("\u{00A0}", ","),
+        "fr-FR" | "pt-PT" | "sv-SE" => ("\u{00A0}", ","),
         "de-DE" | "es-ES" | "it-IT" | "nl-NL" | "pt-BR" => (".", ","),
         _ => (",", "."),
     };
@@ -153,6 +153,10 @@ mod tests {
         assert_eq!(
             amount("de-DE", dec("1234567"), iso::EUR),
             "€\u{00A0}1.234.567,00"
+        );
+        assert_eq!(
+            amount("sv-SE", dec("1234.5"), iso::SEK),
+            "1\u{00A0}234,50\u{00A0}kr"
         );
         assert_eq!(amount("en-US", dec("-0.001"), iso::EUR), "€\u{00A0}0.00");
         assert_eq!(

@@ -2622,6 +2622,37 @@ fn amounts_are_written_in_the_documents_number_format() {
     assert!(text.contains("€\u{a0}1.234,50"), "{text}");
 }
 
+#[test]
+fn swedish_invoices_and_credit_notes_use_localized_text_and_formats() {
+    let amount = Money::from_decimal(Decimal::from_str("1234.50").unwrap(), iso::EUR);
+    let country = CountryCode::parse_as_opt("SE");
+    let mut invoice = create_minimal_invoice();
+    invoice.lang = "sv-SE".to_string();
+    invoice.customer.address.country = country.clone();
+    invoice.metadata.issue_date = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
+    invoice.metadata.total_amount = amount;
+
+    let mut note = create_minimal_credit_note();
+    note.lang = "sv-SE".to_string();
+    note.customer.address.country = country;
+    note.metadata.issue_date = NaiveDate::from_ymd_opt(2025, 1, 20).unwrap();
+    note.metadata.total_amount = amount;
+    note.metadata.credited_amount = amount;
+
+    for (text, title, date) in [
+        (render_text(&invoice), "Faktura", "6 januari 2025"),
+        (
+            render_credit_note_text(&note),
+            "Kreditnota",
+            "20 januari 2025",
+        ),
+    ] {
+        for expected in [title, "Sverige", date, "1\u{a0}234,50\u{a0}€"] {
+            assert!(text.contains(expected), "missing {expected:?}: {text}");
+        }
+    }
+}
+
 /// Quantities, tax rates, annex amounts and the exchange rate follow the same marks as amounts.
 #[test]
 fn every_number_is_written_in_the_documents_number_format() {

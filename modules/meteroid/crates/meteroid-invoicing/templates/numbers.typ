@@ -1,6 +1,6 @@
 // Numbers in the document's language. Mirrors `format::grouped_number` and `format::amount`.
 
-#let marks(lang) = if lang == "fr-FR" or lang == "pt-PT" {
+#let marks(lang) = if lang in ("fr-FR", "pt-PT", "sv-SE") {
   ("\u{00A0}", ",")
 } else if lang in ("de-DE", "es-ES", "it-IT", "nl-NL", "pt-BR") {
   (".", ",")
@@ -27,7 +27,7 @@
   lang in ("zh-CN", "ja-JP") and currency_symbol.match(regex("^\p{L}+$")) == none
 )
 
-#let format_amount(lang, currency_symbol, amount) = if lang.starts-with("fr") {
+#let format_amount(lang, currency_symbol, amount) = if lang.starts-with("fr") or lang == "sv-SE" {
   format_number(lang, amount) + "\u{00A0}" + currency_symbol
 } else if symbol_touches_digits(lang, currency_symbol) {
   let number = format_number(lang, amount)

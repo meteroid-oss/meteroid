@@ -3,8 +3,9 @@
 //! onto their language except `pt-BR`; Chinese splits on script, and Traditional has no bundle.
 
 /// Template locales we ship message bundles for.
-pub const SUPPORTED: [&str; 10] = [
+pub const SUPPORTED: [&str; 11] = [
     "en-US", "fr-FR", "de-DE", "es-ES", "it-IT", "nl-NL", "pt-PT", "pt-BR", "zh-CN", "ja-JP",
+    "sv-SE",
 ];
 
 /// The lowercased language, script and region subtags: `zh-Hant-TW` -> (`zh`, `hant`, `tw`).
@@ -51,6 +52,7 @@ fn bundle_for(requested: &str) -> Option<&'static str> {
         ("zh", Some(_), _) | ("zh", None, Some("tw" | "hk" | "mo")) => None,
         ("zh", None, _) => Some("zh-CN"),
         ("ja", _, _) => Some("ja-JP"),
+        ("sv", _, _) => Some("sv-SE"),
         _ => None,
     }
 }
@@ -158,6 +160,8 @@ mod tests {
         assert_eq!(template_lang("nl-NL"), "nl-NL");
         assert_eq!(template_lang("pt-PT"), "pt-PT");
         assert_eq!(template_lang("pt-BR"), "pt-BR");
+        assert_eq!(template_lang("sv"), "sv-SE");
+        assert_eq!(template_lang("sv-SE"), "sv-SE");
     }
 
     /// Brazil is the one region with a bundle of its own; the rest of the Portuguese-
