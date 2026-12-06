@@ -426,7 +426,14 @@ export interface DetailAction<C> {
 }
 
 export type SettingsSectionTitle =
-  'Workspace' | 'Invoicing' | 'Finance' | 'Platform' | 'Organization' | 'Developers'
+  | 'Workspace'
+  | 'Billing'
+  | 'Customer experience'
+  | 'Finance'
+  | 'Integrations'
+  | 'Data model'
+  | 'Organization'
+  | 'Advanced'
 
 export interface SettingsTab {
   value: string
@@ -441,14 +448,14 @@ export interface SettingsTab {
   Content: ComponentType
 }
 
-/** A tab of the Security settings page; tabs are sorted by `order`. */
-export interface SecuritySettingsTab {
+/** A tab inside a settings tab (Security, Accounting); tabs are sorted by `order`. */
+export interface SettingsSubTab {
   value: string
   label: string
   order: number
   useVisible: () => boolean
   /** Shows the lock icon: the plan does not include the feature. */
-  useLocked: () => boolean
+  useLocked?: () => boolean
   Content: ComponentType
 }
 
@@ -1218,7 +1225,9 @@ export type Slots = {
   /** Tabs of the settings page, placed in their section. */
   'settings.tabs': SettingsTab
   /** Tabs of the Security settings page, sorted with the core tabs by `order`. */
-  'securitySettings.tabs': SecuritySettingsTab
+  'securitySettings.tabs': SettingsSubTab
+  /** Tabs of the Accounting settings page, which shows once one of them is visible. */
+  'accountingSettings.tabs': SettingsSubTab
   /** Columns of the customer list, after the name. */
   'customerList.columns': CustomerListColumn
   /** Tabs of the customer page, placed among the core tabs. */
