@@ -1471,6 +1471,59 @@ impl InvoiceRow {
             .into_db_result()
     }
 
+    /// Those of `subscription_ids` past due on `today`: an open invoice billing them (a
+    /// consolidated one their invoices went into included) is overdue, or its last payment failed.
+    pub async fn list_past_due_subscription_ids(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_ids: &[SubscriptionId],
+        today: chrono::NaiveDate,
+    ) -> DbResult<Vec<SubscriptionId>> {
+        use diesel::sql_types;
+        use diesel_models_core::run::RunQueryDsl;
+
+        #[derive(diesel::QueryableByName)]
+        struct PastDue {
+            #[diesel(sql_type = sql_types::Uuid)]
+            subscription_id: SubscriptionId,
+        }
+
+        if subscription_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        diesel::sql_query(
+            r#"
+            SELECT DISTINCT COALESCE(m.subscription_id, i.subscription_id) AS subscription_id
+            FROM invoice i
+            LEFT JOIN invoice m
+              ON i.subscription_id IS NULL
+             AND m.tenant_id = i.tenant_id
+             AND m.consolidated_into_invoice_id = i.id
+            WHERE i.tenant_id = $1
+              AND COALESCE(m.subscription_id, i.subscription_id) = ANY($2)
+              AND i.status = 'FINALIZED'
+              AND i.payment_status IN ('UNPAID', 'PARTIALLY_PAID', 'ERRORED')
+              AND i.amount_due > 0
+              AND i.voided_at IS NULL
+              AND i.marked_as_uncollectible_at IS NULL
+              AND i.consolidated_into_invoice_id IS NULL
+              AND (i.due_at::date < $3
+                   OR EXISTS (SELECT 1 FROM payment_transaction t
+                              WHERE t.tenant_id = $1 AND t.invoice_id = i.id
+                                AND t.status = 'FAILED'
+                                AND t.payment_type IN ('PAYMENT', 'TOP_UP', 'AUTO_TOPUP')))
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Array<sql_types::Uuid>, _>(subscription_ids)
+        .bind::<sql_types::Date, _>(today)
+        .load::<PastDue>(conn)
+        .await
+        .map(|rows| rows.into_iter().map(|row| row.subscription_id).collect())
+        .attach("Error while listing past-due subscriptions")
+        .into_db_result()
+    }
+
     /// The lines the subscription contributed to each of `parent_ids`.
     pub async fn list_member_lines(
         conn: &mut PgConn,

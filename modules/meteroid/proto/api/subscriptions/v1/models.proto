@@ -112,6 +112,9 @@ message Subscription {
   // It bills nothing and its currency is not fixed (ADR-0028): `currency` follows the
   // customer's, the tenant's while the customer has none. Cleared once it bills.
   bool currency_provisional = 54;
+  // In list responses: an invoice billing it is overdue, or an open one's last payment failed.
+  // Unset when the caller may not read invoices, and outside list responses.
+  optional bool past_due = 55;
 }
 
 message SubscriptionTrialSummary {

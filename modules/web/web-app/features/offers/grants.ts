@@ -440,6 +440,7 @@ export const GRANT_SOURCE_LABELS: Record<SubscriptionGrant_Source, string> = {
   [SubscriptionGrant_Source.RETENTION]: 'Retention',
   [SubscriptionGrant_Source.QUOTE]: 'Quote',
   [SubscriptionGrant_Source.API]: 'API',
+  [SubscriptionGrant_Source.PHASE]: 'Phase',
 }
 
 /** The kinds an editor offers: add-ons only where allowed, features only with entitlements on. */

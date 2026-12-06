@@ -225,7 +225,7 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
           header: 'Status',
           enableSorting: true,
           cell: ({ row }: { row: Row<Subscription> }) => (
-            <SubscriptionStatusBadge status={row.original.status} />
+            <SubscriptionStatusBadge status={row.original.status} pastDue={row.original.pastDue} />
           ),
         },
         {

@@ -256,7 +256,10 @@ pub(super) fn applied_event(application: &OfferApplicationRow) -> OutboxEvent {
         offer_id: application.offer_id,
         application_id: application.id,
         coupon_id: application.coupon_id,
-        source: application.source.clone(),
+        source: match application.phase_id {
+            Some(_) => meteroid_domain::usage_alert_events::PHASE_OFFER_SOURCE.to_string(),
+            None => application.source.clone(),
+        },
         grant_ids: application.grant_ids.iter().flatten().copied().collect(),
         applied_at: application.applied_at,
     }))

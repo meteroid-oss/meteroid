@@ -29,7 +29,8 @@ pub trait UserDeletionInterface {
     /// Erases a user's personal data and blocks the account for good. The row is anonymised
     /// rather than deleted: ledgers, activity and the security audit trail keep referencing its
     /// id. The email is freed, so the person can sign up again as a new user. Organizations the
-    /// user is the only member of are scheduled for deletion, unless one has a production tenant.
+    /// user is the only member of are scheduled for deletion, unless one's production tenant has
+    /// customers or invoices.
     async fn delete_user(
         &self,
         actor: UserId,

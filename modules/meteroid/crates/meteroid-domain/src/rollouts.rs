@@ -197,7 +197,8 @@ pub enum Segment {
 pub enum SegmentReason {
     /// Sold on a quote.
     Quote,
-    /// Created by an operator in the app.
+    /// Created by an operator in the app: on rows prepared when that alone made a subscription
+    /// sales-led. Who clicked create says nothing of how it was sold, so it is no longer given.
     Operator,
     /// Its plan is sold by contacting sales, or custom.
     SalesLedPlan,
@@ -213,7 +214,6 @@ pub enum SegmentReason {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SaleFacts {
     pub sold_on_quote: bool,
-    pub sold_by_operator: bool,
     pub sales_led_plan: bool,
     pub under_term: bool,
     pub negotiated: bool,
@@ -223,7 +223,6 @@ pub struct SaleFacts {
 pub fn segment_of(facts: &SaleFacts) -> (Segment, Vec<SegmentReason>) {
     let reasons: Vec<SegmentReason> = [
         (facts.sold_on_quote, SegmentReason::Quote),
-        (facts.sold_by_operator, SegmentReason::Operator),
         (facts.sales_led_plan, SegmentReason::SalesLedPlan),
         (facts.under_term, SegmentReason::Contract),
         (facts.negotiated, SegmentReason::Negotiated),

@@ -167,7 +167,8 @@ async fn write_offer_tx(
                 .collect(),
             eligibility: TrialEligibility::None,
         },
-        None,
+        // Never the phase's name, which a catalog offer would want for its own code.
+        Some(format!("phase-{}", offer.as_uuid().simple())),
         false,
     )
     .await

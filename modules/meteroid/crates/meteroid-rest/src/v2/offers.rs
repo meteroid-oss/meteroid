@@ -776,6 +776,8 @@ pub enum GrantSourceType {
     Coupon,
     Retention,
     Quote,
+    /// A promotion of one of the subscription's phases, given by an offer of its own.
+    Phase,
 }
 
 impl From<domain::OfferSource> for GrantSourceType {
@@ -793,6 +795,9 @@ impl From<domain::OfferSource> for GrantSourceType {
 impl GrantSourceType {
     /// The source an event names, as the store writes it.
     pub fn named(raw: &str) -> Option<Self> {
+        if raw == PHASE_SOURCE {
+            return Some(GrantSourceType::Phase);
+        }
         [
             domain::OfferSource::Plan,
             domain::OfferSource::Operator,
@@ -806,6 +811,9 @@ impl GrantSourceType {
         .map(Into::into)
     }
 }
+
+/// The source an `offer.applied` event names for a phase's promotions.
+pub const PHASE_SOURCE: &str = meteroid_domain::usage_alert_events::PHASE_OFFER_SOURCE;
 
 /// Where a subscription's grant came from: the offer applied, and the coupon whose code gave it.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
@@ -1096,7 +1104,11 @@ impl GrantNames {
 
     fn source(&self, application: &domain::OfferApplication) -> GrantSource {
         GrantSource {
-            kind: application.source.into(),
+            kind: if application.phase_id.is_some() {
+                GrantSourceType::Phase
+            } else {
+                application.source.into()
+            },
             offer: self
                 .offers
                 .get(&application.offer_id)

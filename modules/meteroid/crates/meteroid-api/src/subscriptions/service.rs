@@ -668,6 +668,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         request: Request<ListSubscriptionsRequest>,
     ) -> Result<Response<ListSubscriptionsResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let reads_invoices = caller_permissions(&request).contains(Permission::InvoicesRead);
         let inner = request.into_inner();
 
         use meteroid_domain::trials::TrialListFilter;
@@ -728,15 +729,28 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         )
         .await
         .map_err(Into::<SubscriptionApiError>::into)?;
+        // Invoice state follows the invoices area, as the receivables do.
+        let past_due: std::collections::HashSet<SubscriptionId> = if reads_invoices {
+            self.services
+                .past_due_subscriptions(tenant_id, &ids, common_clock::now().date_naive())
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?
+                .into_iter()
+                .collect()
+        } else {
+            Default::default()
+        };
         let subscriptions: Vec<meteroid_grpc::meteroid::api::subscriptions::v1::Subscription> = res
             .items
             .into_iter()
             .map(|subscription| {
                 let trial = trials.remove(&subscription.id);
                 let contract = contracts.get(&subscription.id);
+                let past_due = reads_invoices.then(|| past_due.contains(&subscription.id));
                 mapping::subscriptions::domain_to_proto(subscription).map(|mut proto| {
                     proto.trial = trial.map(mapping::subscriptions::trial_summary_to_proto);
                     proto.contract = contract.map(mapping::subscriptions::contract_to_proto);
+                    proto.past_due = past_due;
                     proto
                 })
             })

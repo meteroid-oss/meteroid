@@ -754,13 +754,13 @@ pub mod transactions {
             domain::enums::PaymentMethodTypeEnum::Card => PaymentMethodTypeEnum::Card,
             domain::enums::PaymentMethodTypeEnum::Other => PaymentMethodTypeEnum::Other,
             domain::enums::PaymentMethodTypeEnum::DirectDebitAch => {
-                PaymentMethodTypeEnum::BankTransfer
+                PaymentMethodTypeEnum::DirectDebitAch
             }
             domain::enums::PaymentMethodTypeEnum::DirectDebitBacs => {
-                PaymentMethodTypeEnum::BankTransfer
+                PaymentMethodTypeEnum::DirectDebitBacs
             }
             domain::enums::PaymentMethodTypeEnum::DirectDebitSepa => {
-                PaymentMethodTypeEnum::BankTransfer
+                PaymentMethodTypeEnum::DirectDebitSepa
             }
             domain::enums::PaymentMethodTypeEnum::Transfer => PaymentMethodTypeEnum::BankTransfer,
         }

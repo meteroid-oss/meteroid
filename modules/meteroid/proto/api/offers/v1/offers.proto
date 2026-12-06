@@ -172,6 +172,8 @@ message SubscriptionGrant {
     RETENTION = 3;
     QUOTE = 4;
     API = 5;
+    // A promotion of one of the subscription's phases.
+    PHASE = 6;
   }
   Grant grant = 1;
   Status status = 2;

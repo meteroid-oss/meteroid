@@ -195,6 +195,10 @@ export const StepReviewAndCreate = () => {
 
   // A plan that bills nothing writes no invoice; later phases may bill.
   const noInvoice = !!saleCharges?.billsNothing && (figures?.length ?? 0) <= 1
+  // Every price at zero and no phase to come: there is no payment to collect.
+  const nothingToCollect =
+    (plan?.planType === PlanType.FREE || !!saleCharges?.chargesNothing) &&
+    (figures?.length ?? 0) <= 1
 
   const happens: [string, ReactNode, ReactNode?][] = [
     [
@@ -475,19 +479,21 @@ export const StepReviewAndCreate = () => {
                   ? 'first period prorated'
                   : undefined,
             ],
-            [
-              'Payment',
-              {
-                online: `Online (${onlineMethods})`,
-                bankTransfer: 'Bank transfer',
-                external: 'External',
-              }[state.paymentMethodsType],
-              `${netTerms ? `Net ${netTerms}` : 'Due on receipt'} · ${
-                state.chargeAutomatically && !offline
-                  ? 'collected automatically'
-                  : 'not collected automatically'
-              }`,
-            ],
+            nothingToCollect
+              ? ['Payment', 'Nothing to collect', 'no charge on this subscription']
+              : [
+                  'Payment',
+                  {
+                    online: `Online (${onlineMethods})`,
+                    bankTransfer: 'Bank transfer',
+                    external: 'External',
+                  }[state.paymentMethodsType],
+                  `${netTerms ? `Net ${netTerms}` : 'Due on receipt'} · ${
+                    state.chargeAutomatically && !offline
+                      ? 'collected automatically'
+                      : 'not collected automatically'
+                  }`,
+                ],
             [
               'Invoices',
               state.autoAdvanceInvoices ? 'Finalized automatically' : 'Reviewed before finalizing',

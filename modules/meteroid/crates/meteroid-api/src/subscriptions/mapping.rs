@@ -178,6 +178,7 @@ pub mod subscriptions {
             sold_via: sold_via_to_proto(s.sold_via.as_deref()).map(Into::into),
             contract: None,
             currency_provisional: s.currency_provisional,
+            past_due: None,
         })
     }
 
@@ -536,6 +537,7 @@ pub mod subscriptions {
                 sold_via: sold_via_to_proto(sub.sold_via.as_deref()).map(Into::into),
                 contract: None,
                 currency_provisional: sub.currency_provisional,
+                past_due: None,
             }),
             price_components: details
                 .price_components

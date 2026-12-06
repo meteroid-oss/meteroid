@@ -40460,14 +40460,16 @@
           "catalog",
           "coupon",
           "retention",
-          "quote"
+          "quote",
+          "phase"
         ],
         "x-extensible-enum": [
           "plan",
           "catalog",
           "coupon",
           "retention",
-          "quote"
+          "quote",
+          "phase"
         ]
       },
       "OfferGrantWindow": {

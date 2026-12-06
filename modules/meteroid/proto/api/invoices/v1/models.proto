@@ -582,6 +582,9 @@ message PaymentMethodInfo {
     BANK_TRANSFER = 1;
     WALLET = 2;
     OTHER = 3;
+    DIRECT_DEBIT_SEPA = 4;
+    DIRECT_DEBIT_ACH = 5;
+    DIRECT_DEBIT_BACS = 6;
   }
 }
 

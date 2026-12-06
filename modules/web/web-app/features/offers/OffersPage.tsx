@@ -34,7 +34,8 @@ export const OffersPage = () => {
   const [view, setView] = useQueryState<string>('view', 'active')
   const [pagination, setPagination] = useListPagination()
   useResetPageOnChange(setPagination, [view])
-  const gate = useGate(entitlementCodes.OFFERS)
+  // A page reached from the nav is an upgrade entry point: a closed gate shows as locked.
+  const gate = useGate(entitlementCodes.OFFERS, { upsell: true })
   const entitled = gate === 'open'
   const editable = hasSlot('offers.editor')
 

@@ -14,4 +14,5 @@ pub mod plans;
 pub mod portal;
 pub mod resources;
 pub mod rest_v2;
+pub mod tenants;
 pub mod top_ups;

@@ -435,6 +435,25 @@ impl TenantRow {
         .into_db_result()
     }
 
+    /// A production tenant with no customer nor invoice moved to development, its organization
+    /// being deleted: from there the guards of a non-production tenant's deletion apply.
+    pub async fn leave_empty_production(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {
+        use common_domain::ids::BaseId;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::sql_query(
+            "UPDATE tenant SET environment = 'DEVELOPMENT', documents_as_production = FALSE \
+             WHERE id = $1 AND environment = 'PRODUCTION' \
+               AND NOT EXISTS (SELECT 1 FROM customer WHERE tenant_id = $1) \
+               AND NOT EXISTS (SELECT 1 FROM invoice WHERE tenant_id = $1)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id.as_uuid())
+        .execute(conn)
+        .await
+        .attach("Error while moving an empty production tenant out of production")
+        .into_db_result()
+    }
+
     /// Hard-delete a non-Production tenant. Every tenant-scoped row cascades
     /// away via the ON DELETE CASCADE foreign keys. Production is refused in the
     /// query layer as a last line of defense.
