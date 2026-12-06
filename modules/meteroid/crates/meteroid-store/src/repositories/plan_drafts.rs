@@ -4,7 +4,7 @@
 //! too.
 use crate::repositories::PlansInterface;
 use crate::repositories::entitlements::insert_entitlement_specs;
-use crate::repositories::plans::set_sold_for;
+use crate::repositories::plans::{CarriedContract, set_sold_for};
 use crate::repositories::price_components::{check_cell_prices, resolve_component_internal};
 use crate::store::{PgConn, Store};
 use common_domain::ids::{
@@ -185,12 +185,24 @@ impl PlanDraftsInterface for Store {
                             "The plan is archived: unarchive it to draft a version".to_owned(),
                         )));
                     }
+                    // The template and default term v2 writes apart from the draft (`…/draft/phases`,
+                    // `…/draft/term`) are kept from the version the draft replaces.
+                    let carried = match plan.draft_version_id.or(plan.active_version_id) {
+                        Some(src) => Some(CarriedContract::read_tx(conn, tenant_id, src).await?),
+                        None => None,
+                    };
                     if let Some(previous) = plan.draft_version_id {
                         // The pointer goes first: it references the draft deleted.
                         draft_pointer(plan_id, tenant_id, None)
                             .update(conn)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
+                        // The add-ons it offers do not cascade (its price components do).
+                        diesel_models::plan_version_add_ons::PlanVersionAddOnRow::delete_all_of_version(
+                            conn, previous, tenant_id,
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                         // Rows name their owner without a key: the draft's go with it.
                         EntitlementRow::delete_all_of_owner(
                             conn,
@@ -220,6 +232,9 @@ impl PlanDraftsInterface for Store {
                         .update(conn)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                    if let Some(carried) = carried {
+                        carried.write_tx(conn, tenant_id, version.id).await?;
+                    }
                     Ok(version.id)
                 }
                 .scope_boxed()

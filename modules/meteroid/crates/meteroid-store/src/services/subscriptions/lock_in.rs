@@ -25,12 +25,32 @@ pub(crate) const TERMINATION_FEE_NAME: &str = "Early termination fee";
 /// What an early cancellation owes its term, written beside its ending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EarlyEnding {
+    /// The policy that makes it early.
+    pub cancellation: Cancellation,
     /// The first term end the cancellation could have taken instead.
     pub free_on: NaiveDate,
     pub keeps_advance: bool,
     pub fee_subunit: Option<i64>,
     pub bills_milestones: bool,
+    /// What the milestones it bills come to; 0 when waived.
+    pub milestones_subunit: i64,
     pub override_reason: Option<String>,
+}
+
+impl EarlyEnding {
+    /// What the ending bills its term, read by a preview, on `effective_date`.
+    pub(crate) fn preview(
+        &self,
+        effective_date: NaiveDate,
+    ) -> meteroid_domain::subscription_phases::EarlyTerminationPreview {
+        meteroid_domain::subscription_phases::EarlyTerminationPreview {
+            effective_date,
+            free_on: self.free_on,
+            cancellation: self.cancellation,
+            fee_subunit: self.fee_subunit,
+            milestones_subunit: self.milestones_subunit,
+        }
+    }
 }
 
 /// The term ends from `end` on, rolled by its renewals, each with its notice cutoff.
@@ -180,10 +200,16 @@ pub(in crate::services) async fn early_ending_tx(
     }
     let waived = over.is_some_and(|over| over.waive_charges);
     Ok(Some(EarlyEnding {
+        cancellation: assessed.cancellation,
         free_on,
         keeps_advance: !over.is_some_and(|over| over.refund_unused),
         fee_subunit: assessed.fee_subunit.filter(|fee| *fee > 0 && !waived),
         bills_milestones: !waived,
+        milestones_subunit: if waived {
+            0
+        } else {
+            assessed.milestones_subunit
+        },
         override_reason: over.map(|over| over.reason.trim().to_string()),
     }))
 }

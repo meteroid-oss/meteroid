@@ -2,12 +2,13 @@
 //! as written and stored by the full update the dashboard uses, archive and restore, and the
 //! portal token. Each on the store call v1 uses.
 use super::model::{
-    Customer, CustomerInput, PortalToken, PortalTokenInput, ShippingAddress, UpdateCustomer,
+    Customer, CustomerInput, PortalToken, PortalTokenInput, ShippingAddress, SignupInput,
+    UpdateCustomer,
 };
 use super::read::render;
 use super::resources::resource_input;
 use crate::AppState;
-use crate::auth::DelegatedCredentials;
+use crate::auth::{DelegatedCredentials, RestrictedKeyPermissions};
 use crate::v2::extract::{Body, Path, merge_patch};
 use crate::v2::idempotency::{committed_write, holds_secret};
 use crate::v2::ids;
@@ -21,16 +22,19 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
+use meteroid_domain::api_key_permissions::ApiResource;
 use meteroid_domain::customer_acquisition::{
     AcquisitionCapture, AcquisitionInput, Arrival, FirstTouch,
 };
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
+use meteroid_domain::usage_levels::ChosenLevel;
 use meteroid_domain::{self as domain, CustomerNew, CustomerUpdate};
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::{
     CustomerAcquisitionInterface, CustomersInterface, ResourcesInterface,
 };
+use meteroid_store::services::signup::SignupOffer;
 use std::str::FromStr;
 
 /// The acquisition as the store takes it, its date checked.
@@ -290,6 +294,8 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
 /// tenant's, else set by the customer's first subscription, invoice or wallet credit, and fixed
 /// once it has one of them; the invoicing entity is the tenant's default unless `invoicing.entity` names
 /// another. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).
+/// With `signup`, the customer is subscribed to a product family's sign-up plan in the same
+/// transaction: a plan that cannot sign it up refuses the customer too (`422` under `/signup`).
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -297,13 +303,15 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
     request_body(content = CustomerInput, example = json!(crate::v2::examples::request("create_customer"))),
     responses(
         (status = 201, description = "Created", body = Customer, example = json!(crate::v2::examples::response("create_customer"))),
+        (status = 403, description = "`signup` without the portal self-service feature (`feature_not_available`), or with a restricted key that cannot write subscriptions (`forbidden`)", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id names another customer (`code_taken`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, or the sign-up plan cannot sign the customer up", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
 pub async fn create_customer(
     Extension(auth): Extension<AuthorizedAsTenant>,
+    restricted: Option<Extension<RestrictedKeyPermissions>>,
     State(state): State<AppState>,
     Body(body): Body<CustomerInput>,
 ) -> Result<Response, Problem> {
@@ -312,44 +320,138 @@ pub async fn create_customer(
         ids::check_customer_external_id(&state.store, auth.tenant_id, alias).await?;
     }
     let acquisition = acquisition_input(&body.acquisition)?;
-    let created = state
-        .store
-        .insert_customer_via(
-            auth.as_actor(),
-            CustomerNew {
-                name: written.name,
-                alias: written.external_id.clone(),
-                billing_email: text(&body.email),
-                invoicing_emails: emails(&body),
-                phone: text(&body.phone),
-                currency: written.currency,
-                billing_address: body.billing_address.clone().map(Into::into),
-                shipping_address: shipping(&body.shipping_address),
-                invoicing_entity_id: written.invoicing_entity_id,
-                force_created_date: None,
-                vat_number: text(&body.tax.vat_number),
-                legal_number: text(&body.tax.legal_number),
-                buyer_reference: text(&body.invoicing.buyer_reference),
-                electronic_address: written.electronic_address,
-                custom_taxes: tax_rates(&body),
-                tax_status: body.tax.status.into(),
-                exemption_reason: text(&body.tax.exemption_reason),
-                connected_account_id: None,
-                custom_properties: written.custom_properties.unwrap_or(serde_json::Value::Null),
-                preferred_locales: written.preferred_locales,
-                customer_type: body.kind.into(),
-                first_name: text(&body.first_name),
-                last_name: text(&body.last_name),
-            },
-            auth.tenant_id,
-            Arrival {
-                via: AcquisitionCapture::Api,
-                acquisition: acquisition.unwrap_or_default(),
-            },
-        )
-        .await
-        .map_err(external_id_taken(written.external_id))?;
+    let offer = signup_offer(
+        &state,
+        &auth,
+        restricted.as_ref().map(|Extension(key)| key),
+        body.signup.as_ref(),
+        written.currency.as_deref(),
+    )
+    .await?;
+    let customer = CustomerNew {
+        name: written.name,
+        alias: written.external_id.clone(),
+        billing_email: text(&body.email),
+        invoicing_emails: emails(&body),
+        phone: text(&body.phone),
+        currency: written.currency,
+        billing_address: body.billing_address.clone().map(Into::into),
+        shipping_address: shipping(&body.shipping_address),
+        invoicing_entity_id: written.invoicing_entity_id,
+        force_created_date: None,
+        vat_number: text(&body.tax.vat_number),
+        legal_number: text(&body.tax.legal_number),
+        buyer_reference: text(&body.invoicing.buyer_reference),
+        electronic_address: written.electronic_address,
+        custom_taxes: tax_rates(&body),
+        tax_status: body.tax.status.into(),
+        exemption_reason: text(&body.tax.exemption_reason),
+        connected_account_id: None,
+        custom_properties: written.custom_properties.unwrap_or(serde_json::Value::Null),
+        preferred_locales: written.preferred_locales,
+        customer_type: body.kind.into(),
+        first_name: text(&body.first_name),
+        last_name: text(&body.last_name),
+    };
+    let arrival = Arrival {
+        via: AcquisitionCapture::Api,
+        acquisition: acquisition.unwrap_or_default(),
+    };
+    let created = match offer {
+        Some(offer) => {
+            state
+                .services
+                .create_customer_on_signup(
+                    auth.as_actor(),
+                    auth.tenant_id,
+                    customer,
+                    offer,
+                    Some(arrival),
+                )
+                .await
+        }
+        None => {
+            state
+                .store
+                .insert_customer_via(auth.as_actor(), customer, auth.tenant_id, arrival)
+                .await
+        }
+    }
+    .map_err(external_id_taken(written.external_id))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
+}
+
+const SIGNUP_NOT_IN_PLAN: &str = "Sign-up plans are not included in your plan";
+
+/// The sign-up offer `signup` asks for a customer in `currency`, checked as v1 checks it: the
+/// subscriptions write permission of a restricted key, the portal self-service feature. A
+/// refusal of the family's plan is at `/signup/product_family`, of a level at `/signup/levels`.
+async fn signup_offer(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    restricted: Option<&RestrictedKeyPermissions>,
+    signup: Option<&SignupInput>,
+    currency: Option<&str>,
+) -> Result<Option<SignupOffer>, Problem> {
+    let Some(signup) = signup else {
+        return Ok(None);
+    };
+    // The sign-up plan starts a subscription: as `POST /subscriptions` is checked.
+    if !RestrictedKeyPermissions::allow(restricted, ApiResource::Subscriptions, true) {
+        return Err(Problem::new(
+            StatusCode::FORBIDDEN,
+            ProblemCode::Forbidden,
+            "A customer subscribed to a sign-up plan needs the subscriptions write permission",
+        ));
+    }
+    if !state
+        .feature_resolver
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
+        .await
+        .is_enabled(meteroid_app::features::gates::PORTAL_SELF_SERVICE)
+    {
+        return Err(Problem::feature_not_available(SIGNUP_NOT_IN_PLAN));
+    }
+    let family = match signup.product_family.as_deref() {
+        Some(raw) => Some(
+            ids::product_family_id(state, auth.tenant_id, raw)
+                .await
+                .map_err(|_| {
+                    Problem::field(
+                        "/signup/product_family",
+                        "not_found",
+                        format!("product family {} not found", raw.trim()),
+                    )
+                })?,
+        ),
+        None => None,
+    };
+    let mut levels = Vec::with_capacity(signup.levels.len());
+    for (code, raw) in &signup.levels {
+        let path = format!("/signup/levels/{code}");
+        let included = crate::v2::subscriptions::resolve::count(raw, &path)?;
+        let product_id = ids::product_id(state, auth.tenant_id, code)
+            .await
+            .map_err(|_| Problem::field(&path, "not_found", format!("product {code} not found")))?;
+        levels.push(ChosenLevel {
+            product_id: Some(product_id),
+            included,
+        });
+    }
+    let offer = state
+        .services
+        .signup_offer_for(auth.tenant_id, family, currency, &[])
+        .await
+        .map_err(|error| Problem::at("/signup/product_family", error))?;
+    if levels.is_empty() {
+        return Ok(Some(offer));
+    }
+    state
+        .services
+        .signup_offer_for(auth.tenant_id, family, currency, &levels)
+        .await
+        .map(Some)
+        .map_err(|error| Problem::at("/signup/levels", error))
 }
 
 /// Update a customer

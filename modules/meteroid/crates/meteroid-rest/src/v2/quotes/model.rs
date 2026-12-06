@@ -412,7 +412,8 @@ pub struct QuoteTerm {
     /// Each renewal's length, 1 to 120; `term_months` when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renewal_months: Option<u32>,
-    /// Days before a term's end an opt-out is still accepted; 0 when left out.
+    /// Days before a term's end an opt-out is still accepted, fewer than the term lasts
+    /// (28 days a month of `term_months`); 0 when left out.
     #[serde(default)]
     pub notice_days: u32,
     /// The price rise at each renewal, in percent.

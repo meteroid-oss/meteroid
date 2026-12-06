@@ -3,10 +3,10 @@
 //! and minimum. And the documents a change previews.
 use super::model::{
     AddOnRef, AmendmentSummary, AppliedCoupon, AppliedCouponStatus, Cancellation, ChargeOrigin,
-    CouponRef, CurrentPeriod, CustomerRef, Dates, Document, DocumentType, Invoicing, Money,
-    PendingQuantity, PlanRef, QuantityState, ResourceRef, ScheduledChange, ScheduledChangeType,
-    SubscribedAddOn, Subscription, SubscriptionCharge, SubscriptionPortal, SubscriptionStatus,
-    SubscriptionSummary, SubscriptionTrial,
+    ContractCharge, ContractChargeType, CouponRef, CurrentPeriod, CustomerRef, Dates, Document,
+    DocumentType, Invoicing, Money, PendingQuantity, PlanRef, QuantityState, ResourceRef,
+    ScheduledChange, ScheduledChangeType, SubscribedAddOn, Subscription, SubscriptionCharge,
+    SubscriptionPortal, SubscriptionStatus, SubscriptionSummary, SubscriptionTrial,
 };
 use crate::AppState;
 use crate::v2::Reader;
@@ -20,7 +20,8 @@ use crate::v2::references::CatalogNames;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{
     AddOnId, BaseId, EntitlementEntityId, ManagedQuantityId, PlanId, PlanOptionId, PlanVersionId,
-    ProductId, ResourceId, SubscriptionId, TenantId,
+    PriceComponentId, ProductId, ResourceId, SubscriptionId, SubscriptionPriceComponentId,
+    TenantId,
 };
 use meteroid_domain::credit_units::PriceCreditUnit;
 use meteroid_domain::enums::{
@@ -50,7 +51,11 @@ use meteroid_store::repositories::{
     CatalogCodesInterface, ManagedQuantitiesInterface, PortalPoliciesInterface,
     SubscriptionInterface, SubscriptionPagesInterface,
 };
+use meteroid_store::services::contract_milestones::{
+    ContractCharge as ContractChargeKind, contract_charges,
+};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 // ── Fees as charges ─────────────────────────────────────────────────
@@ -202,6 +207,10 @@ pub fn fee_charge(
 
 /// A charge of the subscription before it is rendered.
 pub struct ChargeSource {
+    /// The subscription's charge, by its lineage; none for an add-on's or one not written yet.
+    pub id: Option<SubscriptionPriceComponentId>,
+    /// The plan charge it bills.
+    pub plan_charge: Option<PriceComponentId>,
     pub origin: ChargeOrigin,
     pub add_on: Option<AddOnId>,
     pub stored: StoredCharge,
@@ -212,10 +221,18 @@ pub struct ChargeSource {
 const WITHOUT_PRODUCT: &str = "a charge without a product";
 
 /// The subscription's charges, plan charges in the plan's order and amendment charges in the order
-/// they were added, then its add-ons'.
-pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>, Problem> {
+/// they were added, then its add-ons'. The rows its contract writes (`contract`) are its
+/// `contract_charges`, not charges.
+pub fn charge_sources(
+    details: &SubscriptionDetails,
+    contract: &HashMap<SubscriptionPriceComponentId, ContractChargeKind>,
+) -> Result<Vec<ChargeSource>, Problem> {
     let sub = &details.subscription;
-    let mut components: Vec<_> = details.price_components.iter().collect();
+    let mut components: Vec<_> = details
+        .price_components
+        .iter()
+        .filter(|component| !contract.contains_key(&component.id))
+        .collect();
     components.sort_by_key(|component| component.order_key());
     let mut add_ons: Vec<_> = details.add_ons.iter().collect();
     add_ons.sort_by_key(|add_on| add_on.id.as_uuid());
@@ -225,9 +242,12 @@ pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>
         let product_id = component
             .product_id
             .unwrap_or_else(|| ProductId::from(uuid::Uuid::nil()));
+        let from_plan = component.price_component_id.is_some() && !component.added_by_amendment;
         sources.push(ChargeSource {
+            id: Some(component.lineage()),
+            plan_charge: component.price_component_id.filter(|_| from_plan),
             without_product,
-            origin: if component.price_component_id.is_some() && !component.added_by_amendment {
+            origin: if from_plan {
                 ChargeOrigin::Plan
             } else {
                 ChargeOrigin::Amendment
@@ -249,6 +269,8 @@ pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>
             .product_id
             .unwrap_or_else(|| ProductId::from(uuid::Uuid::nil()));
         sources.push(ChargeSource {
+            id: None,
+            plan_charge: None,
             without_product,
             origin: ChargeOrigin::AddOn,
             add_on: Some(add_on.add_on_id),
@@ -295,6 +317,8 @@ pub async fn render_charges(
                 )?
             };
             Ok(SubscriptionCharge {
+                id: source.id,
+                plan_charge: source.plan_charge,
                 origin: source.origin,
                 add_on: source.add_on.map(|id| add_on_ref(add_on_codes, id)),
                 charge,
@@ -720,7 +744,8 @@ async fn read_whole(
     add_on_ids.sort_by_key(|id| id.as_uuid());
     add_on_ids.dedup();
     let add_on_codes = add_on_codes(state, tenant_id, add_on_ids).await?;
-    let sources = charge_sources(details)?;
+    let contract = contract_charges(state.store(), tenant_id, sub.id).await?;
+    let sources = charge_sources(details, &contract)?;
     let charges = render_charges(state, tenant_id, &sources, &add_on_codes).await?;
     let levels = levels_of(&sources, &charges, level_products);
     let mut add_ons: Vec<_> = details.add_ons.iter().collect();
@@ -759,6 +784,7 @@ async fn read_whole(
         coupons: redeemed_coupons(state, tenant_id, details).await?,
         schedule: schedule(state, tenant_id, &details.pending_events).await?,
         cancellation: cancellation(&details.pending_events),
+        contract_charges: contract_charges_of(details, &contract),
         minimum: minimum(state, tenant_id, details).await?,
         portal: None,
         entitlement_overrides,
@@ -771,6 +797,41 @@ async fn read_whole(
         .remove(&sub.id)
         .unwrap_or_default();
     Ok(out)
+}
+
+/// The one-time rows the subscription's contract wrote (`contract`), in the order they bill.
+fn contract_charges_of(
+    details: &SubscriptionDetails,
+    contract: &HashMap<SubscriptionPriceComponentId, ContractChargeKind>,
+) -> Vec<ContractCharge> {
+    let currency = &details.subscription.currency;
+    let precision = meteroid_domain::subscription_phases::precision_of(currency);
+    let mut out: Vec<ContractCharge> = details
+        .price_components
+        .iter()
+        .filter_map(|component| {
+            let kind = contract.get(&component.id)?;
+            let SubscriptionFee::OneTime { rate, quantity, .. } = &component.fee else {
+                return None;
+            };
+            let amount = (*rate * Decimal::from(*quantity)).round_dp(precision)
+                * Decimal::from(10_i64.pow(precision));
+            Some(ContractCharge {
+                kind: match kind {
+                    ContractChargeKind::TerminationFee => ContractChargeType::TerminationFee,
+                    ContractChargeKind::Milestone => ContractChargeType::Milestone,
+                },
+                name: component.name.clone(),
+                date: component.effective_from,
+                amount: Money {
+                    amount: amount.to_i64().unwrap_or(0),
+                    currency: currency.clone(),
+                },
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.name.cmp(&b.name)));
+    out
 }
 
 /// A trial as lists read it: where it stands and its dates.

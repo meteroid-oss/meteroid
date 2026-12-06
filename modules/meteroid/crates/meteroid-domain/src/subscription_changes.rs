@@ -182,6 +182,9 @@ pub struct CancellationPreview {
     /// What the facts could not price, left out: a document missing here is not one billing
     /// nothing.
     pub missing: Vec<PreviewPart>,
+    /// The contract term it ends early: its fee and the milestones the ending bills, as the
+    /// final invoice bills them (none waived); `None` when it is not early (R-195, R-196).
+    pub early_termination: Option<crate::subscription_phases::EarlyTerminationPreview>,
 }
 
 /// A part of a preview its facts could not price, left out of it (logged): the preview is

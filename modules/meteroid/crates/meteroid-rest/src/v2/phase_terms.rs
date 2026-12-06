@@ -76,7 +76,8 @@ pub fn kept() -> PhaseMinimum {
 /// price of its product (`price_id`), or `removed`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone)]
 pub struct PhaseCharge {
-    /// The subscription's charge, in a subscription's timeline.
+    /// The subscription's charge, in a subscription's timeline: the `id` its charge reads on
+    /// `GET /subscriptions/{id_or_external_id}` (`sub_price_…`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -84,7 +85,9 @@ pub struct PhaseCharge {
     )]
     pub charge: Option<SubscriptionPriceComponentId>,
     /// The plan's charge, by its id or its product's code: of the plan this phase or an earlier
-    /// one switches to, else of the plan bought (by id only in a subscription's timeline).
+    /// one switches to, else of the plan bought. In a subscription's timeline, a charge of the
+    /// plan it is on is named by id only: the `plan_charge` its charge reads on
+    /// `GET /subscriptions/{id_or_external_id}` (`price_…`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_charge: Option<String>,
     /// A charge the phase adds, with one price in the subscription's currency, or none and a

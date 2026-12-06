@@ -1241,7 +1241,7 @@ pub(crate) async fn phases_in(
     Ok(phases)
 }
 
-const PHASES_NOT_IN_PLAN: &str = "Your plan does not include subscription phases";
+pub(crate) const PHASES_NOT_IN_PLAN: &str = "Your plan does not include subscription phases";
 
 /// Why the insert failed: a duplicate is the external id taken by a create racing this one when
 /// another subscription now holds it, else the store's error.

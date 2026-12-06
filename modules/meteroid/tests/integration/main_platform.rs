@@ -78,6 +78,7 @@ mod test_rest_v2;
 mod test_rest_v2_billing_consistency;
 mod test_rest_v2_catalog_entitlements;
 mod test_rest_v2_checkout;
+mod test_rest_v2_contract_terms;
 mod test_rest_v2_coupons;
 mod test_rest_v2_credit_limits;
 mod test_rest_v2_customer_entitlements;

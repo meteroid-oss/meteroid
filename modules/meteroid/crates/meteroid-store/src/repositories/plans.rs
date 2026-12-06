@@ -597,6 +597,95 @@ async fn clone_components(
     Ok(copied)
 }
 
+/// A version's phase template (R-154) and default term, read before a draft replaces it, with
+/// the product and name of each of its charges.
+pub(crate) struct CarriedContract {
+    phases: Vec<diesel_models::trial_offers::PlanVersionPhaseRow>,
+    term: Option<diesel_models::trial_offers::PlanVersionTermRow>,
+    charges: Vec<(PriceComponentId, Option<ProductId>, String)>,
+}
+
+impl CarriedContract {
+    pub(crate) async fn read_tx(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        src_id: PlanVersionId,
+    ) -> StoreResult<Self> {
+        use diesel_models::trial_offers::{PlanVersionPhaseRow, PlanVersionTermRow};
+        let phases = PlanVersionPhaseRow::list_for_version(conn, &tenant_id, src_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let term = PlanVersionTermRow::find(conn, tenant_id, src_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let charges = if phases.is_empty() {
+            Vec::new()
+        } else {
+            PriceComponentRow::list_by_plan_version_id(conn, tenant_id, src_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+                .into_iter()
+                .map(|row| (row.id, row.product_id, row.name))
+                .collect()
+        };
+        Ok(Self {
+            phases,
+            term,
+            charges,
+        })
+    }
+
+    /// Written for the draft `dst_id`: each charge the template names is the draft's of the same
+    /// product, told apart by name where the draft bills a product twice; one the draft does not
+    /// bill is left out, as a copy leaves it.
+    pub(crate) async fn write_tx(
+        self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        dst_id: PlanVersionId,
+    ) -> StoreResult<()> {
+        use diesel_models::trial_offers::PlanVersionTermRow;
+        if !self.phases.is_empty() {
+            let drafted = PriceComponentRow::list_by_plan_version_id(conn, tenant_id, dst_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+            let mut copied = HashMap::new();
+            for (id, product_id, name) in &self.charges {
+                let same_product: Vec<&PriceComponentRow> = drafted
+                    .iter()
+                    .filter(|row| row.product_id.is_some() && row.product_id == *product_id)
+                    .collect();
+                let found = match same_product.as_slice() {
+                    [only] => Some(*only),
+                    several => {
+                        let named: Vec<_> =
+                            several.iter().filter(|row| row.name == *name).collect();
+                        match named.as_slice() {
+                            [only] => Some(**only),
+                            _ => None,
+                        }
+                    }
+                };
+                if let Some(row) = found {
+                    copied.insert(*id, row.id);
+                }
+            }
+            write_phase_copies(conn, tenant_id, self.phases, dst_id, &copied).await?;
+        }
+        if let Some(row) = self.term {
+            let copy = PlanVersionTermRow {
+                plan_version_id: dst_id,
+                updated_at: common_clock::now().naive_utc(),
+                ..row
+            };
+            PlanVersionTermRow::replace(conn, tenant_id, dst_id, Some(&copy))
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+        }
+        Ok(())
+    }
+}
+
 /// Copy the phase template (R-154) of `src_id` to `dst_id`, its fees naming the copied components.
 async fn clone_plan_phases(
     conn: &mut PgConn,
@@ -606,11 +695,25 @@ async fn clone_plan_phases(
     copied: &HashMap<PriceComponentId, PriceComponentId>,
 ) -> StoreResult<()> {
     use diesel_models::trial_offers::PlanVersionPhaseRow;
-    use meteroid_domain::subscription_phases::PhaseTerms;
 
     let rows = PlanVersionPhaseRow::list_for_version(conn, &tenant_id, src_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
+    write_phase_copies(conn, tenant_id, rows, dst_id, copied).await
+}
+
+/// `rows` written as `dst_id`'s template, each fee naming the component `copied` maps its own to;
+/// one it maps to none is left out.
+async fn write_phase_copies(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    rows: Vec<diesel_models::trial_offers::PlanVersionPhaseRow>,
+    dst_id: PlanVersionId,
+    copied: &HashMap<PriceComponentId, PriceComponentId>,
+) -> StoreResult<()> {
+    use diesel_models::trial_offers::PlanVersionPhaseRow;
+    use meteroid_domain::subscription_phases::PhaseTerms;
+
     if rows.is_empty() {
         return Ok(());
     }

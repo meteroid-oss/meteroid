@@ -1135,6 +1135,7 @@ fn constraints() -> Vec<(&'static str, &'static str, Value)> {
             "CreateQuote",
             "CreateSubscription",
             "Quote",
+            "SignupInput",
             "Subscription",
         ],
         "levels",

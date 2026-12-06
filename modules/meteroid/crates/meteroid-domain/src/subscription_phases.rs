@@ -972,7 +972,11 @@ impl QuoteTerm {
             }
         }
         if u64::from(self.notice_days) >= u64::from(self.term_months) * 28 {
-            return Err("the notice is shorter than the term".to_string());
+            return Err(format!(
+                "the notice is shorter than the term: fewer than {} days for a {}-month term",
+                u64::from(self.term_months) * 28,
+                self.term_months
+            ));
         }
         if let Some(percent) = self.uplift_percent
             && (percent.is_sign_negative() || percent > rust_decimal::Decimal::ONE_HUNDRED)

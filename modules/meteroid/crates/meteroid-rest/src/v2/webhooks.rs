@@ -709,6 +709,7 @@ pub async fn get_webhook_endpoint(
     responses(
         (status = 200, description = "Updated", body = WebhookEndpoint, example = json!(crate::v2::examples::response("update_webhook_endpoint"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Enabled while a sensitive header has no value", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

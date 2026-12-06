@@ -12,6 +12,7 @@ use meteroid_domain::{
 use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use utoipa::{IntoParams, ToSchema};
 
 // ── Shared ──────────────────────────────────────────────────────────
@@ -587,6 +588,26 @@ pub struct CustomerInput {
     /// Where the customer came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acquisition: Option<Acquisition>,
+    /// On creation only: subscribes the customer to a product family's sign-up plan, both
+    /// written or neither. Needs the portal self-service feature, and a restricted key the
+    /// subscriptions write permission as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signup: Option<SignupInput>,
+}
+
+/// The sign-up plan a new customer starts on, in its currency (else the plan's): the plan a
+/// product family's self-serve journey names, free or starting with a trial.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SignupInput {
+    /// The product family, by id or code. Left out, the only family with a sign-up plan; refused
+    /// when several have one, or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_family: Option<String>,
+    /// The level of each usage-levels charge of the sign-up plan, by product code, as the usage
+    /// it includes: `{"api": "125000"}`. The lowest when left out.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub levels: BTreeMap<String, String>,
 }
 
 impl CustomerInput {
@@ -624,6 +645,7 @@ impl CustomerInput {
             },
             custom_properties: Some(properties(customer.custom_properties.clone())),
             acquisition: None,
+            signup: None,
         }
     }
 }

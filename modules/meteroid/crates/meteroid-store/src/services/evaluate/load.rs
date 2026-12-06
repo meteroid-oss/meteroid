@@ -217,6 +217,10 @@ pub struct Overlay {
     pub rescopes_coupons: bool,
     /// Whether that cancellation keeps the advance billed (R-196).
     pub ending_keeps_advance: bool,
+    /// The one-time rows that cancellation writes on its day (a termination fee, milestones it
+    /// bills), written in the preview's transaction: billed at the ending in place of those a
+    /// recorded cancellation wrote (R-196, R-197).
+    pub ending_rows: Vec<uuid::Uuid>,
     /// What the change's own documents bill, read as issued lines by the invoices after it. A
     /// change on a boundary bills that period's charges itself, so the next renewal must not
     /// catch them up again.
@@ -231,6 +235,7 @@ impl Overlay {
             ending: None,
             rescopes_coupons: false,
             ending_keeps_advance: false,
+            ending_rows: Vec::new(),
             billed: Vec::new(),
         }
     }
@@ -265,6 +270,7 @@ impl Overlay {
             }),
             rescopes_coupons: false,
             ending_keeps_advance: false,
+            ending_rows: Vec::new(),
             billed: Vec::new(),
         }
     }
@@ -273,6 +279,14 @@ impl Overlay {
     pub fn keeping_advance(self, keeps: bool) -> Self {
         Self {
             ending_keeps_advance: keeps,
+            ..self
+        }
+    }
+
+    /// The same, billing `rows` at the ending: the rows its early ending wrote.
+    pub fn billing_at_ending(self, rows: Vec<uuid::Uuid>) -> Self {
+        Self {
+            ending_rows: rows,
             ..self
         }
     }
@@ -449,7 +463,7 @@ async fn load_facts_of(
     let mut ending_keeps_advance = ending_rows
         .iter()
         .any(|row| row.kind == ENDING_CANCEL && row.keeps_advance);
-    let ending_fee_rows = if ending_rows.iter().any(|row| row.kind == ENDING_CANCEL) {
+    let mut ending_fee_rows = if ending_rows.iter().any(|row| row.kind == ENDING_CANCEL) {
         Box::pin(crate::services::subscriptions::lock_in::rows_of_ending_tx(
             conn,
             tenant_id,
@@ -465,6 +479,9 @@ async fn load_facts_of(
     if let Some(cancel) = overlay.and_then(|overlay| overlay.ending) {
         ending = Some(cancel);
         ending_keeps_advance = overlay.is_some_and(|overlay| overlay.ending_keeps_advance);
+        ending_fee_rows = overlay
+            .map(|overlay| overlay.ending_rows.clone())
+            .unwrap_or_default();
         ending_recorded = overlay.map(|overlay| overlay.rows.on);
         ending_day_invoiced = db(
             diesel_models::invoices::InvoiceRow::find_existing_recurring_invoice(

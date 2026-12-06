@@ -2580,16 +2580,21 @@ impl ServicesEdge {
         )
     }
 
-    /// What cancelling the subscription would issue, nothing written.
+    /// What cancelling the subscription would issue, nothing written; with `over`, what an
+    /// operator ending its term early would (R-195).
     pub async fn preview_cancellation(
         &self,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         effective_at: CancellationEffectiveAt,
+        over: Option<meteroid_domain::subscription_phases::LockInOverride>,
     ) -> StoreResult<meteroid_domain::subscription_changes::CancellationPreview> {
-        self.services
-            .preview_cancellation(subscription_id, tenant_id, effective_at)
-            .await
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(
+            self.services
+                .preview_cancellation(subscription_id, tenant_id, effective_at, over),
+        )
+        .await
     }
 
     /// Compute the invoice content for a plan change checkout preview.

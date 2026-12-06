@@ -3195,7 +3195,7 @@
           "Customers"
         ],
         "summary": "Create a customer",
-        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's, else set by the customer's first subscription, invoice or wallet credit, and fixed\nonce it has one of them; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).",
+        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's, else set by the customer's first subscription, invoice or wallet credit, and fixed\nonce it has one of them; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).\nWith `signup`, the customer is subscribed to a product family's sign-up plan in the same\ntransaction: a plan that cannot sign it up refuses the customer too (`422` under `/signup`).",
         "operationId": "create_customer",
         "requestBody": {
           "content": {
@@ -3287,14 +3287,16 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenWithKey",
+            "description": "`signup` without the portal self-service feature (`feature_not_available`), or with a restricted key that cannot write subscriptions (`forbidden`)"
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
             "description": "The external id names another customer (`code_taken`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
-            "$ref": "#/components/responses/UnprocessableContentWithKey"
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "A field is refused, or the sign-up plan cannot sign the customer up. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -4456,7 +4458,8 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/Conflict",
+            "description": "Another edit of the row went first"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -4553,7 +4556,8 @@
             "description": "Not found, or revoked"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/Conflict",
+            "description": "Another edit of the row went first"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -7361,6 +7365,10 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The automatic top-up cannot run: the customer has no payment method and none is named, or the credit unit cannot be sold (archived, without a product, or without a price in the customer's currency)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -14538,6 +14546,110 @@
         "x-meteroid-edition": "oss"
       }
     },
+    "/api/v2/plans/{id_or_code}/draft/phases": {
+      "put": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Set the draft's phase template",
+        "description": "The phases a subscription to the version follows from its billing start, unless its creation\nstates its own (`phases` on `POST /subscriptions`): replaced whole, `[]` removes them. Each\nphase starts `offset_months` after the billing start, a whole number of every period its\ncharges bill on; it names the version's charges by product code or id (`plan_charge`), or\nthose of the plan it or an earlier phase switches to. A seat floor the phase at offset 0 sets\nis restated by each later phase. Subscriptions already created keep their phases; the draft\nwritten again with `PUT …/draft` keeps the template. A plan sold in several currencies takes no\namount (a price, a minimum, an add-on's price): set those on each subscription. Phases, and a\nphase minimum, are features of the organization's plan (`403`).",
+        "operationId": "set_plan_draft_phases",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanPhasesInput"
+              },
+              "example": {
+                "phases": [
+                  {
+                    "offset_months": 0,
+                    "label": "Launch",
+                    "charges": [
+                      {
+                        "plan_charge": "platform",
+                        "price": "39"
+                      }
+                    ]
+                  },
+                  {
+                    "offset_months": 3,
+                    "label": "List price"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan with its draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden2",
+            "description": "Phases, or minimum commitments, are not in your plan"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "A phase is refused, at its pointer"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
     "/api/v2/plans/{id_or_code}/draft/publish": {
       "post": {
         "tags": [
@@ -14762,6 +14874,173 @@
         ],
         "x-meteroid-edition": "oss",
         "x-idempotency": "optional"
+      }
+    },
+    "/api/v2/plans/{id_or_code}/draft/term": {
+      "put": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Set the draft's default term",
+        "description": "The contract term a subscription to the version signs, unless its creation states its own\n(`term` on `POST /subscriptions`): its length and renewal a whole number of every period the\nversion's charges bill on, its notice shorter than the term. The draft written again with\n`PUT …/draft` keeps it. Needs contract terms; a lock-in or an early-termination fee, full\ncontract terms (`403`).",
+        "operationId": "set_plan_draft_term",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteTerm"
+              },
+              "example": {
+                "term_months": 12,
+                "auto_renew": true,
+                "notice_days": 30,
+                "cancellation": {
+                  "type": "with_fee",
+                  "fee": {
+                    "type": "percent_of_remaining",
+                    "percent": "50"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan with its draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden2",
+            "description": "Contract terms, or lock-ins and early-termination fees, are not in your plan"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "The term does not fit the version's charges, or a field is refused"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "delete": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Remove the draft's default term",
+        "description": "Subscriptions to the version then run until cancelled, unless their creation states a term.",
+        "operationId": "remove_plan_draft_term",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plan with its draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
       }
     },
     "/api/v2/plans/{id_or_code}/unarchive": {
@@ -20028,6 +20307,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "Under a minimum commitment, an amendment removing or lowering anything takes effect at the period's end only"
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "A field is refused, or the model cannot express a charge"
@@ -20056,7 +20339,7 @@
           "Subscriptions"
         ],
         "summary": "Cancel a subscription",
-        "description": "`immediate` (the period settles through now), at `period_end`, or on a `date` (today or\nlater, not after the subscription's end). An immediate cancellation answers the final invoice\nand its credit note. A new cancellation replaces a scheduled one; `POST …/cancel/revoke`\nrevokes it. An ended subscription is refused (`409`).",
+        "description": "`immediate` (the period settles through now), at `period_end`, or on a `date` (today or\nlater, not after the subscription's end). An immediate cancellation answers the final invoice\nand its credit note. A new cancellation replaces a scheduled one; `POST …/cancel/revoke`\nrevokes it. An ended subscription is refused (`409`). Dated before the day its contract term\nlets it end, a lock-in refuses it (`409`) unless `end_term_early` gives the reason; a term\nwith an early-termination fee bills it on the final invoice and keeps the period billed in\nadvance.",
         "operationId": "cancel_subscription",
         "parameters": [
           {
@@ -20326,11 +20609,11 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "The subscription has ended (`subscription_ended`), or a customer's request would move the cancellation the account manager scheduled. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "The subscription has ended (`subscription_ended`), its contract term locks it until a later date (end it early with `end_term_early`), or a customer's request would move the cancellation the account manager scheduled. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
-            "description": "A field is refused, the subscription cannot be cancelled then. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+            "description": "A field is refused, the subscription cannot be cancelled then, or the term lets it end then without `end_term_early`. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -20357,7 +20640,7 @@
           "Subscriptions"
         ],
         "summary": "Preview a cancellation",
-        "description": "When the cancellation would take effect, and what it would issue: the invoice settling the\nperiod it ends (what was consumed until then) and the credit note giving back the time billed\nin advance after it, each as the facts with the ending laid over them price it. One that\ncannot be priced is left out and named in `missing` (`incomplete: true`).",
+        "description": "When the cancellation would take effect, and what it would issue: the invoice settling the\nperiod it ends (what was consumed until then) and the credit note giving back the time billed\nin advance after it, each as the facts with the ending laid over them price it. One that\ncannot be priced is left out and named in `missing` (`incomplete: true`). A cancellation\nending its contract term early reads what that bills (`early_termination`), its fee and the\nmilestones it bills on the final invoice; with `end_term_early`, as the operator ends it.",
         "operationId": "preview_cancellation",
         "parameters": [
           {
@@ -20625,11 +20908,11 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict",
-            "description": "The subscription has ended (`subscription_ended`)"
+            "description": "The subscription has ended (`subscription_ended`), or its contract term locks it until a later date (end it early with `end_term_early`)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
-            "description": "A field is refused: a date before today or after the subscription's end (`when_refused`)"
+            "description": "A field is refused: a date before today or after the subscription's end (`when_refused`), an `end_term_early` the term does not need"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -21883,7 +22166,7 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "Another change is scheduled (`subscription_change_pending`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "Another change is scheduled (`subscription_change_pending`), or several charges of the subscription bill the product in levels. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
@@ -22237,6 +22520,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found, or no charge of the product is sold in levels"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "Several charges of the subscription bill the product in levels"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -22914,6 +23201,10 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The plan version is not published (`plan_not_published`)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -23618,6 +23909,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found, or no such change is waiting"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "The change is a phase of the subscription (edit its phases), or is no longer waiting"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -25605,6 +25900,10 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "Enabled while a sensitive header has no value"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -27643,12 +27942,23 @@
         "type": "object",
         "description": "A cancellation of the subscription.",
         "properties": {
+          "end_term_early": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EndTermEarly"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ends the contract term early: a cancellation dated before the first day its term lets\nthe subscription end, which a lock-in (`at_term_end`) refuses without it (`409`).\nRecorded with its reason on the subscription's activity. Refused when the term lets the\nsubscription end then (`422`)."
+          },
           "reason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it is cancelled, kept with the cancellation; blank reads as none."
+            "description": "Why it is cancelled, kept with the cancellation; blank reads as none (`end_term_early`'s\nreason then)."
           },
           "when": {
             "oneOf": [
@@ -28105,6 +28415,10 @@
               "$ref": "#/components/schemas/Document"
             },
             "description": "The documents it would issue: the invoice and credit note when it applies, the renewal\nunder it."
+          },
+          "early_termination": {
+            "description": "A cancellation ending its contract term early: what that bills. Absent otherwise.",
+            "$ref": "#/components/schemas/EarlyTermination"
           },
           "effective_date": {
             "type": "string",
@@ -28971,6 +29285,45 @@
           "completed",
           "expired",
           "cancelled"
+        ]
+      },
+      "ContractCharge": {
+        "type": "object",
+        "description": "An amount the subscription's contract bills once, on `date`.",
+        "required": [
+          "type",
+          "name",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day it is billed: an early-termination fee on the subscription's last day."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name on the invoice."
+          },
+          "type": {
+            "$ref": "#/components/schemas/ContractChargeType"
+          }
+        }
+      },
+      "ContractChargeType": {
+        "type": "string",
+        "description": "What a contract bills once: `termination_fee` ending its term early, `milestone` a milestone\nof its payment schedule.",
+        "enum": [
+          "termination_fee",
+          "milestone"
+        ],
+        "x-extensible-enum": [
+          "termination_fee",
+          "milestone"
         ]
       },
       "ContractValue": {
@@ -30360,6 +30713,17 @@
             ],
             "description": "Where goods are shipped."
           },
+          "signup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignupInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On creation only: subscribes the customer to a product family's sign-up plan, both\nwritten or neither. Needs the portal self-service feature, and a restricted key the\nsubscriptions write permission as well."
+          },
           "tax": {
             "$ref": "#/components/schemas/CustomerTaxInput",
             "description": "How the customer is taxed; taxable, with no identifier, when left out."
@@ -30893,7 +31257,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PhaseSeatFloor"
-            }
+            },
+            "description": "The least seats billed over the phase. A floor the phase at `offset_months: 0` sets is\nnot carried: every later phase, up to one switching plan, states its own (the same one to\nkeep it), else the phases are refused."
           },
           "minimum": {
             "$ref": "#/components/schemas/PhaseMinimum"
@@ -34541,6 +34906,34 @@
           "failed"
         ]
       },
+      "EarlyTermination": {
+        "type": "object",
+        "description": "What ending the contract term early bills, on the final invoice beside the period's charges\n(`documents`).",
+        "required": [
+          "free_on",
+          "cancellation",
+          "milestones"
+        ],
+        "properties": {
+          "cancellation": {
+            "$ref": "#/components/schemas/TermCancellation",
+            "description": "The term's cancellation policy."
+          },
+          "fee": {
+            "description": "The early-termination fee billed; absent when the policy bills none or it is waived.",
+            "$ref": "#/components/schemas/Money"
+          },
+          "free_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first day the term lets the subscription end."
+          },
+          "milestones": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The milestones of the payment schedule not billed yet, billed on the ending; 0 when\nwaived."
+          }
+        }
+      },
       "Edition": {
         "type": "string",
         "description": "The software serving the API.",
@@ -34572,6 +34965,28 @@
             "type": "string",
             "description": "The address under the scheme. For `0225`: the SIREN, optionally followed by\n`_`-separated parts such as a SIRET and a routing code.",
             "example": "552100554_55210055400013"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EndTermEarly": {
+        "type": "object",
+        "description": "An operator ending a contract term before the day it lets the subscription end.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the term ends early, 1 to 500 characters."
+          },
+          "refund_unused": {
+            "type": "boolean",
+            "description": "Give back the unused time billed in advance for the period it ends in, which an early\nending keeps otherwise."
+          },
+          "waive_charges": {
+            "type": "boolean",
+            "description": "Bill neither the early-termination fee nor the milestones of the payment schedule not\nbilled yet."
           }
         },
         "additionalProperties": false
@@ -35823,7 +36238,8 @@
             "$ref": "#/components/schemas/FeatureId",
             "description": "Its id."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FeatureRequest": {
         "type": "object",
@@ -41029,7 +41445,7 @@
             "$ref": "#/components/schemas/Charge"
           },
           "charge": {
-            "description": "The subscription's charge, in a subscription's timeline.",
+            "description": "The subscription's charge, in a subscription's timeline: the `id` its charge reads on\n`GET /subscriptions/{id_or_external_id}` (`sub_price_…`).",
             "$ref": "#/components/schemas/SubscriptionPriceComponentId"
           },
           "model": {
@@ -41046,7 +41462,7 @@
           },
           "plan_charge": {
             "type": "string",
-            "description": "The plan's charge, by its id or its product's code: of the plan this phase or an earlier\none switches to, else of the plan bought (by id only in a subscription's timeline)."
+            "description": "The plan's charge, by its id or its product's code: of the plan this phase or an earlier\none switches to, else of the plan bought. In a subscription's timeline, a charge of the\nplan it is on is named by id only: the `plan_charge` its charge reads on\n`GET /subscriptions/{id_or_external_id}` (`price_…`)."
           },
           "price": {
             "type": "string",
@@ -41098,7 +41514,8 @@
             ],
             "description": "`credit`: names this variant of `PhasePromotion`."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PhaseCreditInput": {
         "type": "object",
@@ -41180,7 +41597,8 @@
             ],
             "description": "`discount`: names this variant of `PhasePromotion`."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PhaseDiscountInput": {
         "type": "object",
@@ -41248,7 +41666,8 @@
           "value": {
             "$ref": "#/components/schemas/EntitlementValue"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PhaseEntitlementInput": {
         "type": "object",
@@ -41749,6 +42168,17 @@
             "description": "One \"Standard\" option when left out; 20 at most.",
             "maxItems": 20
           },
+          "phases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PlanPhase",
+              "readOnly": true
+            },
+            "description": "Taken and ignored, so a version read is written back as is: written with\n`PUT …/draft/phases`, and kept from the version the draft replaces."
+          },
           "status": {
             "oneOf": [
               {
@@ -41764,6 +42194,18 @@
           "tax_inclusive": {
             "type": "boolean",
             "description": "Its prices include tax; `false` when left out."
+          },
+          "term": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "description": "Taken and ignored, so a version read is written back as is: written with\n`PUT …/draft/term`, and kept from the version the draft replaces."
           }
         },
         "additionalProperties": false
@@ -41954,6 +42396,77 @@
         },
         "additionalProperties": false
       },
+      "PlanPhase": {
+        "type": "object",
+        "description": "A phase of a version's template, from `offset_months` after a subscription's billing start.\nThe version's own charges are named by product code (`plan_charge`) where the version bills\nthe product once, else by id.",
+        "required": [
+          "offset_months",
+          "charges",
+          "add_ons",
+          "promotions",
+          "min_seats",
+          "minimum"
+        ],
+        "properties": {
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseAddOn"
+            }
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseCharge"
+            }
+          },
+          "label": {
+            "type": "string"
+          },
+          "min_seats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseSeatFloor"
+            }
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/PhaseMinimum"
+          },
+          "offset_months": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "plan": {
+            "description": "The plan switched to from the phase's start.",
+            "$ref": "#/components/schemas/PhasePlan"
+          },
+          "promotions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhasePromotion"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlanPhasesInput": {
+        "type": "object",
+        "description": "A draft's phase template, replaced whole: `[]` removes it.",
+        "required": [
+          "phases"
+        ],
+        "properties": {
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatePhase"
+            },
+            "description": "In any order; each `offset_months` once."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlanPublishedEvent": {
         "type": "object",
         "description": "The payload of `plan.published` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `Plan`.",
@@ -42122,6 +42635,13 @@
             },
             "description": "By position; the first is the default."
           },
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPhase"
+            },
+            "description": "Its phase template: the price schedule a subscription to it follows from its billing\nstart, unless its creation states its own phases. Absent when none. Written with\n`PUT /plans/{id_or_code}/draft/phases`."
+          },
           "status": {
             "$ref": "#/components/schemas/VersionStatus",
             "description": "Draft, active or superseded."
@@ -42129,6 +42649,10 @@
           "tax_inclusive": {
             "type": "boolean",
             "description": "Its prices include tax."
+          },
+          "term": {
+            "description": "The contract term a subscription to it signs, unless its creation states its own. Absent\nwhen none. Written with `PUT /plans/{id_or_code}/draft/term`.",
+            "$ref": "#/components/schemas/QuoteTerm"
           }
         }
       },
@@ -42383,6 +42907,14 @@
             "description": "The previous value of each custom property the change set, replaced or removed (`null`\nwhere it was unset)."
           }
         }
+      },
+      "PriceComponentId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `price_` and base62.",
+        "examples": [
+          "price_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
       },
       "PriceCreditUnit": {
         "type": "object",
@@ -44164,7 +44696,7 @@
           "notice_days": {
             "type": "integer",
             "format": "int32",
-            "description": "Days before a term's end an opt-out is still accepted; 0 when left out.",
+            "description": "Days before a term's end an opt-out is still accepted, fewer than the term lasts\n(28 days a month of `term_months`); 0 when left out.",
             "minimum": 0
           },
           "renewal_months": {
@@ -45934,6 +46466,31 @@
           "countersigner"
         ]
       },
+      "SignupInput": {
+        "type": "object",
+        "description": "The sign-up plan a new customer starts on, in its currency (else the plan's): the plan a\nproduct family's self-serve journey names, free or starting with a trial.",
+        "properties": {
+          "levels": {
+            "type": "object",
+            "description": "The level of each usage-levels charge of the sign-up plan, by product code, as the usage\nit includes: `{\"api\": \"125000\"}`. The lowest when left out.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "product_family": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product family, by id or code. Left out, the only family with a sign-up plan; refused\nwhen several have one, or none."
+          }
+        },
+        "additionalProperties": false
+      },
       "SlidingWindowReset": {
         "type": "object",
         "description": "The usage of the last `interval` `unit`s, up to now. Sends no alerts.",
@@ -46185,6 +46742,13 @@
                 "description": "Answered by `POST /subscriptions` with `activation: on_checkout`: the checkout session\nthe customer pays on, which activates it. Absent otherwise.",
                 "$ref": "#/components/schemas/SubscriptionCheckout"
               },
+              "contract_charges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContractCharge"
+                },
+                "description": "What its contract bills once, apart from its charges: an early-termination fee, a\nmilestone of its payment schedule billed or billed by its ending. Absent when none."
+              },
               "coupons": {
                 "type": "array",
                 "items": {
@@ -46382,9 +46946,17 @@
                 "description": "The add-on of a charge from an add-on.",
                 "$ref": "#/components/schemas/AddOnRef"
               },
+              "id": {
+                "description": "The subscription's charge, `sub_price_…`, the same across its price changes: what a\ntimeline edit names by `charge` (a phase pricing it, a dated discount). Absent on an\nadd-on's charge.",
+                "$ref": "#/components/schemas/SubscriptionPriceComponentId"
+              },
               "origin": {
                 "$ref": "#/components/schemas/ChargeOrigin",
                 "description": "Where the charge comes from."
+              },
+              "plan_charge": {
+                "description": "The plan charge it bills, `price_…`: what a phase names by `plan_charge`. Absent on a\ncharge added beside the plan and on an add-on's.",
+                "$ref": "#/components/schemas/PriceComponentId"
               }
             }
           }
@@ -51211,7 +51783,7 @@
         }
       },
       "Conflict": {
-        "description": "Another edit of the row went first",
+        "description": "The plan has no draft (`no_draft`)",
         "headers": {
           "Meteroid-Version": {
             "$ref": "#/components/headers/Meteroid-Version"

@@ -10,8 +10,8 @@ use crate::v2::plans::Minimum;
 pub use crate::v2::refs::{AddOnRef, CouponRef, CreditNoteRef, CustomerRef, InvoiceRef, PlanRef};
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AppliedCouponId, BankAccountId, CheckoutSessionId, PortalPolicyId, ScheduledEventId,
-    SubscriptionId,
+    AppliedCouponId, BankAccountId, CheckoutSessionId, PortalPolicyId, PriceComponentId,
+    ScheduledEventId, SubscriptionId, SubscriptionPriceComponentId,
 };
 use meteroid_domain::SubscriptionStatusEnum;
 use meteroid_domain::enums::SubscriptionActivationCondition;
@@ -294,6 +294,23 @@ pub enum ChargeOrigin {
 /// subscription is billed (`*`, in its currency and cadence).
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct SubscriptionCharge {
+    /// The subscription's charge, `sub_price_…`, the same across its price changes: what a
+    /// timeline edit names by `charge` (a phase pricing it, a dated discount). Absent on an
+    /// add-on's charge.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "common_domain::ids::string_serde_opt::serialize"
+    )]
+    #[schema(value_type = Option<SubscriptionPriceComponentId>)]
+    pub id: Option<SubscriptionPriceComponentId>,
+    /// The plan charge it bills, `price_…`: what a phase names by `plan_charge`. Absent on a
+    /// charge added beside the plan and on an add-on's.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "common_domain::ids::string_serde_opt::serialize"
+    )]
+    #[schema(value_type = Option<PriceComponentId>)]
+    pub plan_charge: Option<PriceComponentId>,
     /// Where the charge comes from.
     pub origin: ChargeOrigin,
     /// The add-on of a charge from an add-on.
@@ -429,6 +446,27 @@ pub struct Cancellation {
     pub reason: Option<String>,
     /// Asked by the customer, from the portal, rather than by the tenant.
     pub initiated_by_customer: bool,
+}
+
+/// What a contract bills once: `termination_fee` ending its term early, `milestone` a milestone
+/// of its payment schedule.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ContractChargeType {
+    TerminationFee,
+    Milestone,
+}
+
+/// An amount the subscription's contract bills once, on `date`.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct ContractCharge {
+    #[serde(rename = "type")]
+    pub kind: ContractChargeType,
+    /// Its name on the invoice.
+    pub name: String,
+    /// The day it is billed: an early-termination fee on the subscription's last day.
+    pub date: NaiveDate,
+    pub amount: Money,
 }
 
 /// An amount in minor units of its currency.
@@ -761,6 +799,10 @@ pub struct Subscription {
     /// The cancellation waiting for its date; absent when none is scheduled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellation: Option<Cancellation>,
+    /// What its contract bills once, apart from its charges: an early-termination fee, a
+    /// milestone of its payment schedule billed or billed by its ending. Absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contract_charges: Vec<ContractCharge>,
     /// The floor on what it is billed each period; absent when it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum: Option<Minimum>,
@@ -984,6 +1026,9 @@ pub struct CreatePhase {
     pub add_ons: Vec<PhaseAddOn>,
     #[serde(default)]
     pub promotions: Vec<PhasePromotionInput>,
+    /// The least seats billed over the phase. A floor the phase at `offset_months: 0` sets is
+    /// not carried: every later phase, up to one switching plan, states its own (the same one to
+    /// keep it), else the phases are refused.
     #[serde(default)]
     pub min_seats: Vec<PhaseSeatFloor>,
     #[serde(default = "crate::v2::phase_terms::kept")]
@@ -1280,9 +1325,48 @@ pub struct CancelInput {
     /// subscription's own end).
     #[serde(default)]
     pub when: Option<When>,
-    /// Why it is cancelled, kept with the cancellation; blank reads as none.
+    /// Why it is cancelled, kept with the cancellation; blank reads as none (`end_term_early`'s
+    /// reason then).
     #[serde(default)]
     pub reason: Option<String>,
+    /// Ends the contract term early: a cancellation dated before the first day its term lets
+    /// the subscription end, which a lock-in (`at_term_end`) refuses without it (`409`).
+    /// Recorded with its reason on the subscription's activity. Refused when the term lets the
+    /// subscription end then (`422`).
+    #[serde(default)]
+    pub end_term_early: Option<EndTermEarly>,
+}
+
+/// An operator ending a contract term before the day it lets the subscription end.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct EndTermEarly {
+    /// Why the term ends early, 1 to 500 characters.
+    pub reason: String,
+    /// Give back the unused time billed in advance for the period it ends in, which an early
+    /// ending keeps otherwise.
+    #[serde(default)]
+    pub refund_unused: bool,
+    /// Bill neither the early-termination fee nor the milestones of the payment schedule not
+    /// billed yet.
+    #[serde(default)]
+    pub waive_charges: bool,
+}
+
+/// What ending the contract term early bills, on the final invoice beside the period's charges
+/// (`documents`).
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct EarlyTermination {
+    /// The first day the term lets the subscription end.
+    pub free_on: NaiveDate,
+    /// The term's cancellation policy.
+    pub cancellation: crate::v2::quotes::model::TermCancellation,
+    /// The early-termination fee billed; absent when the policy bills none or it is waived.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fee: Option<Money>,
+    /// The milestones of the payment schedule not billed yet, billed on the ending; 0 when
+    /// waived.
+    pub milestones: Money,
 }
 
 /// Which way a change goes: `downgrade` when any part of it gets less (a cheaper fee, less
@@ -1395,6 +1479,9 @@ pub struct ChangePreview {
     /// discounts, renewal), when one follows it: each written again over the change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineEffect>,
+    /// A cancellation ending its contract term early: what that bills. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub early_termination: Option<EarlyTermination>,
 }
 
 /// A subscription's timeline written again over a change.

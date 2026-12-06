@@ -339,7 +339,7 @@ async fn an_immediate_cancellation_preview_credits_the_pack_as_issued() {
     let on = date(2024, 1, 16);
     let preview = env
         .services()
-        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Date(on))
+        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Date(on), None)
         .await
         .expect("cancellation preview");
     let note = preview.credit_note.expect("the preview credits the period");

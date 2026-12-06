@@ -146,10 +146,15 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             "usage" => resource(ApiResource::Usage),
             _ => resource(ApiResource::Subscriptions),
         },
-        // A quote converts into a subscription.
-        "checkout-sessions" | "cancellation-sessions" | "quotes" | "rollouts" => {
-            resource(ApiResource::Subscriptions)
-        }
+        // A quote converts into a subscription; the cancel flow's settings, offers and reasons
+        // decide what a cancelling subscription is offered.
+        "checkout-sessions"
+        | "cancellation-sessions"
+        | "quotes"
+        | "rollouts"
+        | "retention-settings"
+        | "retention-offers"
+        | "retention-reasons" => resource(ApiResource::Subscriptions),
         "invoices" | "credit-notes" => match sub {
             "payments" | "payment-link" => resource(ApiResource::Payments),
             _ => resource(ApiResource::Invoices),
@@ -410,6 +415,30 @@ mod tests {
                 Method::POST,
                 "/api/v2/subscriptions/sub_1/coupons/WINTER20/end"
             ),
+            (Subscriptions, true)
+        );
+    }
+
+    #[test]
+    fn the_cancel_flow_configuration_is_subscriptions() {
+        assert_eq!(
+            needs(Method::GET, "/api/v2/retention-settings"),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(Method::PATCH, "/api/v2/retention-settings"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(Method::GET, "/api/v2/retention-offers/rofr_1"),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/retention-offers/rofr_1/archive"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/retention-reasons/reorder"),
             (Subscriptions, true)
         );
     }

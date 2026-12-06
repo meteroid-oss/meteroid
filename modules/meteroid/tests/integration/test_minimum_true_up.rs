@@ -1071,7 +1071,7 @@ async fn a_cancellation_preview_credits_the_shortfall_charged_up_front_as_issued
     env.set_now(on.and_hms_opt(9, 0, 0).unwrap().and_utc());
     let preview = env
         .services()
-        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Date(on))
+        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Date(on), None)
         .await
         .expect("cancellation preview");
     let note = preview.credit_note.expect("the preview credits the period");

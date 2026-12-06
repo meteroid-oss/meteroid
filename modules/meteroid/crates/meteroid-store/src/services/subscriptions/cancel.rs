@@ -625,71 +625,122 @@ impl Services {
     /// laid over the facts as recording it would, the period's last invoice priced on the
     /// ending's day (a final invoice of its own when that day's invoice is written already) and
     /// the unused time of the fees billed in advance credited as the ending gives it back
-    /// (R-016, R-077). Each document is best-effort: one the facts cannot price is left out,
-    /// named in `missing`.
+    /// (R-016, R-077). An early ending of its term (`over` as the operator ends it) writes its fee
+    /// and milestones in a transaction rolled back, billed on the final invoice as cancelling bills
+    /// them (R-196, R-197); a lock-in refuses it as cancelling would. Each document is
+    /// best-effort: one the facts cannot price is left out, named in `missing`.
     pub(in crate::services) async fn preview_cancellation(
         &self,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         effective_at: CancellationEffectiveAt,
+        over: Option<meteroid_domain::subscription_phases::LockInOverride>,
     ) -> StoreResult<meteroid_domain::subscription_changes::CancellationPreview> {
-        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
-        Box::pin(async move {
-            use meteroid_domain::subscription_changes::{CancellationPreview, PreviewPart};
-            use crate::services::evaluate::load::Overlay;
-            use crate::services::invoice_lines::credit_units::CreditUnitCover;
+        let mut previewed = None;
+        let rolled_back = self
+            .store
+            .transaction(|conn| {
+                let previewed = &mut previewed;
+                let over = over.as_ref();
+                async move {
+                    *previewed = Some(
+                        Box::pin(self.preview_cancellation_tx(
+                            conn,
+                            subscription_id,
+                            tenant_id,
+                            effective_at,
+                            over,
+                        ))
+                        .await?,
+                    );
+                    Err::<(), _>(Report::new(StoreError::FailedPrecondition(
+                        "a cancellation preview is rolled back".into(),
+                    )))
+                }
+                .scope_boxed()
+            })
+            .await;
+        match (previewed, rolled_back) {
+            (Some(preview), _) => Ok(preview),
+            (None, Err(error)) => Err(error),
+            (None, Ok(())) => Err(Report::new(StoreError::CancellationError)),
+        }
+    }
 
-            let requested_at = common_clock::now();
-            let now = requested_at.naive_utc();
-            let mut conn = self.store.get_conn().await?;
-            let details: SubscriptionDetails = self
-                .store
-                .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
-                .await?;
-            refuse_ended(&details)?;
-            if details.subscription.activated_at.is_none() {
-                return Ok(CancellationPreview {
-                    effective_date: now.date(),
-                    aborts: true,
-                    final_invoice: None,
-                    credit_note: None,
-                    missing: Vec::new(),
-                });
-            }
-            // As `cancel_subscription_at` dates it.
-            let (mut on, usage_cutoff) = match effective_at {
-                CancellationEffectiveAt::EndOfBillingPeriod => (
-                    period_end_in_force(&mut conn, &details, requested_at)
-                        .await?
-                        .or_else(|| details.calculate_cancellable_end_of_period_date(now.date()))
-                        .ok_or(Report::from(StoreError::CancellationError))?,
-                    None,
-                ),
-                CancellationEffectiveAt::Date(date) => (date, None),
-                CancellationEffectiveAt::Immediate => (now.date(), Some(now)),
-            };
-            if let Some(end_date) = details.subscription.end_date {
-                on = on.min(end_date);
-            }
-            let at = usage_cutoff
-                .filter(|cutoff| cutoff.date() == on)
-                .unwrap_or_else(|| on.and_time(NaiveTime::MIN))
-                .and_utc();
-            let early = crate::services::subscriptions::lock_in::early_ending_tx(
-                &mut conn,
-                &details,
-                on,
-                now.date(),
-                false,
-                None,
-            )
+    /// [`Self::preview_cancellation`] on `conn`, in a transaction its caller rolls back.
+    async fn preview_cancellation_tx(
+        &self,
+        conn: &mut crate::store::PgConn,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        effective_at: CancellationEffectiveAt,
+        over: Option<&meteroid_domain::subscription_phases::LockInOverride>,
+    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationPreview> {
+        use crate::services::evaluate::load::Overlay;
+        use crate::services::invoice_lines::credit_units::CreditUnitCover;
+        use crate::services::subscriptions::lock_in;
+        use meteroid_domain::subscription_changes::{CancellationPreview, PreviewPart};
+
+        let requested_at = common_clock::now();
+        let now = requested_at.naive_utc();
+        let details: SubscriptionDetails = self
+            .store
+            .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
             .await?;
-            let keeps_advance = early.as_ref().is_some_and(|early| early.keeps_advance);
-            let overlay = Overlay::of_cancellation(tenant_id, subscription_id, now.date(), at)
-                .keeping_advance(keeps_advance);
+        refuse_ended(&details)?;
+        if details.subscription.activated_at.is_none() {
+            return Ok(CancellationPreview {
+                effective_date: now.date(),
+                aborts: true,
+                final_invoice: None,
+                credit_note: None,
+                missing: Vec::new(),
+                early_termination: None,
+            });
+        }
+        // As `cancel_subscription_at` dates it.
+        let (mut on, usage_cutoff) = match effective_at {
+            CancellationEffectiveAt::EndOfBillingPeriod => (
+                period_end_in_force(conn, &details, requested_at)
+                    .await?
+                    .or_else(|| details.calculate_cancellable_end_of_period_date(now.date()))
+                    .ok_or(Report::from(StoreError::CancellationError))?,
+                None,
+            ),
+            CancellationEffectiveAt::Date(date) => (date, None),
+            CancellationEffectiveAt::Immediate => (now.date(), Some(now)),
+        };
+        if let Some(end_date) = details.subscription.end_date {
+            on = on.min(end_date);
+        }
+        let at = usage_cutoff
+            .filter(|cutoff| cutoff.date() == on)
+            .unwrap_or_else(|| on.and_time(NaiveTime::MIN))
+            .and_utc();
+        // As cancelling writes it: the last cancellation's taken back, then this one's.
+        Box::pin(lock_in::release_ending_tx(conn, subscription_id)).await?;
+        let early = Box::pin(lock_in::early_ending_tx(
+            conn,
+            &details,
+            on,
+            now.date(),
+            false,
+            over,
+        ))
+        .await?;
+        let mut overlay = Overlay::of_cancellation(tenant_id, subscription_id, now.date(), at)
+            .keeping_advance(early.as_ref().is_some_and(|early| early.keeps_advance));
+        if let Some(early) = &early {
+            Box::pin(lock_in::write_early_ending_tx(conn, &details, on, early)).await?;
+            overlay = overlay.billing_at_ending(
+                Box::pin(lock_in::rows_of_ending_tx(conn, tenant_id, subscription_id)).await?,
+            );
+        }
+        let keeps_advance = overlay.ending_keeps_advance;
 
-            let final_on_its_own = diesel_models::invoices::InvoiceRow::find_existing_recurring_invoice(
-                &mut conn,
+        let final_on_its_own =
+            diesel_models::invoices::InvoiceRow::find_existing_recurring_invoice(
+                conn,
                 tenant_id,
                 subscription_id,
                 on,
@@ -697,63 +748,62 @@ impl Services {
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .is_some();
-            let mut missing = Vec::new();
-            let invoice_type = if final_on_its_own {
-                meteroid_domain::enums::InvoiceType::Final
-            } else {
-                meteroid_domain::enums::InvoiceType::Recurring
-            };
-            let final_invoice = match self
-                .compute_invoice_from_facts_with(
-                    &mut conn,
-                    &on,
-                    &details,
-                    None,
-                    None,
-                    invoice_type,
-                    CreditUnitCover::Estimate { invoice_id: None },
-                    None,
-                    Some(&overlay),
-                )
-                .await
-            {
-                Ok(invoice) if !invoice.invoice_lines.is_empty() => Some(invoice),
-                Ok(_) => None,
-                Err(error) => {
-                    log::warn!(
-                        "The final invoice of a cancellation of subscription {subscription_id} was not previewed: {error:?}"
-                    );
-                    missing.push(PreviewPart::Invoice);
-                    None
-                }
-            };
-            // The note the ending issues (`issue_cancellation_refund`): none where it refunds
-            // nothing, else the fees' give-backs as the facts with the ending price them, and
-            // what the settlement credits beside them — a shortfall charged up front, each pack's
-            // fee capped by its unused paid credit — by the settlement's own computation.
-            let credit_note = match self
-                .preview_cancellation_note(&mut conn, &details, &overlay, on, at)
-                .await
-            {
-                _ if keeps_advance => None,
-                Ok(note) => note.filter(|note| !note.invoice_lines.is_empty()),
-                Err(error) => {
-                    log::warn!(
-                        "The credit of a cancellation of subscription {subscription_id} was not previewed: {error:?}"
-                    );
-                    missing.push(PreviewPart::CreditNote);
-                    None
-                }
-            };
-            Ok(CancellationPreview {
-                effective_date: on,
-                aborts: false,
-                final_invoice,
-                credit_note,
-                missing,
-            })
+        let mut missing = Vec::new();
+        let invoice_type = if final_on_its_own {
+            meteroid_domain::enums::InvoiceType::Final
+        } else {
+            meteroid_domain::enums::InvoiceType::Recurring
+        };
+        let final_invoice = match self
+            .compute_invoice_from_facts_with(
+                conn,
+                &on,
+                &details,
+                None,
+                None,
+                invoice_type,
+                CreditUnitCover::Estimate { invoice_id: None },
+                None,
+                Some(&overlay),
+            )
+            .await
+        {
+            Ok(invoice) if !invoice.invoice_lines.is_empty() => Some(invoice),
+            Ok(_) => None,
+            Err(error) => {
+                log::warn!(
+                    "The final invoice of a cancellation of subscription {subscription_id} was not previewed: {error:?}"
+                );
+                missing.push(PreviewPart::Invoice);
+                None
+            }
+        };
+        // The note the ending issues (`issue_cancellation_refund`): none where it refunds
+        // nothing, else the fees' give-backs as the facts with the ending price them, and
+        // what the settlement credits beside them — a shortfall charged up front, each pack's
+        // fee capped by its unused paid credit — by the settlement's own computation.
+        let credit_note = match self
+            .preview_cancellation_note(conn, &details, &overlay, on, at)
+            .await
+        {
+            _ if keeps_advance => None,
+            Ok(note) => note.filter(|note| !note.invoice_lines.is_empty()),
+            Err(error) => {
+                log::warn!(
+                    "The credit of a cancellation of subscription {subscription_id} was not previewed: {error:?}"
+                );
+                missing.push(PreviewPart::CreditNote);
+                None
+            }
+        };
+        Ok(CancellationPreview {
+            effective_date: on,
+            aborts: false,
+            final_invoice,
+            credit_note,
+            missing,
+            early_termination: early.map(|early| early.preview(on)),
         })
-        .await
     }
 }
 

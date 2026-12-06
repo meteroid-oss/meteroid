@@ -592,6 +592,7 @@ fn check_thresholds(thresholds: &[i64]) -> Result<(), Problem> {
         (status = 200, description = "The wallet as configured", body = Wallet),
         (status = 403, description = "Automatic top-ups are not in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The automatic top-up cannot run: the customer has no payment method and none is named, or the credit unit cannot be sold (archived, without a product, or without a price in the customer's currency)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

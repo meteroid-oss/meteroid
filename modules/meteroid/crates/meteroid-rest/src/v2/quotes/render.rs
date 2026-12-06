@@ -384,10 +384,18 @@ async fn phases(
     tenant_id: TenantId,
     detailed: &DetailedQuote,
 ) -> Result<Vec<QuotePhase>, Problem> {
-    let terms: Vec<_> = detailed.phases.iter().map(|phase| &phase.terms).collect();
+    template_out(reader, tenant_id, &detailed.phases).await
+}
+
+/// Phases at offsets (a quote's schedule, a plan version's template), each read as written.
+pub async fn template_out(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    phases: &[meteroid_domain::trial_offers::PlanPhaseTemplate],
+) -> Result<Vec<QuotePhase>, Problem> {
+    let terms: Vec<_> = phases.iter().map(|phase| &phase.terms).collect();
     let read = terms_out(reader, tenant_id, &terms, None).await?;
-    let named: Vec<PlanVersionId> = detailed
-        .phases
+    let named: Vec<PlanVersionId> = phases
         .iter()
         .filter_map(|phase| phase.terms.plan.as_ref())
         .map(|plan| plan.plan_version_id)
@@ -397,8 +405,7 @@ async fn phases(
     ids.plans
         .extend(switched.values().map(|(plan_id, _)| *plan_id));
     let refs = Refs::load(reader.store(), tenant_id, &ids).await?;
-    Ok(detailed
-        .phases
+    Ok(phases
         .iter()
         .zip(read)
         .map(|(phase, read)| QuotePhase {
