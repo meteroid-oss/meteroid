@@ -1,5 +1,6 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BillingInfo } from '@/features/checkout/components/BillingInfo'
@@ -86,6 +87,20 @@ export const SettingsScreen = () => {
   const access = useAccountAccess()
   const methodsAccess = access('managePaymentMethods')
   const detailsAccess = access('editBillingDetails')
+  const canAddMethod =
+    methodsAccess === PortalAccess.ALLOWED &&
+    !!(overview.cardConnectionId || overview.directDebitConnectionId)
+
+  // `?action=payment-method` links straight to adding a payment method; dropped once read so a
+  // reload or a provider's return does not open it again.
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (searchParams.get('action') !== 'payment-method') return
+    const next = new URLSearchParams(searchParams)
+    next.delete('action')
+    setSearchParams(next, { replace: true })
+    if (canAddMethod) setAddOpen(true)
+  }, [searchParams, setSearchParams, canAddMethod])
 
   const setDefaultMut = useMutation(setDefaultPaymentMethod)
   const [defaultingId, setDefaultingId] = useState<string | null>(null)
@@ -124,8 +139,7 @@ export const SettingsScreen = () => {
           methodsAccess === PortalAccess.ASK_TEAM ? (
             <AskTeam to="change them" />
           ) : (
-            methodsAccess === PortalAccess.ALLOWED &&
-            (overview.cardConnectionId || overview.directDebitConnectionId) && (
+            canAddMethod && (
               <PButton variant="secondary" size="sm" onClick={() => setAddOpen(true)}>
                 Add payment method
               </PButton>

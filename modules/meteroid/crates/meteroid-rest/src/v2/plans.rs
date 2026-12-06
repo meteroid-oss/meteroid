@@ -490,6 +490,9 @@ pub struct Listing {
     pub sales_led: bool,
     /// A sales-led plan's price stays off the page.
     pub hide_price: bool,
+    /// Left off pricing pages; still on the self-serve ladder, so its subscribers change plans as
+    /// before.
+    pub unlisted: bool,
     /// Where a sales-led plan's button leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contact_url: Option<String>,
@@ -520,6 +523,10 @@ pub struct ListingPatch {
     /// A sales-led plan's price stays off the page.
     #[serde(default)]
     pub hide_price: Option<bool>,
+    /// Left off pricing pages; still on the self-serve ladder, so its subscribers change plans as
+    /// before.
+    #[serde(default)]
+    pub unlisted: Option<bool>,
     /// Where a sales-led plan's button leads.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
@@ -996,6 +1003,7 @@ fn listing_of(page: PlanPricingPage, rank: Option<i32>) -> Listing {
         cta_label: page.cta_label,
         sales_led: page.sales_led,
         hide_price: page.hide_price,
+        unlisted: page.unlisted,
         contact_url: page.contact_url,
     }
 }
@@ -1960,6 +1968,7 @@ pub async fn update_plan(
         || listing_patch.cta_label.is_some()
         || listing_patch.sales_led.is_some()
         || listing_patch.hide_price.is_some()
+        || listing_patch.unlisted.is_some()
         || listing_patch.contact_url.is_some();
     let page = if page_changes {
         let mut page = state
@@ -1980,6 +1989,9 @@ pub async fn update_plan(
         }
         if let Some(hide_price) = listing_patch.hide_price {
             page.hide_price = hide_price;
+        }
+        if let Some(unlisted) = listing_patch.unlisted {
+            page.unlisted = unlisted;
         }
         if let Some(contact_url) = listing_patch.contact_url {
             page.contact_url = contact_url;

@@ -2,10 +2,10 @@
 //! amendment and a cancellation, each with a `/preview` taking the same body and writing nothing.
 //! Each runs on the store service the gRPC API runs it on; `when` is checked in `when.rs`.
 use super::model::{
-    AmendmentInput, CancelInput, Cancellation, ChangePreview, ChangeResult, ChangeStatus,
-    Direction, DocumentType, EarlyTermination, LevelChangeInput, Money, PlanChangeInput, PlanRef,
-    PreviewPart, QuantityChangeInput, Schedule, SeatActivation, Subscription, SubscriptionCharge,
-    SubscriptionStatus, WhenType,
+    AmendmentInput, CancelInput, Cancellation, ChangeCheckout, ChangePreview, ChangeResult,
+    ChangeStatus, Direction, DocumentType, EarlyTermination, LevelChangeInput, Money,
+    PlanChangeInput, PlanRef, PreviewPart, QuantityChangeInput, Schedule, SeatActivation,
+    Subscription, SubscriptionCharge, SubscriptionStatus, WhenType,
 };
 use super::render::{self, AfterChange, ChargeSource};
 use super::resolve::{
@@ -14,6 +14,8 @@ use super::resolve::{
 };
 use super::when::{self, ChangeKind, Rules, Timing};
 use crate::AppState;
+use crate::checkoutsessions::router::generate_checkout_url;
+use crate::v2::checkout_sessions::redirect;
 use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed, committed_write};
 use crate::v2::ids;
@@ -42,7 +44,9 @@ use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges as DomainAddOnChanges, ComponentChanges, ComponentLevels,
     EditComponent, EditSubscriptionAddOn, LevelChangeOutcome, SubscriptionAmendment,
 };
-use meteroid_domain::subscription_changes::{PlanChangeMode, PlanChangePreview, PlanTarget};
+use meteroid_domain::subscription_changes::{
+    ChangeDirection as DomainChangeDirection, PlanChangeMode, PlanChangePreview, PlanTarget,
+};
 use meteroid_domain::subscription_phases::{EarlyTerminationPreview, LockInOverride};
 use meteroid_domain::usage_levels::{LevelPick, plan_change_levels};
 use meteroid_domain::{
@@ -165,6 +169,7 @@ async fn change_result(
             .map(|id| refs.credit_note(id))
             .collect(),
         awaiting_payment: awaiting_payment.map(|id| refs.invoice(id)),
+        checkout: None,
         subscription: read_back(state, tenant_id, id).await,
     }
 }
@@ -425,8 +430,18 @@ async fn plan_change_timing(
             None,
         )
         .await?;
+    // A subscription billing nothing has no period to change at: it leaves its plan now.
+    let leaving_nothing_billed = super::model::When {
+        kind: WhenType::Immediate,
+        date: None,
+    };
+    let asked = body.when.as_ref().or_else(|| {
+        ask.details
+            .bills_nothing()
+            .then_some(&leaving_nothing_billed)
+    });
     let timing = when::timing(
-        body.when.as_ref(),
+        asked,
         ChangeKind::PlanChange,
         Rules {
             direction: Some(preview.change_direction.into()),
@@ -590,6 +605,9 @@ pub async fn preview_plan_change(
 /// - On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.
 ///
 /// The preview answers the `direction` before the change is sent.
+///
+/// With `checkout`, an immediate upgrade the customer can pay online is sold at a checkout: the
+/// answer is `checkout_required` with the checkout's `url`, and the change is made once paid.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -613,9 +631,64 @@ pub async fn change_plan(
 ) -> Result<Response, Problem> {
     require_key(&headers, "A plan change")?;
     let tenant_id = auth.tenant_id;
+    if body.checkout.is_some() && !body.prices.is_empty() {
+        return Err(Problem::field(
+            "/checkout",
+            "invalid",
+            "A checkout sells the plan's own prices: leave out `prices`",
+        ));
+    }
+    if let Some(checkout) = &body.checkout {
+        redirect("checkout/success_url", checkout.success_url.as_deref())?;
+        redirect("checkout/cancel_url", checkout.cancel_url.as_deref())?;
+    }
     let ask = plan_change_ask(&state, tenant_id, &id_or_external_id, &body).await?;
-    let (timing, _) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
+    let (timing, preview) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
     let id = ask.id;
+    if let Some(checkout) = &body.checkout
+        && matches!(timing, Timing::Immediate)
+        && preview.change_direction == DomainChangeDirection::Upgrade
+        && state
+            .services
+            .collects_online(
+                tenant_id,
+                ask.details.subscription.payment_methods_config.as_ref(),
+                &ask.details.customer,
+            )
+            .await?
+    {
+        let session = state
+            .services
+            .create_plan_change_checkout_session_with(
+                tenant_id,
+                id,
+                ask.target,
+                ask.params,
+                ask.details.subscription.customer_id,
+                ask.details.subscription.payment_methods_config.clone(),
+                today(),
+                checkout.success_url.clone(),
+                checkout.cancel_url.clone(),
+            )
+            .await?;
+        let url = generate_checkout_url(&state, tenant_id, session.id).await?;
+        let mut result = change_result(
+            &state,
+            tenant_id,
+            id,
+            ChangeStatus::CheckoutRequired,
+            today(),
+            None,
+            (Vec::new(), Vec::new()),
+            None,
+        )
+        .await;
+        result.checkout = Some(ChangeCheckout {
+            id: session.id,
+            url,
+        });
+        return Ok(made(result));
+    }
     match timing {
         Timing::Immediate => {
             let applied = state

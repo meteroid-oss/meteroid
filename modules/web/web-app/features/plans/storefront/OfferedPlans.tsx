@@ -324,6 +324,12 @@ const ladderState = (plan: PlanOverview): { live: boolean; tag?: string; help: s
     return { live: false, tag: 'Draft', help: 'Goes live once published' }
   if (plan.planStatus === PlanStatus.INACTIVE)
     return { live: false, tag: 'Inactive', help: 'Hidden from customers' }
+  if (plan.unlisted)
+    return {
+      live: false,
+      tag: 'Unlisted',
+      help: plan.salesLed ? 'Not on the pricing page nor in the portal' : 'In the portal only',
+    }
   if (plan.salesLed)
     return { live: false, tag: 'Contact sales', help: 'On the pricing page, not in the portal' }
   return { live: true, help: 'Live on the pricing page and in the portal' }

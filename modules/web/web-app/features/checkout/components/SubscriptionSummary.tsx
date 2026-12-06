@@ -29,7 +29,10 @@ const formatDate = (dateString: string): string => {
 const orphanRightLabel = (fee: SubscriptionFee | undefined): string => {
   if (!fee || !fee.fee.case) return '—'
   if (fee.fee.case === 'usage') return 'Based on usage'
-  if (fee.fee.case === 'recurring' && fee.fee.value.billingType === FeeStructure_BillingType.ARREAR) {
+  if (
+    fee.fee.case === 'recurring' &&
+    fee.fee.value.billingType === FeeStructure_BillingType.ARREAR
+  ) {
     return 'Billed in arrears'
   }
   return '—'
@@ -154,6 +157,10 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
           minimumScopeNames.length > 2 ? ` +${minimumScopeNames.length - 2}` : ''
         })`
 
+  const dueLabel = invoiceLines.some(l => l.isProrated) ? 'Prorated amount due' : 'Amount due'
+  // Never netted: the old plan's unused part goes on a credit note, apart from this invoice.
+  const credited = Math.max(0, -Number(planChangeContext?.creditsTotalCents ?? 0))
+
   const trialDays = subscription?.subscription?.trialDuration ?? 0
   const thenText = afterTrialText(afterTrial, billsUsage(subscription?.priceComponents ?? []))
 
@@ -161,7 +168,6 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
     <div className="text-sm">
       {/* Header with logo and tradeName */}
       <div className=" items-center mb-6 lg:flex hidden">
-        <button className="mr-4 text-muted-foreground">←</button>
         {logoUrl && <img src={logoUrl} alt={`${tradeName} logo`} className="h-7 w-auto mr-1" />}
         <span className="font-semibold text-md">{tradeName}</span>
       </div>
@@ -182,7 +188,7 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
 
         {isPlanChange ? (
           <>
-            <div className="text-sm text-gray-600 mt-1">Prorated amount due</div>
+            <div className="text-sm text-gray-600 mt-1">{dueLabel}</div>
             {planChangeContext && (
               <div className="mt-3 text-xs text-muted-foreground space-y-0.5">
                 <div>
@@ -196,7 +202,7 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
           </>
         ) : isAddonPurchase ? (
           <>
-            <div className="text-sm text-gray-600 mt-1">Prorated amount due</div>
+            <div className="text-sm text-gray-600 mt-1">{dueLabel}</div>
             {addonPurchaseContext && (
               <div className="mt-3 text-xs text-muted-foreground space-y-0.5">
                 <div>{addonPurchaseContext.addOnName}</div>
@@ -225,8 +231,7 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
             ? componentByPriceComponentId.get(line.priceComponentId)
             : undefined
           const pricing = component ? formatSubscriptionFee(component.fee, currency) : undefined
-          const hasQuantityLine =
-            !!line.quantity && !!line.unitPrice && Number(line.quantity) > 1
+          const hasQuantityLine = !!line.quantity && !!line.unitPrice && Number(line.quantity) > 1
           const showPricingSublabel = !!pricing && !hasQuantityLine && !pricing.redundantDetails
           const frequency = component
             ? formatSubscriptionFeeBillingPeriod(component.period)
@@ -473,6 +478,12 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
         {hasTaxes && (
           <div className="text-xs text-muted-foreground mt-1">
             Includes {formatCurrency(taxAmount, currency)} in taxes
+          </div>
+        )}
+        {isPlanChange && credited > 0 && (
+          <div className="flex justify-between mt-2 text-muted-foreground">
+            <div>Unused {planChangeContext?.currentPlanName} (credited)</div>
+            <div>-{formatCurrency(credited, currency)}</div>
           </div>
         )}
         {/* The floor isn't billed today, so "due today" alone reads as free: say what the next

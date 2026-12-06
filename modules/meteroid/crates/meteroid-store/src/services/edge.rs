@@ -3293,6 +3293,8 @@ impl ServicesEdge {
             customer_id,
             payment_methods_config,
             change_date,
+            None,
+            None,
         )
         .await
     }
@@ -3309,6 +3311,8 @@ impl ServicesEdge {
         customer_id: common_domain::ids::CustomerId,
         payment_methods_config: Option<PaymentMethodsConfig>,
         change_date: NaiveDate,
+        success_url: Option<String>,
+        cancel_url: Option<String>,
     ) -> StoreResult<CheckoutSession> {
         use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
         use meteroid_domain::checkout_sessions::{
@@ -3360,8 +3364,8 @@ impl ServicesEdge {
             checkout_type: DomainCheckoutType::PlanChange,
             subscription_id: Some(subscription_id),
             change_date: Some(change_date),
-            success_url: None,
-            cancel_url: None,
+            success_url,
+            cancel_url,
             resource_id: None,
         };
 

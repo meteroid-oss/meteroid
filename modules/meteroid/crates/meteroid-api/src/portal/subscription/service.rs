@@ -3215,6 +3215,8 @@ impl PortalSubscriptionServiceComponents {
                 details.subscription.customer_id,
                 details.subscription.payment_methods_config.clone(),
                 common_clock::now().date_naive(),
+                None,
+                None,
             )
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;

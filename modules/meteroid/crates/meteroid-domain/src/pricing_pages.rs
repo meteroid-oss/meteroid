@@ -37,6 +37,8 @@ pub struct PlanPricingPage {
     pub sales_led: bool,
     /// A sales-led plan's price stays off the page.
     pub hide_price: bool,
+    /// Left off pricing pages; still on the self-serve ladder, so its subscribers change plans.
+    pub unlisted: bool,
     /// Where a sales-led plan's button leads, an absolute http(s) URL.
     pub contact_url: Option<String>,
     /// The order the card reads its charges in, by product (charges are new in each version,

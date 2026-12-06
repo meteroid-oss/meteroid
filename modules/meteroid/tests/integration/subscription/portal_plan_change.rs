@@ -218,6 +218,7 @@ async fn sell_by_sales(env: &TestEnv, plan_id: PlanId, sales_led: bool) {
                 highlights: vec![],
                 sales_led,
                 hide_price: false,
+                unlisted: false,
                 contact_url: Some("https://acme.test/contact".to_string()),
                 product_order: vec![],
                 hidden_product_ids: vec![],
@@ -295,6 +296,94 @@ async fn portal_never_offers_a_sales_led_plan(#[future] test_env: TestEnv) {
         env.get_subscription(sub_id).await.plan_version_id,
         PLAN_VERSION_STARTER_ID
     );
+}
+
+async fn unlist(env: &TestEnv, plan_id: PlanId, unlisted: bool) {
+    use meteroid_domain::pricing_pages::PlanPricingPage;
+    let page = env
+        .store()
+        .get_plan_pricing_page(TENANT_ID, plan_id)
+        .await
+        .expect("the plan's copy");
+    env.store()
+        .update_plan_pricing_page(TENANT_ID, PlanPricingPage { unlisted, ..page })
+        .await
+        .expect("listed or not");
+}
+
+/// An unlisted plan is off the pricing page but keeps its rung: its subscribers change plans in
+/// the portal as before, and a plan change into one works too.
+#[rstest]
+#[tokio::test]
+async fn portal_plan_change_ignores_whether_a_plan_is_listed(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    rank(&env, PLAN_STARTER_ID, Some(1)).await;
+    rank(&env, PLAN_PRO_ID, Some(2)).await;
+    unlist(&env, PLAN_STARTER_ID, true).await;
+
+    let page = env
+        .store()
+        .pricing_page(
+            TENANT_ID,
+            PRODUCT_FAMILY_ID,
+            meteroid_domain::pricing_pages::PricingPageRequest::default(),
+        )
+        .await
+        .expect("the pricing page");
+    assert!(
+        page.cards
+            .iter()
+            .all(|card| card.plan_id != PLAN_STARTER_ID),
+        "an unlisted plan has no card"
+    );
+    assert!(page.cards.iter().any(|card| card.plan_id == PLAN_PRO_ID));
+
+    let starter = || {
+        subscription()
+            .customer(CUST_UBER_ID)
+            .plan_version(PLAN_VERSION_STARTER_ID)
+            .start_date(chrono::Utc::now().date_naive() - chrono::Duration::days(10))
+            .on_start()
+            .no_trial()
+    };
+    let from_unlisted = starter().create(env.services()).await;
+    assert!(can_change_plan(&env, from_unlisted).await);
+    let offered = available(&env, from_unlisted).await;
+    assert!(
+        offered
+            .iter()
+            .any(|p| p.plan_id == PLAN_PRO_ID.as_proto() && !p.is_current),
+        "{offered:?}"
+    );
+    preview(&env, from_unlisted, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("an upgrade from an unlisted plan");
+    let confirmed = confirm(&env, from_unlisted, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("the upgrade applies");
+    assert_eq!(
+        confirmed.status,
+        portal::PlanChangeStatus::PlanChangeCompleted as i32,
+        "{confirmed:?}"
+    );
+    assert_eq!(
+        env.get_subscription(from_unlisted).await.plan_version_id,
+        PLAN_VERSION_PRO_ID
+    );
+
+    unlist(&env, PLAN_STARTER_ID, false).await;
+    unlist(&env, PLAN_PRO_ID, true).await;
+    let to_unlisted = starter().create(env.services()).await;
+    assert!(
+        available(&env, to_unlisted)
+            .await
+            .iter()
+            .any(|p| p.plan_id == PLAN_PRO_ID.as_proto()),
+        "an unlisted plan is still offered in the portal"
+    );
+    preview(&env, to_unlisted, PLAN_VERSION_PRO_ID)
+        .await
+        .expect("a change into an unlisted plan");
 }
 
 /// RF-37: two subscriptions to one plan are told apart in the portal by their resources.

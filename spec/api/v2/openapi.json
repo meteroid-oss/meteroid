@@ -13010,7 +13010,8 @@
                       "listing": {
                         "popular": false,
                         "sales_led": false,
-                        "hide_price": false
+                        "hide_price": false,
+                        "unlisted": false
                       },
                       "active_version": 1,
                       "has_draft": true,
@@ -13030,7 +13031,8 @@
                       "listing": {
                         "popular": false,
                         "sales_led": false,
-                        "hide_price": false
+                        "hide_price": false,
+                        "unlisted": false
                       },
                       "active_version": 1,
                       "has_draft": false,
@@ -13223,7 +13225,8 @@
                   "listing": {
                     "popular": false,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "has_draft": true,
                   "created_at": "2026-11-25T23:51:25.352Z",
@@ -13469,7 +13472,8 @@
                   "listing": {
                     "popular": false,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "active_version": 1,
                   "has_draft": false,
@@ -13725,7 +13729,8 @@
                     "tagline": "Ship AI features",
                     "popular": true,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "offer": {
                     "id": "ofr_5Lk3Jh1Gf9Ds7Ap5Oi3Uy1",
@@ -13983,7 +13988,8 @@
                   "listing": {
                     "popular": false,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "active_version": 1,
                   "has_draft": false,
@@ -14307,7 +14313,8 @@
                     "tagline": "Ship AI features",
                     "popular": true,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "active_version": 1,
                   "has_draft": true,
@@ -14690,7 +14697,8 @@
                   "listing": {
                     "popular": false,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "active_version": 1,
                   "has_draft": false,
@@ -15082,7 +15090,8 @@
                   "listing": {
                     "popular": false,
                     "sales_led": false,
-                    "hide_price": false
+                    "hide_price": false,
+                    "unlisted": false
                   },
                   "active_version": 1,
                   "has_draft": false,
@@ -19262,6 +19271,21 @@
                   "created_at": "2026-11-25T23:51:25.750Z",
                   "updated_at": "2026-11-25T23:51:25.822Z",
                   "grants": [],
+                  "portal": {
+                    "policy_id": null,
+                    "actions": {},
+                    "access": {
+                      "upgrade": "allowed",
+                      "downgrade": "allowed",
+                      "switch_option": "allowed",
+                      "add_seats": "allowed",
+                      "remove_seats": "allowed",
+                      "change_levels": "allowed",
+                      "buy_add_ons": "allowed",
+                      "remove_add_ons": "allowed",
+                      "cancel": "allowed"
+                    }
+                  },
                   "entitlement_overrides": [],
                   "warnings": [],
                   "metrics_not_attributed": []
@@ -22550,7 +22574,7 @@
           "Subscriptions"
         ],
         "summary": "Change the plan",
-        "description": "Moves the subscription to another plan, option or version. Seat counts and levels on the new\nplan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:\n\n- `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.\n- `downgrade` (any fixed fee, credit pack or billing period lower or dropped): `period_end`\n  only; `immediate` answers 422 `when_refused`.\n- Under a minimum commitment, any direction: `period_end` only.\n- On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.\n\nThe preview answers the `direction` before the change is sent.",
+        "description": "Moves the subscription to another plan, option or version. Seat counts and levels on the new\nplan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:\n\n- `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.\n- `downgrade` (any fixed fee, credit pack or billing period lower or dropped): `period_end`\n  only; `immediate` answers 422 `when_refused`.\n- Under a minimum commitment, any direction: `period_end` only.\n- On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.\n\nThe preview answers the `direction` before the change is sent.\n\nWith `checkout`, an immediate upgrade the customer can pay online is sold at a checkout: the\nanswer is `checkout_required` with the checkout's `url`, and the change is made once paid.",
         "operationId": "change_plan",
         "parameters": [
           {
@@ -28289,6 +28313,44 @@
         },
         "additionalProperties": false
       },
+      "ChangeCheckout": {
+        "type": "object",
+        "description": "The checkout selling a `checkout_required` change.",
+        "required": [
+          "id",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The hosted checkout page to send the customer to."
+          }
+        }
+      },
+      "ChangeCheckoutInput": {
+        "type": "object",
+        "description": "Where the customer goes back to from the checkout selling a plan change.",
+        "properties": {
+          "cancel_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On leaving without paying (http or https)."
+          },
+          "success_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After paying (http or https)."
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeLevel": {
         "type": "object",
         "description": "A move of a usage-levels charge to another of its levels.",
@@ -28323,6 +28385,17 @@
           "plan"
         ],
         "properties": {
+          "checkout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeCheckoutInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sold at a checkout: when the change is an immediate upgrade and the customer can pay\nonline, it is not made yet; the answer is `checkout_required` with the `checkout` to send\nthe customer to, and the change is made once it is paid. Otherwise the change is made as\nwithout it. Not with `prices`: a checkout sells the plan's own prices."
+          },
           "levels": {
             "type": "object",
             "description": "Levels on the new plan, by product code; the level held when the new plan sells it.",
@@ -28385,7 +28458,7 @@
                 "type": "null"
               }
             ],
-            "description": "Required: `immediate` or `period_end`; a downgrade at the period's end only."
+            "description": "Required: `immediate` or `period_end`; a downgrade at the period's end only. Left out on a\nsubscription billing nothing (a free plan, no period to wait for): `immediate`."
           }
         },
         "additionalProperties": false
@@ -28488,6 +28561,10 @@
             "description": "The invoice whose payment applies a `pending_payment` change.",
             "$ref": "#/components/schemas/InvoiceRef"
           },
+          "checkout": {
+            "description": "The checkout selling a `checkout_required` change.",
+            "$ref": "#/components/schemas/ChangeCheckout"
+          },
           "credit_notes": {
             "type": "array",
             "items": {
@@ -28523,16 +28600,18 @@
       },
       "ChangeStatus": {
         "type": "string",
-        "description": "Where a change made stands: `applied` in force; `scheduled` waiting for `effective_date` (see\nthe subscription's `schedule`); `pending_payment` waiting for the payment of\n`awaiting_payment`, the invoice billing it, and applied once that invoice is paid.",
+        "description": "Where a change made stands: `applied` in force; `scheduled` waiting for `effective_date` (see\nthe subscription's `schedule`); `pending_payment` waiting for the payment of\n`awaiting_payment`, the invoice billing it, and applied once that invoice is paid;\n`checkout_required` not made yet, made once the customer pays `checkout`.",
         "enum": [
           "applied",
           "scheduled",
-          "pending_payment"
+          "pending_payment",
+          "checkout_required"
         ],
         "x-extensible-enum": [
           "applied",
           "scheduled",
-          "pending_payment"
+          "pending_payment",
+          "checkout_required"
         ]
       },
       "Charge": {
@@ -28991,7 +29070,7 @@
       },
       "CheckoutKind": {
         "type": "string",
-        "description": "What the checkout buys: `self_serve` a new subscription, created when it is paid\n(`POST /checkout-sessions`); `subscription_activation` the activation of a subscription\nwaiting for its checkout; `plan_change` a plan change of a subscription, from the customer\nportal; `add_on_purchase` an add-on bought for a subscription, from the customer portal.",
+        "description": "What the checkout buys: `self_serve` a new subscription, created when it is paid\n(`POST /checkout-sessions`); `subscription_activation` the activation of a subscription\nwaiting for its checkout; `plan_change` a plan change of a subscription, from the customer\nportal or a plan change asking `checkout`; `add_on_purchase` an add-on bought for a\nsubscription, from the customer portal.",
         "enum": [
           "self_serve",
           "subscription_activation",
@@ -38860,7 +38939,8 @@
         "required": [
           "popular",
           "sales_led",
-          "hide_price"
+          "hide_price",
+          "unlisted"
         ],
         "properties": {
           "contact_url": {
@@ -38891,6 +38971,10 @@
           "tagline": {
             "type": "string",
             "description": "A line under the plan's name on the pricing page."
+          },
+          "unlisted": {
+            "type": "boolean",
+            "description": "Left off pricing pages; still on the self-serve ladder, so its subscribers change plans as\nbefore."
           }
         }
       },
@@ -38947,6 +39031,13 @@
               "null"
             ],
             "description": "A line under the plan's name on the pricing page."
+          },
+          "unlisted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Left off pricing pages; still on the self-serve ladder, so its subscribers change plans as\nbefore."
           }
         },
         "additionalProperties": false
@@ -43113,7 +43204,7 @@
             "items": {
               "$ref": "#/components/schemas/PricingCard"
             },
-            "description": "One per plan of the ladder sold in the currency or by contacting sales, in ladder order."
+            "description": "One per plan of the ladder sold in the currency or by contacting sales, in ladder order;\nnone for an unlisted plan (`listing.unlisted`)."
           },
           "currencies": {
             "type": "array",
@@ -47496,6 +47587,10 @@
           "actions"
         ],
         "properties": {
+          "access": {
+            "description": "What the customer may do in the portal, every action: its policy with `actions` over it.\nAnswered by the single read (`GET /subscriptions/{id_or_external_id}`) only.",
+            "$ref": "#/components/schemas/PortalActions"
+          },
           "actions": {
             "$ref": "#/components/schemas/PortalActions",
             "description": "The actions it sets over the policy; the others are as the policy sets them."

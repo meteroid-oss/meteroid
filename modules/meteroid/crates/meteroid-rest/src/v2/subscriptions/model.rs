@@ -701,6 +701,10 @@ pub struct SubscriptionPortal {
     pub policy_id: Option<PortalPolicyId>,
     /// The actions it sets over the policy; the others are as the policy sets them.
     pub actions: PortalActions,
+    /// What the customer may do in the portal, every action: its policy with `actions` over it.
+    /// Answered by the single read (`GET /subscriptions/{id_or_external_id}`) only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<PortalActions>,
 }
 
 impl SubscriptionPortal {
@@ -708,6 +712,7 @@ impl SubscriptionPortal {
         Self {
             policy_id: assignment.policy_id,
             actions: PortalActions::of(&assignment.overrides),
+            access: None,
         }
     }
 }
@@ -1217,9 +1222,38 @@ pub struct PlanChangeInput {
     /// price.
     #[serde(default)]
     pub prices: BTreeMap<String, String>,
-    /// Required: `immediate` or `period_end`; a downgrade at the period's end only.
+    /// Required: `immediate` or `period_end`; a downgrade at the period's end only. Left out on a
+    /// subscription billing nothing (a free plan, no period to wait for): `immediate`.
     #[serde(default)]
     pub when: Option<When>,
+    /// Sold at a checkout: when the change is an immediate upgrade and the customer can pay
+    /// online, it is not made yet; the answer is `checkout_required` with the `checkout` to send
+    /// the customer to, and the change is made once it is paid. Otherwise the change is made as
+    /// without it. Not with `prices`: a checkout sells the plan's own prices.
+    #[serde(default)]
+    pub checkout: Option<ChangeCheckoutInput>,
+}
+
+/// Where the customer goes back to from the checkout selling a plan change.
+#[derive(Deserialize, ToSchema, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeCheckoutInput {
+    /// After paying (http or https).
+    #[serde(default)]
+    pub success_url: Option<String>,
+    /// On leaving without paying (http or https).
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+}
+
+/// The checkout selling a `checkout_required` change.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct ChangeCheckout {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    #[schema(value_type = String)]
+    pub id: CheckoutSessionId,
+    /// The hosted checkout page to send the customer to.
+    pub url: String,
 }
 
 /// When the seats an increase adds are in force: `immediate` at once, their prorated invoice
@@ -1598,7 +1632,8 @@ impl From<meteroid_domain::subscription_phases::TimelineEffect> for TimelineEffe
 
 /// Where a change made stands: `applied` in force; `scheduled` waiting for `effective_date` (see
 /// the subscription's `schedule`); `pending_payment` waiting for the payment of
-/// `awaiting_payment`, the invoice billing it, and applied once that invoice is paid.
+/// `awaiting_payment`, the invoice billing it, and applied once that invoice is paid;
+/// `checkout_required` not made yet, made once the customer pays `checkout`.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeStatus {
@@ -1609,6 +1644,8 @@ pub enum ChangeStatus {
     /// Waiting for the payment of `awaiting_payment`, the invoice billing it: it applies once
     /// that invoice is paid.
     PendingPayment,
+    /// Not made yet: made once the customer pays `checkout` (a plan change asking `checkout`).
+    CheckoutRequired,
 }
 
 /// A change made.
@@ -1629,6 +1666,9 @@ pub struct ChangeResult {
     /// The invoice whose payment applies a `pending_payment` change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub awaiting_payment: Option<InvoiceRef>,
+    /// The checkout selling a `checkout_required` change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<ChangeCheckout>,
     /// The subscription once changed; left out when it cannot be read back in v2 (data API v2
     /// does not express, read with API v1): the change is made all the same.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -83,6 +83,8 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const successUrl = sessionSuccessUrl ?? legacyReturnUrl(searchParams)
+  // A portal page's checkout sets no cancel URL: back goes where it returns.
+  const backUrl = cancelUrl ?? legacyReturnUrl(searchParams)
   useEffect(() => {
     stashCheckoutRedirect({ successUrl, cancelUrl })
   }, [successUrl, cancelUrl])
@@ -412,9 +414,9 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
       {/* Left panel - Order summary */}
       <div className="flex flex-col bg-background-gray gap-5 w-full lg:w-3/5 px-5 py-6 lg:px-10 lg:py-12 xl:px-20 xl:pt-16 xl:pb-20 border-b lg:border-b-0 lg:border-r border-border-regular lg:h-screen lg:overflow-auto">
         <div className="w-full max-w-[500px] mx-auto">
-          {cancelUrl && (
+          {backUrl && (
             <a
-              href={cancelUrl}
+              href={backUrl}
               className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline mb-4"
             >
               <ArrowLeft className="h-4 w-4" />

@@ -4267,7 +4267,7 @@
             "items": {
               "$ref": "#/components/schemas/PricingCard"
             },
-            "description": "One per plan of the ladder sold in the currency or by contacting sales, in ladder order."
+            "description": "One per plan of the ladder sold in the currency or by contacting sales, in ladder order;\nnone for an unlisted plan (`listing.unlisted`)."
           },
           "currencies": {
             "type": "array",

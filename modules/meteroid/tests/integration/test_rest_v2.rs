@@ -1021,6 +1021,69 @@ async fn test_rest_v2_entitlements_and_archives() {
     assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
     assert_eq!(patched.body["name"], "Renamed");
     assert_eq!(patched.body["listing"]["tagline"], "For teams");
+    assert_eq!(patched.body["listing"]["unlisted"], false);
+
+    // Unlisted, a ranked plan leaves its family's pricing page, its rung and listing kept.
+    let ranked = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"self_serve_rank": 1}}),
+        )
+        .await;
+    assert_eq!(ranked.status, StatusCode::OK, "{:#}", ranked.body);
+    let page_path = format!(
+        "/api/v2/pricing-pages/{}",
+        ranked.body["family"]["code"].as_str().unwrap()
+    );
+    let on_page = |page: &Value| {
+        page["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|card| card["plan"]["code"] == "granted")
+    };
+    let page = f.get(&page_path).await;
+    assert_eq!(page.status, StatusCode::OK, "{:#}", page.body);
+    assert!(on_page(&page.body), "{:#}", page.body);
+
+    let unlisted = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"unlisted": true}}),
+        )
+        .await;
+    assert_eq!(unlisted.status, StatusCode::OK, "{:#}", unlisted.body);
+    assert_eq!(unlisted.body["listing"]["unlisted"], true);
+    assert_eq!(unlisted.body["listing"]["self_serve_rank"], 1);
+    assert_eq!(unlisted.body["listing"]["tagline"], "For teams");
+    let untouched = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"popular": false}}),
+        )
+        .await;
+    assert_eq!(untouched.status, StatusCode::OK, "{:#}", untouched.body);
+    assert_eq!(
+        untouched.body["listing"]["unlisted"], true,
+        "left out, unchanged"
+    );
+    assert_eq!(
+        f.get("/api/v2/plans/granted").await.body["listing"]["unlisted"],
+        true
+    );
+    let page = f.get(&page_path).await;
+    assert_eq!(page.status, StatusCode::OK, "{:#}", page.body);
+    assert!(!on_page(&page.body), "{:#}", page.body);
+
+    let listed = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"unlisted": false}}),
+        )
+        .await;
+    assert_eq!(listed.status, StatusCode::OK, "{:#}", listed.body);
+    assert_eq!(listed.body["listing"]["unlisted"], false);
+    assert!(on_page(&f.get(&page_path).await.body));
 }
 
 /// Rules: ADR-0013

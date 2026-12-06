@@ -223,6 +223,7 @@ fn copy(plan_id: PlanId) -> PlanPricingPage {
         highlights: vec![],
         sales_led: false,
         hide_price: false,
+        unlisted: false,
         contact_url: None,
         product_order: vec![],
         hidden_product_ids: vec![],
@@ -527,6 +528,136 @@ async fn a_sales_led_plan_shows_with_its_contact_link() {
     );
     assert!(!card_of.free);
     assert_eq!(amount(&hidden, "Team"), Some(dec!(30)));
+}
+
+/// An unlisted plan keeps its rung but leaves no trace on the page: no card, not named as not
+/// sold, never popular nor "everything in", and what only it sells (a currency, an option) is
+/// neither offered nor accepted as a switch. A draft listing it previews its card again.
+#[tokio::test]
+async fn an_unlisted_plan_leaves_no_trace_on_the_page() {
+    let env = test_env().await;
+    let starter = free_plan(&env, "Starter").await;
+    let pro = PlanId::new();
+    let (pro_version, pro_platform) = pro_plan(&env, pro).await;
+    price_in_option(
+        &env,
+        option_id(pro_version, "monthly"),
+        pro_platform,
+        "USD",
+        DieselBillingPeriodEnum::Monthly,
+        dec!(22),
+    )
+    .await;
+    let (business, ..) = rate_plan(&env, "Business", dec!(50)).await;
+    ladder(&env, vec![starter, pro, business]).await;
+    let store = env.store();
+
+    let saved = store
+        .update_plan_pricing_page(
+            TENANT_ID,
+            PlanPricingPage {
+                unlisted: true,
+                popular: true,
+                ..copy(starter)
+            },
+        )
+        .await
+        .expect("Starter unlisted");
+    assert!(saved.unlisted);
+    assert!(
+        store
+            .get_plan_pricing_page(TENANT_ID, starter)
+            .await
+            .expect("read back")
+            .unlisted
+    );
+
+    let shown = page(&env, None).await;
+    let names: Vec<_> = shown.cards.iter().map(|c| c.plan_name.as_str()).collect();
+    assert_eq!(names, vec!["Pro", "Business"]);
+    assert_eq!(
+        card(&shown, "Pro").includes_plan_name,
+        None,
+        "nothing below Pro on the page"
+    );
+    assert!(
+        shown.cards.iter().all(|c| !c.popular),
+        "an unlisted plan's mark stays off the page"
+    );
+    assert!(shown.not_sold.is_empty());
+    assert_eq!(shown.currencies, vec!["EUR", "USD"]);
+    assert_eq!(shown.options, monthly_and_annual());
+
+    store
+        .update_plan_pricing_page(
+            TENANT_ID,
+            PlanPricingPage {
+                unlisted: true,
+                ..copy(pro)
+            },
+        )
+        .await
+        .expect("Pro unlisted");
+    let shown = page(&env, None).await;
+    let names: Vec<_> = shown.cards.iter().map(|c| c.plan_name.as_str()).collect();
+    assert_eq!(names, vec!["Business"]);
+    assert_eq!(
+        shown.currencies,
+        vec!["EUR"],
+        "USD is sold by an unlisted plan only"
+    );
+    assert_eq!(aliases(&shown), ["standard"]);
+    let in_usd = page_of(
+        &env,
+        PricingPageRequest {
+            currency: Some("USD".to_string()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(in_usd.currency, "EUR", "a currency not offered falls back");
+    assert!(in_usd.not_sold.is_empty());
+    assert!(
+        store
+            .save_pricing_page_switches(TENANT_ID, switches(Some(&["annual"]), None))
+            .await
+            .is_err(),
+        "no listed plan sells Annual"
+    );
+    assert!(
+        store
+            .save_pricing_page_switches(TENANT_ID, switches(None, Some(&["USD"])))
+            .await
+            .is_err(),
+        "no listed plan is sold in USD"
+    );
+
+    let previewed = page_of(
+        &env,
+        PricingPageRequest {
+            draft: Some(copy(pro)),
+            ..Default::default()
+        },
+    )
+    .await;
+    let names: Vec<_> = previewed
+        .cards
+        .iter()
+        .map(|c| c.plan_name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Pro", "Business"], "a draft listing it again");
+
+    store
+        .update_plan_pricing_page(TENANT_ID, copy(pro))
+        .await
+        .expect("Pro listed again");
+    let names: Vec<_> = page(&env, None)
+        .await
+        .cards
+        .iter()
+        .map(|c| c.plan_name.clone())
+        .collect();
+    assert_eq!(names, vec!["Pro", "Business"]);
 }
 
 /// Seats, usage and a one-time fee come on top of the fixed amount.
@@ -924,6 +1055,66 @@ async fn the_api_serves_the_default_product_lines_page() {
     assert_eq!(price.period, Some(BillingPeriod::Annual as i32));
     assert_eq!(price.monthly_equivalent.as_deref(), Some("16.67"));
     assert_eq!(price.saving_percent, Some(16));
+}
+
+/// Through the API, a plan's copy saves it unlisted and the product line's page leaves it off.
+#[tokio::test]
+async fn the_api_leaves_an_unlisted_plan_off_the_page() {
+    use meteroid_grpc::meteroid::api::pricingpage::v1 as proto;
+
+    let env = test_env().await;
+    let pro = PlanId::new();
+    pro_plan(&env, pro).await;
+    let (business, ..) = rate_plan(&env, "Business", dec!(50)).await;
+    ladder(&env, vec![pro, business]).await;
+
+    let auth = crate::meteroid_it::svc_auth::login(env.setup.channel.clone()).await;
+    let clients = crate::meteroid_it::clients::AllClients::from_channel(
+        env.setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let mut client = clients.pricing_page.clone();
+    let saved = client
+        .update_plan_pricing_page(proto::UpdatePlanPricingPageRequest {
+            page: Some(proto::PlanPricingPage {
+                plan_id: pro.as_proto(),
+                unlisted: true,
+                ..Default::default()
+            }),
+        })
+        .await
+        .expect("saved")
+        .into_inner()
+        .page
+        .expect("the copy");
+    assert!(saved.unlisted);
+    let read = client
+        .get_plan_pricing_page(proto::GetPlanPricingPageRequest {
+            plan_id: pro.as_proto(),
+        })
+        .await
+        .expect("read back")
+        .into_inner()
+        .page
+        .expect("the copy");
+    assert!(read.unlisted);
+
+    let page = client
+        .get_pricing_page(proto::GetPricingPageRequest {
+            product_family_id: PRODUCT_FAMILY_ID.as_proto(),
+            currency: None,
+            option: None,
+            draft: None,
+        })
+        .await
+        .expect("the page")
+        .into_inner()
+        .page
+        .expect("a page");
+    let ids: Vec<_> = page.cards.iter().map(|c| c.plan_id.clone()).collect();
+    assert_eq!(ids, vec![business.as_proto()]);
 }
 
 /// A plan seeded with an option per `(name, cadence, rate)`, its platform fee priced in each on

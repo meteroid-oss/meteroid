@@ -33,6 +33,8 @@ message PlanPricingPage {
   // earliest place of their products. Products not listed follow as computed: the base price,
   // fees on another period, seats, usage, one-time fees, credit packs.
   repeated string product_order = 11;
+  // Left off pricing pages; still on the self-serve ladder, so its subscribers change plans.
+  bool unlisted = 12;
 }
 
 // A charge of the plan's published version (else its draft), as its card's editor lists it.
@@ -66,7 +68,7 @@ message Highlight {
 
 // The pricing page of a product line as a visitor sees it: the active ladder in rank order, each
 // plan priced in one currency in one option, sold self-serve or by contacting sales. Hidden
-// plans are never shown.
+// and unlisted plans are never shown.
 message PricingPage {
   string product_family_id = 1;
   string product_family_name = 2;

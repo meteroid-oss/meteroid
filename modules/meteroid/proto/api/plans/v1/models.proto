@@ -299,6 +299,8 @@ message PlanOverview {
   // Nothing of its active version is priced, only included products: free, and sold in every
   // currency though `priced_options` lists none. Set when plans are listed.
   bool unpriced = 26;
+  // Left off pricing pages; still on the self-serve ladder.
+  bool unlisted = 27;
 
   message ActiveVersionInfo {
     string id = 1;

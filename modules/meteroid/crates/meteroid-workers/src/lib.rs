@@ -428,6 +428,7 @@ pub async fn spawn_workers(
             object_store: object_store_service.clone(),
             saved_sql: modules.saved_sql_queries(&store, config, entitlements.clone()),
             team_channels: modules.team_channels(&store, egress),
+            portal_policies: modules.portal_policies(&store),
         };
         for module in &modules.workers {
             module.spawn(&ctx, &mut join_set);

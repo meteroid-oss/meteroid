@@ -694,6 +694,7 @@ async fn seed_sandbox_data(
                         highlights,
                         sales_led: page.sales_led,
                         hide_price: page.hide_price,
+                        unlisted: page.unlisted,
                         contact_url: page.contact_url.map(str::to_string),
                         product_order: vec![],
                         hidden_product_ids: vec![],

@@ -96,6 +96,7 @@ async fn catalog(env: &TestEnv) -> Catalog {
                 highlights: vec![],
                 sales_led: true,
                 hide_price: false,
+                unlisted: false,
                 contact_url: Some("https://acme.test/contact".to_string()),
                 product_order: vec![],
                 hidden_product_ids: vec![],

@@ -70,16 +70,7 @@ pub struct ApiContext {
     pub portal_policies: Option<Arc<dyn PortalPolicies>>,
 }
 
-/// What a customer may do with a subscription in the customer portal; without one, everything
-/// is allowed.
-#[async_trait::async_trait]
-pub trait PortalPolicies: Send + Sync {
-    async fn resolve(
-        &self,
-        tenant_id: TenantId,
-        subscription_id: common_domain::ids::SubscriptionId,
-    ) -> Result<meteroid_domain::portal_policy::PortalPolicy, tonic::Status>;
-}
+pub use meteroid_app::portal::policies::PortalPolicies;
 
 /// The licenses a customer holds, as the customer portal shows them.
 #[async_trait::async_trait]
@@ -396,6 +387,7 @@ pub struct WorkerContext {
     pub object_store: Arc<dyn ObjectStoreService>,
     pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
     pub team_channels: Option<Arc<dyn TeamChannels>>,
+    pub portal_policies: Option<Arc<dyn PortalPolicies>>,
 }
 
 pub trait WorkerModule: Send + Sync {

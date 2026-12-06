@@ -86,6 +86,7 @@ export const StorefrontCardEditor = ({
     { placeholderData: keepPreviousData }
   ).data?.page
   const card = page?.cards.find(c => c.planId === plan.id)
+  const unlisted = draft?.unlisted ?? plan.unlisted
 
   return (
     <div className="mt-unfold flex flex-col gap-4">
@@ -134,6 +135,10 @@ export const StorefrontCardEditor = ({
               />
             </PortalSurface>
           </PreviewScope>
+        ) : unlisted ? (
+          <p className="rounded-lg border-[0.5px] border-dashed border-foreground/13 px-4 py-8 text-center text-muted-foreground">
+            Hidden from pricing pages
+          </p>
         ) : (
           <p className="rounded-lg border-[0.5px] border-dashed border-foreground/13 px-4 py-8 text-center text-muted-foreground">
             Not on the pricing page yet: it shows once the plan is published, on offer and sold in{' '}
@@ -292,6 +297,17 @@ const CardFields = ({
               checked={draft.popular}
               disabled={readOnly}
               onCheckedChange={checked => set('popular', checked)}
+            />
+          }
+        />
+        <SettingRow
+          title="Hidden from pricing pages"
+          control={
+            <Switch
+              aria-label="Hidden from pricing pages"
+              checked={draft.unlisted}
+              disabled={readOnly}
+              onCheckedChange={checked => set('unlisted', checked)}
             />
           }
         />

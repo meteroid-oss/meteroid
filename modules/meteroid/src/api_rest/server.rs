@@ -142,6 +142,9 @@ where
         subscription_usage: crate::api_rest::usage::model::new_subscription_usage_cache(),
         webhook_egress,
         webhook_out: config.webhook_out,
+        portal_policies: meteroid_app::portal::policies::Policies(
+            module_ctx.portal_policies.clone(),
+        ),
     };
 
     let auth_layer = axum::middleware::from_fn_with_state(

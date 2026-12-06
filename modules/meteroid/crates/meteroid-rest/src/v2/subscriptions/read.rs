@@ -1,6 +1,6 @@
 //! `GET /api/v2/subscriptions` and `GET /api/v2/subscriptions/{id_or_external_id}`: lists page by
 //! keyset in SQL, subscriptions being an unbounded collection (ADR-0013 §3).
-use super::model::{Subscription, SubscriptionList, SubscriptionListQuery};
+use super::model::{PortalActions, Subscription, SubscriptionList, SubscriptionListQuery};
 use super::render;
 use super::resolve::not_found_at;
 use crate::AppState;
@@ -14,6 +14,7 @@ use axum::Json;
 use axum::extract::State;
 use common_domain::ids::{BaseId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use meteroid_app::errors::RestApiError;
 use meteroid_store::repositories::SubscriptionPagesInterface;
 use meteroid_store::repositories::subscription_pages::SubscriptionPageFilter;
 
@@ -143,7 +144,14 @@ pub async fn get_subscription(
     Path(id_or_external_id): Path<String>,
 ) -> Result<Json<Subscription>, Problem> {
     let id = ids::subscription_id(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(
-        render::subscription(&state, auth.tenant_id, id).await?,
-    ))
+    let mut subscription = render::subscription(&state, auth.tenant_id, id).await?;
+    if let Some(portal) = subscription.portal.as_mut() {
+        let policy = state
+            .portal_policies
+            .of(auth.tenant_id, id)
+            .await
+            .map_err(RestApiError::from)?;
+        portal.access = Some(PortalActions::of(policy.actions()));
+    }
+    Ok(Json(subscription))
 }

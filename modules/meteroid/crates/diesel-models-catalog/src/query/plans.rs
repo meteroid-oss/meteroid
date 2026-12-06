@@ -263,6 +263,7 @@ impl PlanRow {
         highlights: serde_json::Value,
         sales_led: bool,
         hide_price: bool,
+        unlisted: bool,
         contact_url: Option<String>,
         product_order: Vec<ProductId>,
         hidden_product_ids: Vec<ProductId>,
@@ -280,6 +281,7 @@ impl PlanRow {
                 p_dsl::pricing_highlights.eq(highlights),
                 p_dsl::pricing_sales_led.eq(sales_led),
                 p_dsl::pricing_hide_price.eq(hide_price),
+                p_dsl::pricing_unlisted.eq(unlisted),
                 p_dsl::pricing_contact_url.eq(contact_url),
                 p_dsl::pricing_product_order
                     .eq(product_order.into_iter().map(Some).collect::<Vec<_>>()),
@@ -419,6 +421,7 @@ impl PlanRow {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ));
 
         let query = crate::debug_sql(query);
@@ -880,6 +883,7 @@ impl PlanRowOverview {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ))
             .into_boxed();
 
@@ -966,6 +970,7 @@ impl PlanRowOverview {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ))
             .into_boxed();
 

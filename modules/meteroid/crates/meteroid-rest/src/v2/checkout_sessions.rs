@@ -92,7 +92,8 @@ impl From<CheckoutStatus> for CheckoutSessionStatus {
 /// What the checkout buys: `self_serve` a new subscription, created when it is paid
 /// (`POST /checkout-sessions`); `subscription_activation` the activation of a subscription
 /// waiting for its checkout; `plan_change` a plan change of a subscription, from the customer
-/// portal; `add_on_purchase` an add-on bought for a subscription, from the customer portal.
+/// portal or a plan change asking `checkout`; `add_on_purchase` an add-on bought for a
+/// subscription, from the customer portal.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckoutKind {
@@ -100,7 +101,8 @@ pub enum CheckoutKind {
     SelfServe,
     /// The activation of a subscription waiting for its checkout.
     SubscriptionActivation,
-    /// A plan change of a subscription, from the customer portal.
+    /// A plan change of a subscription, from the customer portal or a plan change asking
+    /// `checkout`.
     PlanChange,
     /// An add-on bought for a subscription, from the customer portal.
     AddOnPurchase,
@@ -686,7 +688,7 @@ pub(crate) async fn session_without_page(
     render_with(state, tenant_id, session, None).await
 }
 
-fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
+pub(crate) fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     validate_redirect_url(field, url).map_err(|error| match error {
         RestApiError::InvalidInput(message) => {
             Problem::field(format!("/{field}"), "invalid", message)

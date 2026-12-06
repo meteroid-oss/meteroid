@@ -253,7 +253,8 @@ pub struct PricingPage {
     pub options: Vec<PageOption>,
     /// The currencies a visitor switches between: those the ladder is sold in.
     pub currencies: Vec<String>,
-    /// One per plan of the ladder sold in the currency or by contacting sales, in ladder order.
+    /// One per plan of the ladder sold in the currency or by contacting sales, in ladder order;
+    /// none for an unlisted plan (`listing.unlisted`).
     pub cards: Vec<PricingCard>,
 }
 

@@ -640,6 +640,10 @@ pub trait Entitlements: Send + Sync {
         }
         .limit_of(gate)
     }
+
+    /// Drops what was read of the organization's grants, changed elsewhere (a plan bought): the
+    /// next read asks again.
+    async fn forget(&self, _org_id: OrganizationId) {}
 }
 
 pub fn with_bundled_gates(
@@ -694,6 +698,10 @@ impl Entitlements for BundledEntitlements {
         gate: &FeatureGate,
     ) -> Option<u32> {
         self.inner.limit(org_id, tenant_id, gate).await
+    }
+
+    async fn forget(&self, org_id: OrganizationId) {
+        self.inner.forget(org_id).await
     }
 }
 

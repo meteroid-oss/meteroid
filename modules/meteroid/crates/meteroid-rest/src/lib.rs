@@ -115,4 +115,6 @@ pub struct AppState {
     /// Shared SSRF guard for webhook destinations, mirroring the delivery worker's client.
     pub webhook_egress: egress_http::EgressClient,
     pub webhook_out: meteroid_app::config::WebhookOutConfig,
+    /// What customers may do with subscriptions in the portal, as the edition decides it.
+    pub portal_policies: meteroid_app::portal::policies::Policies,
 }

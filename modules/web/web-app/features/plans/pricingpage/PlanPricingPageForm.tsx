@@ -85,6 +85,7 @@ import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { getResolvedEntitlementsForPlanVersion } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { EntitlementValueSchema, type ProductRef } from '@/rpc/api/entitlements/v1/models_pb'
+import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import {
   getPlanPricingPage,
   getPricingPage,
@@ -165,6 +166,7 @@ interface Draft {
   highlights: DraftHighlight[]
   salesLed: boolean
   showPrice: boolean
+  unlisted: boolean
   contactUrl: string
   /** By product; empty: as computed. */
   productOrder: string[]
@@ -178,6 +180,7 @@ const draftOf = (page?: PlanPricingPage): Draft => ({
   highlights: fromHighlights(page?.highlights ?? []),
   salesLed: page?.salesLed ?? false,
   showPrice: !page?.hidePrice,
+  unlisted: page?.unlisted ?? false,
   contactUrl: page?.contactUrl ?? '',
   productOrder: page?.productOrder ?? [],
   hiddenProductIds: page?.hiddenProductIds ?? [],
@@ -192,6 +195,7 @@ const payloadOf = (planId: string, draft: Draft) => ({
   highlights: toHighlights(draft.highlights),
   salesLed: draft.salesLed,
   hidePrice: !draft.showPrice,
+  unlisted: draft.unlisted,
   contactUrl: draft.contactUrl.trim() || undefined,
   productOrder: draft.productOrder,
   hiddenProductIds: draft.hiddenProductIds,
@@ -304,10 +308,19 @@ const usePricingPageEditor = ({
       const next = draftOf(data.page)
       setDraft(next)
       setSaved(JSON.stringify(payloadOf(planId, next)))
-      // Both the plan's fields and every product line's page read the same service.
-      await queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({ schema: getPricingPage.parent, cardinality: undefined }),
-      })
+      // Both the plan's fields and every product line's page read the same service; the plans
+      // list reads whether a plan is unlisted.
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({
+            schema: getPricingPage.parent,
+            cardinality: undefined,
+          }),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({ schema: listPlans.parent, cardinality: undefined }),
+        }),
+      ])
       toast.success('Pricing page saved')
       onSaved?.()
     },
@@ -503,6 +516,16 @@ const Editor = (
               : 'One plan per product line: turning it on unmarks the others.'}
           </p>
         </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <Switch
+          id={`pp-unlisted-${planId}`}
+          checked={draft.unlisted}
+          disabled={readOnly}
+          onCheckedChange={checked => set('unlisted', checked)}
+        />
+        <Label htmlFor={`pp-unlisted-${planId}`}>Hidden from pricing pages</Label>
       </div>
 
       <div className="space-y-2">

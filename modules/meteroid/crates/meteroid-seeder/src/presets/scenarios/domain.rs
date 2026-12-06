@@ -126,6 +126,8 @@ pub struct PricingPageCopy {
     /// Sold by contacting sales at `contact_url`: on the page, never self-serve.
     pub sales_led: bool,
     pub hide_price: bool,
+    /// Left off pricing pages, still on the self-serve ladder.
+    pub unlisted: bool,
     pub contact_url: Option<&'static str>,
 }
 

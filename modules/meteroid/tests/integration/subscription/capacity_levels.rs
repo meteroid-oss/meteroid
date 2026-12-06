@@ -521,6 +521,7 @@ async fn sales_led(env: &TestEnv, sales_led: bool) {
                 highlights: vec![],
                 sales_led,
                 hide_price: false,
+                unlisted: false,
                 contact_url: Some("https://acme.test/contact".to_string()),
                 product_order: vec![],
                 hidden_product_ids: vec![],

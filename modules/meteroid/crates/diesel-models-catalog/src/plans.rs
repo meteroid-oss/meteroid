@@ -50,6 +50,8 @@ pub struct PlanRow {
     pub sold_for_resource_type_id: Option<ResourceTypeId>,
     /// The plan's trial: the offer it names, the same on every version (R-153).
     pub trial_offer_id: Option<OfferId>,
+    /// Left off pricing pages; still on the self-serve ladder.
+    pub pricing_unlisted: bool,
 }
 
 #[derive(Debug, Default, Insertable)]
@@ -83,6 +85,7 @@ pub struct PlanRowOverview {
     pub pricing_sales_led: bool,
     pub pricing_hide_price: bool,
     pub sold_for_resource_type_id: Option<ResourceTypeId>,
+    pub pricing_unlisted: bool,
 }
 
 /// `SUM(mrr_cents)` of a plan's active subscriptions in one currency (minor units).

@@ -88,8 +88,8 @@ pub trait PricingPagesInterface {
         trial: Option<meteroid_domain::trials::PlanTrialChange>,
     ) -> StoreResult<()>;
 
-    /// The product line's active ladder priced in one currency in one option (see
-    /// [`PricingPageRequest`]).
+    /// The product line's active ladder but its unlisted plans, priced in one currency in one
+    /// option (see [`PricingPageRequest`]).
     async fn pricing_page(
         &self,
         tenant_id: TenantId,
@@ -134,6 +134,7 @@ fn page_of(row: &PlanRow) -> StoreResult<PlanPricingPage> {
         highlights: highlights_of(row)?,
         sales_led: row.pricing_sales_led,
         hide_price: row.pricing_hide_price,
+        unlisted: row.pricing_unlisted,
         contact_url: row.pricing_contact_url.clone(),
         product_order: order_of(row),
         hidden_product_ids: hidden_of(row),
@@ -260,6 +261,7 @@ fn with_draft(row: &mut PlanRow, draft: &PlanPricingPage) -> StoreResult<()> {
     row.pricing_cta_label = trimmed(draft.cta_label.clone());
     row.pricing_sales_led = draft.sales_led;
     row.pricing_hide_price = draft.hide_price;
+    row.pricing_unlisted = draft.unlisted;
     row.pricing_contact_url = trimmed(draft.contact_url.clone());
     row.pricing_product_order = draft.product_order.iter().copied().map(Some).collect();
     row.pricing_hidden_product_ids = draft.hidden_product_ids.iter().copied().map(Some).collect();
@@ -1026,6 +1028,8 @@ impl PricingPagesInterface for Store {
                 }
             }
         }
+        // Everything below, cards, currencies and options alike, reads the listed plans only.
+        plans.retain(|plan| !plan.plan.pricing_unlisted);
         let catalog = self.catalog_of(&mut conn, tenant_id, &plans).await?;
 
         let mut currencies: Vec<String> = plans
@@ -1254,9 +1258,11 @@ impl PricingPagesInterface for Store {
         let mut conn = self.get_conn().await?;
         let product_family_id = switches.product_family_id;
         ProductFamilyRow::find_by_id(&mut conn, product_family_id, tenant_id).await?;
-        let plans = self
+        let mut plans = self
             .ladder_plans(&mut conn, tenant_id, product_family_id)
             .await?;
+        // What the page's switches name is checked against what the page shows.
+        plans.retain(|plan| !plan.plan.pricing_unlisted);
         let options = switches
             .options
             .map(|aliases| checked_page_options(aliases, &plans))
@@ -1310,6 +1316,7 @@ impl Store {
         // Hiding the price and the contact link only read for a sales-led plan (the cards gate
         // them), but stay stored, so a plan sold self-serve for a while keeps them.
         let hide_price = page.hide_price;
+        let unlisted = page.unlisted;
         let contact_url = page
             .contact_url
             .map(|url| url.trim().to_owned())
@@ -1388,6 +1395,7 @@ impl Store {
             highlights_json,
             sales_led,
             hide_price,
+            unlisted,
             contact_url,
             product_order,
             hidden_product_ids,

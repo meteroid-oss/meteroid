@@ -277,7 +277,8 @@
       "listing": {
         "popular": false,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "has_draft": true,
       "created_at": "2026-11-25T23:51:25.352Z",
@@ -421,7 +422,8 @@
       "listing": {
         "popular": false,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "active_version": 1,
       "has_draft": false,
@@ -566,7 +568,8 @@
       "listing": {
         "popular": false,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "active_version": 1,
       "has_draft": false,
@@ -712,7 +715,8 @@
           "listing": {
             "popular": false,
             "sales_led": false,
-            "hide_price": false
+            "hide_price": false,
+            "unlisted": false
           },
           "active_version": 1,
           "has_draft": true,
@@ -732,7 +736,8 @@
           "listing": {
             "popular": false,
             "sales_led": false,
-            "hide_price": false
+            "hide_price": false,
+            "unlisted": false
           },
           "active_version": 1,
           "has_draft": false,
@@ -792,7 +797,8 @@
         "tagline": "Ship AI features",
         "popular": true,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "offer": {
         "id": "ofr_5Lk3Jh1Gf9Ds7Ap5Oi3Uy1",
@@ -1067,7 +1073,8 @@
         "tagline": "Ship AI features",
         "popular": true,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "active_version": 1,
       "has_draft": true,
@@ -1231,7 +1238,8 @@
       "listing": {
         "popular": false,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "active_version": 1,
       "has_draft": false,
@@ -1375,7 +1383,8 @@
       "listing": {
         "popular": false,
         "sales_led": false,
-        "hide_price": false
+        "hide_price": false,
+        "unlisted": false
       },
       "active_version": 1,
       "has_draft": false,
@@ -1888,6 +1897,21 @@
       "created_at": "2026-11-25T23:51:25.750Z",
       "updated_at": "2026-11-25T23:51:25.822Z",
       "grants": [],
+      "portal": {
+        "policy_id": null,
+        "actions": {},
+        "access": {
+          "upgrade": "allowed",
+          "downgrade": "allowed",
+          "switch_option": "allowed",
+          "add_seats": "allowed",
+          "remove_seats": "allowed",
+          "change_levels": "allowed",
+          "buy_add_ons": "allowed",
+          "remove_add_ons": "allowed",
+          "cancel": "allowed"
+        }
+      },
       "entitlement_overrides": [],
       "warnings": [],
       "metrics_not_attributed": []

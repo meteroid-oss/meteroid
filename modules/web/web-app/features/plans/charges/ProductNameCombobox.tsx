@@ -11,7 +11,7 @@ import {
 } from '@md/ui'
 import { Command as CommandPrimitive } from 'cmdk'
 import { Loader2Icon, PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { feeTypeToHuman } from '@/features/plans/pricecomponents/utils'
 import { protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
@@ -26,8 +26,8 @@ import type { ProductWithPrice } from '@/rpc/api/products/v1/models_pb'
 
 /**
  * A charge's name, as one field: focused, it lists the catalog's products, the best matches of
- * what is typed first; one picked is reused. What is typed and not picked names a new charge,
- * offered last as "New charge “…”" (a creatable combobox).
+ * what is typed first; one picked is reused. What is typed and not picked names a new product,
+ * offered first as "New product “…”" (a creatable combobox).
  */
 export const ProductNameCombobox = ({
   currency,
@@ -37,7 +37,7 @@ export const ProductNameCombobox = ({
   picked,
   onPick,
   placeholder = 'Name, or a product of the catalog',
-  createLabel = 'New charge',
+  createLabel = 'New product',
   autoFocus,
   id,
 }: {
@@ -51,13 +51,14 @@ export const ProductNameCombobox = ({
   picked?: ProductWithPrice
   onPick: (product: ProductWithPrice | undefined) => void
   placeholder?: string
-  /** The create row's words, before the name typed: "New charge “…”". */
+  /** The create row's words, before the name typed: "New product “…”". */
   createLabel?: string
   autoFocus?: boolean
   id?: string
 }) => {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState('')
+  const boxRef = useRef<HTMLDivElement>(null)
   const pickedProduct = picked?.product
   const text = pickedProduct?.name ?? name
   const query = useDebounceValue(pickedProduct ? '' : name.trim(), 200)
@@ -87,6 +88,19 @@ export const ProductNameCombobox = ({
     onPick(item)
     setOpen(false)
   }
+  // A product picked stays closed on focus or click: typing or ↓ opens it again.
+  const openUnlessPicked = () => {
+    if (!pickedProduct) setOpen(true)
+  }
+  // The focus `autoFocus` gives as the dialog opens leaves the list closed over the form.
+  const autoFocused = useRef(!!autoFocus)
+  const focus = () => {
+    if (autoFocused.current) {
+      autoFocused.current = false
+      return
+    }
+    openUnlessPicked()
+  }
 
   return (
     <Command
@@ -97,7 +111,7 @@ export const ProductNameCombobox = ({
     >
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
-          <div className={FIELD_BOX}>
+          <div ref={boxRef} className={FIELD_BOX}>
             {pickedProduct && (
               <ProductIcon icon={pickedProduct.icon} color={pickedProduct.color} size="sm" />
             )}
@@ -105,8 +119,8 @@ export const ProductNameCombobox = ({
               id={id}
               value={text}
               onValueChange={type}
-              // An empty field stays closed: typing names it; ↓ browses the catalog to reuse.
-              onFocus={() => text && !pickedProduct && setOpen(true)}
+              onFocus={focus}
+              onClick={openUnlessPicked}
               onKeyDown={event => {
                 if (event.key === 'Escape') setOpen(false)
                 if (event.key === 'ArrowDown') setOpen(true)
@@ -137,11 +151,13 @@ export const ProductNameCombobox = ({
         <PopoverContent
           align="start"
           className="w-[var(--radix-popover-trigger-width)] min-w-72 p-0"
-          // The field keeps the focus: typing goes on while the list shows.
+          // Follows the field while the dialog it opens in still animates in.
+          updatePositionStrategy="always"
+          // The field keeps the focus: typing goes on while the list shows, and a click in it too.
           onOpenAutoFocus={event => event.preventDefault()}
+          onMouseDown={event => event.preventDefault()}
           onInteractOutside={event => {
-            const target = event.target as HTMLElement | null
-            if (target?.closest('[cmdk-input]')) event.preventDefault()
+            if (boxRef.current?.contains(event.target as Node)) event.preventDefault()
           }}
         >
           <CommandList>
@@ -184,7 +200,7 @@ export const ProductNameCombobox = ({
             )}
             {!typed && products.length === 0 && (
               <p className="px-3 py-2.5 text-[13px] text-muted-foreground">
-                {isFetching ? 'Loading…' : 'No product in the catalog yet.'}
+                {isFetching ? 'Loading…' : 'No products'}
               </p>
             )}
           </CommandList>

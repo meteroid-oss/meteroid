@@ -40,6 +40,7 @@ pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPa
         cta_label: page.cta_label,
         sales_led: page.sales_led,
         hide_price: page.hide_price,
+        unlisted: page.unlisted,
         contact_url: page.contact_url,
         product_order: page.product_order.iter().map(|id| id.as_proto()).collect(),
         hidden_product_ids: page
@@ -72,6 +73,7 @@ pub fn plan_page_from_proto(
         cta_label: page.cta_label,
         sales_led: page.sales_led,
         hide_price: page.hide_price,
+        unlisted: page.unlisted,
         contact_url: page.contact_url,
         product_order: page
             .product_order
