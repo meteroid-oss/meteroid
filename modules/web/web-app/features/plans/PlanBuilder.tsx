@@ -416,8 +416,16 @@ const PlanBody = () => {
       {/* Sections 32px apart with a divider halfway, as on the customer page. */}
       <DetailSections>
         {/* A Free plan holds products without a price. */}
-        <div id="pricing">{isDraft ? <PriceComponentSection /> : <LockedPrices />}</div>
-        {priced && <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />}
+        {/* Published: the phases first, the prices those of the phase picked there. */}
+        <div id="pricing" className="flex flex-col gap-8">
+          {priced && !isDraft && (
+            <Slot name="planDetail.phases" planId={plan.id} planVersionId={current.id} />
+          )}
+          {isDraft ? <PriceComponentSection /> : <LockedPrices />}
+        </div>
+        {priced && isDraft && (
+          <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />
+        )}
 
         {env.entitlementsEnabled && (
           <div id="entitlements">

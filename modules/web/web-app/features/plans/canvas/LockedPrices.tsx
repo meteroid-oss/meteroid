@@ -1,5 +1,6 @@
 import { skipToken } from '@connectrpc/connect-query'
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -27,14 +28,18 @@ import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponent
 
 import { PriceChip } from './ChargeRow'
 import { OptionBar } from './PlanOptions'
-import { countsWords, rowWords } from './billingWords'
-import { contextFrom, firstInvoiceLine } from './planLines'
+import { chipParts, countsWords, rowWords } from './billingWords'
+import { atPhasePrice, contextFrom, firstInvoiceLine } from './planLines'
 
-import type { ContextOf } from './planLines'
+import type { ContextOf, StartPrices } from './planLines'
 import type { OptionLike } from '@/features/plans/currencies/priceCells'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 
-/** A published version's prices, one option and currency at a time; "View all" shows the grid. */
+/**
+ * A published version's prices, one option and currency at a time; "View all" shows the grid.
+ * With phases, those of the phase picked above (`?phase=<offset months>`, the first by default):
+ * its prices in place of the list ones, struck, and what it offers for a while.
+ */
 export const LockedPrices = () => {
   const { plan, version } = usePlanWithVersion()
   const [params, setParams] = useSearchParams()
@@ -43,9 +48,10 @@ export const LockedPrices = () => {
     listPriceComponents,
     version ? { planVersionId: version.id } : skipToken
   ).data
-  const start = slotItems('planDetail.startPrices')[0]?.useStartPrices({
-    planVersionId: version?.id,
-  })
+  const startPrices = slotItems('planDetail.startPrices')[0]
+  const start = startPrices?.useStartPrices({ planVersionId: version?.id })
+  const offsetMonths = Number(params.get('phase')) || 0
+  const phase = startPrices?.useStartPrices({ planVersionId: version?.id, offsetMonths })
   if (!version) return null
   // A Free plan holds products without a price and has no currency (ADR-0028).
   const isFree = plan?.planType === PlanType.FREE
@@ -69,14 +75,33 @@ export const LockedPrices = () => {
       },
       { replace: true }
     )
+  // The first invoice is the first phase's: told under it only.
   const invoice =
-    selected && firstInvoiceLine(components, selected.id, currency, contextOf, start)
+    offsetMonths === 0 &&
+    selected &&
+    firstInvoiceLine(components, selected.id, currency, contextOf, start)
+  const phaseName = phase && [phase.label, phase.when].filter(Boolean).join(', ')
 
   return (
     <DetailSection
-      title={isFree ? 'Products' : 'Products & pricing'}
+      title={
+        isFree ? (
+          'Products'
+        ) : phaseName ? (
+          <>
+            Products & pricing{' '}
+            <span className="font-normal text-muted-foreground">· {phaseName}</span>
+          </>
+        ) : (
+          'Products & pricing'
+        )
+      }
       description={
-        isFree ? undefined : 'What subscribers on this plan pay, per option and currency.'
+        isFree
+          ? undefined
+          : phase
+            ? `${offsetMonths === 0 ? 'What every new subscription bills first' : `What subscriptions bill in ${phase.when ?? 'this phase'}`}. Struck prices are the list.`
+            : 'What subscribers on this plan pay, per option and currency.'
       }
       actions={
         !isFree &&
@@ -132,7 +157,20 @@ export const LockedPrices = () => {
                 option={selected}
                 currency={currency}
                 contextOf={contextOf}
+                phasePrice={phase?.prices[component.id]}
               />
+            ))}
+            {phase?.offers?.map(offer => (
+              <li
+                key={offer.key}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2.5"
+              >
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span className="text-sm font-semibold">Offer</span>
+                  <span className="text-xs text-muted-foreground">{offer.when}</span>
+                </div>
+                <Badge variant="info">{offer.label}</Badge>
+              </li>
             ))}
           </ul>
           {invoice && <p className="text-xs text-muted-foreground">{invoice}</p>}
@@ -152,22 +190,30 @@ export const LockedPrices = () => {
   )
 }
 
-/** A charge in the option and currency shown: what it is, and its price chip or "Not sold". */
+/**
+ * A charge in the option and currency shown: what it is, and its price chip or "Not sold". Priced
+ * otherwise by the phase shown: that price, the list one struck beside it.
+ */
 const LockedCharge = ({
   component,
   option,
   currency,
   contextOf,
+  phasePrice,
 }: {
   component: PriceComponent
   option: OptionLike
   currency: string
   contextOf: ContextOf
+  phasePrice?: StartPrices['prices'][string]
 }) => {
   const ctx = contextOf(component)
   const included = component.prices.length === 0
   const cell = optionCell(component, option.id, currency)
   const words = rowWords(cell, currency, ctx)
+  const phased = phasePrice && words ? cell.map(price => atPhasePrice(price, phasePrice)) : []
+  const phaseWords = phased.length > 0 ? rowWords(phased, currency, ctx) : undefined
+  const struck = words && phaseWords && phaseWords.amount !== words.amount
   const description = included
     ? 'Included without a price'
     : [countsWords(cell[0] ?? component.prices[0], ctx), words?.billed].filter(Boolean).join(' · ')
@@ -180,6 +226,21 @@ const LockedCharge = ({
       </div>
       {included ? (
         <span className="text-sm text-muted-foreground">Included</span>
+      ) : struck ? (
+        <span className="flex items-baseline gap-2">
+          <span className="text-xs tabular-nums text-muted-foreground line-through">
+            {chipParts(words.amount).strong}
+          </span>
+          <PriceChip
+            prices={phased}
+            currency={currency}
+            missing="Not sold"
+            ctx={ctx}
+            isDraft={false}
+            onEdit={() => undefined}
+            tone="phase"
+          />
+        </span>
       ) : (
         <PriceChip
           prices={cell}

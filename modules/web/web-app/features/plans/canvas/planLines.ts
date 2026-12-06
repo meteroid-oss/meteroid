@@ -37,7 +37,9 @@ export const contextFrom = (list: ListPriceComponentResponse | undefined) => {
 
 const names = (charges: Pick<Charge, 'name'>[]) => {
   const all = charges.map(c => c.name)
-  return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`
+  return all.length < 2
+    ? (all[0] ?? '')
+    : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`
 }
 
 /** A currency, or one option in it, that a priced charge has no price for. */
@@ -133,12 +135,15 @@ const upfront = (
 }
 
 /**
- * What the first phase of a version's template bills from the start, by charge id: an amount in
- * place of the list rate, or a share of the list price (0 free). `label` names the phase.
+ * What a phase of a version's template bills, by charge id: an amount in place of the list rate,
+ * or a share of the list price (0 free). `label` names the phase, `when` says its months
+ * ("months 1–6"), `offers` what it gives for a while (feature access, a credit, a discount).
  */
 export type StartPrices = {
   label?: string
+  when?: string
   prices: Record<string, { amount: string } | { share: string }>
+  offers?: { key: string; label: string; when: string }[]
 }
 
 /** Where each pricing holds its one amount: a rate, a seat's or a unit's. */
@@ -156,7 +161,20 @@ const withAmount = (price: Price, amount: string): Price => {
   const { pricing } = price
   const field = pricing.case && AMOUNT_FIELD[pricing.case]
   if (!field) return price
-  return { ...price, pricing: { ...pricing, value: { ...pricing.value, [field]: amount } } } as Price
+  return {
+    ...price,
+    pricing: { ...pricing, value: { ...pricing.value, [field]: amount } },
+  } as Price
+}
+
+/** The price as a phase bills it: its amount, or its share of the price's one amount. */
+export const atPhasePrice = (price: Price, phase: StartPrices['prices'][string]): Price => {
+  if ('amount' in phase) return withAmount(price, phase.amount)
+  const { pricing } = price
+  const field = pricing.case && AMOUNT_FIELD[pricing.case]
+  const own = field && (pricing.value as unknown as Record<string, string>)[field]
+  if (!own) return price
+  return withAmount(price, new Decimal(own).mul(phase.share).toString())
 }
 
 /** What a price bills at the start, the first phase's price in place of its own. */
@@ -173,7 +191,10 @@ const order = (cadence: BillingPeriod) => TERMS.findIndex(t => t.term === cadenc
 const laterWords = (cells: { price: Price; ctx: ChargeContext }[]) => {
   const later = cells
     .filter(({ price, ctx }) => inArrears(price, ctx) || price.pricing.case === 'capacityPricing')
-    .map(({ price }) => ({ usage: price.pricing.case !== 'extraRecurringPricing', cadence: price.cadence }))
+    .map(({ price }) => ({
+      usage: price.pricing.case !== 'extraRecurringPricing',
+      cadence: price.cadence,
+    }))
   if (!later.length) return undefined
   const usage = later.some(l => l.usage)
   const fees = later.some(l => !l.usage)

@@ -214,6 +214,7 @@ export const PriceChip = ({
   ctx,
   isDraft,
   onEdit,
+  tone,
 }: {
   prices: Price[]
   currency: string
@@ -221,6 +222,8 @@ export const PriceChip = ({
   ctx: ChargeContext
   isDraft: boolean
   onEdit: () => void
+  /** `phase`: a phase's price in place of the list one, read only. */
+  tone?: 'phase'
 }) => {
   const words = rowWords(prices, currency, ctx)
   if (!words) return <MissingChip label={missing} onClick={isDraft ? onEdit : undefined} />
@@ -244,6 +247,15 @@ export const PriceChip = ({
       {body}
     </button>
   ) : (
-    <span className={cn(chip, 'border-border bg-background')}>{body}</span>
+    <span
+      className={cn(
+        chip,
+        tone === 'phase'
+          ? 'border-transparent bg-tag-info-bg/70 [&>span]:text-tag-info'
+          : 'border-border bg-background'
+      )}
+    >
+      {body}
+    </span>
   )
 }

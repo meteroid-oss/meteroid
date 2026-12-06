@@ -130,9 +130,15 @@ export interface PlanRollouts {
   useLinks: (ctx: PlanRolloutsContext) => PlanRolloutLinks | undefined
 }
 
-/** What a version's subscriptions bill from the start when its first phase prices otherwise. */
+/**
+ * What a version's subscriptions bill in the phase starting `offsetMonths` after billing start
+ * (default 0, the start) when it prices otherwise; none when no phase starts then.
+ */
 export interface PlanStartPricesSource {
-  useStartPrices: (ctx: { planVersionId?: string }) => StartPrices | undefined
+  useStartPrices: (ctx: {
+    planVersionId?: string
+    offsetMonths?: number
+  }) => StartPrices | undefined
 }
 
 /** One of the plan's optional sections, as a card of "More for this plan"; none when it doesn't apply. */
@@ -1030,8 +1036,13 @@ export interface ComponentSlots {
   'subscriptionDetail.termRows': SubscriptionDetailContext
   /** Inside the subscription's Billing section, after its rows: e.g. its portal policy. */
   'subscriptionDetail.billingRows': SubscriptionDetailContext
-  /** Right under the plan version's prices: how they change over a subscription's life. */
+  /** Right under a draft version's prices: how they change over a subscription's life. */
   'planDetail.pricing': PlanVersionContext
+  /**
+   * Above a published version's prices: its phases, one picked (`?phase=<offset months>`) for the
+   * prices to show.
+   */
+  'planDetail.phases': PlanVersionContext
   /** At the end of the plan page, after the core sections and above the version footer. */
   'planDetail.sections': PlanVersionContext
   /** The annexes section of the draft invoice form, after the discount. */
