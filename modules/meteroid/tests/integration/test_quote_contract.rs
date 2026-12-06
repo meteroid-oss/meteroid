@@ -1,5 +1,5 @@
-//! A quote's payment schedule written with the quote itself (R-197): kept, replaced or cleared by
-//! its updates, refused whole with it, and changed only with `contract_terms_full`.
+//! A quote's stored payment schedule (R-197), no longer authored through the API until its
+//! redesign: kept by the quote's updates, never carried by a duplicate, valued by the preview.
 
 use std::sync::Arc;
 
@@ -8,7 +8,6 @@ use common_domain::ids::{BaseId, QuoteId};
 use meteroid::module::Modules;
 use meteroid_domain::subscription_phases::{MilestoneDue, QuoteMilestone};
 use meteroid_grpc::meteroid::api;
-use meteroid_grpc::meteroid::api::subscriptionphases::v1::{Milestone, milestone};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_testkit::editions::{OpenEdition, core_test_modules};
 use tonic::{Code, Status};
@@ -48,31 +47,7 @@ async fn core_env() -> (TestEnv, AllClients) {
     on_june_10(test_env_with_seed(SeedLevel::PLANS).await).await
 }
 
-fn due_on(due: milestone::Due) -> Option<milestone::Due> {
-    Some(due)
-}
-
 /// Kick-off on signature, go-live on its event, training on August 15th.
-fn schedule() -> Vec<Milestone> {
-    vec![
-        Milestone {
-            label: "Kick-off".to_string(),
-            amount_subunit: 100_000,
-            due: due_on(milestone::Due::OnSignature(milestone::Signature {})),
-        },
-        Milestone {
-            label: "Go-live".to_string(),
-            amount_subunit: 50_000,
-            due: due_on(milestone::Due::OnEvent(milestone::Event {})),
-        },
-        Milestone {
-            label: "Training".to_string(),
-            amount_subunit: 30_000,
-            due: due_on(milestone::Due::OnDate(date(8, 15).to_string())),
-        },
-    ]
-}
-
 fn stored_schedule() -> Vec<QuoteMilestone> {
     vec![
         QuoteMilestone {
@@ -93,14 +68,12 @@ fn stored_schedule() -> Vec<QuoteMilestone> {
     ]
 }
 
-/// The seats quote starting July 1st, with `net_terms` and, when given, `milestones`.
-fn payload(net_terms: i32, milestones: Option<Vec<Milestone>>) -> api::quotes::v1::CreateQuote {
+/// The seats quote starting July 1st, with `net_terms`.
+fn payload(net_terms: i32) -> api::quotes::v1::CreateQuote {
     api::quotes::v1::CreateQuote {
         start_date: Some(date(7, 1).to_string()),
         billing_day_anchor: Some(1),
         net_terms: Some(net_terms),
-        payment_schedule: milestones
-            .map(|milestones| api::quotes::v1::QuotePaymentSchedule { milestones }),
         ..crate::test_quote::test_quote_payload(5, None)
     }
 }
@@ -139,6 +112,14 @@ async fn update(
         .map(drop)
 }
 
+/// A schedule stored before authoring closed.
+async fn store_schedule(env: &TestEnv, quote_id: QuoteId) {
+    env.services()
+        .set_quote_milestones(ids::TENANT_ID, quote_id, stored_schedule())
+        .await
+        .expect("a stored schedule");
+}
+
 /// The stored milestones and net terms.
 async fn stored(env: &TestEnv, quote_id: QuoteId) -> (Vec<QuoteMilestone>, i32) {
     let quote = env
@@ -164,124 +145,30 @@ async fn quote_count(env: &TestEnv) -> i64 {
         .n
 }
 
-/// Created with its payment schedule in one call, stored in order; an update without one keeps
-/// it, an update with an empty one clears it.
+/// Without `contract_terms_full`, a draft's update keeps its stored schedule and takes the edit.
 #[tokio::test]
-async fn a_payment_schedule_is_written_with_its_quote() {
-    let (env, clients) = open_env().await;
-
-    let quote_id = create(&clients, payload(30, Some(schedule())))
-        .await
-        .expect("create with a schedule");
-    assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 30));
-
-    update(&clients, quote_id, payload(45, None))
-        .await
-        .expect("update without a schedule");
-    assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
-
-    update(&clients, quote_id, payload(45, Some(vec![])))
-        .await
-        .expect("update clearing the schedule");
-    assert_eq!(stored(&env, quote_id).await, (vec![], 45));
-}
-
-/// A milestone dated today or with no label refuses the whole create, no quote written; on an
-/// update it refuses the edit, the quote kept as stored.
-#[tokio::test]
-async fn a_refused_milestone_refuses_the_whole_quote_write() {
-    let (env, clients) = open_env().await;
-    let before = quote_count(&env).await;
-
-    let dated_today = Milestone {
-        label: "Kick-off".to_string(),
-        amount_subunit: 100_000,
-        due: due_on(milestone::Due::OnDate(date(6, 10).to_string())),
-    };
-    let refused = create(&clients, payload(30, Some(vec![dated_today.clone()])))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
-    assert!(
-        refused.message().contains("a date after today"),
-        "{refused:?}"
-    );
-    let unnamed = Milestone {
-        label: "  ".to_string(),
-        ..schedule().remove(0)
-    };
-    let refused = create(&clients, payload(30, Some(vec![unnamed])))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
-    assert_eq!(quote_count(&env).await, before, "no quote written");
-
-    let quote_id = create(&clients, payload(30, Some(schedule())))
-        .await
-        .expect("create with a schedule");
-    let refused = update(&clients, quote_id, payload(45, Some(vec![dated_today])))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
+async fn an_update_keeps_the_stored_payment_schedule() {
+    let (env, clients) = core_env().await;
+    let quote_id = create(&clients, payload(30)).await.expect("created");
     assert_eq!(
         stored(&env, quote_id).await,
-        (stored_schedule(), 30),
-        "neither the schedule nor the net terms changed"
+        (vec![], 30),
+        "created without one"
     );
+    store_schedule(&env, quote_id).await;
+
+    update(&clients, quote_id, payload(45))
+        .await
+        .expect("updated");
+    assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
 }
 
-/// Without `contract_terms_full` a new schedule is refused, on create and on update; resending
-/// the stored one, with another edit, and clearing it stay open.
-#[tokio::test]
-async fn changing_a_payment_schedule_needs_contract_terms_full() {
-    let (env, clients) = core_env().await;
-    let before = quote_count(&env).await;
-
-    let refused = create(&clients, payload(30, Some(schedule())))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    assert_eq!(
-        refused.message(),
-        "Payment schedules are not available for your plan"
-    );
-    assert_eq!(quote_count(&env).await, before);
-
-    let quote_id = create(&clients, payload(30, None))
-        .await
-        .expect("create without a schedule");
-    env.services()
-        .set_quote_milestones(ids::TENANT_ID, quote_id, stored_schedule())
-        .await
-        .expect("a schedule set before the plan changed");
-
-    update(&clients, quote_id, payload(45, Some(schedule())))
-        .await
-        .expect("the stored schedule resent");
-    assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
-
-    let mut changed = schedule();
-    changed[0].amount_subunit = 120_000;
-    let refused = update(&clients, quote_id, payload(45, Some(changed)))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
-
-    update(&clients, quote_id, payload(45, Some(vec![])))
-        .await
-        .expect("clearing stays open");
-    assert_eq!(stored(&env, quote_id).await, (vec![], 45));
-}
-
-/// A sent quote's payment schedule is the one signed: an update of the pending quote resending it
-/// (its labels spaced differently) is accepted, one changing it or clearing it is refused whole.
+/// A sent quote's update keeps the schedule it was sent with.
 #[tokio::test]
 async fn a_sent_quote_keeps_its_payment_schedule() {
     let (env, clients) = open_env().await;
-    let quote_id = create(&clients, payload(30, Some(schedule())))
-        .await
-        .expect("create with a schedule");
+    let quote_id = create(&clients, payload(30)).await.expect("created");
+    store_schedule(&env, quote_id).await;
     env.store()
         .publish_quote(
             common_domain::actor::Actor::System,
@@ -291,22 +178,10 @@ async fn a_sent_quote_keeps_its_payment_schedule() {
         .await
         .expect("published");
 
-    let mut spaced = schedule();
-    spaced[0].label = " Kick-off ".to_string();
-    update(&clients, quote_id, payload(45, Some(spaced)))
+    update(&clients, quote_id, payload(45))
         .await
-        .expect("the signed schedule resent");
+        .expect("updated");
     assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
-
-    let mut changed = schedule();
-    changed[0].amount_subunit = 120_000;
-    for refused in [Some(changed), Some(vec![])] {
-        let refused = update(&clients, quote_id, payload(60, refused))
-            .await
-            .unwrap_err();
-        assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
-        assert_eq!(stored(&env, quote_id).await, (stored_schedule(), 45));
-    }
 }
 
 async fn duplicate(clients: &AllClients, quote_id: QuoteId) -> (QuoteId, Vec<String>) {
@@ -324,63 +199,36 @@ async fn duplicate(clients: &AllClients, quote_id: QuoteId) -> (QuoteId, Vec<Str
     (QuoteId::from_proto(&copy.id).unwrap(), copied.warnings)
 }
 
-/// Duplicated on June 10th, a quote starting September 1st copies its whole payment schedule;
-/// duplicated on August 15th, the training milestone due that day is left out and named, the
-/// others copied in order.
-#[tokio::test]
-async fn a_duplicate_copies_the_milestones_still_ahead() {
-    let (env, clients) = open_env().await;
+/// The copy is made without the source's schedule and without a warning; the source keeps it.
+async fn assert_the_duplicate_leaves_the_schedule_out(env: &TestEnv, clients: &AllClients) {
     let source = create(
-        &clients,
+        clients,
         api::quotes::v1::CreateQuote {
             start_date: Some(date(9, 1).to_string()),
-            ..payload(30, Some(schedule()))
+            ..payload(30)
         },
     )
     .await
-    .expect("create with a schedule");
+    .expect("created");
+    store_schedule(env, source).await;
 
-    let (copy, warnings) = duplicate(&clients, source).await;
+    let (copy, warnings) = duplicate(clients, source).await;
     assert_ne!(copy, source);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(stored(&env, copy).await, (stored_schedule(), 30));
-
-    env.set_now(date(8, 15).and_hms_opt(9, 0, 0).unwrap().and_utc());
-    let (copy, warnings) = duplicate(&clients, source).await;
-    assert_eq!(
-        warnings,
-        vec!["Milestone Training not copied: it was dated 2025-08-15".to_string()]
-    );
-    let mut ahead = stored_schedule();
-    ahead.pop();
-    assert_eq!(stored(&env, copy).await, (ahead, 30));
-    assert_eq!(
-        stored(&env, source).await,
-        (stored_schedule(), 30),
-        "the source kept as it is"
-    );
+    assert_eq!(stored(env, copy).await, (vec![], 30));
+    assert_eq!(stored(env, source).await, (stored_schedule(), 30));
 }
 
-/// Without `contract_terms_full`, a duplicate of a quote whose payment schedule was set before the
-/// plan changed is made without it, named rather than refused.
+#[tokio::test]
+async fn a_duplicate_leaves_the_payment_schedule_out() {
+    let (env, clients) = open_env().await;
+    assert_the_duplicate_leaves_the_schedule_out(&env, &clients).await;
+}
+
 #[tokio::test]
 async fn a_duplicate_without_contract_terms_full_leaves_the_payment_schedule_out() {
     let (env, clients) = core_env().await;
-    let source = create(&clients, payload(30, None))
-        .await
-        .expect("create without a schedule");
-    env.services()
-        .set_quote_milestones(ids::TENANT_ID, source, stored_schedule())
-        .await
-        .expect("a schedule set before the plan changed");
-
-    let (copy, warnings) = duplicate(&clients, source).await;
-    assert_eq!(
-        warnings,
-        vec!["Payment schedule not copied: not available for your plan".to_string()]
-    );
-    assert_eq!(stored(&env, copy).await, (vec![], 30));
-    assert_eq!(stored(&env, source).await, (stored_schedule(), 30));
+    assert_the_duplicate_leaves_the_schedule_out(&env, &clients).await;
 }
 
 async fn preview(
@@ -406,16 +254,16 @@ fn amount(value: &str) -> rust_decimal::Decimal {
     value.parse().expect("a decimal")
 }
 
-/// The form's payment schedule is in the preview's contract value: 1,800.00 of milestones (all in
-/// its first year of 12 months) on its total, committed total, annual value and first year, the
-/// 1,000.00 kick-off on signature on its first invoice; its recurring totals unchanged. Without a
-/// schedule in the form, a saved quote's stored one is valued; an empty one in the form values
-/// none.
+/// A saved quote's stored schedule is in the preview's contract value: 1,800.00 of milestones (all
+/// in its first year of 12 months) on its total, committed total, annual value and first year, the
+/// 1,000.00 kick-off on signature on its first invoice; its recurring totals unchanged.
 #[tokio::test]
-async fn the_totals_preview_values_the_payment_schedule() {
-    let (_env, clients) = open_env().await;
-    let without = preview(&clients, None, payload(30, None)).await;
-    let with = preview(&clients, None, payload(30, Some(schedule()))).await;
+async fn the_totals_preview_values_the_stored_payment_schedule() {
+    let (env, clients) = open_env().await;
+    let without = preview(&clients, None, payload(30)).await;
+    let saved = create(&clients, payload(30)).await.expect("created");
+    store_schedule(&env, saved).await;
+    let with = preview(&clients, Some(saved), payload(30)).await;
 
     assert_eq!(with.recurring, without.recurring);
     let (bare, scheduled) = (
@@ -448,18 +296,6 @@ async fn the_totals_preview_values_the_payment_schedule() {
     assert_eq!(
         first_invoice(&with) - first_invoice(&without),
         rust_decimal::Decimal::new(100_000, 2)
-    );
-
-    let saved = create(&clients, payload(30, Some(schedule())))
-        .await
-        .expect("create with a schedule");
-    assert_eq!(
-        preview(&clients, Some(saved), payload(30, None)).await,
-        with
-    );
-    assert_eq!(
-        preview(&clients, Some(saved), payload(30, Some(vec![]))).await,
-        without
     );
 }
 
@@ -521,7 +357,7 @@ async fn a_quote_names_a_bank_account_it_can_convert_with() {
             ),
         }),
         charge_automatically: Some(false),
-        ..payload(30, None)
+        ..payload(30)
     };
     let before = quote_count(&env).await;
 

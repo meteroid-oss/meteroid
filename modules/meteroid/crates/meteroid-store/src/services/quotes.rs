@@ -364,9 +364,9 @@ struct CarriedProperties {
 }
 
 impl ServicesEdge {
-    /// The payment schedule and volume agreement a copy of `source` in `currency` takes: what it
-    /// could still sign. A milestone dated today or before and an agreement no longer taking a
-    /// member in that currency are left out, each named.
+    /// The volume agreement a copy of `source` in `currency` takes, left out and named when it no
+    /// longer takes a member in that currency. The payment schedule is never copied: it is not
+    /// authored until its redesign (R-197).
     pub async fn copied_quote_contract(
         &self,
         tenant_id: TenantId,
@@ -374,24 +374,7 @@ impl ServicesEdge {
         currency: &str,
         start: Option<chrono::NaiveDate>,
     ) -> StoreResult<(meteroid_domain::quotes::QuoteContractParts, Vec<String>)> {
-        use meteroid_domain::subscription_phases::MilestoneDue;
-        let today = common_clock::now().date_naive();
         let mut left_out = Vec::new();
-        let milestones: Vec<_> = source
-            .milestones
-            .iter()
-            .filter(|milestone| match milestone.due {
-                MilestoneDue::Date { date } if date <= today => {
-                    left_out.push(format!(
-                        "Milestone {} not copied: it was dated {date}",
-                        milestone.label.trim()
-                    ));
-                    false
-                }
-                _ => true,
-            })
-            .cloned()
-            .collect();
         let agreement = match &source.volume_agreement {
             None => None,
             Some(named) => {
@@ -416,7 +399,7 @@ impl ServicesEdge {
         };
         Ok((
             meteroid_domain::quotes::QuoteContractParts {
-                milestones: Some(milestones),
+                milestones: None,
                 volume_agreement: Some(agreement),
                 purchase_order: None,
             },

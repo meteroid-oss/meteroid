@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 
 import { formDataToPrice } from '@/features/pricing'
 import { addOnBilledPrice } from '@/features/pricing/lines/addOnPrice'
-import { quoteMilestones } from '@/features/quotes/editor/quoteExtras'
 import { filledRecipients } from '@/features/quotes/editor/quoteFormSchema'
 import { scheduleRules } from '@/features/quotes/editor/quoteSchedule'
 import { discountError, lineKeys, v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
@@ -26,7 +25,6 @@ import {
 
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { QuoteLine } from '@/features/quotes/detail/QuoteLinesTable'
-import type { QuoteExtras } from '@/features/quotes/editor/quoteExtras'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { EditorLine, LineKey, QuoteV2State } from '@/features/quotes/editor/quoteV2'
@@ -292,7 +290,6 @@ interface PreviewQuoteInput {
   customer?: Customer
   invoicingEntity?: InvoicingEntity
   schedule?: QuoteScheduleState
-  extras?: QuoteExtras
 }
 
 /** The unsaved quote as the customer will read it, at list prices: see `withPricedLines`. */
@@ -311,7 +308,6 @@ export function buildPreviewQuote({
   customer,
   invoicingEntity,
   schedule,
-  extras,
 }: PreviewQuoteInput): QuotePreview {
   const v2Fields = v2ToCreateQuote(v2, orderedLines)
   const position = new Map(orderedLines.map((line, index) => [line.key, index + 1]))
@@ -414,7 +410,6 @@ export function buildPreviewQuote({
       couponTerms,
       customer,
       invoicingEntity,
-      milestones: quoteMilestones(extras?.milestones ?? []),
       contractTerm: term && {
         termMonths: term.termMonths,
         autoRenew: term.autoRenew,

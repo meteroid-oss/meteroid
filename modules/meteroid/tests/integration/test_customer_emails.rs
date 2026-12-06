@@ -3150,7 +3150,6 @@ async fn create_quote_for(env: &TestEnv, customer: CustomerId) -> QuoteId {
         .quotes
         .create_quote(quotes::CreateQuoteRequest {
             quote: Some(quotes::CreateQuote {
-                payment_schedule: None,
                 volume_agreement: None,
                 offer: None,
                 option: None,

@@ -307,13 +307,6 @@ message GetQuoteMilestonesRequest {
 message GetQuoteMilestonesResponse {
   repeated Milestone milestones = 1;
 }
-message SetQuoteMilestonesRequest {
-  string quote_id = 1;
-  repeated Milestone milestones = 2;
-}
-message SetQuoteMilestonesResponse {
-  repeated Milestone milestones = 1;
-}
 
 message SubscriptionMilestone {
   enum State {
@@ -614,7 +607,6 @@ service SubscriptionPhasesService {
   rpc GeneratePhases(GeneratePhasesRequest) returns (GeneratePhasesResponse) {}
   rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {}
   rpc GetQuoteMilestones(GetQuoteMilestonesRequest) returns (GetQuoteMilestonesResponse) {}
-  rpc SetQuoteMilestones(SetQuoteMilestonesRequest) returns (SetQuoteMilestonesResponse) {}
   rpc ListSubscriptionMilestones(ListSubscriptionMilestonesRequest) returns (ListSubscriptionMilestonesResponse) {}
   rpc DateSubscriptionMilestone(DateSubscriptionMilestoneRequest) returns (DateSubscriptionMilestoneResponse) {}
   rpc WaiveSubscriptionMilestone(WaiveSubscriptionMilestoneRequest) returns (WaiveSubscriptionMilestoneResponse) {}

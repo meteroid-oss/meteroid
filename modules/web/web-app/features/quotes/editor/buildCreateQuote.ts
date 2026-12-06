@@ -72,7 +72,7 @@ export interface QuoteEditorPayload {
   resourceId?: string
   /** Unset: the stored schedule is kept. */
   schedule?: QuoteScheduleState
-  /** Unset: the stored payment schedule and agreement are kept (a template has none). */
+  /** Unset: the stored agreement is kept (a template has none). */
   extras?: QuoteExtras
   /** An edited quote's, as loaded: only what changed from them is sent. */
   storedExtras?: QuoteExtras

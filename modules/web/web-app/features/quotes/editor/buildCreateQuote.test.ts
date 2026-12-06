@@ -1,4 +1,3 @@
-import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
 import { addOnPurchase } from '@/features/pricing/lines/addOnPurchase'
@@ -21,7 +20,6 @@ import { newTerm } from '@/features/quotes/editor/quoteSchedule'
 import { emptyQuoteV2State } from '@/features/quotes/editor/quoteV2'
 import { emptyPriceComponentsState } from '@/features/quotes/quoteFormSeed'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
-import { MilestoneSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { QuoteExtras } from '@/features/quotes/editor/quoteExtras'
@@ -153,65 +151,51 @@ describe('a seat add-on', () => {
   })
 })
 
-describe('the payment schedule and volume agreement', () => {
-  const milestone = (label: string, amount: bigint) =>
-    create(MilestoneSchema, {
-      label,
-      amountSubunit: amount,
-      due: { case: 'onSignature', value: {} },
-    })
-  const stored: QuoteExtras = { milestones: [milestone('Signature', 5000n)], agreementId: 'va1' }
+describe('the volume agreement', () => {
+  const stored: QuoteExtras = { agreementId: 'va1' }
 
-  it('are sent with a new quote, none included', () => {
+  it('is sent with a new quote, none included, without a payment schedule', () => {
     const none = request(values(), [], undefined, emptyExtras())
-    expect(none.paymentSchedule?.milestones).toEqual([])
     expect(none.volumeAgreement).toBeDefined()
     expect(none.volumeAgreement?.agreementId).toBeUndefined()
 
     const sent = request(values(), [], undefined, stored)
-    expect(sent.paymentSchedule?.milestones.map(m => [m.label, m.amountSubunit])).toEqual([
-      ['Signature', 5000n],
-    ])
     expect(sent.volumeAgreement?.agreementId).toBe('va1')
+    expect('paymentSchedule' in sent).toBe(false)
   })
 
-  it('are left out of an update that keeps them, so the stored ones stay', () => {
+  it('is left out of an update that keeps it, so the stored one stays', () => {
     const kept = request(values(), [], undefined, { ...stored }, stored)
-    expect(kept.paymentSchedule).toBeUndefined()
     expect(kept.volumeAgreement).toBeUndefined()
   })
 
-  it('are cleared by an update that removes them', () => {
+  it('is cleared by an update that removes it', () => {
     const cleared = request(values(), [], undefined, emptyExtras(), stored)
-    expect(cleared.paymentSchedule).toBeDefined()
-    expect(cleared.paymentSchedule?.milestones).toEqual([])
     expect(cleared.volumeAgreement).toBeDefined()
     expect(cleared.volumeAgreement?.agreementId).toBeUndefined()
   })
 
-  it('are sent on an update when changed, each on its own', () => {
-    const changed = extrasToProto(
-      { milestones: [milestone('Signature', 6000n)], agreementId: 'va1' },
-      stored
-    )
-    expect(changed.paymentSchedule?.milestones[0]?.amountSubunit).toBe(6000n)
-    expect(changed.volumeAgreement).toBeUndefined()
-    const moved = extrasToProto({ ...stored, agreementId: 'va2' }, stored)
-    expect(moved.paymentSchedule).toBeUndefined()
+  it('is sent on an update when changed', () => {
+    const moved = extrasToProto({ agreementId: 'va2' }, stored)
     expect(moved.volumeAgreement?.agreementId).toBe('va2')
   })
 
-  it('survive an autosaved draft unchanged', () => {
+  it('survives an autosaved draft unchanged', () => {
     const back = decodeExtras(JSON.parse(JSON.stringify(encodeExtras(stored))))
-    expect(back).toBeDefined()
-    const sent = extrasToProto(back!, stored)
-    expect(sent.paymentSchedule).toBeUndefined()
-    expect(sent.volumeAgreement).toBeUndefined()
+    expect(back).toEqual(stored)
+    expect(extrasToProto(back!, stored).volumeAgreement).toBeUndefined()
   })
 
-  it('are not sent by a template, which has none', () => {
+  it('is kept from a draft saved with a payment schedule, which is dropped', () => {
+    const back = decodeExtras({
+      milestones: [{ label: 'Signature', amountSubunit: '5000', onSignature: {} }],
+      agreementId: 'va1',
+    })
+    expect(back).toEqual({ agreementId: 'va1' })
+  })
+
+  it('is not sent by a template, which has none', () => {
     const sent = request(values())
-    expect(sent.paymentSchedule).toBeUndefined()
     expect(sent.volumeAgreement).toBeUndefined()
   })
 })

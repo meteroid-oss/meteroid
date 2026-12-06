@@ -137,7 +137,7 @@ message DuplicateQuoteRequest {
 
 message DuplicateQuoteResponse {
   DetailedQuote quote = 1;
-  // What of the quote the copy could not take (a milestone dated in the past, an agreement ended).
+  // What of the quote the copy could not take (an agreement ended).
   repeated string warnings = 2;
 }
 

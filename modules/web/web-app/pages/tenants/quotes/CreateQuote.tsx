@@ -197,8 +197,7 @@ export const CreateQuote = ({
   )
   // Remounts the schedule's fields when a snapshot replaces what they hold.
   const [scheduleKey, setScheduleKey] = useState(0)
-  // The payment schedule and volume agreement, edited with the quote; an edited quote sends only
-  // what changed from what it loaded.
+  // The volume agreement, edited with the quote; an edited quote sends it only when changed.
   const [extras, setExtras] = useState<QuoteExtras>(() => seed?.extras ?? emptyExtras())
   const [storedExtras] = useState(() => (isEdit ? extras : undefined))
   const [termIssue, setTermIssue] = useState<string>()
@@ -730,7 +729,6 @@ export const CreateQuote = ({
       customer: customerQuery.data?.customer,
       invoicingEntity: invoicingEntityQuery.data?.entity,
       schedule,
-      extras,
     })
 
   const buildTotalsRequest = (values: Partial<QuoteFormValues>) => {
@@ -1160,11 +1158,10 @@ export const CreateQuote = ({
                                         availableAddOns,
                                         setPriceComponentsState,
                                         Object.fromEntries(
-                                          Object.entries(v2.lineDetails).flatMap(
-                                            ([key, line]) =>
-                                              line.discountPercent.trim()
-                                                ? [[key, line.discountPercent.trim()]]
-                                                : []
+                                          Object.entries(v2.lineDetails).flatMap(([key, line]) =>
+                                            line.discountPercent.trim()
+                                              ? [[key, line.discountPercent.trim()]]
+                                              : []
                                           )
                                         )
                                       )

@@ -85,7 +85,7 @@ export function decodeSnapshot(payload: string): QuoteFormSeed | undefined {
 
 /**
  * The editor state as a template: nothing specific to one deal (customer, recipients, number,
- * dates, schedule, payment schedule, volume agreement).
+ * dates, schedule, volume agreement).
  */
 export function toTemplatePayload(snapshot: QuoteFormSeed): unknown {
   const {

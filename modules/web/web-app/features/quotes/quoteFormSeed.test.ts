@@ -326,26 +326,19 @@ describe('an add-on read back from a quote', () => {
   })
 })
 
-describe('the payment schedule and volume agreement read back from a quote', () => {
-  it('are the stored ones', () => {
+describe('the volume agreement read back from a quote', () => {
+  it('is the stored one, its payment schedule left out', () => {
     const seed = quoteToFormSeed(
       create(DetailedQuoteSchema, {
         milestones: [
           { label: 'Signature', amountSubunit: 50_000n, due: 'SIGNATURE' },
           { label: 'Go-live', amountSubunit: 25_000n, due: 'DATE', dueDate: '2027-03-01' },
-          { label: 'Launch', amountSubunit: 25_000n, due: 'EVENT' },
         ],
         volumeAgreement: { id: 'va1', name: 'Group' },
       }),
       []
     )
-    expect(seed.extras?.agreementId).toBe('va1')
-    expect(seed.extras?.milestones.map(m => [m.label, m.amountSubunit, m.due.case])).toEqual([
-      ['Signature', 50_000n, 'onSignature'],
-      ['Go-live', 25_000n, 'onDate'],
-      ['Launch', 25_000n, 'onEvent'],
-    ])
-    expect(seed.extras?.milestones[1].due.value).toBe('2027-03-01')
+    expect(seed.extras).toEqual({ agreementId: 'va1' })
   })
 })
 
@@ -384,9 +377,7 @@ describe('the payment methods read back from a quote', () => {
       config: { case: 'bankTransfer', value: { bankAccountId: 'ba_1' } },
     })
     expect(config?.config.case).toBe('bankTransfer')
-    expect(config?.config.case === 'bankTransfer' && config.config.value.bankAccountId).toBe(
-      'ba_1'
-    )
+    expect(config?.config.case === 'bankTransfer' && config.config.value.bankAccountId).toBe('ba_1')
   })
 
   it('keep a method turned off online', () => {

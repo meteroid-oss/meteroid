@@ -588,15 +588,10 @@ message CreateQuote {
   optional QuoteOffer offer = 48;
   // Its phases and term; absent on an update: kept as they are.
   optional QuoteSchedule schedule = 49;
-  // Its payment schedule; absent on an update: kept as it is. Empty: none.
-  optional QuotePaymentSchedule payment_schedule = 50;
+  reserved 50;
+  reserved "payment_schedule";
   // The volume agreement its subscription joins; absent on an update: kept as it is.
   optional QuoteVolumeAgreementChoice volume_agreement = 51;
-}
-
-// A quote's payment schedule, written with the quote (R-197).
-message QuotePaymentSchedule {
-  repeated meteroid.api.subscriptionphases.v1.Milestone milestones = 1;
 }
 
 // The volume agreement a quote's subscription joins on conversion (ADR-0021).

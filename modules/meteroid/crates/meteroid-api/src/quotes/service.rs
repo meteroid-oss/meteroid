@@ -418,14 +418,6 @@ impl QuotesService for QuoteServiceComponents {
             .await
             .map_err(Into::<QuoteApiError>::into)?;
         // A copy keeps what the plan still allows, the rest named rather than refused.
-        if contract.milestones.as_ref().is_some_and(|m| !m.is_empty())
-            && !self
-                .gate_open(organization_id, tenant_id, gates::CONTRACT_TERMS_FULL)
-                .await
-        {
-            contract.milestones = Some(vec![]);
-            warnings.push("Payment schedule not copied: not available for your plan".to_string());
-        }
         if contract
             .volume_agreement
             .is_some_and(|agreement| agreement.is_some())
@@ -1384,17 +1376,8 @@ impl QuoteServiceComponents {
             })
             .transpose()?;
         let contract = meteroid_domain::quotes::QuoteContractParts {
-            milestones: quote
-                .payment_schedule
-                .take()
-                .map(|schedule| {
-                    schedule
-                        .milestones
-                        .into_iter()
-                        .map(meteroid_grpc_mapping::subscriptionphases::milestone_from_proto)
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?,
+            // Payment schedules are not authored until their redesign (R-197): a stored one is kept.
+            milestones: None,
             volume_agreement: quote
                 .volume_agreement
                 .take()
@@ -1655,8 +1638,7 @@ impl QuoteServiceComponents {
         })
     }
 
-    /// A payment schedule other than the stored one needs `contract_terms_full`, naming another
-    /// volume agreement `volume_agreements`; keeping or clearing them stays open.
+    /// Naming another volume agreement needs `volume_agreements`; keeping or clearing it stays open.
     async fn ensure_contract_allowed(
         &self,
         organization_id: common_domain::ids::OrganizationId,
@@ -1664,24 +1646,6 @@ impl QuoteServiceComponents {
         contract: &meteroid_domain::quotes::QuoteContractParts,
         stored: Option<&meteroid_domain::quotes::DetailedQuote>,
     ) -> Result<(), Status> {
-        let milestones_changed = contract.milestones.as_ref().is_some_and(|milestones| {
-            !milestones.is_empty()
-                && stored.is_none_or(|stored| {
-                    !meteroid_domain::subscription_phases::same_milestones(
-                        milestones,
-                        &stored.milestones,
-                    )
-                })
-        });
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            gates::CONTRACT_TERMS_FULL,
-            milestones_changed,
-            "Payment schedules are not available for your plan",
-        )
-        .await?;
         let agreement_changed = contract.volume_agreement.is_some_and(|agreement| {
             agreement.is_some()
                 && agreement

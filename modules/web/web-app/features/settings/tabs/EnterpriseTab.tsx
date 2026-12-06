@@ -90,9 +90,8 @@ const ENTERPRISE_FEATURES: EnterpriseArea[] = [
         availability: 'licensed',
       },
       {
-        name: 'Lock-ins and payment schedules',
-        description:
-          'Lock a term until it ends or bill an early-termination fee, and sign milestone payments billed on their day.',
+        name: 'Lock-ins',
+        description: 'Lock a term until it ends or bill an early-termination fee.',
         availability: 'licensed',
       },
       {

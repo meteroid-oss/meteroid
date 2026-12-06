@@ -60,7 +60,6 @@ pub(crate) fn test_quote_payload(
     let component_id = ids::COMP_NOTION_SEATS_ID.as_proto();
 
     api::quotes::v1::CreateQuote {
-        payment_schedule: None,
         volume_agreement: None,
         offer: None,
         option: None,
@@ -911,7 +910,6 @@ async fn test_quote_with_inline_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
-                payment_schedule: None,
                 volume_agreement: None,
                 offer: None,
                 option: None,
@@ -1062,7 +1060,6 @@ async fn test_quote_conversion_carries_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
-                payment_schedule: None,
                 volume_agreement: None,
                 offer: None,
                 option: None,
@@ -1414,7 +1411,6 @@ pub(crate) fn quote_granting(feature_id: &str) -> api::quotes::v1::CreateQuoteRe
 
     api::quotes::v1::CreateQuoteRequest {
         quote: Some(api::quotes::v1::CreateQuote {
-            payment_schedule: None,
             volume_agreement: None,
             offer: None,
             option: None,
