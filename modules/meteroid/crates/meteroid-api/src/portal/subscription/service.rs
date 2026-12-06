@@ -9,6 +9,7 @@ use meteroid_app::features::ensure_portal_self_service;
 use meteroid_domain::enums::{
     BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionFeeBillingPeriod,
 };
+use meteroid_domain::managed_quantities::SeatChange;
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_domain::plans::FullPlan;
 use meteroid_domain::portal_policy::{IncreasePayment, PortalAccess, PortalAction, PortalPolicy};
@@ -2049,86 +2050,53 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .into());
         }
 
-        // Current live seat count of its quantity.
         let current = self
             .store
             .get_active_slots_value(tenant_id, subscription_id, quantity, None)
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)? as i64;
-
-        let delta = target as i64 - current;
-
-        if delta == 0 {
-            return Err(PortalSubscriptionApiError::InvalidArgument(
-                "Seat count is unchanged".to_string(),
-            )
-            .into());
-        }
-        let action = if delta > 0 {
-            PortalAction::AddSeats
-        } else {
-            PortalAction::RemoveSeats
-        };
+        let scheduled =
+            scheduled_seats(&self.store, tenant_id, subscription_id, quantity, current).await?;
+        let action = seat_target_action(target as i64, current, scheduled.as_ref())?;
         self.policies
             .ensure(tenant_id, details.subscription.id, action)
             .await?;
 
-        let delta_i32 = i32::try_from(delta).map_err(|_| {
-            PortalSubscriptionApiError::InvalidArgument("Seat delta out of range".to_string())
-        })?;
+        // Increases are billed on the prorated adjustment invoice, auto-charged to the saved
+        // method (Optimistic, as add-on increases); a count replaces any change still waiting.
+        let result = self
+            .services
+            .update_subscription_slots(
+                tenant_id,
+                subscription_id,
+                charge,
+                SeatChange::To(target),
+                SlotUpgradeBillingMode::Optimistic,
+                common_domain::actor::Actor::Customer { id: customer_id },
+            )
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
-        if delta > 0 {
-            // Increase: applied immediately and billed on the prorated adjustment
-            // invoice (auto-charged to the saved method when online). We use the
-            // Optimistic mode for a smooth stepper UX — consistent with add-on
-            // increases — rather than bouncing the customer to a separate checkout.
-            let result = self
-                .services
-                .update_subscription_slots(
-                    tenant_id,
-                    subscription_id,
-                    charge,
-                    delta_i32,
-                    SlotUpgradeBillingMode::Optimistic,
-                    common_domain::actor::Actor::Customer { id: customer_id },
-                )
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-            Ok(Response::new(UpdateSeatsResponse {
-                status: AdjustmentStatus::AdjustmentCompleted.into(),
-                effective_date: Some(common_clock::now().date_naive().as_proto()),
-                checkout_token: None,
-                scheduled_event_id: None,
-                invoice_pending: invoice_pending(&details, result.invoice_id.is_some()),
-            }))
-        } else {
-            // Decrease: the service always defers to period end (no charge).
-            self.services
-                .update_subscription_slots(
-                    tenant_id,
-                    subscription_id,
-                    charge,
-                    delta_i32,
-                    SlotUpgradeBillingMode::Optimistic,
-                    common_domain::actor::Actor::Customer { id: customer_id },
-                )
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
+        if result.delta_applied < 0 {
             let effective_date = details
                 .subscription
                 .current_period_end
                 .unwrap_or_else(|| common_clock::now().date_naive());
-
-            Ok(Response::new(UpdateSeatsResponse {
+            return Ok(Response::new(UpdateSeatsResponse {
                 status: AdjustmentStatus::AdjustmentScheduled.into(),
                 effective_date: Some(effective_date.as_proto()),
                 checkout_token: None,
                 scheduled_event_id: None,
                 invoice_pending: false,
-            }))
+            }));
         }
+        Ok(Response::new(UpdateSeatsResponse {
+            status: AdjustmentStatus::AdjustmentCompleted.into(),
+            effective_date: Some(common_clock::now().date_naive().as_proto()),
+            checkout_token: None,
+            scheduled_event_id: None,
+            invoice_pending: invoice_pending(&details, result.invoice_id.is_some()),
+        }))
     }
 
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
@@ -2277,23 +2245,20 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .get_active_slots_value(tenant_id, subscription_id, quantity, None)
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)? as i64;
-
-        let delta = target as i64 - current;
-        if delta == 0 {
-            return Err(PortalSubscriptionApiError::InvalidArgument(
-                "Seat count is unchanged".to_string(),
-            )
-            .into());
-        }
-        let delta_i32 = i32::try_from(delta).map_err(|_| {
-            PortalSubscriptionApiError::InvalidArgument("Seat delta out of range".to_string())
-        })?;
+        let scheduled =
+            scheduled_seats(&self.store, tenant_id, subscription_id, quantity, current).await?;
+        seat_target_action(target as i64, current, scheduled.as_ref())?;
 
         let currency = details.subscription.currency.clone();
+        if target as i64 == current {
+            return Ok(Response::new(PreviewSeatsResponse {
+                preview: Some(scheduled_change_withdrawn(currency)),
+            }));
+        }
 
         let preview = self
             .services
-            .preview_slot_update(tenant_id, subscription_id, charge, delta_i32)
+            .preview_slot_update(tenant_id, subscription_id, charge, SeatChange::To(target))
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
@@ -3411,6 +3376,45 @@ fn portal_trial_to_proto(
 
 /// The count the seat changes of `quantity` waiting for their day (a decrease at the period's
 /// end) leave from the last of them, and that day; None when none waits.
+/// The policy action a seat count needs, counted from the seats held now. Back to that count, it
+/// withdraws the change waiting, which needs what the change reversed would.
+fn seat_target_action(
+    target: i64,
+    current: i64,
+    scheduled: Option<&ScheduledSeats>,
+) -> Result<PortalAction, Status> {
+    let reference = match (target == current, scheduled) {
+        (false, _) => current,
+        (true, Some(scheduled)) => scheduled.count,
+        (true, None) => {
+            return Err(PortalSubscriptionApiError::InvalidArgument(
+                "Seat count is unchanged".to_string(),
+            )
+            .into());
+        }
+    };
+    Ok(if target > reference {
+        PortalAction::AddSeats
+    } else {
+        PortalAction::RemoveSeats
+    })
+}
+
+/// Withdrawing a waiting seat change: nothing billed, in force at once.
+fn scheduled_change_withdrawn(currency: String) -> QuantityChangePreview {
+    QuantityChangePreview {
+        change_direction: map_change_direction(DomainChangeDirection::Lateral),
+        effective_date: common_clock::now().date_naive().as_proto(),
+        immediate: true,
+        currency,
+        immediate_subtotal_cents: 0,
+        immediate_tax_cents: 0,
+        immediate_total_cents: 0,
+        immediate_amount_due_cents: 0,
+        proration: None,
+    }
+}
+
 async fn scheduled_seats(
     store: &meteroid_store::Store,
     tenant_id: common_domain::ids::TenantId,

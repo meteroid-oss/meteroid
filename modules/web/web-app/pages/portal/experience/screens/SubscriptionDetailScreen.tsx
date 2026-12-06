@@ -772,6 +772,8 @@ const CommitmentsCard = ({
           toast.success(
             res.effectiveDate ? `Reduces on ${date(res.effectiveDate)}` : 'Scheduled for period end'
           )
+        } else if (c.scheduled && target === Number(c.current)) {
+          toast.success('Scheduled change cancelled')
         } else {
           toast.success(appliedMessage('Updated', res.invoicePending))
         }
@@ -795,7 +797,9 @@ const CommitmentsCard = ({
       {components.map((c, i) => {
         const isSeats = c.kind === 'seats'
         const current = Number(c.current)
+        const heading = c.scheduled ? Number(c.scheduled.count) : current
         const { min, max } = seatBounds(c, true)
+        const canWithdraw = heading < current ? addSeats : removeSeats
         return (
           <div
             key={seatKey(c)}
@@ -821,8 +825,28 @@ const CommitmentsCard = ({
               </span>
               {isSeats && c.scheduled && (
                 <span style={{ fontSize: 12, color: 'var(--mtp-text-2)' }}>
-                  Goes to {Number(c.scheduled.count)}
+                  Goes to {heading}
                   {c.unit ? ` ${c.unit}` : ''} on <strong>{date(c.scheduled.effectiveDate)}</strong>
+                  {sm.canSelfServe && canWithdraw && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        disabled={busyId === seatKey(c)}
+                        onClick={() => setQty(c, current)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          font: 'inherit',
+                          color: 'var(--mtp-accent-ink)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Keep {current}
+                      </button>
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -843,9 +867,9 @@ const CommitmentsCard = ({
               </PButton>
             ) : isSeats ? (
               <Stepper
-                value={current}
-                min={removeSeats ? min : current}
-                max={addSeats ? max : current}
+                value={heading}
+                min={removeSeats ? min : Math.min(current, heading)}
+                max={addSeats ? max : Math.max(current, heading)}
                 disabled={!sm.canSelfServe}
                 busy={busyId === seatKey(c)}
                 onChange={next => {
@@ -909,6 +933,12 @@ const CommitmentsCard = ({
                 name: confirm.c.name,
                 fee: confirm.c.unitFee,
                 current: Number(confirm.c.current),
+                scheduled: confirm.c.scheduled
+                  ? {
+                      count: Number(confirm.c.scheduled.count),
+                      effectiveDate: confirm.c.scheduled.effectiveDate,
+                    }
+                  : undefined,
                 target: confirm.target,
                 subscriptionId: sm.subscription?.id ?? '',
                 kind: 'seats',
@@ -1255,6 +1285,8 @@ interface PendingQtyChange {
   name: string
   fee?: ComponentFee
   current: number
+  // A seat change waiting for a date: the count picked here replaces it.
+  scheduled?: { count: number; effectiveDate: string }
   target: number
   subscriptionId: string
   // Identifies which server preview/apply path this change uses.
@@ -1361,6 +1393,9 @@ const QuantityChangeBody = ({
   const [target, setTarget] = useState(change.target)
   const previewTarget = useDebounceValue(target, 300)
   const delta = target - change.current
+  const from = change.scheduled?.count ?? change.current
+  const withdraws = !!change.scheduled && target === change.current
+  const replaces = !!change.scheduled && target !== change.scheduled.count && !withdraws
   const isIncrease = delta > 0
   const isRemoval = target === 0 && change.current > 0
   const fee = change.fee
@@ -1372,7 +1407,7 @@ const QuantityChangeBody = ({
   // Authoritative cost preview from the backend (same path that bills the change).
   // Two hooks, only the relevant one enabled — connect-query needs a stable method.
   const isAddon = change.kind === 'addon'
-  const hasChange = previewTarget !== change.current
+  const hasChange = previewTarget !== from
   const addonPreview = useQuery(
     previewAddOnQuantity,
     {
@@ -1395,7 +1430,7 @@ const QuantityChangeBody = ({
   const pq = isAddon ? addonPreview : seatsPreview
   const stale = previewTarget !== target
   const preview = stale ? undefined : pq.data?.preview
-  const previewLoading = delta !== 0 && (stale || pq.isLoading)
+  const previewLoading = target !== from && (stale || pq.isLoading)
 
   // Prefer the server's verdict on whether this bills now; fall back to the sign
   // of the delta until the preview lands.
@@ -1457,8 +1492,19 @@ const QuantityChangeBody = ({
         )}
       </div>
 
+      {withdraws && change.scheduled && (
+        <p style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
+          Cancels the change to {change.scheduled.count} scheduled for{' '}
+          {date(change.scheduled.effectiveDate)}. Nothing is billed.
+        </p>
+      )}
       {delta !== 0 && (
         <p style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
+          {replaces && change.scheduled
+            ? `Replaces the change to ${change.scheduled.count} scheduled for ${date(
+                change.scheduled.effectiveDate
+              )}. `
+            : ''}
           {immediate
             ? proration
               ? `Billed now, prorated for the ${proration.daysRemaining} day${
@@ -1478,16 +1524,18 @@ const QuantityChangeBody = ({
         <PButton
           variant={isRemoval ? 'danger' : 'primary'}
           loading={busy}
-          disabled={delta === 0 || previewLoading}
+          disabled={target === from || previewLoading}
           onClick={() => onConfirm(target)}
         >
           {isRemoval
             ? 'Remove'
-            : !immediate
-              ? 'Schedule change'
-              : preview && preview.immediateTotalCents > 0n
-                ? 'Confirm & pay'
-                : 'Confirm change'}
+            : withdraws
+              ? `Keep ${target}`
+              : !immediate
+                ? 'Schedule change'
+                : preview && preview.immediateTotalCents > 0n
+                  ? 'Confirm & pay'
+                  : 'Confirm change'}
         </PButton>
       </div>
     </div>

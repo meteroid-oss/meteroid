@@ -791,3 +791,93 @@ async fn seats_change_on_a_plan_not_on_offer_as_its_policy_allows(#[future] test
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
     assert!(refused.message().contains("account team"), "{refused:?}");
 }
+
+async fn set_seats(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    seats: &portal::AdjustableComponent,
+    count: i64,
+) -> Result<portal::UpdateSeatsResponse, tonic::Status> {
+    client(env)
+        .update_seats(request(
+            env,
+            portal::UpdateSeatsRequest {
+                subscription_id: sub_id.to_string(),
+                component_id: seats.component_id.clone(),
+                quantity: u32::try_from(count).expect("a seat count"),
+                add_on_id: None,
+            },
+        ))
+        .await
+        .map(tonic::Response::into_inner)
+}
+
+/// The count a customer picks is the count they end with: it replaces the decrease waiting for
+/// the period's end, and picking the seats held withdraws it.
+#[rstest]
+#[tokio::test]
+async fn a_seat_count_replaces_the_change_waiting(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let sub_id = subscription()
+        .customer(CUST_UBER_ID)
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(chrono::Utc::now().date_naive())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let (charge, _) = seats(&env, sub_id).await;
+    let held = charge.current + 2;
+    let added = set_seats(&env, sub_id, &charge, held)
+        .await
+        .expect("add two");
+    assert_eq!(
+        added.status,
+        portal::AdjustmentStatus::AdjustmentCompleted as i32
+    );
+
+    for count in [held - 1, held - 2] {
+        let reduced = set_seats(&env, sub_id, &charge, count)
+            .await
+            .expect("reduce");
+        assert_eq!(
+            reduced.status,
+            portal::AdjustmentStatus::AdjustmentScheduled as i32
+        );
+        let (listed, _) = seats(&env, sub_id).await;
+        assert_eq!(listed.current, held);
+        assert_eq!(listed.scheduled.map(|s| s.count), Some(count));
+    }
+
+    let preview = client(&env)
+        .preview_seats(request(
+            &env,
+            portal::PreviewSeatsRequest {
+                subscription_id: sub_id.to_string(),
+                component_id: charge.component_id.clone(),
+                quantity: u32::try_from(held).unwrap(),
+                add_on_id: None,
+            },
+        ))
+        .await
+        .expect("preview withdrawing")
+        .into_inner()
+        .preview
+        .expect("a preview");
+    assert_eq!(preview.immediate_total_cents, 0);
+
+    let kept = set_seats(&env, sub_id, &charge, held)
+        .await
+        .expect("withdraw");
+    assert_eq!(
+        kept.status,
+        portal::AdjustmentStatus::AdjustmentCompleted as i32
+    );
+    let (listed, _) = seats(&env, sub_id).await;
+    assert_eq!((listed.current, listed.scheduled), (held, None));
+
+    let unchanged = set_seats(&env, sub_id, &charge, held)
+        .await
+        .expect_err("nothing to change");
+    assert_eq!(unchanged.code(), Code::InvalidArgument, "{unchanged:?}");
+}
