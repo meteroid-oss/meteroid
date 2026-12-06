@@ -2,10 +2,11 @@
 //! carries promotions. Starter is 29.00 + Seats 10.00 a month in advance, one seat, from Jan 1.
 
 use common_domain::actor::Actor;
-use common_domain::ids::{AddOnId, SubscriptionId, SubscriptionPriceComponentId};
+use common_domain::ids::{AddOnId, BaseId, SubscriptionId, SubscriptionPriceComponentId};
 use meteroid_domain::coupons::CouponDiscount;
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::offers::{GrantDefinition, GrantDiscount};
+use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
 use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_domain::subscription_phases::{
@@ -835,7 +836,9 @@ async fn a_schedule_is_valued_phase_by_phase_without_storing_it(#[future] test_e
     assert_eq!(stored(&env).await, before, "nothing is stored");
 }
 
-/// A phase's promotion reads as one of the subscription's grants, naming its phase.
+/// A phase's promotion reads as one of the subscription's grants, naming its phase; its offer's
+/// code is the phase offer's own, never the phase's name, and `offer.applied` says it came from a
+/// phase.
 /// Rules: R-192
 #[rstest]
 #[tokio::test]
@@ -869,6 +872,42 @@ async fn a_phase_promotion_reads_as_a_grant_of_its_phase(#[future] test_env: Tes
             .collect::<Vec<_>>(),
         vec![(Some(phases[0].id), day(3, 1))]
     );
+    let offer_id = grants[0].application.offer_id;
+    let offer = env
+        .services()
+        .find_offer(TENANT_ID, offer_id)
+        .await
+        .expect("the phase's offer");
+    assert_eq!(offer.code, format!("phase-{}", offer_id.as_uuid().simple()));
+    let sources: Vec<String> = webhook_events(&env)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            OutboxEvent::OfferApplied(applied) if applied.subscription_id == starter.sub_id => {
+                Some(applied.source)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sources, vec!["PHASE".to_owned()]);
+}
+
+async fn webhook_events(env: &TestEnv) -> Vec<OutboxEvent> {
+    use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+    use meteroid_domain::pgmq::PgmqQueue;
+    use meteroid_store::repositories::pgmq::PgmqInterface;
+    env.store()
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            MessageReadQty(1000),
+            MessageReadVtSec(0),
+        )
+        .await
+        .expect("webhook queue")
+        .into_iter()
+        .filter_map(|message| message.message)
+        .filter_map(|message| serde_json::from_value(message.0).ok())
+        .collect()
 }
 
 /// Seats priced by tiers from February (8.00 each), then a term renewing in March with 10 %

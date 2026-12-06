@@ -158,8 +158,8 @@ export const SubscriptionNextInvoice = ({
   if (hideWhenFree && invoice.amountDue === 0n && invoice.lineItems.length === 0) return null
 
   const { title, after } = nextInvoiceTitle(invoice, trialing)
-  // Nothing is charged when credit or discounts cover the whole invoice.
-  const charged = chargeAutomatically && invoice.amountDue > 0n
+  // Nothing is charged when credit or discounts cover the whole invoice, nor without a method.
+  const charged = chargeAutomatically && invoice.amountDue > 0n && !noPaymentMethod
   const money = (minor: bigint) => formatCurrency(minor, currency)
   const packs: CreditPackFee[] = [
     ...components.map(c => ({ name: c.name, priceComponentId: c.priceComponentId, fee: c.fee })),

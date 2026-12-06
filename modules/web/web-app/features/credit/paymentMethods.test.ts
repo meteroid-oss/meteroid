@@ -71,8 +71,12 @@ describe('chargedMethodLabel', () => {
   })
 
   it('names no method when another could be paying', () => {
-    expect(chargedMethodLabel([card, sepa], undefined, true)).toBe('the method on file · first payment processing')
-    expect(chargedMethodLabel([card], undefined, true)).toBe('the method on file · first payment processing')
+    expect(chargedMethodLabel([card, sepa], undefined, true)).toBe(
+      'the method on file · first payment processing'
+    )
+    expect(chargedMethodLabel([card], undefined, true)).toBe(
+      'the method on file · first payment processing'
+    )
   })
 
   it('names none without a default nor a payment in flight', () => {
