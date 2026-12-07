@@ -970,3 +970,119 @@ async fn a_seat_count_replaces_the_change_waiting(#[future] test_env: TestEnv) {
         .expect_err("nothing to change");
     assert_eq!(unchanged.code(), Code::InvalidArgument, "{unchanged:?}");
 }
+
+async fn preview_seats(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    seats: &portal::AdjustableComponent,
+    count: i64,
+) -> portal::QuantityChangePreview {
+    client(env)
+        .preview_seats(request(
+            env,
+            portal::PreviewSeatsRequest {
+                subscription_id: sub_id.to_string(),
+                component_id: seats.component_id.clone(),
+                quantity: u32::try_from(count).expect("a seat count"),
+                add_on_id: None,
+            },
+        ))
+        .await
+        .expect("seat preview")
+        .into_inner()
+        .preview
+        .expect("a preview")
+}
+
+/// A seat change answers when its quantity's policies place it, whichever its direction: an
+/// increase for the next period is scheduled for the period's end, a decrease at once applies
+/// today.
+#[rstest]
+#[tokio::test]
+async fn a_seat_change_answers_when_its_policies_place_it(#[future] test_env: TestEnv) {
+    use meteroid_domain::managed_quantities::{
+        ManagedQuantityPatch, QuantityDecrease, QuantityIncrease,
+    };
+    use meteroid_store::repositories::ManagedQuantitiesInterface;
+
+    let env = test_env.await;
+    let today = chrono::Utc::now().date_naive();
+    let sub_id = subscription()
+        .customer(CUST_UBER_ID)
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(today)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let period_end = env
+        .get_subscription(sub_id)
+        .await
+        .current_period_end
+        .expect("a billed period");
+    let (charge, _) = seats(&env, sub_id).await;
+    // Above the charge's minimum, so one can be removed.
+    let held = charge.current + 2;
+    let added = set_seats(&env, sub_id, &charge, held)
+        .await
+        .expect("an increase at once");
+    assert_eq!(
+        (added.status, added.effective_date.clone()),
+        (
+            portal::AdjustmentStatus::AdjustmentCompleted as i32,
+            Some(today.to_string())
+        ),
+        "{added:?}"
+    );
+
+    env.store()
+        .update_managed_quantity(ManagedQuantityPatch {
+            tenant_id: TENANT_ID,
+            id: QUANTITY_SEATS_ID,
+            name: None,
+            on_increase: Some(QuantityIncrease::NextPeriod),
+            on_decrease: Some(QuantityDecrease::Immediately),
+        })
+        .await
+        .expect("policies");
+    let (charge, _) = seats(&env, sub_id).await;
+    assert_eq!(charge.current, held);
+
+    let previewed = preview_seats(&env, sub_id, &charge, held + 2).await;
+    assert!(!previewed.immediate, "{previewed:?}");
+    assert_eq!(previewed.effective_date, period_end.to_string());
+    assert_eq!(previewed.immediate_total_cents, 0, "{previewed:?}");
+
+    let added = set_seats(&env, sub_id, &charge, held + 2)
+        .await
+        .expect("an increase for the next period");
+    assert_eq!(
+        added.status,
+        portal::AdjustmentStatus::AdjustmentScheduled as i32,
+        "{added:?}"
+    );
+    assert_eq!(added.effective_date, Some(period_end.to_string()));
+    assert!(!added.invoice_pending, "{added:?}");
+    let (listed, _) = seats(&env, sub_id).await;
+    assert_eq!(listed.current, held, "nothing in force before the renewal");
+
+    let previewed = preview_seats(&env, sub_id, &charge, held - 1).await;
+    assert!(previewed.immediate, "{previewed:?}");
+    assert_eq!(previewed.effective_date, today.to_string());
+
+    let removed = set_seats(&env, sub_id, &charge, held - 1)
+        .await
+        .expect("a decrease at once");
+    assert_eq!(
+        removed.status,
+        portal::AdjustmentStatus::AdjustmentCompleted as i32,
+        "{removed:?}"
+    );
+    assert_eq!(removed.effective_date, Some(today.to_string()));
+    let (listed, _) = seats(&env, sub_id).await;
+    assert_eq!(
+        (listed.current, listed.scheduled),
+        (held - 1, None),
+        "out of force today, the increase waiting replaced"
+    );
+}

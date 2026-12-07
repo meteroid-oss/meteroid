@@ -67,8 +67,8 @@ impl NamedPortalPolicyRow {
     pub async fn insert_built_in(&self, conn: &mut PgConn) -> DbResult<Self> {
         diesel::sql_query(
             "INSERT INTO named_portal_policy
-                 (id, tenant_id, name, built_in, actions, increase_payment, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+                 (id, tenant_id, name, built_in, actions, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $6)
              ON CONFLICT (tenant_id, built_in) WHERE built_in IS NOT NULL DO NOTHING",
         )
         .bind::<Uuid, _>(self.id)
@@ -76,7 +76,6 @@ impl NamedPortalPolicyRow {
         .bind::<Text, _>(&self.name)
         .bind::<Nullable<Text>, _>(&self.built_in)
         .bind::<Jsonb, _>(&self.actions)
-        .bind::<Text, _>(&self.increase_payment)
         .bind::<Timestamptz, _>(common_clock::now())
         .execute(conn)
         .await
@@ -107,7 +106,6 @@ impl NamedPortalPolicyRow {
             .set((
                 n::name.eq(&self.name),
                 n::actions.eq(&self.actions),
-                n::increase_payment.eq(&self.increase_payment),
                 n::updated_at.eq(common_clock::now()),
             ))
             .returning(Self::as_returning())

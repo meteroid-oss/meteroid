@@ -153,6 +153,9 @@ pub struct Part {
     pub subtotal: i64,
     pub add_on: Option<AddOnId>,
     pub start: Option<NaiveDate>,
+    /// A contract charge (a termination fee): billed at its signed amount, no coupon discounts
+    /// it (R-020).
+    pub contract: bool,
 }
 
 /// What one coupon took off: `coupon` indexes the coupons given.
@@ -253,12 +256,22 @@ fn take_off(
 /// What `coupons` take off `parts`, in the order they apply (R-020), and each part's taxable
 /// amount after (R-070), `None` where it keeps its subtotal. A coupon discounting only some
 /// add-ons, or some periods, is taken off those lines alone, and takes nothing (nor a use) where
-/// none is billed.
+/// none is billed. A contract charge is none of the coupons' parts.
 pub fn discount_parts(
     parts: &[Part],
     invoice_currency: &str,
     coupons: &[Coupon],
 ) -> (Vec<CouponDiscount>, Vec<Option<i64>>) {
+    if parts.iter().any(|part| part.contract) {
+        let kept: Vec<usize> = (0..parts.len()).filter(|i| !parts[*i].contract).collect();
+        let discountable: Vec<Part> = kept.iter().map(|i| parts[*i]).collect();
+        let (applied, discounted) = discount_parts(&discountable, invoice_currency, coupons);
+        let mut taxable = vec![None; parts.len()];
+        for (i, amount) in kept.into_iter().zip(discounted) {
+            taxable[i] = amount;
+        }
+        return (applied, taxable);
+    }
     let subtotals: Vec<i64> = parts.iter().map(|part| part.subtotal).collect();
     if coupons
         .iter()
@@ -409,6 +422,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            contract: false,
         }]
     }
 
@@ -496,16 +510,19 @@ mod tests {
             subtotal: 10_000,
             add_on: None,
             start: None,
+            contract: false,
         };
         let usage = Part {
             subtotal: 1_000,
             add_on: None,
             start: None,
+            contract: false,
         };
         let line = Part {
             subtotal: 4_000,
             add_on: Some(support),
             start: None,
+            contract: false,
         };
         let (applied, taxable) =
             discount_parts(&[plan, usage, line], "USD", std::slice::from_ref(&half));
@@ -544,11 +561,13 @@ mod tests {
                 subtotal: 6_000,
                 add_on: None,
                 start: None,
+                contract: false,
             },
             Part {
                 subtotal: 4_000,
                 add_on: Some(support),
                 start: None,
+                contract: false,
             },
         ];
         let (applied, taxable) = discount_parts(&parts, "USD", &[five, ten]);
@@ -568,6 +587,58 @@ mod tests {
         assert_eq!(taxable, vec![Some(5_400), Some(3_100)]);
     }
 
+    /// A 50.00 fee and a 100.00 termination fee: 20% takes 10.00 off the fee alone, a fixed
+    /// 60.00 the 50.00 the fee has, the termination fee billed whole either way; an invoice of
+    /// the termination fee alone takes nothing, nor a use.
+    /// Rules: R-020, R-196
+    #[test]
+    fn no_coupon_discounts_a_contract_charge() {
+        let twenty = coupon(1, CouponValue::Percentage(Decimal::from(20)));
+        let sixty = coupon(2, usd(Decimal::from(60)));
+        let fee = Part {
+            subtotal: 5_000,
+            add_on: None,
+            start: None,
+            contract: false,
+        };
+        let termination = Part {
+            subtotal: 10_000,
+            add_on: None,
+            start: None,
+            contract: true,
+        };
+
+        let (applied, taxable) =
+            discount_parts(&[fee, termination], "USD", std::slice::from_ref(&twenty));
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 1_000
+            }]
+        );
+        assert_eq!(taxable, vec![Some(4_000), None]);
+
+        let (applied, taxable) =
+            discount_parts(&[fee, termination], "USD", std::slice::from_ref(&sixty));
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 5_000
+            }]
+        );
+        assert_eq!(taxable, vec![Some(0), None]);
+
+        let both = [twenty, sixty];
+        let (applied, taxable) = discount_parts(&[termination], "USD", &both);
+        assert!(applied.is_empty());
+        assert_eq!(taxable, vec![None]);
+        let mut uses = Uses::new(vec![Some(1), Some(1)]);
+        assert!(uses.take(&both, &[termination], "USD").is_empty());
+        assert_eq!((uses.left(0), uses.left(1)), (Some(1), Some(1)));
+    }
+
     /// "10% off for 12 months" from January 2026, on the invoice of January 2027: 1.00 off
     /// December's 10.00 of usage, nothing off January's fee, whose period starts past its months.
     /// Rules: R-089
@@ -582,11 +653,13 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2026, 12),
+            contract: false,
         };
         let fee = Part {
             subtotal: 5_000,
             add_on: None,
             start: first(2027, 1),
+            contract: false,
         };
         let (applied, taxable) = discount_parts(&[usage, fee], "USD", std::slice::from_ref(&ten));
         assert_eq!(
@@ -620,6 +693,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: first(month),
+            contract: false,
         };
         let may = [part(5_000, 5), part(1_800, 4)];
         let (applied, _) = discount_parts(&may, "USD", &[window(usd(Decimal::from(10)))]);
@@ -674,11 +748,13 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2),
+            contract: false,
         };
         let fee = Part {
             subtotal: 5_000,
             add_on: None,
             start: first(3),
+            contract: false,
         };
         let (applied, taxable) = discount_parts(&[usage, fee], "USD", std::slice::from_ref(&ten));
         assert_eq!(
@@ -846,6 +922,7 @@ mod tests {
             subtotal,
             add_on,
             start,
+            contract: false,
         }
     }
 

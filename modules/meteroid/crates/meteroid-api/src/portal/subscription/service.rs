@@ -12,7 +12,7 @@ use meteroid_domain::enums::{
 use meteroid_domain::managed_quantities::SeatChange;
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_domain::plans::FullPlan;
-use meteroid_domain::portal_policy::{IncreasePayment, PortalAccess, PortalAction, PortalPolicy};
+use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
 use meteroid_domain::price_cells::{OptionPricing, cadence_free, resolve_option, sold_options};
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_changes::{
@@ -195,6 +195,18 @@ fn applies_now(preview: &meteroid_domain::subscription_changes::PlanChangePrevie
     preview.change_direction == DomainChangeDirection::Upgrade && preview.immediate_allowed
 }
 
+/// What a customer's plan change is, as their portal policy governs it: another option of the
+/// plan they are on is never a downgrade to arrange; a move that bills no less is an upgrade.
+fn plan_change_action(offer: &CustomerOffer, direction: DomainChangeDirection) -> PortalAction {
+    if offer.period_switch {
+        PortalAction::SwitchOption
+    } else if direction == DomainChangeDirection::Downgrade {
+        PortalAction::Downgrade
+    } else {
+        PortalAction::Upgrade
+    }
+}
+
 fn map_change_direction(dir: DomainChangeDirection) -> i32 {
     match dir {
         DomainChangeDirection::Upgrade => ChangeDirection::Upgrade.into(),
@@ -255,20 +267,20 @@ fn map_amendment_quantity_preview(
 }
 
 /// Build a wire preview from a seat (slot) update preview. The immediate figures
-/// come from the same taxed invoice the apply path bills; decreases are scheduled
-/// to period end with no charge now.
+/// come from the same taxed invoice the apply path bills; a change waiting for the
+/// period's end, as the quantity's policies say, bills nothing now.
 fn map_slot_quantity_preview(
     preview: &meteroid_domain::slot_transactions::SlotUpdatePreview,
     currency: String,
 ) -> QuantityChangePreview {
-    let immediate = preview.delta > 0;
+    let immediate = !preview.deferred;
     let inv = preview.adjustment_invoice.as_ref();
     let direction = if preview.delta > 0 {
         DomainChangeDirection::Upgrade
     } else {
         DomainChangeDirection::Downgrade
     };
-    let proration = if immediate && preview.days_total > 0 {
+    let proration = if immediate && preview.delta > 0 && preview.days_total > 0 {
         let charge = inv.map(|i| i.subtotal).unwrap_or(0);
         Some(ProrationSummary {
             credits_total_cents: 0,
@@ -1037,24 +1049,17 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
         let direction = preview_result.change_direction;
-        // Another option of the plan they are on is never a downgrade to arrange.
-        let period_switch = offer.period_switch;
-        // A move that bills no less is governed as an upgrade, a cheaper one as a downgrade.
-        let action = if period_switch {
-            PortalAction::SwitchOption
-        } else if direction == DomainChangeDirection::Downgrade {
-            PortalAction::Downgrade
-        } else {
-            PortalAction::Upgrade
-        };
-        let policy = self
-            .policies
-            .ensure(tenant_id, details.subscription.id, action)
+        self.policies
+            .ensure(
+                tenant_id,
+                details.subscription.id,
+                plan_change_action(&offer, direction),
+            )
             .await?;
 
         match direction {
             DomainChangeDirection::Upgrade if applies_now(&preview_result) => {
-                if self.pays_at_checkout(tenant_id, &details, &policy).await? {
+                if self.collects_online(tenant_id, &details).await? {
                     self.create_plan_change_checkout_response(
                         tenant_id,
                         delegated,
@@ -1499,14 +1504,11 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         // Checkout only takes an upfront charge it can collect online; otherwise the add-on is
         // attached now and anything owed is billed on an invoice.
-        let policy = self
-            .policies
+        self.policies
             .ensure(tenant_id, details.subscription.id, PortalAction::BuyAddOns)
             .await?;
         let resolved = self.resolve_addon_fee(tenant_id, &addon).await?;
-        if !resolved.fee.has_upfront_charge()
-            || !self.pays_at_checkout(tenant_id, &details, &policy).await?
-        {
+        if !resolved.fee.has_upfront_charge() || !self.collects_online(tenant_id, &details).await? {
             use meteroid_domain::subscription_add_ons::{
                 CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
             };
@@ -2078,22 +2080,15 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
-        if result.delta_applied < 0 {
-            let effective_date = details
-                .subscription
-                .current_period_end
-                .unwrap_or_else(|| common_clock::now().date_naive());
-            return Ok(Response::new(UpdateSeatsResponse {
-                status: AdjustmentStatus::AdjustmentScheduled.into(),
-                effective_date: Some(effective_date.as_proto()),
-                checkout_token: None,
-                scheduled_event_id: None,
-                invoice_pending: false,
-            }));
-        }
+        // As the quantity's policies placed it: either direction may wait for the period's end.
         Ok(Response::new(UpdateSeatsResponse {
-            status: AdjustmentStatus::AdjustmentCompleted.into(),
-            effective_date: Some(common_clock::now().date_naive().as_proto()),
+            status: if result.deferred {
+                AdjustmentStatus::AdjustmentScheduled
+            } else {
+                AdjustmentStatus::AdjustmentCompleted
+            }
+            .into(),
+            effective_date: Some(result.effective_date.as_proto()),
             checkout_token: None,
             scheduled_event_id: None,
             invoice_pending: invoice_pending(&details, result.invoice_id.is_some()),
@@ -2593,19 +2588,6 @@ impl PortalSubscriptionServiceComponents {
             .collect())
     }
 
-    /// Whether the subscription has online payment configured.
-    /// Whether an increase is paid at checkout before it applies: the policy asks for it and the
-    /// payment can be taken online now.
-    async fn pays_at_checkout(
-        &self,
-        tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_domain::SubscriptionDetails,
-        policy: &PortalPolicy,
-    ) -> Result<bool, Status> {
-        Ok(policy.increase_payment == IncreasePayment::Checkout
-            && self.collects_online(tenant_id, details).await?)
-    }
-
     /// Whether the subscription's payment can be taken online now: checkout is offered only then.
     async fn collects_online(
         &self,
@@ -3014,6 +2996,74 @@ impl PortalSubscriptionServiceComponents {
         } else {
             Ok(())
         })
+    }
+
+    /// Refuses to complete a plan-change or add-on checkout (only the customer starts one, here)
+    /// when what starting it checked no longer holds: the portal's self-service, the subscription
+    /// open to their changes, the plan change still offered, and their portal policy.
+    pub(crate) async fn ensure_checkout_allowed(
+        &self,
+        tenant_id: common_domain::ids::TenantId,
+        session: &meteroid_domain::checkout_sessions::CheckoutSession,
+    ) -> Result<(), Status> {
+        use meteroid_domain::checkout_sessions::CheckoutType as DomainCheckoutType;
+
+        if !matches!(
+            session.checkout_type,
+            DomainCheckoutType::PlanChange | DomainCheckoutType::AddonPurchase
+        ) || !session.can_complete()
+        {
+            return Ok(());
+        }
+        let subscription_id = session
+            .subscription_id
+            .ok_or_else(|| Status::internal("Checkout session has no linked subscription"))?;
+        let details = self
+            .store
+            .get_subscription_details(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+
+        if session.checkout_type == DomainCheckoutType::AddonPurchase {
+            self.quantity_self_service(tenant_id, &details).await??;
+            self.policies
+                .ensure(tenant_id, subscription_id, PortalAction::BuyAddOns)
+                .await?;
+            return Ok(());
+        }
+
+        ensure_portal_self_service(self.feature_resolver.as_ref(), &self.store, tenant_id).await?;
+        let new_plan_version_id = session
+            .subscription_plan_version_id()
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+        let (target, offer, _) = self
+            .self_service_target(
+                tenant_id,
+                &details,
+                new_plan_version_id,
+                session.option.clone(),
+            )
+            .await?;
+        let direction = self
+            .services
+            .preview_plan_change(
+                subscription_id,
+                tenant_id,
+                target,
+                session.component_params(),
+                None,
+            )
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?
+            .change_direction;
+        self.policies
+            .ensure(
+                tenant_id,
+                subscription_id,
+                plan_change_action(&offer, direction),
+            )
+            .await?;
+        Ok(())
     }
 
     /// Creates a checkout session for add-on purchase and returns the appropriate response.

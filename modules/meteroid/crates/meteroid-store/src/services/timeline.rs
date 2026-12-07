@@ -8,7 +8,8 @@ use billing_core::facts::FeeFact;
 use billing_core::issued::IssuedLine;
 use chrono::{Months, NaiveDate, NaiveTime};
 use common_domain::ids::{
-    AddOnId, ScheduledEventId, SubscriptionAddOnId, SubscriptionId, TenantId,
+    AddOnId, ScheduledEventId, SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId,
+    TenantId,
 };
 use error_stack::Report;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
@@ -218,6 +219,7 @@ async fn project_window_tx(
             add_on: row
                 .and_then(|row| row.fee.sub_add_on_id)
                 .and_then(|id| coupons.add_on_ids.get(&id).copied()),
+            sub_component: row.and_then(|row| row.fee.sub_component_id),
             net: amount,
         });
     }
@@ -273,6 +275,8 @@ struct Projected<'a> {
     line: ProjectedLine,
     charge: &'a Charge,
     add_on: Option<AddOnId>,
+    /// The fee row it bills, which the termination fee's is no coupon's.
+    sub_component: Option<SubscriptionPriceComponentId>,
     net: i64,
 }
 
@@ -418,6 +422,8 @@ struct Coupons {
     currency: String,
     plan: Option<common_domain::ids::PlanId>,
     add_on_ids: HashMap<SubscriptionAddOnId, AddOnId>,
+    /// The subscription's termination fee row, which no coupon discounts.
+    termination_fee: SubscriptionPriceComponentId,
     /// The uses the subscription's open period drafts take once issued, by coupon.
     drafted: Vec<usize>,
 }
@@ -488,6 +494,9 @@ impl Coupons {
             currency: sub.subscription.currency,
             plan: Some(sub.plan_id),
             add_on_ids,
+            termination_fee: crate::services::subscriptions::lock_in::termination_fee_row_id(
+                subscription_id,
+            ),
             drafted,
         })
     }
@@ -521,6 +530,7 @@ impl Coupons {
                 subtotal: lines[*i].line.amount,
                 add_on: lines[*i].add_on,
                 start: Some(lines[*i].line.from),
+                contract: lines[*i].sub_component == Some(self.termination_fee),
             })
             .collect();
         let open: Vec<usize> = (0..inputs.len())

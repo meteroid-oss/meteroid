@@ -769,8 +769,9 @@ const CommitmentsCard = ({
       const { redirected, res } = await sm.setSeats(c.componentId, target, c.addOnId)
       if (!redirected) {
         if (res.status === AdjustmentStatus.ADJUSTMENT_SCHEDULED) {
+          const verb = target > Number(c.current) ? 'Increases' : 'Reduces'
           toast.success(
-            res.effectiveDate ? `Reduces on ${date(res.effectiveDate)}` : 'Scheduled for period end'
+            res.effectiveDate ? `${verb} on ${date(res.effectiveDate)}` : 'Scheduled for period end'
           )
         } else if (c.scheduled && target === Number(c.current)) {
           toast.success('Scheduled change cancelled')
@@ -1436,6 +1437,7 @@ const QuantityChangeBody = ({
   // of the delta until the preview lands.
   const immediate = preview?.immediate ?? isIncrease
   const proration = preview?.proration
+  const takesEffect = preview?.effectiveDate || periodEnd
 
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1477,7 +1479,7 @@ const QuantityChangeBody = ({
             value={`${signed(recurringDelta)} ${periodSuffix(fee!.cadence)}`.trim()}
           />
         )}
-        {immediate && delta !== 0 && (
+        {immediate && isIncrease && (
           <SummaryLine
             label="Due today"
             value={
@@ -1506,14 +1508,16 @@ const QuantityChangeBody = ({
               )}. `
             : ''}
           {immediate
-            ? proration
-              ? `Billed now, prorated for the ${proration.daysRemaining} day${
-                  proration.daysRemaining === 1 ? '' : 's'
-                } remaining in your current billing period.`
-              : 'This increase is billed now, prorated for the days remaining in your current billing period.'
-            : `This reduction takes effect at the end of your current billing period${
-                periodEnd ? ` (${date(periodEnd)})` : ''
-              }. You keep what you have until then.`}
+            ? isIncrease
+              ? proration
+                ? `Billed now, prorated for the ${proration.daysRemaining} day${
+                    proration.daysRemaining === 1 ? '' : 's'
+                  } remaining in your current billing period.`
+                : 'This increase is billed now, prorated for the days remaining in your current billing period.'
+              : 'This reduction takes effect today. The unused time is credited.'
+            : `This ${isIncrease ? 'increase' : 'reduction'} takes effect at the end of your current billing period${
+                takesEffect ? ` (${date(takesEffect)})` : ''
+              }.${isIncrease ? ' Nothing is billed now.' : ' You keep what you have until then.'}`}
         </p>
       )}
 

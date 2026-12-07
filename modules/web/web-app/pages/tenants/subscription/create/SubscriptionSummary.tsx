@@ -5,10 +5,12 @@ import { formDataToPrice } from '@/features/pricing'
 import { CONTAINER } from '@/features/pricing/lines/editorStyles'
 import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { useQuery } from '@/lib/connectrpc'
+import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 import { formatCurrency, formatMajor, toMajor } from '@/utils/numbers'
 
+import { useSubscriptionTrial } from './SubscriptionTrialCard'
 import { createSubscriptionAtom, phaseFiguresAtom } from './state'
 import { useCreatePreview } from './useCreatePreview'
 
@@ -89,6 +91,15 @@ export const SubscriptionSummary = () => {
     { localId: state.planVersionId! },
     { enabled: !!state.planVersionId }
   )
+  const plan = planQuery.data?.plan?.plan
+  const trial = useSubscriptionTrial({
+    planId: plan?.id,
+    planName: plan?.name,
+    planTrial: planQuery.data?.plan?.trial?.terms,
+    planLoaded: planQuery.isSuccess,
+    isFreePlan: plan?.planType === PlanType.FREE,
+    withheld: state.startOfferMode === 'plan' && !!preview.data?.startOfferAlreadyHad,
+  })
   const currency = preview.currency
 
   if (!state.customerId || !state.planVersionId || !currency)
@@ -120,17 +131,15 @@ export const SubscriptionSummary = () => {
       return sum
     }
   }, 0)
-  const trialDays = state.trialMode === 'none' ? 0 : (state.trialDuration ?? 0)
+  const trialDays = trial.hasTrial ? trial.days : 0
   const firstNote = [
-    state.trialMode !== 'none' && trialDays
+    trialDays
       ? `After the ${plural(trialDays, 'day')} trial`
-      : state.trialMode === 'plan'
-        ? 'After the trial'
-        : state.activationCondition === ActivationCondition.ON_START
-          ? undefined
-          : state.activationCondition === ActivationCondition.ON_CHECKOUT
-            ? 'At checkout'
-            : 'When activated',
+      : state.activationCondition === ActivationCondition.ON_START
+        ? undefined
+        : state.activationCondition === ActivationCondition.ON_CHECKOUT
+          ? 'At checkout'
+          : 'When activated',
     invoice?.lineItems.some(line => line.isProrated) ? 'prorated' : undefined,
   ]
     .filter(Boolean)

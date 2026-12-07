@@ -25,6 +25,9 @@ pub struct AssemblyInputs {
     /// The day the service period each line charges starts, by place, which a coupon lasting
     /// months reads; a line past them is within any coupon's months.
     pub starts: Vec<Option<NaiveDate>>,
+    /// Whether each line is a contract charge, by place, which takes no share of a discount
+    /// (R-020); a line past them is none.
+    pub contract: Vec<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,12 +49,20 @@ pub fn assemble(lines: Vec<Line>, inputs: &AssemblyInputs) -> Assembled {
         line.taxable = line.figures.subtotal;
     }
     let subtotals: Vec<i64> = lines.iter().map(|line| line.figures.subtotal).collect();
+    let contract = |i: usize| inputs.contract.get(i).copied().unwrap_or(false);
     let (coupons, discount, taxable) = match inputs.discount {
-        Some(discount) => (
-            Vec::new(),
-            discount,
-            distribute_discount(&subtotals, discount),
-        ),
+        Some(discount) => {
+            let discountable: Vec<i64> = subtotals
+                .iter()
+                .enumerate()
+                .map(|(i, subtotal)| if contract(i) { 0 } else { *subtotal })
+                .collect();
+            (
+                Vec::new(),
+                discount,
+                distribute_discount(&discountable, discount),
+            )
+        }
         None => {
             let parts: Vec<Part> = subtotals
                 .iter()
@@ -60,6 +71,7 @@ pub fn assemble(lines: Vec<Line>, inputs: &AssemblyInputs) -> Assembled {
                     subtotal: *subtotal,
                     add_on: inputs.add_ons.get(i).copied().flatten(),
                     start: inputs.starts.get(i).copied().flatten(),
+                    contract: contract(i),
                 })
                 .collect();
             let (coupons, taxable) = discount_parts(&parts, &inputs.currency, &inputs.coupons);
@@ -138,6 +150,7 @@ mod tests {
             discount: None,
             add_ons: Vec::new(),
             starts: Vec::new(),
+            contract: Vec::new(),
         }
     }
 
@@ -214,6 +227,49 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![5_100, 3_400]
         );
+    }
+
+    /// 60.00 of fees and a 100.00 termination fee: 10% takes 6.00 off the fees alone, and an
+    /// edit spreading that 6.00 again leaves the termination fee whole too.
+    /// Rules: R-020, R-070
+    #[test]
+    fn a_contract_charge_takes_no_share_of_the_discount() {
+        let ten = Coupon {
+            coupon_id: Uuid::from_u128(1).into(),
+            value: CouponValue::Percentage(Decimal::from(10)),
+            add_ons: None,
+            until: None,
+            from: None,
+            off_plan: Vec::new(),
+        };
+        let taxable = |assembled: &Assembled| {
+            assembled
+                .lines
+                .iter()
+                .map(|l| l.taxable)
+                .collect::<Vec<_>>()
+        };
+        let lines = vec![line(6_000), line(10_000)];
+        let contract = vec![false, true];
+        let discounted = assemble(
+            lines.clone(),
+            &AssemblyInputs {
+                contract: contract.clone(),
+                ..inputs(vec![ten])
+            },
+        );
+        assert_eq!(discounted.discount, 600);
+        assert_eq!(taxable(&discounted), vec![5_400, 10_000]);
+
+        let edited = assemble(
+            lines,
+            &AssemblyInputs {
+                discount: Some(600),
+                contract,
+                ..inputs(Vec::new())
+            },
+        );
+        assert_eq!(taxable(&edited), vec![5_400, 10_000]);
     }
 
     /// A line kept from an earlier estimate is assembled as if it were priced afresh.

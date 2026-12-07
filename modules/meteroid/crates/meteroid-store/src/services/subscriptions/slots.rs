@@ -170,6 +170,8 @@ impl Services {
                             invoice_id: None,
                             prorated_amount: None,
                             slots_active: true,
+                            effective_date: at.date(),
+                            deferred: false,
                         });
                     }
                     return Err(StoreError::InvalidArgument(format!(
@@ -234,6 +236,8 @@ impl Services {
                         invoice_id: None,
                         prorated_amount: None,
                         slots_active: true,
+                        effective_date: if deferred { period_end } else { at.date() },
+                        deferred,
                     }
                 } else {
                     // Held from the day their step is written, at most the fee period's end.
@@ -252,6 +256,7 @@ impl Services {
                                     delta,
                                     &slot,
                                     priced.amount,
+                                    on,
                                     at_ts,
                                 )
                                 .await?
@@ -470,6 +475,7 @@ impl Services {
         delta: i32,
         slot: &SlotForTransaction,
         prorated_amount: Decimal,
+        on: chrono::NaiveDate,
         at_ts: Option<chrono::NaiveDateTime>,
     ) -> StoreResult<UpdateSlotsResult> {
         // OnCheckout: return amount, actual transaction created when payment completes
@@ -490,6 +496,8 @@ impl Services {
             invoice_id: None,
             prorated_amount: Some(prorated_amount),
             slots_active: false, // Not active until payment completes
+            effective_date: on,
+            deferred: false,
         })
     }
 
@@ -551,6 +559,8 @@ impl Services {
                 invoice_id: Some(invoice_id),
                 prorated_amount: Some(priced.amount),
                 slots_active: false, // Will activate on payment webhook
+                effective_date: start_date,
+                deferred: false,
             })
         })
         .await
@@ -641,6 +651,8 @@ impl Services {
                 invoice_id,
                 prorated_amount: Some(priced.amount),
                 slots_active: true,
+                effective_date: start_date,
+                deferred: false,
             })
         })
         .await

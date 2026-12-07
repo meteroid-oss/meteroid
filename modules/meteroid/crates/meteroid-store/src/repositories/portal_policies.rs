@@ -17,9 +17,9 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::portal_policy::{
-    AccountAction, AccountActions, Action, BuiltInPortalPolicy, IncreasePayment, NamedPortalPolicy,
-    PortalAccount, PortalAccountSettings, PortalActions, PortalAssignment, PortalChoice,
-    PortalPolicy, PortalPolicyUse,
+    AccountAction, AccountActions, Action, BuiltInPortalPolicy, NamedPortalPolicy, PortalAccount,
+    PortalAccountSettings, PortalActions, PortalAssignment, PortalChoice, PortalPolicy,
+    PortalPolicyUse,
 };
 use scoped_futures::ScopedFutureExt;
 
@@ -39,10 +39,7 @@ fn named_of(row: NamedPortalPolicyRow) -> StoreResult<NamedPortalPolicy> {
         id: row.id,
         name: row.name,
         built_in: row.built_in.as_deref().and_then(BuiltInPortalPolicy::parse),
-        policy: PortalPolicy::new(
-            &PortalActions::try_from(row.actions)?,
-            IncreasePayment::parse(&row.increase_payment),
-        ),
+        policy: PortalPolicy::new(&PortalActions::try_from(row.actions)?),
     })
 }
 
@@ -77,7 +74,6 @@ async fn ensure_built_ins(conn: &mut PgConn, tenant_id: TenantId) -> StoreResult
                 name: built_in.name().to_owned(),
                 built_in: Some(built_in.as_str().to_owned()),
                 actions: defaults.actions().to_json(),
-                increase_payment: defaults.increase_payment.as_str().to_owned(),
                 created_at: common_clock::now(),
                 updated_at: common_clock::now(),
             }
@@ -474,7 +470,6 @@ impl PortalPoliciesInterface for Store {
             name: name.clone(),
             built_in: None,
             actions: policy.actions().to_json(),
-            increase_payment: policy.increase_payment.as_str().to_owned(),
             created_at: common_clock::now(),
             updated_at: common_clock::now(),
         }
@@ -503,7 +498,6 @@ impl PortalPoliciesInterface for Store {
         let row = NamedPortalPolicyRow {
             name: name.clone(),
             actions: policy.actions().to_json(),
-            increase_payment: policy.increase_payment.as_str().to_owned(),
             ..existing
         }
         .update(&mut conn)

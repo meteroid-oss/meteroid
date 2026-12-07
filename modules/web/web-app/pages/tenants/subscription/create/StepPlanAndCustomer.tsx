@@ -2,7 +2,7 @@ import { equals } from '@bufbuild/protobuf'
 import { skipToken } from '@connectrpc/connect-query'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
 import { Alert, AlertDescription, Button, Form, GenericFormField, Label } from '@ui/components'
-import { addDays, differenceInCalendarMonths, format, isToday } from 'date-fns'
+import { addDays, differenceInCalendarMonths, format } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
 import { CircleAlert, Gift, Ticket } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -48,6 +48,7 @@ import {
   createSubscriptionAtom,
   phaseFiguresAtom,
   resourceFor,
+  withStart,
 } from '@/pages/tenants/subscription/create/state'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -607,13 +608,7 @@ export const StepPlanAndCustomer = () => {
       startDate={state.startDate}
       activation={state.activationCondition}
       checkoutAvailable={checkoutAvailable}
-      onChange={patch =>
-        setState(prev => ({
-          ...prev,
-          ...patch,
-          startsToday: patch.startDate ? isToday(patch.startDate) : prev.startsToday,
-        }))
-      }
+      onChange={patch => setState(prev => withStart(prev, patch))}
     />
   )
 

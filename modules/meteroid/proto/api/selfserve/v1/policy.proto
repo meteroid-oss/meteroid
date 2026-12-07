@@ -41,14 +41,6 @@ message AccountActions {
   PortalAccess spend_limits = 5;
 }
 
-// How an increase made in the portal (an upgrade, an add-on bought) is paid.
-enum IncreasePayment {
-  // At checkout before it applies, when the payment can be taken online; else as INVOICE.
-  INCREASE_PAYMENT_CHECKOUT = 0;
-  // Applied at once and billed on an invoice, charged to the payment method on file if any.
-  INCREASE_PAYMENT_INVOICE = 1;
-}
-
 enum BuiltInPortalPolicy {
   BUILT_IN_PORTAL_POLICY_NONE = 0;
   // The default of a plan sold self-serve.
@@ -64,7 +56,6 @@ message PortalPolicy {
   BuiltInPortalPolicy built_in = 3;
   // Every action specified.
   PortalActions actions = 4;
-  IncreasePayment increase_payment = 5;
   // Plans defaulting to it, and live subscriptions following it.
   uint32 plans = 6;
   uint32 subscriptions = 7;
@@ -82,7 +73,6 @@ message PortalChoice {
   PortalPolicy default_policy = 2;
   // Every action specified.
   PortalActions effective = 3;
-  IncreasePayment effective_increase_payment = 4;
 }
 
 // The tenant's account choices.

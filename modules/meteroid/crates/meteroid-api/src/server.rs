@@ -353,6 +353,7 @@ pub async fn start_api_server_with_incoming(
             config.jwt_secret.clone(),
             &rate_limiter,
             feature_resolver.clone(),
+            portal_policies.clone(),
         ))
         .add_service(api::portal::customer::service(
             store.clone(),

@@ -6,7 +6,7 @@ use crate::helpers::portal::{plan_policy, subscription_overrides};
 use crate::helpers::rest_v2::{Answer, Fixture, fixture, fixture_with, seed};
 use common_domain::ids::{BaseId, PlanId, PortalPolicyId, SubscriptionId};
 use meteroid_domain::portal_policy::{
-    Action, IncreasePayment, PortalAccess, PortalAction, PortalActions, PortalPolicy,
+    Action, PortalAccess, PortalAction, PortalActions, PortalPolicy,
 };
 use meteroid_store::repositories::PortalPoliciesInterface;
 use reqwest::StatusCode;
@@ -37,7 +37,7 @@ async fn test_rest_v2_subscription_created_with_portal_policy() {
         .create_portal_policy(
             TENANT_ID,
             "Enterprise accounts".to_owned(),
-            PortalPolicy::new(&PortalActions::default(), IncreasePayment::Invoice),
+            PortalPolicy::new(&PortalActions::default()),
         )
         .await
         .unwrap();
@@ -82,7 +82,6 @@ async fn test_rest_v2_subscription_created_with_portal_policy() {
         choice.effective.access(PortalAction::AddSeats),
         PortalAccess::Allowed
     );
-    assert_eq!(choice.effective.increase_payment, IncreasePayment::Invoice);
 
     let read = f.get(&format!("/api/v2/subscriptions/{id}")).await;
     assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);

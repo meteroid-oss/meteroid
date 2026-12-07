@@ -435,6 +435,7 @@ impl Services {
             .iter()
             .map(|line| Some(line.start_date))
             .collect();
+        let contract = queue.contract_of(&invoice_lines);
         let assembled = assemble_lines(
             &mut invoice_lines,
             &AssemblyInputs {
@@ -443,6 +444,7 @@ impl Services {
                 discount: None,
                 add_ons,
                 starts,
+                contract,
             },
         );
         let discount_total = assembled.discount;
@@ -548,6 +550,7 @@ impl Services {
                 discount: Some(discount.unwrap_or(0)),
                 add_ons: Vec::new(),
                 starts: Vec::new(),
+                contract: Vec::new(),
             },
         )
         .discount;

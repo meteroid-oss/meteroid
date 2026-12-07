@@ -183,7 +183,21 @@ pub trait PlansInterface {
         id: PlanId,
         auth_tenant_id: TenantId,
     ) -> StoreResult<()>;
+    /// `archive_plan` within the caller's transaction on `conn`.
+    async fn archive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        actor: Actor,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()>;
     async fn unarchive_plan(&self, id: PlanId, auth_tenant_id: TenantId) -> StoreResult<()>;
+    async fn unarchive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()>;
 
     /// Ranks `plan_ids` 1..n on the product family's self-serve ladder; every other plan of the
     /// family leaves it. With `expected`, refused with `Conflict` unless the ladder still is that.
@@ -1892,23 +1906,32 @@ impl PlansInterface for Store {
         auth_tenant_id: TenantId,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
+        self.archive_plan_with(&mut conn, actor, id, auth_tenant_id)
+            .await
+    }
 
+    async fn archive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        actor: Actor,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()> {
         // Fetch plan overview BEFORE archiving to get full data
-        let plan_overview: PlanOverview =
-            PlanRow::get_overview_by_id(&mut conn, id, auth_tenant_id)
-                .await
-                .map(Into::into)
-                .map_err(Into::<Report<StoreError>>::into)?;
+        let plan_overview: PlanOverview = PlanRow::get_overview_by_id(conn, id, auth_tenant_id)
+            .await
+            .map(Into::into)
+            .map_err(Into::<Report<StoreError>>::into)?;
 
         // Resolve the best available version (active preferred, then draft)
         let version_info: Option<PlanVersion> = if let Some(ref v) = plan_overview.active_version {
-            let pv = PlanVersionRow::find_by_id_and_tenant_id(&mut conn, v.id, auth_tenant_id)
+            let pv = PlanVersionRow::find_by_id_and_tenant_id(conn, v.id, auth_tenant_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
             Some(pv.into())
         } else if plan_overview.has_draft_version {
             PlanRow::get_with_version_by_id(
-                &mut conn,
+                conn,
                 id,
                 auth_tenant_id,
                 diesel_models::plan_versions::PlanVersionFilter::Draft,
@@ -1923,7 +1946,7 @@ impl PlansInterface for Store {
             None
         };
 
-        self.transaction_with(&mut conn, |conn| {
+        self.transaction_with(conn, |conn| {
             let actor = &actor;
             async move {
                 PlanRow::archive(conn, id, auth_tenant_id)
@@ -1970,8 +1993,17 @@ impl PlansInterface for Store {
 
     async fn unarchive_plan(&self, id: PlanId, auth_tenant_id: TenantId) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
+        self.unarchive_plan_with(&mut conn, id, auth_tenant_id)
+            .await
+    }
 
-        PlanRow::unarchive(&mut conn, id, auth_tenant_id)
+    async fn unarchive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()> {
+        PlanRow::unarchive(conn, id, auth_tenant_id)
             .await
             .map_err(Into::into)
     }

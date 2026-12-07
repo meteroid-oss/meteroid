@@ -1,3 +1,5 @@
+use crate::portal::policy::Policies;
+use crate::portal::subscription::PortalSubscriptionServiceComponents;
 use meteroid_app::features::Entitlements;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_grpc::meteroid::portal::checkout::v1::portal_checkout_service_server::PortalCheckoutServiceServer;
@@ -17,6 +19,8 @@ pub struct PortalCheckoutServiceComponents {
     /// Per customer, so promo codes cannot be guessed by trial.
     pub(crate) promo_codes: crate::portal::wallets::PromoCodeLimiter,
     pub feature_resolver: Arc<dyn Entitlements>,
+    /// Re-checks at payment what starting a plan-change or add-on checkout checked.
+    pub(crate) portal_subscriptions: PortalSubscriptionServiceComponents,
 }
 
 pub fn service(
@@ -26,8 +30,15 @@ pub fn service(
     jwt_secret: SecretString,
     rate_limiter: &RateLimiter,
     feature_resolver: Arc<dyn Entitlements>,
+    policies: Policies,
 ) -> PortalCheckoutServiceServer<PortalCheckoutServiceComponents> {
     let inner = PortalCheckoutServiceComponents {
+        portal_subscriptions: PortalSubscriptionServiceComponents {
+            store: store.clone(),
+            services: services.clone(),
+            feature_resolver: feature_resolver.clone(),
+            policies,
+        },
         store,
         promo_codes: crate::portal::wallets::PromoCodeLimiter::new(rate_limiter, services.clone()),
         services,

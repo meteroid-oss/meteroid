@@ -715,6 +715,7 @@ impl Services {
             days_remaining: (period_end - today).num_days() as i32,
             days_total: (period_end - period_start).num_days() as i32,
             effective_at: if deferred { period_end } else { today },
+            deferred,
             current_period_end: period_end,
             next_invoice_delta: prorated_amount,
             adjustment_invoice,

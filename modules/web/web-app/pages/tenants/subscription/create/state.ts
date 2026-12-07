@@ -1,7 +1,9 @@
+import { isToday } from 'date-fns'
 import { atom } from 'jotai'
 import { atomWithReset } from 'jotai/utils'
 
 import { formDataToPrice } from '@/features/pricing'
+import { trialInDays } from '@/pages/tenants/subscription/create/trial'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -313,6 +315,24 @@ export const resourceFor = (
 ): string | undefined => {
   if (state.customerId && customerId === state.customerId) return state.resourceId
   return customerId === customerIdFromUrl ? (resourceIdFromUrl ?? undefined) : undefined
+}
+
+/**
+ * When it starts, as picked. Off its start date it starts once paid or activated: a trial of its
+ * own keeps the days it had up to its end date, counted from that day.
+ */
+export const withStart = (
+  prev: CreateSubscriptionState,
+  patch: { startDate?: Date; activationCondition: ActivationCondition }
+): CreateSubscriptionState => {
+  const next = {
+    ...prev,
+    ...patch,
+    startsToday: patch.startDate ? isToday(patch.startDate) : prev.startsToday,
+  }
+  return patch.activationCondition === ActivationCondition.ON_START
+    ? next
+    : trialInDays(next, prev.startDate)
 }
 
 /** What each phase bills a month, as the phases module reads them; none without it. */

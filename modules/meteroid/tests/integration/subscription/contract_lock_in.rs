@@ -269,6 +269,104 @@ async fn early_termination_with_a_fee() {
     );
 }
 
+/// 20% off, ended on Feb 10 with a 100.00 fee: February's 39.00 is billed 31.20, the fee its
+/// signed 100.00 with no coupon, as previewed.
+/// Rules: R-020, R-196
+#[test]
+fn no_coupon_discounts_the_termination_fee() {
+    crate::model::harness::on_large_stacks(a_coupon_leaves_the_termination_fee_whole);
+}
+
+async fn a_coupon_leaves_the_termination_fee_whole() {
+    let env = crate::harness::test_env().await;
+    env.set_consolidate_and_grace(false, -1).await;
+    env.set_now(at(1, 15, 12));
+    let twenty = env.create_percentage_coupon("LOCKED20", 20).await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .coupon(twenty)
+        .create(env.services())
+        .await;
+    locked(
+        &env,
+        sub_id,
+        day(7, 1),
+        Cancellation::WithFee {
+            fee: TerminationFee::Fixed {
+                amount_subunit: 10_000,
+            },
+        },
+    )
+    .await;
+    Box::pin(env.run_until(day(2, 10))).await;
+
+    let is_fee = |line: &&meteroid_domain::LineItem| line.name == "Early termination fee";
+    let previewed = env
+        .services()
+        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Immediate, None)
+        .await
+        .expect("preview")
+        .final_invoice
+        .expect("a final invoice");
+    let fee = previewed
+        .invoice_lines
+        .iter()
+        .find(is_fee)
+        .expect("the fee previewed");
+    assert_eq!((fee.amount_subtotal, fee.taxable_amount), (10_000, 10_000));
+    assert_eq!((previewed.subtotal, previewed.discount), (10_000, 0));
+    assert!(previewed.applied_coupons.is_empty());
+
+    cancel(
+        &env,
+        sub_id,
+        Actor::System,
+        CancellationEffectiveAt::Immediate,
+    )
+    .await
+    .expect("cancelled");
+    Box::pin(env.process_due_events()).await;
+
+    let invoices: Vec<_> = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .filter(|invoice| invoice.status != InvoiceStatusEnum::Void)
+        .collect();
+    let february = invoices
+        .iter()
+        .find(|invoice| {
+            invoice.billing_period_start == day(2, 1)
+                && !invoice.line_items.iter().any(|line| is_fee(&line))
+        })
+        .expect("February's invoice");
+    assert_eq!((february.subtotal, february.discount), (3_900, 780));
+    let mut discounted: Vec<(&str, i64)> = february
+        .line_items
+        .iter()
+        .map(|line| (line.name.as_str(), line.taxable_amount))
+        .collect();
+    discounted.sort();
+    assert_eq!(discounted, vec![("Platform Fee", 2_320), ("Seats", 800)]);
+
+    let ending: Vec<_> = invoices
+        .iter()
+        .filter(|invoice| invoice.line_items.iter().any(|line| is_fee(&line)))
+        .collect();
+    assert_eq!(ending.len(), 1, "one document bills the fee");
+    let fee = ending[0]
+        .line_items
+        .iter()
+        .find(is_fee)
+        .expect("the fee's line");
+    assert_eq!((fee.amount_subtotal, fee.taxable_amount), (10_000, 10_000));
+    assert_eq!((ending[0].subtotal, ending[0].discount), (10_000, 0));
+    assert!(ending[0].coupons.is_empty(), "no coupon on the fee");
+}
+
 /// 50% of the fees left: ending on April 1 a term running to July 1 leaves April, May and June,
 /// three months of what January billed; previewed, nothing written.
 /// Rules: R-196

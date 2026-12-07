@@ -16,7 +16,7 @@ pub trait PortalPolicies: Send + Sync {
     ) -> Result<PortalPolicy, Status>;
 }
 
-/// Without a module deciding, everything is allowed and increases are paid at checkout.
+/// Without a module deciding, everything is allowed.
 #[derive(Clone, Default)]
 pub struct Policies(pub Option<Arc<dyn PortalPolicies>>);
 

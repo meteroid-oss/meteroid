@@ -12,7 +12,6 @@ pub struct NamedPortalPolicyRow {
     /// `self_serve` or `sales_led`.
     pub built_in: Option<String>,
     pub actions: serde_json::Value,
-    pub increase_payment: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

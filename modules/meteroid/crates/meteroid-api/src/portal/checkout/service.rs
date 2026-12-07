@@ -277,29 +277,22 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
             .coupon_code
             .as_deref()
             .is_some_and(|code| !code.trim().is_empty());
-        let session = if has_code || portal_resource.delegated {
-            Some(
-                self.store
-                    .get_checkout_session(tenant, session_id)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?,
-            )
-        } else {
-            None
-        };
-        if portal_resource.delegated
-            && session
-                .as_ref()
-                .is_some_and(|session| session.checkout_type == DomainCheckoutType::TopUp)
-        {
+        let session = self
+            .store
+            .get_checkout_session(tenant, session_id)
+            .await
+            .map_err(Into::<PortalCheckoutApiError>::into)?;
+        if portal_resource.delegated && session.checkout_type == DomainCheckoutType::TopUp {
             return Err(delegated_top_up_denied());
         }
-        let code_try = match &session {
-            Some(session) if has_code => {
-                self.try_coupon_code(tenant, session.customer_id, inner.coupon_code.as_deref())
-                    .await?
-            }
-            _ => None,
+        self.portal_subscriptions
+            .ensure_checkout_allowed(tenant, &session)
+            .await?;
+        let code_try = if has_code {
+            self.try_coupon_code(tenant, session.customer_id, inner.coupon_code.as_deref())
+                .await?
+        } else {
+            None
         };
         let result = match payment_method_id {
             Some(payment_method_id) => {
@@ -407,6 +400,9 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
                 "Checkout session has already been completed",
             ));
         }
+        self.portal_subscriptions
+            .ensure_checkout_allowed(tenant, &session)
+            .await?;
 
         // Authoritative server-side amount — the client figure is only checked
         // against it, never charged. Keep the coupon to hand to initiate so it's

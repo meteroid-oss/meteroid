@@ -171,7 +171,6 @@ message ListPortalPoliciesResponse {
 message CreatePortalPolicyRequest {
   string name = 1;
   PortalActions actions = 2;
-  IncreasePayment increase_payment = 3;
 }
 
 message CreatePortalPolicyResponse {
@@ -183,7 +182,6 @@ message UpdatePortalPolicyRequest {
   // A built-in keeps its name.
   string name = 2;
   PortalActions actions = 3;
-  IncreasePayment increase_payment = 4;
 }
 
 message UpdatePortalPolicyResponse {

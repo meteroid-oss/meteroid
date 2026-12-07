@@ -25,7 +25,11 @@ import {
   useSaleCharges,
 } from '@/pages/tenants/subscription/create/BillingConfiguration'
 import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
-import { startOfferIssue, trialRefusal } from '@/pages/tenants/subscription/create/trial'
+import {
+  startOfferIssue,
+  trialRefusal,
+  trialReviewNote,
+} from '@/pages/tenants/subscription/create/trial'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { LineItemKind } from '@/rpc/api/invoices/v1/models_pb'
@@ -426,7 +430,9 @@ export const StepReviewAndCreate = () => {
             [
               'Free trial',
               trialDays ? plural(trialDays, 'day') : 'None',
-              trialDays ? `billing starts ${firstOn}` : undefined,
+              trialDays
+                ? trialReviewNote(billingStart ? firstOn : trial.billingStarts, trial.note)
+                : undefined,
             ],
             ['Ends', ends[0], ends[1]],
             ...(state.term

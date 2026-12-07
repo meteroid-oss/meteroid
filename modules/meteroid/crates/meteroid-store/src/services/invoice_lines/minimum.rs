@@ -74,6 +74,8 @@ pub struct Provisional {
     pub add_ons: Vec<Option<AddOnId>>,
     /// The day the service period each of them charges starts.
     pub starts: Vec<NaiveDate>,
+    /// Whether each of them is the termination fee, which no coupon discounts.
+    pub contract: Vec<bool>,
     /// Its lines in `prior`: each one's place there and in `quoted`.
     pub lines: Vec<(usize, usize)>,
 }
@@ -146,6 +148,7 @@ impl PeriodTrueUp {
                     subtotal: *subtotal,
                     add_on: draft.add_ons.get(i).copied().flatten(),
                     start: draft.starts.get(i).copied(),
+                    contract: draft.contract.get(i).copied().unwrap_or(false),
                 })
                 .collect();
             let (_, taxable) = billing_core::assembly::discount::discount_parts(
@@ -482,6 +485,7 @@ pub(in crate::services) async fn load_period_true_up_priced(
                 quoted: discounted.iter().map(|line| quote(line)).collect(),
                 add_ons: super::discount::add_ons_of(discounted.iter().copied(), &add_on_ids),
                 starts: discounted.iter().map(|line| line.start_date).collect(),
+                contract: super::discount::contract_of(discounted.iter().copied(), Some(sub.id)),
                 lines: Vec::new(),
             });
         for line in &lines {

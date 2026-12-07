@@ -205,39 +205,12 @@ impl<A: Action> AccessMap<A> {
     }
 }
 
-/// How an increase made in the portal (an upgrade, an add-on bought) is paid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IncreasePayment {
-    /// At checkout before it applies, when the payment can be taken online; else as `Invoice`.
-    #[default]
-    Checkout,
-    /// Applied at once and billed on an invoice, charged to the payment method on file if any.
-    Invoice,
-}
-
-impl IncreasePayment {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IncreasePayment::Checkout => "checkout",
-            IncreasePayment::Invoice => "invoice",
-        }
-    }
-
-    pub fn parse(stored: &str) -> Self {
-        match stored {
-            "invoice" => IncreasePayment::Invoice,
-            _ => IncreasePayment::Checkout,
-        }
-    }
-}
-
 /// The two policies every tenant has; editable, never deleted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BuiltInPortalPolicy {
-    /// The default of a plan sold self-serve: everything allowed, increases paid at checkout.
+    /// The default of a plan sold self-serve: everything allowed.
     SelfServe,
-    /// The default of a plan that contacts sales: everything through the team, invoiced.
+    /// The default of a plan that contacts sales: everything through the team.
     SalesLed,
 }
 
@@ -282,11 +255,9 @@ impl BuiltInPortalPolicy {
         match self {
             BuiltInPortalPolicy::SelfServe => PortalPolicy {
                 actions: PortalActions::all(|_| PortalAccess::Allowed),
-                increase_payment: IncreasePayment::Checkout,
             },
             BuiltInPortalPolicy::SalesLed => PortalPolicy {
                 actions: PortalActions::all(|_| PortalAccess::AskTeam),
-                increase_payment: IncreasePayment::Invoice,
             },
         }
     }
@@ -329,7 +300,6 @@ pub struct PortalChoice {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortalPolicy {
     actions: PortalActions,
-    pub increase_payment: IncreasePayment,
 }
 
 impl Default for PortalPolicy {
@@ -340,10 +310,9 @@ impl Default for PortalPolicy {
 
 impl PortalPolicy {
     /// `actions` over all allowed, so every action is decided.
-    pub fn new(actions: &PortalActions, increase_payment: IncreasePayment) -> Self {
+    pub fn new(actions: &PortalActions) -> Self {
         Self {
             actions: actions.over(&PortalActions::all(|_| PortalAccess::Allowed)),
-            increase_payment,
         }
     }
 
@@ -351,7 +320,6 @@ impl PortalPolicy {
     pub fn with_overrides(&self, overrides: &PortalActions) -> Self {
         Self {
             actions: overrides.over(&self.actions),
-            increase_payment: self.increase_payment,
         }
     }
 
@@ -460,10 +428,9 @@ mod tests {
     }
 
     #[test]
-    fn self_serve_allows_everything_paid_at_checkout_and_sales_led_sends_to_the_team() {
+    fn self_serve_allows_everything_and_sales_led_sends_to_the_team() {
         let policy = PortalPolicy::default();
         assert!(PortalAction::ALL.iter().all(|a| policy.allows(*a)));
-        assert_eq!(policy.increase_payment, IncreasePayment::Checkout);
 
         let sales = BuiltInPortalPolicy::SalesLed.defaults();
         assert!(
@@ -471,7 +438,6 @@ mod tests {
                 .iter()
                 .all(|a| sales.access(*a) == PortalAccess::AskTeam)
         );
-        assert_eq!(sales.increase_payment, IncreasePayment::Invoice);
     }
 
     #[test]
@@ -484,7 +450,6 @@ mod tests {
             )]));
         assert!(policy.allows(PortalAction::BuyAddOns));
         assert_eq!(policy.access(PortalAction::Cancel), PortalAccess::AskTeam);
-        assert_eq!(policy.increase_payment, IncreasePayment::Invoice);
     }
 
     #[test]
@@ -510,13 +475,10 @@ mod tests {
 
     #[test]
     fn a_refusal_sends_to_the_team_or_says_it_is_not_offered() {
-        let policy = PortalPolicy::new(
-            &actions(&[
-                (PortalAction::Cancel, PortalAccess::AskTeam),
-                (PortalAction::AddSeats, PortalAccess::Hidden),
-            ]),
-            IncreasePayment::Checkout,
-        );
+        let policy = PortalPolicy::new(&actions(&[
+            (PortalAction::Cancel, PortalAccess::AskTeam),
+            (PortalAction::AddSeats, PortalAccess::Hidden),
+        ]));
         assert_eq!(
             policy.ensure(PortalAction::Cancel).unwrap_err().message(),
             "Please contact us to cancel your subscription."

@@ -409,8 +409,16 @@ impl Services {
         } else {
             invoice.line_items.clone()
         };
-        // A discount comes off the lines' positive subtotals, never more and never below zero (I25).
-        let discountable: i64 = lines.iter().map(|line| line.amount_subtotal.max(0)).sum();
+        let contract =
+            crate::services::invoice_lines::discount::contract_of(&lines, invoice.subscription_id);
+        // A discount comes off the lines' positive subtotals, never more and never below zero (I25),
+        // and never off the termination fee (R-020).
+        let discountable: i64 = lines
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !contract.get(*i).copied().unwrap_or(false))
+            .map(|(_, line)| line.amount_subtotal.max(0))
+            .sum();
         let discount = if let Some(discount_str) = params.discount {
             let decimal = discount_str.parse::<Decimal>().map_err(|e| {
                 StoreError::InvalidArgument(format!("Invalid discount value: {}", e))
@@ -429,7 +437,8 @@ impl Services {
         };
         if discount < 0 || discount > discountable {
             bail!(StoreError::InvalidArgument(
-                "The discount must be between zero and the invoice's subtotal".into(),
+                "The discount must be between zero and the invoice's subtotal, its termination fee excluded"
+                    .into(),
             ));
         }
 
@@ -443,6 +452,7 @@ impl Services {
                 discount: Some(discount as u64),
                 add_ons: Vec::new(),
                 starts: Vec::new(),
+                contract,
             },
         );
 

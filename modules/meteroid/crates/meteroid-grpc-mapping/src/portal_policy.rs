@@ -1,9 +1,9 @@
 //! Portal policies and account choices, as the API carries them.
 use common_domain::ids::PortalPolicyId;
 use meteroid_domain::portal_policy::{
-    AccountAction, AccountActions, BuiltInPortalPolicy, IncreasePayment, NamedPortalPolicy,
-    PortalAccess, PortalAccountSettings, PortalAction, PortalActions, PortalAssignment,
-    PortalChoice, PortalPolicy,
+    AccountAction, AccountActions, BuiltInPortalPolicy, NamedPortalPolicy, PortalAccess,
+    PortalAccountSettings, PortalAction, PortalActions, PortalAssignment, PortalChoice,
+    PortalPolicy,
 };
 use meteroid_grpc::meteroid::api::selfserve::v1 as server;
 use tonic::Status;
@@ -93,30 +93,9 @@ pub fn account_actions_from_proto(actions: Option<server::AccountActions>) -> Ac
     set
 }
 
-pub fn increase_payment_to_proto(payment: IncreasePayment) -> i32 {
-    match payment {
-        IncreasePayment::Checkout => server::IncreasePayment::Checkout,
-        IncreasePayment::Invoice => server::IncreasePayment::Invoice,
-    }
-    .into()
-}
-
-pub fn increase_payment_from_proto(value: i32) -> IncreasePayment {
-    match server::IncreasePayment::try_from(value) {
-        Ok(server::IncreasePayment::Invoice) => IncreasePayment::Invoice,
-        _ => IncreasePayment::Checkout,
-    }
-}
-
 /// Every action decided: those left unspecified are allowed.
-pub fn policy_from_proto(
-    actions: Option<server::PortalActions>,
-    increase_payment: i32,
-) -> PortalPolicy {
-    PortalPolicy::new(
-        &actions_from_proto(actions),
-        increase_payment_from_proto(increase_payment),
-    )
+pub fn policy_from_proto(actions: Option<server::PortalActions>) -> PortalPolicy {
+    PortalPolicy::new(&actions_from_proto(actions))
 }
 
 pub fn named_policy_to_proto(
@@ -134,7 +113,6 @@ pub fn named_policy_to_proto(
         }
         .into(),
         actions: Some(actions_to_proto(policy.policy.actions())),
-        increase_payment: increase_payment_to_proto(policy.policy.increase_payment),
         plans,
         subscriptions,
     }
@@ -162,7 +140,6 @@ pub fn choice_to_proto(choice: &PortalChoice) -> server::PortalChoice {
         }),
         default_policy: Some(named_policy_to_proto(&choice.default_policy, 0, 0)),
         effective: Some(actions_to_proto(choice.effective.actions())),
-        effective_increase_payment: increase_payment_to_proto(choice.effective.increase_payment),
     }
 }
 

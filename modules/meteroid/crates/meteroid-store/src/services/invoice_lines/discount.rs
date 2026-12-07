@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
-use common_domain::ids::{AddOnId, AppliedCouponId, InvoiceId, PlanId, SubscriptionAddOnId};
+use common_domain::ids::{
+    AddOnId, AppliedCouponId, InvoiceId, PlanId, SubscriptionAddOnId, SubscriptionId,
+};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use error_stack::Report;
@@ -134,6 +136,19 @@ pub fn add_ons_of<'a>(
         .collect()
 }
 
+/// Whether each of `lines` bills the termination fee of `subscription_id`: billed at its signed
+/// amount, no coupon discounts it (R-020, R-196).
+pub fn contract_of<'a>(
+    lines: impl IntoIterator<Item = &'a LineItem>,
+    subscription_id: Option<SubscriptionId>,
+) -> Vec<bool> {
+    let fee = subscription_id.map(crate::services::subscriptions::lock_in::termination_fee_row_id);
+    lines
+        .into_iter()
+        .map(|line| fee.is_some() && line.sub_component_id == fee)
+        .collect()
+}
+
 /// The coupon rows of what `applied` took off, `applied` indexing `applicable`.
 pub fn coupon_rows(
     applicable: &[&AppliedCouponDetailed],
@@ -218,6 +233,8 @@ pub struct Queue {
     plan: Option<PlanId>,
     /// The add-on each line of the subscription bills, which a coupon's scope reads.
     add_on_ids: AddOnIds,
+    /// The subscription, whose termination fee no coupon discounts.
+    subscription: Option<SubscriptionId>,
 }
 
 impl Queue {
@@ -253,7 +270,7 @@ impl Queue {
             entries.push((
                 Some(draft.id),
                 draft.billing_period_start,
-                parts(&draft.line_items, &add_on_ids),
+                parts(&draft.line_items, &add_on_ids, Some(sub.id)),
             ));
         }
         let at = place.or(later).unwrap_or(entries.len());
@@ -262,6 +279,7 @@ impl Queue {
             entries,
             plan: Some(sub.plan_id),
             add_on_ids,
+            subscription: Some(sub.id),
         })
     }
 
@@ -271,6 +289,11 @@ impl Queue {
         lines: impl IntoIterator<Item = &'a LineItem>,
     ) -> Vec<Option<AddOnId>> {
         add_ons_of(lines, &self.add_on_ids)
+    }
+
+    /// Whether each of `lines` is a contract charge (see [`contract_of`]).
+    pub fn contract_of<'a>(&self, lines: impl IntoIterator<Item = &'a LineItem>) -> Vec<bool> {
+        contract_of(lines, self.subscription)
     }
 
     /// `applicable` as `billing_core` reads them on an invoice of the subscription.
@@ -365,7 +388,7 @@ pub(in crate::services) async fn shows_owed_coupons(
     let owed = queue.owed(&details.applied_coupons, currency);
     let applicable = applicable_coupons(&owed);
     let takes: Vec<AppliedCouponId> = core::discount_parts(
-        &parts(&invoice.line_items, &queue.add_on_ids),
+        &parts(&invoice.line_items, &queue.add_on_ids, queue.subscription),
         currency,
         &queue.inputs(&applicable, currency),
     )
@@ -382,19 +405,26 @@ pub(in crate::services) async fn shows_owed_coupons(
 
 /// What a draft's coupons discount: its lines but a true-up, which no coupon discounts (R-023),
 /// each with the service period it charges, which a coupon lasting months reads.
-fn parts(lines: &[LineItem], add_on_ids: &AddOnIds) -> Vec<core::Part> {
+fn parts(
+    lines: &[LineItem],
+    add_on_ids: &AddOnIds,
+    subscription_id: Option<SubscriptionId>,
+) -> Vec<core::Part> {
     let discounted: Vec<&LineItem> = lines
         .iter()
         .filter(|line| line.kind != LineItemKind::MinimumShortfall)
         .collect();
     let add_ons = add_ons_of(discounted.iter().copied(), add_on_ids);
+    let contract = contract_of(discounted.iter().copied(), subscription_id);
     discounted
         .iter()
         .zip(add_ons)
-        .map(|(line, add_on)| core::Part {
+        .zip(contract)
+        .map(|((line, add_on), contract)| core::Part {
             subtotal: line.amount_subtotal,
             add_on,
             start: Some(line.start_date),
+            contract,
         })
         .collect()
 }
@@ -477,6 +507,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            contract: false,
         }]
     }
 
@@ -486,6 +517,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: Some(start),
+            contract: false,
         }]
     }
 
@@ -544,6 +576,7 @@ mod tests {
             let queue = Queue {
                 plan: None,
                 add_on_ids: AddOnIds::new(),
+                subscription: None,
                 entries: vec![(None, *start, vec![])],
             };
             let owed = queue.owed(std::slice::from_ref(&coupon), "USD");
@@ -593,6 +626,7 @@ mod tests {
                 let queue = Queue {
                     plan: None,
                     add_on_ids: AddOnIds::new(),
+                    subscription: None,
                     entries: vec![(None, day(month + 1), vec![])],
                 };
                 let owed = queue.owed(std::slice::from_ref(&year), "USD");
@@ -627,6 +661,7 @@ mod tests {
         let queue = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (None, day(2), vec![]),
                 (Some(march), day(3), dated(day(3), 1_000)),
@@ -742,6 +777,7 @@ mod tests {
         let last = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(2_500)),
                 (Some(february), day(2), whole(49_597)),
@@ -753,6 +789,7 @@ mod tests {
         let closing = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(2_500)),
                 (None, day(2), vec![]),
@@ -768,6 +805,7 @@ mod tests {
         let empty = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(0)),
                 (None, day(2), vec![]),
@@ -793,6 +831,7 @@ mod tests {
             subtotal,
             add_on,
             start: None,
+            contract: false,
         };
 
         let with_support = [
@@ -810,6 +849,7 @@ mod tests {
         let queue = Queue {
             plan: pro,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(InvoiceId::new()), day(1), removed.to_vec()),
                 (None, day(2), vec![]),
