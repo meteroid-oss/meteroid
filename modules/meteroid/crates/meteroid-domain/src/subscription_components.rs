@@ -597,6 +597,19 @@ impl SubscriptionFee {
         }
     }
 
+    /// What it charges for, as a coupon limited to some kinds of charge reads it (R-214).
+    pub fn charge_kind(&self) -> crate::ChargeKind {
+        use crate::ChargeKind;
+        match self {
+            SubscriptionFee::Rate { .. }
+            | SubscriptionFee::Recurring { .. }
+            | SubscriptionFee::OneTime { .. } => ChargeKind::Fixed,
+            SubscriptionFee::Slot { .. } => ChargeKind::Seats,
+            SubscriptionFee::Usage { .. } | SubscriptionFee::Capacity { .. } => ChargeKind::Usage,
+            SubscriptionFee::Credit { .. } => ChargeKind::Credit,
+        }
+    }
+
     /**
      * Returns true if the component is Rate/Slot/Capacity, false otherwise.
      */

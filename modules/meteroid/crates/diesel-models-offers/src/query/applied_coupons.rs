@@ -22,11 +22,15 @@ const SNAPSHOT_TERMS: &str = "
         fixed_currency = CASE WHEN t.amount IS NULL THEN NULL ELSE t.currency END,
         add_on_ids = t.add_on_ids,
         off_plan_add_on_ids = t.off_plan_add_on_ids,
-        duration_months = t.duration_months
+        duration_months = t.duration_months,
+        charge_kinds = t.charge_kinds,
+        charge_product_ids = t.charge_product_ids
     FROM (
         SELECT a.id,
                s.currency,
                c.duration_months,
+               c.charge_kinds,
+               c.charge_product_ids,
                CASE
                    WHEN c.discount -> 'Fixed' IS NULL THEN NULL
                    WHEN c.discount -> 'Fixed' ->> 'currency' = s.currency

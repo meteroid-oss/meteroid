@@ -1744,6 +1744,7 @@ async fn legacy_pending_adjustment(
         local_id: Uuid::now_v7().to_string(),
         name: name.to_owned(),
         charge_type: None,
+        charge_kind: None,
         amount_subtotal: amount,
         tax_rate: Decimal::ZERO,
         taxable_amount: amount.max(0),

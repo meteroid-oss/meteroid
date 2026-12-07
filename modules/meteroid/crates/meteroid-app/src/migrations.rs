@@ -130,6 +130,10 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE subscription_component ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE subscription_add_on ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS discounts_until DATE;
+    ALTER TABLE coupon ADD COLUMN IF NOT EXISTS charge_kinds TEXT[],
+        ADD COLUMN IF NOT EXISTS charge_product_ids UUID[];
+    ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS charge_kinds TEXT[],
+        ADD COLUMN IF NOT EXISTS charge_product_ids UUID[];
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL
         DEFAULT clock_timestamp();
     ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL

@@ -678,6 +678,8 @@ diesel::table! {
         off_plan_add_on_ids -> Nullable<Array<Nullable<Uuid>>>,
         store_committed_at -> Timestamptz,
         discounts_until -> Nullable<Date>,
+        charge_kinds -> Nullable<Array<Nullable<Text>>>,
+        charge_product_ids -> Nullable<Array<Nullable<Uuid>>>,
     }
 }
 
@@ -1106,6 +1108,8 @@ diesel::table! {
         duration_months -> Nullable<Int4>,
         offer_id -> Nullable<Uuid>,
         store_committed_at -> Timestamptz,
+        charge_kinds -> Nullable<Array<Nullable<Text>>>,
+        charge_product_ids -> Nullable<Array<Nullable<Uuid>>>,
     }
 }
 

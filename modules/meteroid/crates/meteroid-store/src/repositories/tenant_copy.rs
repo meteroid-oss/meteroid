@@ -161,6 +161,7 @@ const CATALOG: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["offer_id"],
+        mapped_arrays: &["charge_product_ids"],
         set: &[("redemption_count", "0"), ("last_redemption_at", "NULL")],
         ..table("coupon", OF_TENANT)
     },

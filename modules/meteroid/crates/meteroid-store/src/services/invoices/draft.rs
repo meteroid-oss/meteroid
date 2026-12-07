@@ -78,6 +78,7 @@ fn proration_lines_to_invoice_lines(
                 };
 
             LineItem {
+                charge_kind: None,
                 local_id: uuid::Uuid::now_v7().to_string(),
                 name: line.name.clone(),
                 charge_type: line.charge_type,

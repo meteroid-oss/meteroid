@@ -437,6 +437,7 @@ async fn a_credit_coupon_is_validated_on_save(#[future] test_env: TestEnv) {
                 fixed_amounts: None,
                 duration_months: None,
                 offer_id: None,
+                charges: None,
             },
         )
         .await;

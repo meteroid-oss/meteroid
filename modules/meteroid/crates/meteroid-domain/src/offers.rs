@@ -939,6 +939,7 @@ mod tests {
             valid_from: None,
             fixed_amounts: Default::default(),
             offer_id: Some(wrapper),
+            charges: Default::default(),
         };
         let row = |offer_id| diesel_models::offers::OfferGrantRow {
             id: OfferGrantId::new(),

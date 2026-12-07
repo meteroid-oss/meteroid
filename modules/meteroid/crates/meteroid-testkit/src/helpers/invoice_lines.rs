@@ -10,6 +10,7 @@ pub fn line(name: &str, cents: i64, metric: bool) -> LineItem {
         local_id: Uuid::new_v4().to_string(),
         name: name.to_owned(),
         charge_type: None,
+        charge_kind: None,
         amount_subtotal: cents,
         tax_rate: Decimal::ZERO,
         taxable_amount: cents,

@@ -47,6 +47,7 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
         until: coupon.lasts_until(),
         from: coupon.applied_coupon.discounts_from,
         off_plan: off_plan(coupon),
+        charges: coupon.coupon.charges.to_core(),
         value: match &coupon.coupon.discount_in(currency) {
             Some(CouponDiscount::Percentage(percentage)) => {
                 core::CouponValue::Percentage(*percentage)
@@ -404,7 +405,8 @@ pub(in crate::services) async fn shows_owed_coupons(
 }
 
 /// What a draft's coupons discount: its lines but a true-up, which no coupon discounts (R-023),
-/// each with the service period it charges, which a coupon lasting months reads.
+/// each with the service period it charges, which a coupon lasting months reads, and what it
+/// charges for, which a coupon limited to some charges reads (R-214).
 fn parts(
     lines: &[LineItem],
     add_on_ids: &AddOnIds,
@@ -425,6 +427,7 @@ fn parts(
             add_on,
             start: Some(line.start_date),
             contract,
+            charge: line.charge(),
         })
         .collect()
 }
@@ -508,6 +511,7 @@ mod tests {
             add_on: None,
             start: None,
             contract: false,
+            charge: core::Charge::default(),
         }]
     }
 
@@ -518,6 +522,7 @@ mod tests {
             add_on: None,
             start: Some(start),
             contract: false,
+            charge: core::Charge::default(),
         }]
     }
 
@@ -548,6 +553,7 @@ mod tests {
                 valid_from: None,
                 fixed_amounts: Default::default(),
                 offer_id: None,
+                charges: Default::default(),
             },
             applied_coupon: AppliedCoupon {
                 id: AppliedCouponId::new(),
@@ -832,6 +838,7 @@ mod tests {
             add_on,
             start: None,
             contract: false,
+            charge: core::Charge::default(),
         };
 
         let with_support = [
@@ -875,9 +882,11 @@ mod tests {
                 .discount_subunit,
             0
         );
-        fixed.coupon = fixed
-            .coupon
-            .as_redeemed(Some(("EUR".to_owned(), Decimal::from(9))), None);
+        fixed.coupon = fixed.coupon.as_redeemed(
+            Some(("EUR".to_owned(), Decimal::from(9))),
+            None,
+            Default::default(),
+        );
         assert_eq!(
             calculate_coupons_discount(5_000, "EUR", None, &[fixed]).discount_subunit,
             900
@@ -963,6 +972,7 @@ mod tests {
 
     fn new_line_item(amount_subtotal: i64) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "test".to_string(),
             name: "test".to_string(),
             charge_type: None,

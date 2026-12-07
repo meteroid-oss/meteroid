@@ -30206,7 +30206,7 @@
       },
       "CouponAppliesTo": {
         "type": "object",
-        "description": "What a coupon may be redeemed with. Neither plans nor add-ons: anything. Scoped to add-ons\nonly, it discounts their lines alone. A coupon giving an offer is scoped to plans only.",
+        "description": "What a coupon may be redeemed with, and the charges it discounts. Neither plans nor add-ons:\nanything. Scoped to add-ons only, it discounts their lines alone. A coupon giving an offer is\nscoped to plans only.",
         "properties": {
           "add_ons": {
             "type": "array",
@@ -30216,12 +30216,27 @@
             "description": "By code (id or code on input).",
             "maxItems": 100
           },
+          "charge_kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CouponChargeKind"
+            },
+            "description": "The kinds of charge alone its discount takes off (\"fixed fees only\"); neither these nor\n`products`: every charge. Not with `products`."
+          },
           "plans": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "By code (id or code on input).",
+            "maxItems": 100
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The products whose charges alone its discount takes off, by code (id or code on input).\nNot with `charge_kinds`.",
             "maxItems": 100
           }
         },
@@ -30242,6 +30257,16 @@
             "description": "The add-ons, by id or code; replaces the list.",
             "maxItems": 100
           },
+          "charge_kinds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CouponChargeKind"
+            },
+            "description": "Sent alone or with `products`, the charges it discounts are what was sent; past\nredemptions keep theirs."
+          },
           "plans": {
             "type": [
               "array",
@@ -30251,6 +30276,17 @@
               "type": "string"
             },
             "description": "The plans, by id or code; replaces the list.",
+            "maxItems": 100
+          },
+          "products": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The products, by id or code; see `charge_kinds`.",
             "maxItems": 100
           }
         },
@@ -30292,6 +30328,22 @@
             "$ref": "#/components/schemas/Coupon"
           }
         }
+      },
+      "CouponChargeKind": {
+        "type": "string",
+        "description": "What a charge bills for, as the plan editor names it: a fixed fee (every period or once),\nseats, usage (its levels and included amounts too), or a credit pack.",
+        "enum": [
+          "fixed",
+          "seats",
+          "usage",
+          "credit"
+        ],
+        "x-extensible-enum": [
+          "fixed",
+          "seats",
+          "usage",
+          "credit"
+        ]
       },
       "CouponCheck": {
         "type": "object",

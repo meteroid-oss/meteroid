@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use common_domain::ids::AddOnId;
 
 use crate::assembly::discount::{
-    Coupon, CouponDiscount, Part, discount_parts, distribute_discount,
+    Charge, Coupon, CouponDiscount, Part, discount_parts, distribute_discount,
 };
 use crate::assembly::tax_inclusive::net_coupons;
 use crate::credit::allocation::Overflow;
@@ -28,6 +28,9 @@ pub struct AssemblyInputs {
     /// Whether each line is a contract charge, by place, which takes no share of a discount
     /// (R-020); a line past them is none.
     pub contract: Vec<bool>,
+    /// What each line charges for, by place, which a coupon limited to some charges reads
+    /// (R-214); a line past them is none of them.
+    pub charges: Vec<Charge>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +75,7 @@ pub fn assemble(lines: Vec<Line>, inputs: &AssemblyInputs) -> Assembled {
                     add_on: inputs.add_ons.get(i).copied().flatten(),
                     start: inputs.starts.get(i).copied().flatten(),
                     contract: contract(i),
+                    charge: inputs.charges.get(i).copied().unwrap_or_default(),
                 })
                 .collect();
             let (coupons, taxable) = discount_parts(&parts, &inputs.currency, &inputs.coupons);
@@ -151,6 +155,7 @@ mod tests {
             add_ons: Vec::new(),
             starts: Vec::new(),
             contract: Vec::new(),
+            charges: Vec::new(),
         }
     }
 
@@ -170,6 +175,7 @@ mod tests {
                     until: None,
                     from: None,
                     off_plan: Vec::new(),
+                    charges: Default::default(),
                 }])
             },
         );
@@ -199,6 +205,7 @@ mod tests {
                 until: None,
                 from: None,
                 off_plan: Vec::new(),
+                charges: Default::default(),
             },
             Coupon {
                 coupon_id: Uuid::from_u128(2).into(),
@@ -207,6 +214,7 @@ mod tests {
                 until: None,
                 from: None,
                 off_plan: Vec::new(),
+                charges: Default::default(),
             },
         ];
         let assembled = assemble(vec![line(6_000), line(4_000)], &inputs(coupons));
@@ -241,6 +249,7 @@ mod tests {
             until: None,
             from: None,
             off_plan: Vec::new(),
+            charges: Default::default(),
         };
         let taxable = |assembled: &Assembled| {
             assembled
@@ -295,6 +304,7 @@ mod tests {
                 until: None,
                 from: None,
                 off_plan: Vec::new(),
+                charges: Default::default(),
             }]),
         );
         assert_eq!(discounted.lines[0].taxable, 3_750);

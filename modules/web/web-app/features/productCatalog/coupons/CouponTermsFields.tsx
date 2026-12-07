@@ -32,15 +32,16 @@ import { useGrantNames } from '@/features/offers/GrantChips'
 import { grantsFromProto } from '@/features/offers/grants'
 import { offerSummary } from '@/features/offers/offers'
 import { Segmented } from '@/features/plans/charges/ChargeComposer'
-import { couponTermsSummary } from '@/features/productCatalog/coupons/couponTerms'
+import { CHARGE_KINDS, couponTermsSummary } from '@/features/productCatalog/coupons/couponTerms'
 import { CREDIT_COUPON_HINT } from '@/features/productCatalog/coupons/discountLabel'
 import { getCountryName } from '@/features/settings/utils'
 import { useQuery } from '@/lib/connectrpc'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
 import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { listProducts } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
-import type { AmountRow } from './couponTerms'
+import type { AmountRow, ChargeScope } from './couponTerms'
 import type { EligibilityDraft } from '@/features/eligibility/eligibility'
 import type { OfferRef } from '@/rpc/api/offers/v1/offers_pb'
 import type { Control } from 'react-hook-form'
@@ -61,6 +62,9 @@ export interface CouponTermsFormFields {
   durationMonths?: number
   otherAmounts?: AmountRow[]
   addOnIds?: string[]
+  chargeScope?: ChargeScope
+  chargeKinds?: string[]
+  chargeProductIds?: string[]
   validFrom?: Date
   expiresAt?: Date
   redemptionLimit?: number
@@ -214,6 +218,78 @@ export const CouponScopeFields = ({ control }: FieldsControl) => {
         </MultiSelectItem>
       ))}
     </MultiSelectFormField>
+  )
+}
+
+const CHARGE_SCOPES: { value: ChargeScope; label: string }[] = [
+  { value: 'all', label: 'All charges' },
+  { value: 'kinds', label: 'Some kinds' },
+  { value: 'products', label: 'Some products' },
+]
+
+/**
+ * The charges the discount takes off, within its add-ons: every one, some kinds ("fixed fees
+ * only"), or the charges of some products. Redemptions made before keep theirs.
+ */
+export const CouponChargesField = ({ control }: FieldsControl) => {
+  const scope = useWatch({ control, name: 'chargeScope' }) ?? 'all'
+  const products =
+    useQuery(
+      listProducts,
+      { pagination: { page: 0, perPage: 200 } },
+      { enabled: scope === 'products' }
+    ).data?.products ?? []
+  return (
+    <GenericFormField
+      control={control}
+      name="chargeScope"
+      label="Charges"
+      layout="horizontal"
+      render={({ field }) => (
+        <div className="col-span-8 space-y-2">
+          <div className="flex h-9 items-center">
+            <Segmented<ChargeScope>
+              label="Charges"
+              value={field.value ?? 'all'}
+              options={CHARGE_SCOPES}
+              onChange={field.onChange}
+            />
+          </div>
+          {scope === 'kinds' && (
+            <MultiSelectFormField
+              name="chargeKinds"
+              control={control}
+              placeholder="Pick the kinds of charge"
+            >
+              {CHARGE_KINDS.map(kind => (
+                <MultiSelectItem key={kind.key} value={kind.key}>
+                  {kind.label}
+                </MultiSelectItem>
+              ))}
+            </MultiSelectFormField>
+          )}
+          {scope === 'products' && (
+            <MultiSelectFormField
+              name="chargeProductIds"
+              control={control}
+              placeholder="Pick the products"
+              hasSearch
+            >
+              {products.map(product => (
+                <MultiSelectItem key={product.id} value={product.id}>
+                  {product.name}
+                </MultiSelectItem>
+              ))}
+            </MultiSelectFormField>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {scope === 'all'
+              ? 'The discount comes off every charge it applies to.'
+              : 'The discount comes off these charges alone; existing redemptions keep theirs.'}
+          </p>
+        </div>
+      )}
+    />
   )
 }
 
@@ -445,6 +521,9 @@ export const MoreConditions = ({
     creditExpiresInDays,
     creditSubscriptionOnly,
     addOnIds,
+    chargeScope,
+    chargeKinds,
+    chargeProductIds,
   ] = useWatch({
     control,
     name: [
@@ -456,6 +535,9 @@ export const MoreConditions = ({
       'creditExpiresInDays',
       'creditSubscriptionOnly',
       'addOnIds',
+      'chargeScope',
+      'chargeKinds',
+      'chargeProductIds',
     ],
   })
   const invalid = useHasFieldErrors(control, [
@@ -467,7 +549,11 @@ export const MoreConditions = ({
     'creditExpiresInDays',
     'creditSubscriptionOnly',
     'addOnIds',
+    'chargeScope',
+    'chargeKinds',
+    'chargeProductIds',
   ])
+  const discounts = kind === 'percentage' || kind === 'fixed'
   const credit = kind === 'credit'
   const summary = couponTermsSummary(
     {
@@ -479,6 +565,7 @@ export const MoreConditions = ({
       creditExpiresInDays: credit ? creditExpiresInDays : undefined,
       creditSubscriptionOnly: credit ? creditSubscriptionOnly : undefined,
       addOnCount: kind === 'offer' ? undefined : addOnIds?.length,
+      charges: discounts ? { chargeScope, chargeKinds, chargeProductIds } : undefined,
       eligibility: fromDraft(eligibility),
     },
     code => getCountryName(code)
@@ -549,6 +636,7 @@ export const MoreConditions = ({
         </>
       )}
       {kind !== 'offer' && <CouponScopeFields control={control} />}
+      {discounts && <CouponChargesField control={control} />}
       <div className="grid gap-2 md:grid-cols-12">
         <span className="text-xs text-muted-foreground md:col-span-4 md:pt-0.5">
           Who can redeem it

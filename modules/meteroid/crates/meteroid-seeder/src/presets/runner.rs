@@ -1562,6 +1562,7 @@ async fn create_coupons(
                     valid_from: coupon.valid_from.map(|day| day.and_time(NaiveTime::MIN)),
                     fixed_amounts: Default::default(),
                     duration_months: coupon.months.map(|n| n as i32),
+                    charges: Default::default(),
                 },
             )
             .await?;

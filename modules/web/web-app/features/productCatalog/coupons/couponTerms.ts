@@ -2,10 +2,12 @@ import { format } from 'date-fns'
 
 import { eligibilitySummary, isOpen } from '@/features/eligibility/eligibility'
 import { parseUtc } from '@/lib/utils/date'
-import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
+import { ChargeKind, CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
 
 import type { Rule } from '@/features/eligibility/eligibility'
 import type {
+  CouponCharges,
+  CouponChargesSchema,
   CouponDiscountSchema,
   CouponDiscount_FixedDiscount,
 } from '@/rpc/api/coupons/v1/models_pb'
@@ -67,6 +69,73 @@ export const couponDiscountOf = (
   }
 }
 
+/** The charges a discount takes off: every one, some kinds ("fixed fees only"), some products. */
+export type ChargeScope = 'all' | 'kinds' | 'products'
+export type ChargeKindKey = 'fixed' | 'seats' | 'usage' | 'credit'
+
+export interface ChargesFormValues {
+  chargeScope?: ChargeScope
+  chargeKinds?: string[]
+  chargeProductIds?: string[]
+}
+
+/** The kinds a coupon may be limited to, as the plan editor names charges. */
+export const CHARGE_KINDS: { key: ChargeKindKey; kind: ChargeKind; label: string }[] = [
+  { key: 'fixed', kind: ChargeKind.FIXED, label: 'Fixed fees' },
+  { key: 'seats', kind: ChargeKind.SEATS, label: 'Seats' },
+  { key: 'usage', kind: ChargeKind.USAGE, label: 'Usage' },
+  { key: 'credit', kind: ChargeKind.CREDIT, label: 'Credit packs' },
+]
+
+/** The charges as the create and edit requests send them; no scope: every charge. */
+export const couponChargesOf = (
+  form: ChargesFormValues
+): MessageInitShape<typeof CouponChargesSchema> => {
+  if (form.chargeScope === 'kinds' && form.chargeKinds?.length) {
+    const kinds = CHARGE_KINDS.filter(k => form.chargeKinds?.includes(k.key)).map(k => k.kind)
+    return { scope: { case: 'kinds', value: { kinds } } }
+  }
+  if (form.chargeScope === 'products' && form.chargeProductIds?.length) {
+    return { scope: { case: 'products', value: { productIds: form.chargeProductIds } } }
+  }
+  return {}
+}
+
+/** A coupon's charges as its form holds them. */
+export const chargesFormOf = (charges: CouponCharges | undefined): Required<ChargesFormValues> => {
+  const scope = charges?.scope
+  if (scope?.case === 'kinds') {
+    return {
+      chargeScope: 'kinds',
+      chargeKinds: CHARGE_KINDS.filter(k => scope.value.kinds.includes(k.kind)).map(k => k.key),
+      chargeProductIds: [],
+    }
+  }
+  if (scope?.case === 'products') {
+    return { chargeScope: 'products', chargeKinds: [], chargeProductIds: scope.value.productIds }
+  }
+  return { chargeScope: 'all', chargeKinds: [], chargeProductIds: [] }
+}
+
+/** "Fixed fees only", "Seats and usage only", "2 products only"; empty: every charge. */
+export const chargesSummary = (form: ChargesFormValues): string => {
+  if (form.chargeScope === 'kinds' && form.chargeKinds?.length) {
+    const labels = CHARGE_KINDS.filter(k => form.chargeKinds?.includes(k.key)).map((k, i) =>
+      i === 0 ? k.label : k.label.toLowerCase()
+    )
+    const listed =
+      labels.length === 1
+        ? labels[0]
+        : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`
+    return `${listed} only`
+  }
+  if (form.chargeScope === 'products' && form.chargeProductIds?.length) {
+    const n = form.chargeProductIds.length
+    return `${n} ${n === 1 ? 'product' : 'products'} only`
+  }
+  return ''
+}
+
 /** A fixed discount's amounts in currencies other than its main one. */
 export const otherAmountsOf = (
   fixed: Pick<CouponDiscount_FixedDiscount, 'currency' | 'amounts'>
@@ -102,6 +171,7 @@ export interface CouponTerms {
   creditExpiresInDays?: number
   creditSubscriptionOnly?: boolean
   addOnCount?: number
+  charges?: ChargesFormValues
   eligibility?: Rule
 }
 
@@ -133,6 +203,8 @@ export const couponTermsSummary = (
   if (terms.addOnCount) {
     parts.push(terms.addOnCount === 1 ? '1 add-on' : `${terms.addOnCount} add-ons`)
   }
+  const charges = terms.charges && chargesSummary(terms.charges)
+  if (charges) parts.push(charges)
   const rule = terms.eligibility
   if (rule && !isOpen(rule)) {
     parts.push(

@@ -63,6 +63,17 @@ pub struct StoreFee {
 }
 
 impl StoreFee {
+    /// What its lines charge for, as a coupon limited to some charges reads them (R-214).
+    pub fn charge(&self) -> billing_core::assembly::discount::Charge {
+        billing_core::assembly::discount::Charge {
+            kind: Some(self.fee.charge_kind().into()),
+            product: crate::services::subscriptions::utils::fee_tax_product(
+                &self.fee,
+                self.product_id,
+            ),
+        }
+    }
+
     /// The metric whose usage the fee bills: a usage fee's, a capacity fee's when it has overage.
     pub fn metric(&self) -> Option<BillableMetricId> {
         match &self.fee {
@@ -1523,6 +1534,7 @@ mod tests {
         unit_price: Decimal,
     ) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "API calls".to_owned(),
             charge_type: None,

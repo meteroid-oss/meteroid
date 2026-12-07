@@ -220,6 +220,7 @@ async fn project_window_tx(
                 .and_then(|row| row.fee.sub_add_on_id)
                 .and_then(|id| coupons.add_on_ids.get(&id).copied()),
             sub_component: row.and_then(|row| row.fee.sub_component_id),
+            fee_charge: row.map(|row| row.fee.charge()).unwrap_or_default(),
             net: amount,
         });
     }
@@ -277,6 +278,8 @@ struct Projected<'a> {
     add_on: Option<AddOnId>,
     /// The fee row it bills, which the termination fee's is no coupon's.
     sub_component: Option<SubscriptionPriceComponentId>,
+    /// What it charges for, which a coupon limited to some charges reads (R-214).
+    fee_charge: core::Charge,
     net: i64,
 }
 
@@ -531,6 +534,7 @@ impl Coupons {
                 add_on: lines[*i].add_on,
                 start: Some(lines[*i].line.from),
                 contract: lines[*i].sub_component == Some(self.termination_fee),
+                charge: lines[*i].fee_charge,
             })
             .collect();
         let open: Vec<usize> = (0..inputs.len())

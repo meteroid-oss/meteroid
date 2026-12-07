@@ -1805,6 +1805,7 @@ mod tests {
 
     fn line(local_id: &str, taxable_amount: i64, tax_rate: Decimal) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: local_id.to_string(),
             name: local_id.to_string(),
             charge_type: None,

@@ -103,6 +103,7 @@ mod tests {
     fn line(amount_subtotal: i64, taxable_amount: i64, unit_price: Decimal) -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "line".to_string(),
             name: "Seats".to_string(),
             charge_type: None,

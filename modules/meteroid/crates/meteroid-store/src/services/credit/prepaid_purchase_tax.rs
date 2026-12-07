@@ -18,6 +18,7 @@ mod tests {
     fn credit_line() -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 9, 15).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "c".to_owned(),
             name: "Purchase credits".to_owned(),
             charge_type: None,

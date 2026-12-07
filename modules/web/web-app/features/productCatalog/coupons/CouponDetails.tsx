@@ -37,6 +37,9 @@ import {
 import { CouponStatusChip } from '@/features/productCatalog/coupons/CouponsTable'
 import {
   couponDate,
+  chargesFormOf,
+  chargesSummary,
+  couponChargesOf,
   couponDiscountOf,
   hasCouponTerms,
   otherAmountsOf,
@@ -139,6 +142,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       otherAmounts: [],
       duration: undefined,
       durationMonths: undefined,
+      ...chargesFormOf(undefined),
     },
   })
   const termsControl = methods.control as unknown as Control<CouponTermsFormFields>
@@ -186,6 +190,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         ...months,
         terms: { case: 'discount' as const, value: couponDiscountOf(data) },
         addOnIds: data.addOnIds ?? [],
+        charges: data.discountType === 'credit' ? undefined : couponChargesOf(data),
       })
       .then(saved, () => undefined)
   }
@@ -207,6 +212,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
     setSavedEligibility(loaded)
     const terms = {
       addOnIds: coupon.addOnIds ?? [],
+      ...chargesFormOf(coupon.charges),
       validFrom: parseCouponDate(coupon.validFrom),
       expiresAt: parseCouponDate(coupon.expiresAt),
     }
@@ -284,6 +290,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
     creditExpiresInDays: credit?.expiresInDays,
     creditSubscriptionOnly: credit?.scope === CouponDiscount_CreditScope.SUBSCRIPTION,
     addOnCount: coupon.addOnIds.length,
+    charges: chargesFormOf(coupon.charges),
     eligibility: isOpen(coupon.eligibility) ? undefined : coupon.eligibility,
   })
 
@@ -296,6 +303,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       ? [
           planNames.join(', '),
           coupon.addOnIds.length && couponAppliesTo({ planIds: [], addOnIds: coupon.addOnIds }),
+          chargesSummary(chargesFormOf(coupon.charges)),
         ]
           .filter(Boolean)
           .join(' · ')

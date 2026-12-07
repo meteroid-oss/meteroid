@@ -598,6 +598,7 @@ fn negate_line_items(
             let keeps = credited.keeps_grant;
 
             LineItem {
+                charge_kind: item.charge_kind,
                 local_id: item.local_id.clone(),
                 name: item.name.clone(),
                 charge_type: item.charge_type,
@@ -2718,6 +2719,7 @@ mod tests {
         tax_details: Vec<TaxDetail>,
     ) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: local_id.to_string(),
             name: "test".to_string(),
             charge_type: None,

@@ -51,6 +51,53 @@ pub enum ChargeType {
     OneTime,
 }
 
+/// What a line charges for, in the plan editor's words, which a coupon limited to some kinds of
+/// charge reads (R-214): a fixed fee (recurring or once), seats, usage (levels and included
+/// amounts too) or a credit pack. Finer than [`ChargeType`], which counts seats as recurring.
+#[derive(PartialEq, Debug, Deserialize, Serialize, Eq, Clone, Copy, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargeKind {
+    Fixed,
+    Seats,
+    Usage,
+    Credit,
+}
+
+impl ChargeKind {
+    pub const ALL: [ChargeKind; 4] = [
+        ChargeKind::Fixed,
+        ChargeKind::Seats,
+        ChargeKind::Usage,
+        ChargeKind::Credit,
+    ];
+
+    /// As stored in a coupon's `charge_kinds`.
+    pub fn as_db(self) -> &'static str {
+        match self {
+            ChargeKind::Fixed => "FIXED",
+            ChargeKind::Seats => "SEATS",
+            ChargeKind::Usage => "USAGE",
+            ChargeKind::Credit => "CREDIT",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_db() == value)
+    }
+}
+
+impl From<ChargeKind> for billing_core::assembly::discount::ChargeKind {
+    fn from(kind: ChargeKind) -> Self {
+        use billing_core::assembly::discount::ChargeKind as Core;
+        match kind {
+            ChargeKind::Fixed => Core::Fixed,
+            ChargeKind::Seats => Core::Seats,
+            ChargeKind::Usage => Core::Usage,
+            ChargeKind::Credit => Core::Credit,
+        }
+    }
+}
+
 /// The days `lines` bill, `[start, end)`: the earliest line's start to the latest line's end, so a
 /// renewal billing a fee in advance and usage in arrears spans both periods. None when they bill
 /// no days.
@@ -68,6 +115,10 @@ pub struct LineItem {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charge_type: Option<ChargeType>,
+
+    /// Set on fee lines; read through [`LineItem::charge`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_kind: Option<ChargeKind>,
 
     #[serde(alias = "subtotal")]
     pub amount_subtotal: i64, // quantity * unit_price, before discounts and tax. Displayed on invoice
@@ -307,6 +358,27 @@ pub struct UsageBreakdownPart {
 }
 
 impl LineItem {
+    /// What the line charges for, as a coupon limited to some charges reads it (R-214). A line
+    /// stored before kinds were recorded reads its `charge_type`, its seats as fixed fees; a
+    /// minimum's shortfall is no charge of any kind.
+    pub fn charge(&self) -> billing_core::assembly::discount::Charge {
+        let kind = match self.kind {
+            LineItemKind::MinimumShortfall => None,
+            LineItemKind::Credit => Some(ChargeKind::Credit),
+            LineItemKind::Regular => {
+                self.charge_kind
+                    .or(self.charge_type.map(|charge_type| match charge_type {
+                        ChargeType::Usage => ChargeKind::Usage,
+                        ChargeType::Recurring | ChargeType::OneTime => ChargeKind::Fixed,
+                    }))
+            }
+        };
+        billing_core::assembly::discount::Charge {
+            kind: kind.map(Into::into),
+            product: self.product_id,
+        }
+    }
+
     /// The line's usage breakdown, each value with its share of the line's current figures.
     pub fn usage_breakdown_parts(&self) -> Option<(&str, Vec<UsageBreakdownPart>)> {
         let breakdown = self.usage_breakdown.as_ref()?;

@@ -1170,6 +1170,11 @@ fn constraints() -> Vec<(&'static str, &'static str, Value)> {
         "add_ons",
         &most(MAX_ADD_ONS),
     );
+    add(
+        &["CouponAppliesTo", "CouponAppliesToPatch"],
+        "products",
+        &most(MAX_PLANS),
+    );
     add(&["CreateCreditGrant"], "products", &most(MAX_PLANS));
     add(
         &["CreateResourceType", "UpdateResourceType"],

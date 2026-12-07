@@ -29,6 +29,8 @@ pub struct CreateSubscriptionCoupons {
     duration_months: {None},
     off_plan_windows: {serde_json::json!([])},
     off_plan_add_on_ids: {None},
+    charge_kinds: {None},
+    charge_product_ids: {None},
     store_committed_at: {common_clock::now().naive_utc()}
 )]
 pub struct AppliedCoupon {
@@ -159,6 +161,10 @@ impl TryInto<AppliedCouponDetailed> for AppliedCouponDetailedRow {
             .clone()
             .map(|ids| ids.into_iter().flatten().collect());
         let duration_months = row.duration_months;
+        let charges = crate::coupons::CouponCharges::from_columns(
+            row.charge_kinds.clone(),
+            row.charge_product_ids.clone(),
+        )?;
         let off_plan: Vec<OffPlanWindow> = serde_json::from_value(row.off_plan_windows.clone())
             .map_err(|e| {
                 error_stack::Report::new(StoreError::SerdeError(
@@ -173,7 +179,7 @@ impl TryInto<AppliedCouponDetailed> for AppliedCouponDetailedRow {
                 format!("coupon {} gives an offer and is never applied", coupon.id),
             )));
         }
-        let mut coupon = coupon.as_redeemed(fixed, add_on_ids);
+        let mut coupon = coupon.as_redeemed(fixed, add_on_ids, charges);
         // The months it was redeemed for: an edit of the coupon reaches only later redemptions.
         coupon.duration_months = duration_months;
         let mut applied_coupon: AppliedCoupon = self.applied_coupon.into();

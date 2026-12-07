@@ -8,13 +8,14 @@ use diesel_models::coupon_add_ons::{CouponAddOnRow, CouponAddOnRowNew};
 use diesel_models::coupon_plans::{CouponPlanRow, CouponPlanRowNew};
 use diesel_models::coupons::{CouponRow, CouponRowNew, CouponRowPatch, CouponStatusRowPatch};
 use diesel_models::plans::PlanRow;
+use diesel_models::products::ProductRow;
 use diesel_models::query::coupons::CodeMatch;
 use diesel_models::quote_coupons::QuoteCouponRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::coupons::{
-    Coupon, CouponDiscount, CouponFilter, CouponNew, CouponOptions, CouponPatch, CouponShape,
-    CouponStatusPatch, CouponTerms, fixed_amounts_to_row, validate_duration_months,
+    Coupon, CouponCharges, CouponDiscount, CouponFilter, CouponNew, CouponOptions, CouponPatch,
+    CouponShape, CouponStatusPatch, CouponTerms, fixed_amounts_to_row, validate_duration_months,
     validate_fixed_amounts,
 };
 use meteroid_domain::eligibility::Eligibility;
@@ -288,6 +289,39 @@ async fn refuse_foreign_plans(
     }
 }
 
+/// `charges` as stored on a coupon of `discount` (R-214): only an invoice discount is limited to
+/// some charges, each product one of the tenant's.
+async fn checked_charges(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    discount: Option<&CouponDiscount>,
+    charges: CouponCharges,
+) -> StoreResult<CouponCharges> {
+    let charges = charges.normalized();
+    if charges.is_all() {
+        return Ok(charges);
+    }
+    if discount.is_none_or(CouponDiscount::is_credit) {
+        return Err(Report::new(StoreError::InvalidArgument(
+            "only an invoice discount is limited to some charges".to_owned(),
+        )));
+    }
+    if let CouponCharges::Products(products) = &charges {
+        let found = ProductRow::list_by_ids(conn, products, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        if let Some(unknown) = products
+            .iter()
+            .find(|id| !found.iter().any(|row| row.id == **id))
+        {
+            return Err(Report::new(StoreError::InvalidArgument(format!(
+                "product {unknown} is not one of this tenant's products"
+            ))));
+        }
+    }
+    Ok(charges)
+}
+
 /// Scopes the coupon to `add_on_ids`, each one of the tenant's: a live add-on, or one it is
 /// scoped to already.
 pub(crate) async fn replace_coupon_add_ons(
@@ -493,6 +527,7 @@ impl CouponInterface for Store {
         refuse_grant_definition(&mut self.get_conn().await?, coupon_id).await?;
         let plan_ids = coupon.plan_ids.clone();
         let add_on_ids = coupon.add_on_ids.take();
+        let new_charges = coupon.charges.take();
         let new_discount = coupon.discount.clone();
         if let Some(discount) = &new_discount {
             discount.validate()?;
@@ -578,9 +613,18 @@ impl CouponInterface for Store {
                 let months_changed = coupon
                     .duration_months
                     .is_some_and(|months| months != current.duration_months);
+                let charges = match new_charges {
+                    Some(charges) => Some(checked_charges(conn, tenant_id, discount, charges).await?),
+                    None => None,
+                };
+                let charges_changed = charges
+                    .as_ref()
+                    .is_some_and(|charges| *charges != current.charges);
+                coupon.charges = charges.filter(|_| charges_changed);
                 if discount != current.discount.as_ref()
                     || *fixed_amounts != current.fixed_amounts
                     || months_changed
+                    || charges_changed
                 {
                     refuse_if_on_open_quotes(conn, tenant_id, coupon_id, true, "the discount of a coupon")
                         .await?;
@@ -909,6 +953,8 @@ impl Store {
         let tenant_id = coupon.tenant_id;
         let plan_ids = coupon.plan_ids.clone();
         let add_on_ids = terms.add_on_ids;
+        let charges = terms.charges;
+        let discount = coupon.terms.discount().cloned();
         let mut coupon_row: CouponRowNew = coupon.try_into()?;
         coupon_row.eligibility = Eligibility::to_row(eligibility.as_ref());
         coupon_row.valid_from = terms.valid_from;
@@ -937,6 +983,9 @@ impl Store {
                         }));
                     }
                     refuse_foreign_plans(conn, tenant_id, &plan_ids).await?;
+                    let charges =
+                        checked_charges(conn, tenant_id, discount.as_ref(), charges).await?;
+                    (coupon_row.charge_kinds, coupon_row.charge_product_ids) = charges.to_columns();
                     if let Some(offer_id) = offer_id {
                         refuse_unless_catalog_offer(conn, tenant_id, offer_id, coupon_row.reusable)
                             .await?;
@@ -1021,6 +1070,8 @@ mod tests {
             duration_months: None,
             offer_id: None,
             store_committed_at: now,
+            charge_kinds: None,
+            charge_product_ids: None,
         }
     }
 

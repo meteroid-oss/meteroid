@@ -436,6 +436,7 @@ impl Services {
             .map(|line| Some(line.start_date))
             .collect();
         let contract = queue.contract_of(&invoice_lines);
+        let charges = invoice_lines.iter().map(LineItem::charge).collect();
         let assembled = assemble_lines(
             &mut invoice_lines,
             &AssemblyInputs {
@@ -445,6 +446,7 @@ impl Services {
                 add_ons,
                 starts,
                 contract,
+                charges,
             },
         );
         let discount_total = assembled.discount;
@@ -551,6 +553,7 @@ impl Services {
                 add_ons: Vec::new(),
                 starts: Vec::new(),
                 contract: Vec::new(),
+                charges: Vec::new(),
             },
         )
         .discount;
@@ -1184,6 +1187,7 @@ mod tests {
 
     fn priced(amount_subtotal: i64, taxable_amount: i64) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "line".to_owned(),
             name: "line".to_owned(),
             charge_type: None,

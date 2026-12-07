@@ -338,6 +338,7 @@ impl Services {
                 };
 
                 let item = LineItem {
+                    charge_kind: existing_line.and_then(|l| l.charge_kind),
                     local_id,
                     name: line_params.name.clone(),
                     charge_type: existing_line.and_then(|l| l.charge_type),
@@ -453,6 +454,7 @@ impl Services {
                 add_ons: Vec::new(),
                 starts: Vec::new(),
                 contract,
+                charges: Vec::new(),
             },
         );
 

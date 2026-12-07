@@ -52,6 +52,8 @@ message CreateCouponRequest {
   // Billing periods starting within this many months of the first paid period, instead of
   // recurring_value (kept for compatibility).
   optional int32 duration_months = 12;
+  // Unset, or with no scope: every charge. Only on an invoice discount.
+  optional CouponCharges charges = 14;
 }
 
 message CreateCouponResponse {
@@ -84,6 +86,8 @@ message EditCouponRequest {
   optional int32 duration_months = 9;
   // Makes it last forever instead of a number of months; not with duration_months.
   bool clear_duration_months = 10;
+  // Unset leaves them as they are; with no scope: every charge. Existing redemptions keep theirs.
+  optional CouponCharges charges = 12;
 }
 
 message EditCouponResponse {

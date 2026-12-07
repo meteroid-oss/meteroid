@@ -1198,6 +1198,7 @@ mod tests {
             }),
         };
         let line = LineItem {
+            charge_kind: None,
             local_id: "l".to_string(),
             name: "Missions".to_string(),
             charge_type: None,

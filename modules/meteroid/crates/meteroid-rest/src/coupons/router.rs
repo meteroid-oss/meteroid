@@ -250,6 +250,7 @@ pub async fn update_coupon(
                 fixed_amounts: None,
                 duration_months,
                 offer_id: None,
+                charges: None,
             },
         )
         .await

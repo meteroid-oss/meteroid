@@ -132,6 +132,7 @@ impl TestEnv {
                     fixed_amounts: None,
                     duration_months: Some(months),
                     offer_id: None,
+                    charges: None,
                 },
             )
             .await

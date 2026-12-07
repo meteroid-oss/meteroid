@@ -103,6 +103,7 @@ impl Services {
                 0
             };
             lines.push(LineItem {
+                charge_kind: None,
                 local_id: LocalId::generate_for(IdType::Other),
                 name: line.name,
                 // Manual one-off invoice line with no subscription component.

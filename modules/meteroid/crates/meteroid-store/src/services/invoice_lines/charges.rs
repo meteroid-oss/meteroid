@@ -137,6 +137,7 @@ mod tests {
     fn seats(row: SubscriptionPriceComponentId) -> LineItem {
         let day = |d| NaiveDate::from_ymd_opt(2026, 1, d).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: String::new(),
             name: "Seats".to_owned(),
             charge_type: None,

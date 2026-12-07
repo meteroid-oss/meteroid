@@ -73,6 +73,7 @@ mod tests {
     fn line(local_id: &str, amount: i64) -> LineItem {
         let day = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: local_id.to_owned(),
             name: local_id.to_owned(),
             charge_type: None,

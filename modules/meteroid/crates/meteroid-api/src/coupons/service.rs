@@ -183,6 +183,11 @@ impl CouponsService for CouponsServiceComponents {
             valid_from: NaiveDateTime::from_proto_opt(req.valid_from.filter(|v| !v.is_empty()))?,
             fixed_amounts,
             duration_months: req.duration_months,
+            charges: req
+                .charges
+                .map(mapping::coupons::charges::to_domain)
+                .transpose()?
+                .unwrap_or_default(),
         };
 
         let new = domain::coupons::CouponNew {
@@ -285,6 +290,10 @@ impl CouponsService for CouponsServiceComponents {
             fixed_amounts,
             duration_months,
             offer_id,
+            charges: req
+                .charges
+                .map(mapping::coupons::charges::to_domain)
+                .transpose()?,
         };
 
         let updated = self

@@ -159,6 +159,7 @@ mod tests {
     fn line() -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "line".to_owned(),
             charge_type: None,

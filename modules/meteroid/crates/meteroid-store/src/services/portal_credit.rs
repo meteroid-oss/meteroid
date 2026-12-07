@@ -1571,6 +1571,7 @@ mod tests {
     fn usage_line(amount: i64, tax_rate: Decimal) -> LineItem {
         let day = date(1);
         LineItem {
+            charge_kind: None,
             local_id: "usage".to_owned(),
             name: "Tokens".to_owned(),
             charge_type: None,

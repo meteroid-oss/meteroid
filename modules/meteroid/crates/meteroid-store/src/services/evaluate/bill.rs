@@ -1472,6 +1472,7 @@ pub(super) fn render(
         .filter(|until| *until != midnight(window.1));
 
     let line = LineItem {
+        charge_kind: Some(fee.fee.charge_kind()),
         local_id: existing_line
             .map(|line| line.local_id.clone())
             .unwrap_or_default(),

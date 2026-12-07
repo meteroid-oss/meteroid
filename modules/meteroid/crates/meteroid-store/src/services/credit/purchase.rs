@@ -374,6 +374,7 @@ pub(super) fn credit_purchase_line(
     expires_in_months: Option<u32>,
 ) -> LineItem {
     LineItem {
+        charge_kind: None,
         local_id: LocalId::generate_for(IdType::Other),
         name: CreditPurchaseLineName::Purchase.stored_name().into(),
         charge_type: Some(ChargeType::OneTime),

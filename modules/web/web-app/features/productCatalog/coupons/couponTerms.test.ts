@@ -1,8 +1,16 @@
+import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
+import {
+  ChargeKind,
+  CouponChargesSchema,
+  CouponDiscount_CreditScope,
+} from '@/rpc/api/coupons/v1/models_pb'
 
 import {
+  chargesFormOf,
+  chargesSummary,
+  couponChargesOf,
   couponDate,
   couponDiscountOf,
   couponTermsSummary,
@@ -152,5 +160,50 @@ describe('the discount sent', () => {
         value: { expiresInDays: 30, scope: CouponDiscount_CreditScope.SUBSCRIPTION },
       },
     })
+  })
+})
+
+describe('the charges a discount takes off', () => {
+  it('sends the kinds picked, in the editor order, or the products', () => {
+    expect(couponChargesOf({ chargeScope: 'kinds', chargeKinds: ['usage', 'fixed'] })).toEqual({
+      scope: { case: 'kinds', value: { kinds: [ChargeKind.FIXED, ChargeKind.USAGE] } },
+    })
+    expect(couponChargesOf({ chargeScope: 'products', chargeProductIds: ['prd_1'] })).toEqual({
+      scope: { case: 'products', value: { productIds: ['prd_1'] } },
+    })
+  })
+
+  it('sends no scope for every charge, or a limit left empty', () => {
+    expect(couponChargesOf({ chargeScope: 'all', chargeKinds: ['fixed'] })).toEqual({})
+    expect(couponChargesOf({ chargeScope: 'kinds', chargeKinds: [] })).toEqual({})
+  })
+
+  it('reads a saved scope back into the form', () => {
+    const kinds = create(CouponChargesSchema, {
+      scope: { case: 'kinds', value: { kinds: [ChargeKind.SEATS, ChargeKind.FIXED] } },
+    })
+    expect(chargesFormOf(kinds)).toEqual({
+      chargeScope: 'kinds',
+      chargeKinds: ['fixed', 'seats'],
+      chargeProductIds: [],
+    })
+    expect(chargesFormOf(undefined).chargeScope).toBe('all')
+  })
+
+  it('reads in a few words', () => {
+    expect(chargesSummary({ chargeScope: 'kinds', chargeKinds: ['fixed'] })).toBe('Fixed fees only')
+    expect(chargesSummary({ chargeScope: 'kinds', chargeKinds: ['seats', 'usage', 'fixed'] })).toBe(
+      'Fixed fees, seats and usage only'
+    )
+    expect(chargesSummary({ chargeScope: 'products', chargeProductIds: ['a', 'b'] })).toBe(
+      '2 products only'
+    )
+    expect(chargesSummary({ chargeScope: 'all' })).toBe('')
+    expect(
+      couponTermsSummary({
+        addOnCount: 1,
+        charges: { chargeScope: 'kinds', chargeKinds: ['fixed'] },
+      })
+    ).toBe('1 add-on · Fixed fees only')
   })
 })

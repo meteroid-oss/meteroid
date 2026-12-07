@@ -1,7 +1,11 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { CouponDiscountSchema } from '@/rpc/api/coupons/v1/models_pb'
+import {
+  ChargeKind,
+  CouponChargesSchema,
+  CouponDiscountSchema,
+} from '@/rpc/api/coupons/v1/models_pb'
 import { OfferRefSchema } from '@/rpc/api/offers/v1/offers_pb'
 
 import { couponAppliesTo, couponGivesLine } from './couponWords'
@@ -31,5 +35,14 @@ describe('what a coupon applies to', () => {
       'All plans and add-ons'
     )
     expect(couponAppliesTo({ planIds: ['p1', 'p2'], addOnIds: [], offer: launch })).toBe('2 plans')
+  })
+
+  it('ends with the charges a discount is limited to', () => {
+    const fixedFees = create(CouponChargesSchema, {
+      scope: { case: 'kinds', value: { kinds: [ChargeKind.FIXED] } },
+    })
+    expect(
+      couponAppliesTo({ planIds: [], addOnIds: [], discount: percentage, charges: fixedFees })
+    ).toBe('All plans and add-ons · Fixed fees only')
   })
 })

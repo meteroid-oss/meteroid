@@ -404,6 +404,7 @@ mod credit_unit_pin_tests {
     ) -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "API calls".to_owned(),
             charge_type: None,

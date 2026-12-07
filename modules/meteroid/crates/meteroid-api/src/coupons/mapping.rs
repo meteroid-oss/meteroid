@@ -100,6 +100,7 @@ pub mod coupons {
             valid_from: value.valid_from.as_proto(),
             duration_months: value.duration_months,
             offer,
+            charges: charges::to_server(&value.charges),
         }
     }
 
@@ -116,6 +117,71 @@ pub mod coupons {
 
     pub fn to_server(value: domain::coupons::Coupon) -> server::Coupon {
         CouponWrapper::from(value).0
+    }
+
+    pub mod charges {
+        use common_domain::ids::ProductId;
+        use meteroid_domain::ChargeKind;
+        use meteroid_domain::coupons::CouponCharges;
+        use meteroid_grpc::meteroid::api::coupons::v1 as server;
+        use server::coupon_charges::{Kinds, Products, Scope};
+        use tonic::Status;
+
+        fn kind_to_server(kind: ChargeKind) -> server::ChargeKind {
+            match kind {
+                ChargeKind::Fixed => server::ChargeKind::Fixed,
+                ChargeKind::Seats => server::ChargeKind::Seats,
+                ChargeKind::Usage => server::ChargeKind::Usage,
+                ChargeKind::Credit => server::ChargeKind::Credit,
+            }
+        }
+
+        fn kind_from_server(kind: i32) -> Result<ChargeKind, Status> {
+            match server::ChargeKind::try_from(kind) {
+                Ok(server::ChargeKind::Fixed) => Ok(ChargeKind::Fixed),
+                Ok(server::ChargeKind::Seats) => Ok(ChargeKind::Seats),
+                Ok(server::ChargeKind::Usage) => Ok(ChargeKind::Usage),
+                Ok(server::ChargeKind::Credit) => Ok(ChargeKind::Credit),
+                _ => Err(Status::invalid_argument("unknown charge kind")),
+            }
+        }
+
+        pub fn to_server(value: &CouponCharges) -> Option<server::CouponCharges> {
+            let scope = match value {
+                CouponCharges::All => return None,
+                CouponCharges::Kinds(kinds) => Scope::Kinds(Kinds {
+                    kinds: kinds
+                        .iter()
+                        .map(|kind| kind_to_server(*kind) as i32)
+                        .collect(),
+                }),
+                CouponCharges::Products(products) => Scope::Products(Products {
+                    product_ids: products.iter().map(|id| id.as_proto()).collect(),
+                }),
+            };
+            Some(server::CouponCharges { scope: Some(scope) })
+        }
+
+        pub fn to_domain(value: server::CouponCharges) -> Result<CouponCharges, Status> {
+            Ok(match value.scope {
+                None => CouponCharges::All,
+                Some(Scope::Kinds(kinds)) => CouponCharges::Kinds(
+                    kinds
+                        .kinds
+                        .into_iter()
+                        .map(kind_from_server)
+                        .collect::<Result<_, _>>()?,
+                ),
+                Some(Scope::Products(products)) => CouponCharges::Products(
+                    products
+                        .product_ids
+                        .iter()
+                        .map(ProductId::from_proto)
+                        .collect::<Result<_, _>>()?,
+                ),
+            }
+            .normalized())
+        }
     }
 
     pub mod filter {

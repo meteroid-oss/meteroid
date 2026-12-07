@@ -1519,6 +1519,7 @@ mod tests {
 
     fn usage_line(taxable: i64, unit: Option<(&str, i64, i64)>) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "usage".to_owned(),
             name: "Tokens".to_owned(),
             charge_type: None,
