@@ -199,24 +199,54 @@ pub fn calculate_coupons_discount(
 }
 
 /// `list_minor` after the coupons, with what each took off, as an invoice takes them (R-020):
-/// percentages first, then fixed amounts in `currency`; none takes the amount below zero.
+/// percentages first, then fixed amounts in `currency`; none takes the amount below zero. Billed
+/// for `period`, a percentage whose months end within it takes their days alone (R-089), shown
+/// as the amount it takes.
 pub fn apply_discounts(
     list_minor: i64,
     currency: &str,
     coupons: &[AppliedCouponDetailed],
+    period: Option<(NaiveDate, NaiveDate)>,
 ) -> (i64, Vec<PortalDiscount>) {
-    let applied = calculate_coupons_discount(list_minor, currency, None, coupons);
+    let whole = calculate_coupons_discount(list_minor, currency, None, coupons);
+    let applied = match period {
+        Some((start, end)) => {
+            let applicable = applicable_coupons(coupons);
+            let part = core::Part {
+                subtotal: list_minor,
+                add_on: None,
+                start: Some(start),
+                end: Some(end),
+                contract: false,
+                charge: core::Charge::default(),
+            };
+            let inputs = coupon_inputs(&applicable, currency, None);
+            let taken = core::discount_parts(&[part], currency, &inputs).0;
+            let rows = coupon_rows(&applicable, &taken, currency);
+            AppliedCouponsDiscount {
+                discount_subunit: rows.iter().map(|x| x.value).sum(),
+                applied_coupons: rows,
+            }
+        }
+        None => calculate_coupons_discount(list_minor, currency, None, coupons),
+    };
     let discounts = applied
         .applied_coupons
         .iter()
-        .map(|line| PortalDiscount {
-            code: line.code.clone(),
-            percentage: match &line.discount {
-                CouponDiscount::Percentage(pct) => Some(*pct),
-                _ => None,
-            },
-            amount_minor: matches!(line.discount, CouponDiscount::Fixed { .. })
-                .then_some(line.value),
+        .map(|line| {
+            let prorated = !whole
+                .applied_coupons
+                .iter()
+                .any(|w| w.applied_coupon_id == line.applied_coupon_id && w.value == line.value);
+            PortalDiscount {
+                code: line.code.clone(),
+                percentage: match &line.discount {
+                    CouponDiscount::Percentage(pct) if !prorated => Some(*pct),
+                    _ => None,
+                },
+                amount_minor: (prorated || matches!(line.discount, CouponDiscount::Fixed { .. }))
+                    .then_some(line.value),
+            }
         })
         .collect();
     (list_minor - applied.discount_subunit, discounts)
@@ -426,6 +456,7 @@ fn parts(
             subtotal: line.amount_subtotal,
             add_on,
             start: Some(line.start_date),
+            end: Some(line.end_date),
             contract,
             charge: line.charge(),
         })
@@ -510,6 +541,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            end: None,
             contract: false,
             charge: core::Charge::default(),
         }]
@@ -521,6 +553,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: Some(start),
+            end: None,
             contract: false,
             charge: core::Charge::default(),
         }]
@@ -729,7 +762,7 @@ mod tests {
         );
         let ten = applied_coupon("TEN", CouponDiscount::Percentage(Decimal::from(10)));
         let coupons = [fixed, ten];
-        let (net, discounts) = super::apply_discounts(10_000, "USD", &coupons);
+        let (net, discounts) = super::apply_discounts(10_000, "USD", &coupons, None);
         assert_eq!(net, 7_000);
         assert_eq!(
             calculate_coupons_discount(10_000, "USD", None, &coupons).discount_subunit,
@@ -747,7 +780,33 @@ mod tests {
         );
 
         let third = applied_coupon("THIRD", CouponDiscount::Percentage(Decimal::new(3333, 2)));
-        assert_eq!(super::apply_discounts(1_000, "USD", &[third]).0, 667);
+        assert_eq!(super::apply_discounts(1_000, "USD", &[third], None).0, 667);
+    }
+
+    /// "50% for 3 months" from Jan 1 on the portal's price: a month's 50 %, a year's 50 % of its
+    /// 90 of 365 days, shown as the amount, as the invoice takes it. Rules: R-089
+    #[test]
+    fn the_portal_prorates_a_percentage_lasting_months_over_the_period() {
+        let mut half = applied_coupon("HALF", CouponDiscount::Percentage(Decimal::from(50)));
+        half.coupon.duration_months = Some(3);
+        let coupons = [half];
+        let shown = |list, until| {
+            let (net, discounts) =
+                super::apply_discounts(list, "USD", &coupons, Some((day(1), until)));
+            let shown: Vec<_> = discounts
+                .iter()
+                .map(|d| (d.percentage, d.amount_minor))
+                .collect();
+            (net, shown)
+        };
+        assert_eq!(
+            shown(1_200, day(2)),
+            (600, vec![(Some(Decimal::from(50)), None)])
+        );
+        assert_eq!(
+            shown(12_000, day(13)),
+            (12_000 - 1_479, vec![(None, Some(1_479))])
+        );
     }
 
     #[test]
@@ -837,6 +896,7 @@ mod tests {
             subtotal,
             add_on,
             start: None,
+            end: None,
             contract: false,
             charge: core::Charge::default(),
         };

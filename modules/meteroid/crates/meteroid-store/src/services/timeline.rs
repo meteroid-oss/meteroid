@@ -533,6 +533,7 @@ impl Coupons {
                 subtotal: lines[*i].line.amount,
                 add_on: lines[*i].add_on,
                 start: Some(lines[*i].line.from),
+                end: Some(lines[*i].line.until),
                 contract: lines[*i].sub_component == Some(self.termination_fee),
                 charge: lines[*i].fee_charge,
             })

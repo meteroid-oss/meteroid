@@ -1,4 +1,5 @@
 //! A plan's recurring price as the portal shows it, from its price components (never MRR).
+use chrono::NaiveDate;
 use common_domain::ids::{BillableMetricId, CreditUnitId, ProductId};
 use common_utils::decimals::ToSubunit;
 use meteroid_domain::BillableMetric;
@@ -278,10 +279,11 @@ impl Builder {
         self,
         minimum: Option<i64>,
         coupons: &[AppliedCouponDetailed],
+        period: Option<(NaiveDate, NaiveDate)>,
         units: &CreditUnitsById,
     ) -> Result<PlanPrice, Status> {
         let list_amount = self.amount;
-        let (amount, discounts) = apply_discounts(list_amount, &self.currency, coupons);
+        let (amount, discounts) = apply_discounts(list_amount, &self.currency, coupons, period);
         Ok(PlanPrice {
             amount,
             list_amount: (!discounts.is_empty()).then_some(list_amount),
@@ -324,10 +326,11 @@ fn resolve_unit(
 }
 
 /// The subscription's own price: its components and add-ons as they stand, seats in use and its
-/// minimum.
+/// minimum, its coupons as they discount the period from `period_start` (R-089).
 pub fn subscription_plan_price(
     currency: &str,
     period: BillingPeriodEnum,
+    period_start: NaiveDate,
     inputs: &PortalPlanInputs,
     units: &CreditUnitsById,
 ) -> Result<PlanPrice, Status> {
@@ -414,7 +417,10 @@ pub fn subscription_plan_price(
             SubscriptionFee::OneTime { .. } => {}
         }
     }
-    builder.build(inputs.minimum_minor, &inputs.coupons, units)
+    let billed = period_start
+        .checked_add_months(chrono::Months::new(period.as_months()))
+        .map(|end| (period_start, end));
+    builder.build(inputs.minimum_minor, &inputs.coupons, billed, units)
 }
 
 /// The metric a plan price's usage is measured by, from its product.
@@ -551,7 +557,7 @@ pub fn plan_price(
             )?;
         }
     }
-    builder.build(None, &[], units)
+    builder.build(None, &[], None, units)
 }
 
 /// The metrics a plan's usage prices are measured by.
@@ -627,7 +633,9 @@ mod tests {
                 Decimal::new(10_005, 3),
             )
             .unwrap();
-        let price = builder.build(None, &[], &CreditUnitsById::new()).unwrap();
+        let price = builder
+            .build(None, &[], None, &CreditUnitsById::new())
+            .unwrap();
         assert_eq!(price.amount, 2_002);
     }
 

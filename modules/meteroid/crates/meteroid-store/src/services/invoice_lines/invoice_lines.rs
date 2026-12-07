@@ -431,9 +431,9 @@ impl Services {
         let owed = queue.owed(&subscription_details.applied_coupons, currency);
         let applicable = super::discount::applicable_coupons(&owed);
         let add_ons = queue.add_ons_of(&invoice_lines);
-        let starts = invoice_lines
+        let periods = invoice_lines
             .iter()
-            .map(|line| Some(line.start_date))
+            .map(|line| Some((line.start_date, line.end_date)))
             .collect();
         let contract = queue.contract_of(&invoice_lines);
         let charges = invoice_lines.iter().map(LineItem::charge).collect();
@@ -444,7 +444,7 @@ impl Services {
                 coupons: queue.inputs(&applicable, currency),
                 discount: None,
                 add_ons,
-                starts,
+                periods,
                 contract,
                 charges,
             },
@@ -551,7 +551,7 @@ impl Services {
                 coupons: Vec::new(),
                 discount: Some(discount.unwrap_or(0)),
                 add_ons: Vec::new(),
-                starts: Vec::new(),
+                periods: Vec::new(),
                 contract: Vec::new(),
                 charges: Vec::new(),
             },

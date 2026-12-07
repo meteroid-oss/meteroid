@@ -22,9 +22,9 @@ pub struct AssemblyInputs {
     pub discount: Option<u64>,
     /// The add-on each line bills, by place; a line past them bills none.
     pub add_ons: Vec<Option<AddOnId>>,
-    /// The day the service period each line charges starts, by place, which a coupon lasting
+    /// The service period each line charges, `[start, end)` by place, which a coupon lasting
     /// months reads; a line past them is within any coupon's months.
-    pub starts: Vec<Option<NaiveDate>>,
+    pub periods: Vec<Option<(NaiveDate, NaiveDate)>>,
     /// Whether each line is a contract charge, by place, which takes no share of a discount
     /// (R-020); a line past them is none.
     pub contract: Vec<bool>,
@@ -73,7 +73,8 @@ pub fn assemble(lines: Vec<Line>, inputs: &AssemblyInputs) -> Assembled {
                 .map(|(i, subtotal)| Part {
                     subtotal: *subtotal,
                     add_on: inputs.add_ons.get(i).copied().flatten(),
-                    start: inputs.starts.get(i).copied().flatten(),
+                    start: inputs.periods.get(i).copied().flatten().map(|p| p.0),
+                    end: inputs.periods.get(i).copied().flatten().map(|p| p.1),
                     contract: contract(i),
                     charge: inputs.charges.get(i).copied().unwrap_or_default(),
                 })
@@ -153,7 +154,7 @@ mod tests {
             coupons,
             discount: None,
             add_ons: Vec::new(),
-            starts: Vec::new(),
+            periods: Vec::new(),
             contract: Vec::new(),
             charges: Vec::new(),
         }

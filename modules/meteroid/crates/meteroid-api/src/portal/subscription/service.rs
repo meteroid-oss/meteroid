@@ -624,6 +624,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         let plan_price = crate::portal::pricing::subscription_plan_price(
             &details.subscription.currency,
             details.subscription.period,
+            details.subscription.current_period_start,
             &plan_inputs,
             &credit_units,
         )?;

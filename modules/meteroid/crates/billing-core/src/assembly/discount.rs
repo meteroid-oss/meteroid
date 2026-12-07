@@ -5,6 +5,7 @@ use common_domain::ids::{AddOnId, CouponId, ProductId};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
+use crate::proration::DaySpan;
 use common_utils::decimals::ToSubunit;
 use common_utils::integers::ToNonNegativeU64;
 
@@ -114,7 +115,8 @@ pub struct Coupon {
     /// The add-ons whose lines alone it discounts; `None`: every line.
     pub add_ons: Option<Vec<AddOnId>>,
     /// A coupon lasting months discounts only the lines whose service period starts before this
-    /// day, whatever the invoice's date (R-089); `None`: every period.
+    /// day, whatever the invoice's date, a percentage only the days of it before (R-089);
+    /// `None`: every period.
     pub until: Option<NaiveDate>,
     /// Discounts only the lines whose service period starts on or after this day: a coupon added
     /// mid-life leaves the periods before it alone; `None`: from any period.
@@ -160,14 +162,36 @@ impl Coupon {
             && self.covers(part)
     }
 
-    /// Whether it discounts `part` whatever add-on it bills.
+    /// Whether it discounts `part` whatever add-on it bills, all of its period.
     fn whole(&self, part: &Part) -> bool {
-        self.scope(part.start).is_none() && self.charges.includes(&part.charge) && self.covers(part)
+        self.scope(part.start).is_none()
+            && self.charges.includes(&part.charge)
+            && self.covers(part)
+            && self.cut(part).is_none()
     }
 
     /// Whether it discounts any line, whatever it bills.
     fn unscoped(&self, start: Option<NaiveDate>) -> bool {
         self.scope(start).is_none() && self.charges == Charges::All
+    }
+
+    /// The days of `part`'s service period a percentage lasting months discounts, when its months
+    /// end within it: an annual line takes 50 % for 3 months on their days alone (R-089).
+    fn cut(&self, part: &Part) -> Option<DaySpan> {
+        let CouponValue::Percentage(_) = self.value else {
+            return None;
+        };
+        let (start, end, until) = (part.start?, part.end?, self.until?);
+        (until < end).then_some(DaySpan {
+            period: (start, end),
+            from: start,
+            until,
+        })
+    }
+
+    /// What it discounts of `amount`, left of `part`.
+    fn weight(&self, part: &Part, amount: i64) -> i64 {
+        self.cut(part).map_or(amount, |span| span.prorate(amount))
     }
 
     /// Whether `part`'s service period starts within its window.
@@ -191,13 +215,15 @@ impl Coupon {
     }
 }
 
-/// A line as coupons read it: its subtotal, the add-on it bills, the day the service period it
-/// charges starts (`None`: within any coupon's months), and what it charges for.
+/// A line as coupons read it: its subtotal, the add-on it bills, the service period it charges
+/// (`None`: within any coupon's months), and what it charges for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
     pub subtotal: i64,
     pub add_on: Option<AddOnId>,
     pub start: Option<NaiveDate>,
+    /// The day after its service period; `None`: all of it within a coupon's months.
+    pub end: Option<NaiveDate>,
     /// A contract charge (a termination fee): billed at its signed amount, no coupon discounts
     /// it (R-020).
     pub contract: bool,
@@ -345,14 +371,20 @@ pub fn discount_parts(
         let lines: Vec<usize> = (0..parts.len())
             .filter(|i| coupon.discounts(&parts[*i]))
             .collect();
-        let available =
-            if lines.len() == parts.len() && parts.iter().all(|part| coupon.unscoped(part.start)) {
-                subtotal_subunits
-            } else {
-                // Its lines net: a credit in its scope lowers what it takes off.
-                let billed: i64 = lines.iter().map(|i| left[*i]).sum();
-                Decimal::from(billed).min(subtotal_subunits)
-            };
+        let shares: Vec<i64> = lines
+            .iter()
+            .map(|i| coupon.weight(&parts[*i], left[*i]))
+            .collect();
+        let available = if lines.len() == parts.len()
+            && parts
+                .iter()
+                .all(|part| coupon.unscoped(part.start) && coupon.cut(part).is_none())
+        {
+            subtotal_subunits
+        } else {
+            // Its lines net: a credit in its scope lowers what it takes off.
+            Decimal::from(shares.iter().sum::<i64>()).min(subtotal_subunits)
+        };
         if available <= Decimal::ZERO {
             continue;
         }
@@ -361,13 +393,13 @@ pub fn discount_parts(
         };
         subtotal_subunits -= discount;
         let value = discount.to_i64().unwrap_or(0);
-        let shares: Vec<i64> = lines.iter().map(|i| left[*i]).collect();
-        for (i, taxable) in lines
+        for ((i, share), taxable) in lines
             .iter()
+            .zip(&shares)
             .zip(distribute_discount(&shares, value.to_non_negative_u64()))
         {
             if let Some(taxable) = taxable {
-                left[*i] = taxable;
+                left[*i] -= share - taxable;
                 touched[*i] = true;
             }
         }
@@ -468,6 +500,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            end: None,
             contract: false,
             charge: Charge::default(),
         }]
@@ -557,6 +590,7 @@ mod tests {
             subtotal: 10_000,
             add_on: None,
             start: None,
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -564,6 +598,7 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: None,
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -571,6 +606,7 @@ mod tests {
             subtotal: 4_000,
             add_on: Some(support),
             start: None,
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -611,6 +647,7 @@ mod tests {
                 subtotal: 6_000,
                 add_on: None,
                 start: None,
+                end: None,
                 contract: false,
                 charge: Charge::default(),
             },
@@ -618,6 +655,7 @@ mod tests {
                 subtotal: 4_000,
                 add_on: Some(support),
                 start: None,
+                end: None,
                 contract: false,
                 charge: Charge::default(),
             },
@@ -651,6 +689,7 @@ mod tests {
             subtotal: 5_000,
             add_on: None,
             start: None,
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -658,6 +697,7 @@ mod tests {
             subtotal: 10_000,
             add_on: None,
             start: None,
+            end: None,
             contract: true,
             charge: Charge::default(),
         };
@@ -707,6 +747,7 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2026, 12),
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -714,6 +755,7 @@ mod tests {
             subtotal: 5_000,
             add_on: None,
             start: first(2027, 1),
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -733,6 +775,44 @@ mod tests {
         );
     }
 
+    /// 50 % for 3 months, Jan 1 to Apr 1 2024: a monthly line within them takes 50 %; an annual
+    /// line their 91 of its 366 days, 29.84 of its 120.00 at 50 %, the rest whole; a fixed amount
+    /// is still taken once off the annual invoice. Rules: R-089
+    #[test]
+    fn a_percentage_lasting_months_takes_their_days_of_a_longer_period() {
+        let day = |y, m| NaiveDate::from_ymd_opt(y, m, 1);
+        let three_months = |value| Coupon {
+            until: day(2024, 4),
+            ..coupon(1, value)
+        };
+        let half = three_months(CouponValue::Percentage(Decimal::from(50)));
+        let line = |subtotal, end| Part {
+            subtotal,
+            add_on: None,
+            start: day(2024, 1),
+            end,
+            contract: false,
+            charge: Charge::default(),
+        };
+
+        let (applied, taxable) = discount_parts(
+            &[line(1_200, day(2024, 2))],
+            "USD",
+            std::slice::from_ref(&half),
+        );
+        assert_eq!(applied[0].value, 600);
+        assert_eq!(taxable, vec![Some(600)]);
+
+        let annual = [line(12_000, day(2025, 1)), line(1_000, day(2024, 2))];
+        let (applied, taxable) = discount_parts(&annual, "USD", &[half]);
+        assert_eq!(applied[0].value, 1_492 + 500);
+        assert_eq!(taxable, vec![Some(12_000 - 1_492), Some(500)]);
+
+        let (applied, _) =
+            discount_parts(&annual[..1], "USD", &[three_months(usd(Decimal::from(10)))]);
+        assert_eq!(applied[0].value, 1_000);
+    }
+
     /// A phase's 10.00 off each of its periods, March to May, billing fees in advance and usage in
     /// arrears: the May invoice takes it once off May's fee and April's usage; June's, billing
     /// May's usage after the phase, takes nothing, while a percentage still discounts that usage.
@@ -749,6 +829,7 @@ mod tests {
             subtotal,
             add_on: None,
             start: first(month),
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -805,6 +886,7 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2),
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -812,6 +894,7 @@ mod tests {
             subtotal: 5_000,
             add_on: None,
             start: first(3),
+            end: None,
             contract: false,
             charge: Charge::default(),
         };
@@ -981,6 +1064,7 @@ mod tests {
             subtotal,
             add_on,
             start,
+            end: None,
             contract: false,
             charge: Charge::default(),
         }

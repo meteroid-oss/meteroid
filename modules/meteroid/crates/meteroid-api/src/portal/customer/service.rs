@@ -114,6 +114,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 let plan_price = subscription_plan_price(
                     &s.currency,
                     s.period,
+                    s.current_period_start,
                     plan_inputs
                         .get(&s.id)
                         .unwrap_or(&PortalPlanInputs::default()),

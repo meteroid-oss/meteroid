@@ -387,6 +387,105 @@ async fn test_coupon_lasting_months_discounts_the_periods_within_them(#[future] 
     }
 }
 
+/// Scale sold Monthly (12.00 a month) or Annual (120.00 a year), and "50% off Scale for 3
+/// months": Monthly takes 6.00 off its first invoices; Annual takes 50% of the 91 days of
+/// January to March in its year, 14.92 of 120.00, then nothing off its renewal. Rules: R-089
+#[rstest]
+#[tokio::test]
+async fn a_coupon_lasting_months_is_worth_its_months_on_every_option(#[future] test_env: TestEnv) {
+    use crate::data::plans::SeedPrice;
+    use meteroid_domain::prices::Pricing;
+
+    let env = test_env.await;
+    let (plan, version) = (PlanId::new(), PlanVersionId::new());
+    let mut platform = SeedComp::rate(
+        PriceComponentId::new(),
+        "Platform Fee",
+        PRODUCT_PLATFORM_FEE_ID,
+        PriceId::new(),
+        DieselBillingPeriodEnum::Monthly,
+        Decimal::new(1200, 2),
+    );
+    platform.prices.push(SeedPrice {
+        id: PriceId::new(),
+        cadence: DieselBillingPeriodEnum::Annual,
+        pricing: Pricing::Rate {
+            rate: Decimal::new(12000, 2),
+        },
+    });
+    PlanSeed::new(plan, "Scale", version)
+        .options(&[
+            ("Monthly", DieselBillingPeriodEnum::Monthly),
+            ("Annual", DieselBillingPeriodEnum::Annual),
+        ])
+        .components(vec![platform])
+        .seed(&mut env.conn().await)
+        .await
+        .expect("Scale sold Monthly or Annual");
+
+    let coupon_id = env
+        .store()
+        .create_coupon_with_terms(
+            Actor::System,
+            CouponNew {
+                code: "WINTER".to_string(),
+                description: "50% off for 3 months".to_string(),
+                tenant_id: TENANT_ID,
+                terms: CouponDiscount::Percentage(Decimal::from(50)).into(),
+                expires_at: None,
+                redemption_limit: None,
+                recurring_value: None,
+                reusable: true,
+                plan_ids: vec![plan],
+            },
+            CouponOptions {
+                duration_months: Some(3),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("coupon")
+        .id;
+
+    let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+    let mut subscriptions = Vec::new();
+    for option in ["monthly", "annual"] {
+        let sub_id = subscription()
+            .plan_version(version)
+            .option(option)
+            .start_date(start_date)
+            .on_start()
+            .no_trial()
+            .coupon(coupon_id)
+            .create(env.services())
+            .await;
+        subscriptions.push(sub_id);
+    }
+    env.run_outbox_and_orchestration().await;
+    env.process_cycles().await;
+    env.run_outbox_and_orchestration().await;
+
+    let expected = [
+        ("monthly", [(1200, 600), (1200, 600)]),
+        ("annual", [(12000, 1492), (12000, 0)]),
+    ];
+    for (sub_id, (option, invoices)) in subscriptions.into_iter().zip(expected) {
+        let mut issued = env.get_invoices(sub_id).await;
+        issued.sort_by_key(|invoice| invoice.invoice_date);
+        assert!(issued.len() >= 2, "{option}: {} invoices", issued.len());
+        for (n, (subtotal, discount)) in invoices.into_iter().enumerate() {
+            let invoice = &issued[n];
+            assert_eq!(
+                (invoice.subtotal, invoice.discount),
+                (subtotal, discount),
+                "R-089: {option} invoice {} of {}",
+                n + 1,
+                invoice.invoice_date
+            );
+        }
+    }
+}
+
 /// Each invoice billing something, as the service period its lines charge (the earliest start)
 /// and what its coupons took off, in date order.
 async fn charged_periods(env: &TestEnv, sub_id: SubscriptionId) -> Vec<(NaiveDate, i64)> {

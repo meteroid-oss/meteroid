@@ -452,7 +452,7 @@ impl Services {
                 coupons: Vec::new(),
                 discount: Some(discount as u64),
                 add_ons: Vec::new(),
-                starts: Vec::new(),
+                periods: Vec::new(),
                 contract,
                 charges: Vec::new(),
             },
