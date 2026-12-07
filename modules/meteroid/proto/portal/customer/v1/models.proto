@@ -32,7 +32,7 @@ message CustomerPortalOverview {
   bool show_powered_by = 13;
   // Whether the customer may change their plan, add-ons and seats, and redeem promotion codes here.
   bool self_service = 14;
-  // The only origins the portal may be embedded in: those the merchant registered.
+  // The only origins the portal may be embedded in; empty allows any.
   repeated string embed_origins = 16;
   // Where the customer reaches the merchant when the portal sends them to "contact us".
   optional string invoicing_entity_contact_email = 17;
