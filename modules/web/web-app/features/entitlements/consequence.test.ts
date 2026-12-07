@@ -58,8 +58,8 @@ describe("a plan's rows across all resources", () => {
     ]
     const lines = rowsLines(rows, feature, types, 'Pro')
     expect(lines).toEqual([
-      { label: 'Each site on Pro', value: '50' },
-      { label: 'Across all sites on Pro', value: '500' },
+      { label: 'Every site on Pro', value: '50' },
+      { label: 'Total across sites on Pro', value: '500' },
     ])
   })
 

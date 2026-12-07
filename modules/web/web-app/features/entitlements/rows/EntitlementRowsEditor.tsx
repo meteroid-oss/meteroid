@@ -77,6 +77,8 @@ type Props = RowScope & {
   feature?: Feature
   /** Rows of several owners in one list, each labelled; new rows pick theirs from the add menu. */
   reaches?: Reach[]
+  /** Where new rows go when `canEdit` is off, e.g. a published plan's rows for all its versions. */
+  addAs?: Reach
 }
 
 /** One owner of a merged list: a feature's defaults for everyone, or for its product's holders. */
@@ -100,6 +102,7 @@ export const EntitlementRowsEditor = ({
   metricLabels,
   feature: fixedFeature,
   reaches,
+  addAs,
   ...scope
 }: Props) => {
   const [editing, setEditing] = useState<Editing>()
@@ -180,7 +183,19 @@ export const EntitlementRowsEditor = ({
 
   const loading = query.isLoading || otherQuery.isLoading
   const empty = !loading && items.length === 0
-  const addControl = !canEdit ? null : addable.length > 1 ? (
+  const addControl = !canEdit ? (
+    addAs ? (
+      <Button
+        size="sm"
+        variant="secondary"
+        hasIcon
+        className={cn('h-7 pl-1.5 pr-2.5', ADD_BUTTON)}
+        onClick={() => setEditing({ feature: fixedFeature, owner: addAs.owner })}
+      >
+        <PlusIcon size={14} /> {addAs.label}
+      </Button>
+    ) : null
+  ) : addable.length > 1 ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button

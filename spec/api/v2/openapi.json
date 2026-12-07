@@ -4438,8 +4438,7 @@
         ],
         "responses": {
           "204": {
-            "$ref": "#/components/responses/NoContent",
-            "description": "Revoked"
+            "$ref": "#/components/responses/NoContent"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -4454,8 +4453,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict",
-            "description": "Another edit of the row went first"
+            "$ref": "#/components/responses/Conflict"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -4552,8 +4550,7 @@
             "description": "Not found, or revoked"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict",
-            "description": "Another edit of the row went first"
+            "$ref": "#/components/responses/Conflict"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -6236,7 +6233,8 @@
         ],
         "responses": {
           "204": {
-            "$ref": "#/components/responses/NoContent"
+            "$ref": "#/components/responses/NoContent",
+            "description": "Deleted"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -14628,7 +14626,8 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/Conflict",
+            "description": "The plan has no draft (`no_draft`)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -14953,7 +14952,8 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/Conflict",
+            "description": "The plan has no draft (`no_draft`)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -15026,7 +15026,466 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The plan has no draft (`no_draft`)"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/v2/plans/{id_or_code}/entitlements": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "List a plan's entitlements for all versions",
+        "description": "The open rows of the plan itself, which apply to every version, newest first unless\n`order=asc`. A version's own rows read in the version (`GET /plans/{id_or_code}`).",
+        "operationId": "list_plan_entitlements",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feature",
+            "in": "query",
+            "description": "Only the rows of this feature (code or id).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/after"
+          },
+          {
+            "$ref": "#/components/parameters/order"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the plan's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanEntitlementList"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The plan or the feature is not found"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "The cursor or limit is refused"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-pagination": {
+          "cursor": "after",
+          "next_cursor": "next_cursor",
+          "has_more": "has_more",
+          "items": "data",
+          "limit": "limit"
+        }
+      },
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Create a plan's entitlement for all versions",
+        "description": "A row of the plan itself: it applies at once to every version, published ones included, and\nto the subscriptions on them, without a new version. A version's own row of the feature wins\nover it.",
+        "operationId": "create_plan_entitlement",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency-Key"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlanEntitlement"
+              },
+              "example": {
+                "feature": "production_tenants",
+                "value": {
+                  "type": "limit",
+                  "limit": "1"
+                },
+                "reason": "Every subscriber of the plan, whatever its version"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                },
+                "example": {
+                  "id": "ent_3hJ5kL7mN9bV2cX4zA6sD8",
+                  "feature": "production_tenants",
+                  "value": {
+                    "type": "limit",
+                    "limit": "1"
+                  },
+                  "effect": "set",
+                  "level": "customer",
+                  "reason": "Every subscriber of the plan, whatever its version",
+                  "owner": {
+                    "type": "plan",
+                    "id": "plan_5tY7uI9oP2aS4dF6gH8jK1"
+                  },
+                  "created_by": {
+                    "type": "api_key",
+                    "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"
+                  },
+                  "created_at": "2026-12-07T10:15:00.000Z",
+                  "updated_at": "2026-12-07T10:15:00.000Z"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundWithKey",
+            "description": "The plan is not found"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictWithKey",
+            "description": "`already_exists`: an open row of the plan has the same feature, level and condition. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContentWithKey"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
+    "/api/v2/plans/{id_or_code}/entitlements/{id}": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Get a plan's entitlement for all versions",
+        "description": "One of the plan's open rows, by id; a revoked one is `404`, its history kept\n(`GET /entitlements/{id}/history`).",
+        "operationId": "get_plan_entitlement",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entitlement id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "Not found, or revoked"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "delete": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Revoke a plan's entitlement for all versions",
+        "description": "The row stops applying now, on every version; its history is kept\n(`GET /entitlements/{id}/history`). Revoking it again answers `204` too.",
+        "operationId": "delete_plan_entitlement",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entitlement id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/NoContent"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Update a plan's entitlement for all versions",
+        "description": "A merge patch: the row is revoked and its successor written under the same id, its history\nkept. A concurrent edit of the same row is `409`: read it again.",
+        "operationId": "update_plan_entitlement",
+        "parameters": [
+          {
+            "name": "id_or_code",
+            "in": "path",
+            "description": "Plan id or code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entitlement id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlanEntitlement"
+              },
+              "example": {
+                "value": {
+                  "type": "limit",
+                  "limit": "2"
+                },
+                "reason": "Two Production tenants"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The successor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "Not found, or revoked"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -30863,7 +31322,7 @@
                 "type": "null"
               }
             ],
-            "description": "Left out, the feature's level: per resource of its `applies_per`, else the customer."
+            "description": "Left out, the feature's level: per resource of its `applies_per`, else the customer. An\non/off feature takes none: the override applies to each resource."
           },
           "policy": {
             "oneOf": [
@@ -31423,6 +31882,88 @@
           "type": {
             "$ref": "#/components/schemas/PlanType",
             "description": "`standard` when left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatePlanEntitlement": {
+        "type": "object",
+        "description": "A row of the plan, on every version: it sets the feature's value (`set`) for each\nsubscription to the plan, whichever version it is on.",
+        "required": [
+          "feature",
+          "value"
+        ],
+        "properties": {
+          "condition": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "feature": {
+            "type": "string",
+            "description": "The feature, by code or id."
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LevelKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out, the feature's level: per resource of its `applies_per`, else the customer. An\non/off feature takes none."
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Policy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A limit's own policy, in place of the feature's."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `level: resource_type`: the type, by code or id."
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "value": {
+            "$ref": "#/components/schemas/EntitlementValue"
           }
         },
         "additionalProperties": false
@@ -35428,7 +35969,7 @@
                 "type": "null"
               }
             ],
-            "description": "Left out, the feature's level: per resource of its `applies_per` type, else the customer.\nSet it for a value at another level, e.g. a cap across all sites on a feature per site."
+            "description": "Left out, the feature's level: per resource of its `applies_per` type, else the customer.\nSet it for a value at another level, e.g. a cap across all sites on a feature per site;\nan on/off feature takes none."
           },
           "owner": {
             "oneOf": [
@@ -42311,6 +42852,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "PlanEntitlementList": {
+        "type": "object",
+        "description": "A page of `Entitlement` items, by cursor: pass `next_cursor` as `after` for the next.",
+        "required": [
+          "data",
+          "next_cursor",
+          "has_more"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entitlement"
+            },
+            "description": "The items of the page, in the list's order."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether another page follows: `next_cursor` is set when it does."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass it as `after` for the next page; null on the last."
+          }
+        }
       },
       "PlanId": {
         "type": "string",
@@ -50014,6 +50584,68 @@
         },
         "additionalProperties": false
       },
+      "UpdatePlanEntitlement": {
+        "type": "object",
+        "description": "A merge patch of a plan's row: a field left out is unchanged, `null` clears it (except\n`value`, which cannot be cleared). The feature and the level are fixed: revoke the row and\ncreate another to change them.",
+        "properties": {
+          "condition": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Policy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateProduct": {
         "type": "object",
         "description": "A merge patch: a field left out is unchanged, `null` clears it.",
@@ -51889,7 +52521,7 @@
         }
       },
       "Conflict": {
-        "description": "The plan has no draft (`no_draft`)",
+        "description": "Another edit of the row went first",
         "headers": {
           "Meteroid-Version": {
             "$ref": "#/components/headers/Meteroid-Version"
@@ -52172,7 +52804,7 @@
         }
       },
       "NoContent": {
-        "description": "Deleted",
+        "description": "Revoked",
         "headers": {
           "Meteroid-Version": {
             "$ref": "#/components/headers/Meteroid-Version"

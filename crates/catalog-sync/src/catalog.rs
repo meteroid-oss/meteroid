@@ -871,6 +871,11 @@ impl Catalog {
             (None, condition) => condition.clone(),
         };
         let (level, resource_type) = match (row.level.as_deref(), &feature.applies_per) {
+            (Some("customer"), Some(_)) if feature.kind == FeatureKind::Boolean => {
+                return Err(RowError::Invalid(
+                    "level customer: an on/off feature takes no level".into(),
+                ));
+            }
             (Some("customer") | None, None) | (Some("customer"), Some(_)) => {
                 ("customer".to_string(), None)
             }
@@ -1228,6 +1233,16 @@ defaults = [{ limit = 3 }]
         );
         let err = Catalog::parse(&text).unwrap_err().to_string();
         assert!(err.contains("feature signals"), "{err}");
+    }
+
+    #[test]
+    fn an_on_off_row_across_all_resources_is_refused() {
+        let text = CATALOG.replace(
+            "type = \"boolean\"\n\n[features.seats]",
+            "type = \"boolean\"\napplies_per = \"tenant\"\ndefaults = [{ value = \"on\", level = \"customer\" }]\n\n[features.seats]",
+        );
+        let err = Catalog::parse(&text).unwrap_err().to_string();
+        assert!(err.contains("takes no level"), "{err}");
     }
 
     #[test]

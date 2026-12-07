@@ -847,7 +847,8 @@ pub struct EntitlementInput {
     #[serde(default)]
     pub effect: Option<EntitlementEffect>,
     /// Left out, the feature's level: per resource of its `applies_per` type, else the customer.
-    /// Set it for a value at another level, e.g. a cap across all sites on a feature per site.
+    /// Set it for a value at another level, e.g. a cap across all sites on a feature per site;
+    /// an on/off feature takes none.
     #[serde(default)]
     pub level: Option<LevelKind>,
     /// With `level: resource_type`: the type, by code or id.
@@ -1185,6 +1186,14 @@ pub fn spec_of(
             "invalid",
             "A text, json or unordered select value applies at its feature's level only: leave \
              `level` out",
+        ));
+    }
+    if matches!(feature.kind, DomainKind::Boolean) && level != DomainRowLevel::Feature {
+        return Err(Problem::field(
+            at("level"),
+            "invalid",
+            "An on/off feature applies at its feature's level only: leave `level` out. A row \
+             without a resource applies to each resource without a row of its own",
         ));
     }
     let effect = input

@@ -2624,4 +2624,13 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(put_draft_phases))
         .routes(routes!(put_draft_term, delete_draft_term))
         .routes(routes!(list_versions))
+        .routes(routes!(
+            crate::v2::plan_entitlements::list_plan_entitlements,
+            crate::v2::plan_entitlements::create_plan_entitlement
+        ))
+        .routes(routes!(
+            crate::v2::plan_entitlements::get_plan_entitlement,
+            crate::v2::plan_entitlements::update_plan_entitlement,
+            crate::v2::plan_entitlements::delete_plan_entitlement
+        ))
 }

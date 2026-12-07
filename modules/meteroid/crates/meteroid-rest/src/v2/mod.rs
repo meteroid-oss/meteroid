@@ -44,6 +44,7 @@ pub mod metrics;
 pub mod offers;
 pub mod pagination;
 pub mod phase_terms;
+pub mod plan_entitlements;
 pub mod plans;
 pub mod price_changes;
 pub mod pricing_pages;

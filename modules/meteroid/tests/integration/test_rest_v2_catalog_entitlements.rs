@@ -1287,6 +1287,95 @@ async fn test_rest_v2_plan_rows_and_sold_for() {
     );
 }
 
+async fn uber_seats(f: &Fixture) -> Value {
+    ok(f.get("/api/v2/customers/uber/entitlements/seats").await)["value"].clone()
+}
+
+/// Rules: ADR-0013 §25 (a plan's rows for all its versions)
+/// Published, a plan still takes rows of its own: they reach the subscriptions already on its
+/// versions at once, are edited and revoked one at a time, and never list a version's rows.
+#[tokio::test]
+async fn test_rest_v2_plan_rows_for_all_versions() {
+    let f = fixture().await;
+    seed_catalog(&f).await;
+    created(
+        &f,
+        "/api/v2/features",
+        json!({"code": "seats", "name": "Seats", "type": {"type": "limit", "counted_by": "app"}}),
+    )
+    .await;
+    created(
+        &f,
+        "/api/v2/plans",
+        json!({"code": "wide", "name": "Wide", "draft": draft(None)}),
+    )
+    .await;
+    ok(f.post("/api/v2/plans/wide/draft/publish", json!({})).await);
+    let subscribed = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "plan-rows-1",
+            json!({"customer": "uber", "plan": "wide",
+                   "invoicing": {"charge_automatically": false}}),
+        )
+        .await;
+    assert_eq!(
+        subscribed.status,
+        StatusCode::CREATED,
+        "{:#}",
+        subscribed.body
+    );
+    let rows = "/api/v2/plans/wide/entitlements";
+
+    let row = created(&f, rows, json!({"feature": "seats", "value": limit("3")})).await;
+    assert_eq!(row["owner"]["type"], "plan", "{row:#}");
+    assert_eq!(row["effect"], "set", "{row:#}");
+    assert_eq!(
+        uber_seats(&f).await,
+        limit("3"),
+        "the subscription on version 1 gets it"
+    );
+    let id = row_id(&row);
+    let duplicate = f
+        .post(rows, json!({"feature": "seats", "value": limit("4")}))
+        .await;
+    assert_eq!(
+        duplicate.status,
+        StatusCode::CONFLICT,
+        "{:#}",
+        duplicate.body
+    );
+    assert_eq!(listed(&f.get(rows).await).len(), 1);
+
+    let edited = ok(f
+        .patch(&format!("{rows}/{id}"), json!({"value": limit("5")}))
+        .await);
+    assert_eq!(edited["value"], limit("5"));
+    assert_eq!(uber_seats(&f).await, limit("5"));
+    refused(
+        &f.patch(&format!("{rows}/{id}"), json!({"value": on()}))
+            .await,
+        "/value",
+        "invalid",
+    );
+
+    let revoked = f.delete(&format!("{rows}/{id}")).await;
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT, "{:#}", revoked.body);
+    assert_eq!(
+        f.delete(&format!("{rows}/{id}")).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        f.get(&format!("{rows}/{id}")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(listed(&f.get(rows).await).is_empty());
+    assert_eq!(
+        f.get("/api/v2/plans/nope/entitlements").await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
 /// Rules: ADR-0013 §25 (an add-on's and a product's rows)
 #[tokio::test]
 async fn test_rest_v2_add_on_and_product_rows() {

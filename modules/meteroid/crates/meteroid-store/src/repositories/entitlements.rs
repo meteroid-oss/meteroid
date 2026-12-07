@@ -494,6 +494,8 @@ async fn validate_feature(
 
 const CREDIT_LIMIT_PER_CUSTOMER: &str =
     "A limit counted from credits applies to the whole customer, not per resource";
+const ON_OFF_OWN_LEVEL: &str = "An on/off feature only has rows on its feature's level: a row with \
+     no resource applies to each resource without a row of its own";
 
 /// A credit limit's policy in the edition: without the usage controls the check reads the
 /// invoiced balance, which can't deny at zero, so the limit only allows overage (§3.15).
@@ -959,6 +961,10 @@ async fn new_row(
         return Err(invalid(
             "an unordered value only has rows on its feature's level",
         ));
+    }
+    // On at another level never opens the feature, and off there is a row at its own level.
+    if matches!(feature.kind, FeatureKind::Boolean) && eval != feature.own_level() {
+        return Err(invalid(ON_OFF_OWN_LEVEL));
     }
     let type_row = match eval.type_id() {
         Some(type_id) => Some(active_type(conn, tenant_id, type_id).await?),
