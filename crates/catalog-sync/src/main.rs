@@ -24,7 +24,8 @@ enum Command {
         /// Exits with 2 when the tenant differs from the file.
         #[arg(long)]
         check: bool,
-        /// Also archives what the file no longer names, and replaces a feature whose type changed.
+        /// Also archives what the file no longer names but products, and replaces a feature whose
+        /// type or level changed.
         #[arg(long)]
         prune: bool,
     },
@@ -32,7 +33,8 @@ enum Command {
     Apply {
         #[command(flatten)]
         target: Target,
-        /// Also archives what the file no longer names, and replaces a feature whose type changed.
+        /// Also archives what the file no longer names but products, and replaces a feature whose
+        /// type or level changed.
         #[arg(long)]
         prune: bool,
     },

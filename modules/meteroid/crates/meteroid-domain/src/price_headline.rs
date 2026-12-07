@@ -91,6 +91,7 @@ fn extra(kind: CardExtraKind, component: &PriceComponent) -> CardExtra {
         from_lowest: false,
         included: None,
         block_size: None,
+        percent: None,
         unit: None,
         period: None,
         product_ids: component.product_id.into_iter().collect(),
@@ -109,6 +110,7 @@ struct UnitPrice {
     from_lowest: bool,
     included: Option<u64>,
     block_size: Option<u64>,
+    percent: Option<Decimal>,
 }
 
 impl UnitPrice {
@@ -157,6 +159,7 @@ impl UnitPrice {
             from_lowest: lowest.is_some() && tiers.len() > 1,
             included: None,
             block_size,
+            percent: None,
         }
     }
 
@@ -179,6 +182,10 @@ impl UnitPrice {
                 Self::tiers(tiers, false, *block_size)
             }
             UsagePricingModel::Package { block_size, rate } => Self::package(*block_size, *rate),
+            UsagePricingModel::Percentage { percent } => UnitPrice {
+                percent: Some(*percent),
+                ..Default::default()
+            },
             // A rate card's rates live on the card; rates by dimension are several.
             _ => Self::default(),
         }
@@ -192,6 +199,7 @@ impl UnitPrice {
             from_lowest: self.from_lowest,
             included: self.included,
             block_size: self.block_size,
+            percent: self.percent,
             ..extra
         }
     }
@@ -434,6 +442,7 @@ pub fn in_order(mut priced: Priced, order: &[ProductId], hidden: &[ProductId]) -
                 from_lowest: false,
                 included: None,
                 block_size: None,
+                percent: None,
                 unit: None,
                 // The card's own.
                 period: None,
@@ -734,6 +743,7 @@ mod tests {
             from_lowest: false,
             included: None,
             block_size: None,
+            percent: None,
             unit: None,
             period: None,
             product_ids: vec![product],
@@ -1266,6 +1276,30 @@ mod tests {
             "its overage still reads among the extras"
         );
         assert!(!overage_items[0].can_lead);
+    }
+
+    #[test]
+    fn a_share_of_usage_reads_its_percent_never_an_amount() {
+        let only = option("Monthly", 0);
+        let mut share = component(vec![(
+            vec![only.id],
+            price(
+                BillingPeriodEnum::Monthly,
+                Pricing::Usage(UsagePricingModel::Percentage {
+                    percent: Decimal::new(7, 1),
+                }),
+            ),
+        )]);
+        share.name = "Invoiced volume".to_owned();
+        let cells = narrowed(&[share], &OptionPricing::new(only.id, "EUR"));
+        let on_card = priced(&cells, card_period(&cells), &Catalog::default());
+        let [extra] = on_card.extras.as_slice() else {
+            panic!("one item: {:?}", on_card.extras)
+        };
+        assert_eq!(extra.kind, CardExtraKind::Usage);
+        assert_eq!(extra.percent, Some(Decimal::new(7, 1)));
+        assert_eq!(extra.amount, None);
+        assert!(!extra.can_lead, "a share is no price to lead with");
     }
 
     #[test]

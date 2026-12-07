@@ -27,6 +27,7 @@ mod subscription {
     mod declined_first_payment;
     mod dimension_rates_metric;
     mod final_invoice;
+    mod first_volume_free;
     mod grant_end;
     mod hosted_checkout;
     mod included_products;

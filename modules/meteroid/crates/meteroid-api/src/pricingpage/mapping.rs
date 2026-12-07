@@ -133,6 +133,7 @@ fn extra_to_proto(extra: domain::CardExtra) -> proto::CardExtra {
         included: extra.included,
         block_size: extra.block_size,
         product_ids: extra.product_ids.iter().map(|id| id.as_proto()).collect(),
+        percent: extra.percent.map(|percent| percent.normalize().to_string()),
     }
 }
 

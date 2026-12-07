@@ -239,6 +239,8 @@ message CardExtra {
   // Its products: the charge's, the base price's fees, or the usage a "+ usage" line folds; for
   // an editor ordering the card. Internal: a public page leaves them out.
   repeated string product_ids = 11;
+  // A share of the amount the usage sums, "0.7" for 0.7%; `amount` is then absent.
+  optional string percent = 12;
 }
 
 message RenderedHighlight {

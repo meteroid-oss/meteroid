@@ -1248,6 +1248,14 @@
             "type": "string",
             "description": "The charge's name; empty for the base price."
           },
+          "percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "A share of the amount the usage sums, a decimal string: `\"0.7\"` for 0.7% of it. `price`\nis then absent."
+          },
           "price": {
             "type": [
               "string",

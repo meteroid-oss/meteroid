@@ -85,6 +85,11 @@ pub struct CardExtra {
     /// `price` is per this many units.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_size: Option<u64>,
+    /// A share of the amount the usage sums, a decimal string: `"0.7"` for 0.7% of it. `price`
+    /// is then absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub percent: Option<Decimal>,
     /// What a unit is called ("seat", "request").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -352,6 +357,7 @@ fn card(
                     from_lowest: extra.from_lowest,
                     included: extra.included,
                     block_size: extra.block_size,
+                    percent: extra.percent,
                     unit: extra.unit,
                     period: extra.period.map(Into::into),
                     lead: extra.lead,

@@ -259,6 +259,8 @@ pub struct CardExtra {
     pub included: Option<u64>,
     /// `amount` is per this many units: "$30 / 10 units".
     pub block_size: Option<u64>,
+    /// A share of the amount usage sums, 0.7 for 0.7%; `amount` is then none.
+    pub percent: Option<Decimal>,
     pub unit: Option<String>,
     /// How often it is charged, for a recurring extra.
     pub period: Option<BillingPeriodEnum>,

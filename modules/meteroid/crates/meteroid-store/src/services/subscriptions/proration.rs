@@ -158,6 +158,25 @@ fn pack_denomination(fee: &SubscriptionFee) -> Option<String> {
     }
 }
 
+/// From fees billing nothing to fees that bill (a positive price, usage or included credit) is an
+/// upgrade, the other way a downgrade, whatever else the change does (X5); none when both sides
+/// bill or neither does.
+pub fn billing_transition(
+    matched: &[MatchedComponent],
+    added: &[AddedComponent],
+    removed: &[RemovedComponent],
+) -> Option<ChangeDirection> {
+    let old_bills = matched.iter().any(|m| m.current_fee.bills_on_its_cycle())
+        || removed.iter().any(|r| r.current_fee.bills_on_its_cycle());
+    let new_bills = matched.iter().any(|m| m.new_fee.bills_on_its_cycle())
+        || added.iter().any(|a| a.fee.bills_on_its_cycle());
+    match (old_bills, new_bills) {
+        (false, true) => Some(ChangeDirection::Upgrade),
+        (true, false) => Some(ChangeDirection::Downgrade),
+        _ => None,
+    }
+}
+
 /// Upgrade, downgrade or lateral, compared per month at the price the plan lists (the MRR basis):
 /// the fixed fees in total, then per credit denomination the packs' fees, the credit of the packs
 /// tied to the period and their rollover cap, and the billing period's length. Any decrease, a
@@ -166,7 +185,8 @@ fn pack_denomination(fee: &SubscriptionFee) -> Option<String> {
 /// one-time fees and credit packs left out. A longer one (monthly to annual) is an upgrade, a
 /// commitment, on the same plan whatever its discount; across plans only at the same or a higher
 /// price per month.
-/// Usage prices are not compared. `same_plan`: the change stays on the subscription's own plan
+/// Usage prices are not compared; fees that bill nothing on one side decide alone
+/// ([`billing_transition`]). `same_plan`: the change stays on the subscription's own plan
 /// (another option or cadence, an amendment).
 pub fn detect_plan_change_direction(
     matched: &[MatchedComponent],
@@ -177,6 +197,10 @@ pub fn detect_plan_change_direction(
 ) -> ChangeDirection {
     use std::cmp::Ordering;
     use std::collections::BTreeMap;
+
+    if let Some(direction) = billing_transition(matched, added, removed) {
+        return direction;
+    }
 
     // A fixed fee compares by what it bills a period, in advance or in arrears.
     let fee = |fee: &SubscriptionFee, period: &SubscriptionFeeBillingPeriod| {
@@ -564,6 +588,59 @@ mod tests {
 
         let direction = detect_change_direction(&matched, &[], &[], 2);
         assert_eq!(direction, ChangeDirection::Lateral);
+    }
+
+    /// Leaving a free plan (a product priced at nothing) for usage alone (0.7% of revenue) is an
+    /// upgrade and the reverse a downgrade; usage swapped for other usage stays lateral.
+    /// Rules: X5
+    #[test]
+    fn leaving_fees_billing_nothing_for_usage_is_an_upgrade() {
+        let free = rate_fee(0);
+        let removed = vec![RemovedComponent {
+            name: "Billing".to_string(),
+            current_fee: free,
+            current_period: monthly(),
+            net_key: None,
+        }];
+        let added = vec![AddedComponent {
+            name: "Invoiced volume".to_string(),
+            fee: usage_fee(),
+            period: monthly(),
+            net_key: None,
+            billed_component_id: None,
+            billed_add_on_id: None,
+            instance_quantity: None,
+            price_component_id: None,
+        }];
+        assert_eq!(
+            detect_change_direction(&[], &added, &removed, 2),
+            ChangeDirection::Upgrade
+        );
+        let from_usage = vec![RemovedComponent {
+            name: "Events".to_string(),
+            current_fee: usage_fee(),
+            current_period: monthly(),
+            net_key: None,
+        }];
+        assert_eq!(
+            detect_change_direction(&[], &added, &from_usage, 2),
+            ChangeDirection::Lateral
+        );
+        let back_to_free = vec![AddedComponent {
+            name: "Billing".to_string(),
+            fee: rate_fee(0),
+            period: monthly(),
+            net_key: None,
+            billed_component_id: None,
+            billed_add_on_id: None,
+            instance_quantity: None,
+            price_component_id: None,
+        }];
+        assert_eq!(
+            detect_change_direction(&[], &back_to_free, &from_usage, 2),
+            ChangeDirection::Downgrade,
+            "usage left for nothing billed"
+        );
     }
 
     /// A fee billed in arrears raised from 30.00 to 50.00 is an upgrade, as one in advance is.

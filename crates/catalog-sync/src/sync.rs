@@ -170,10 +170,14 @@ impl fmt::Display for Plan {
             writeln!(f, "! {conflict}")?;
         }
         for unmanaged in &self.unmanaged {
-            writeln!(
-                f,
-                "? not in the catalog file, --prune archives it: {unmanaged}"
-            )?;
+            if unmanaged.starts_with("product ") {
+                writeln!(f, "? not in the catalog file, left as it is: {unmanaged}")?;
+            } else {
+                writeln!(
+                    f,
+                    "? not in the catalog file, --prune archives it: {unmanaged}"
+                )?;
+            }
         }
         for note in &self.notes {
             writeln!(f, "  note: {note}")?;
@@ -239,11 +243,11 @@ fn opt(value: &Option<String>) -> Value {
 }
 
 /// What the file no longer names: archived last, once the objects it names have moved off them.
+/// Never a product: plans and add-ons charge products the dashboard created, outside the file.
 #[derive(Default)]
 struct Unnamed {
     prune: bool,
     features: Vec<Change>,
-    products: Vec<Change>,
     resource_types: Vec<Change>,
     feature_properties: Vec<Change>,
 }
@@ -251,7 +255,7 @@ struct Unnamed {
 impl Unnamed {
     /// `path` archives it.
     fn found(&mut self, plan: &mut Plan, kind: &'static str, code: &str, path: String) {
-        if !self.prune {
+        if !self.prune || kind == "product" {
             plan.unmanaged.push(format!("{kind} {code}"));
             return;
         }
@@ -262,16 +266,15 @@ impl Unnamed {
         };
         match kind {
             "feature" => self.features.push(archive),
-            "product" => self.products.push(archive),
             "feature property" => self.feature_properties.push(archive),
             _ => self.resource_types.push(archive),
         }
     }
 }
 
-/// `prune` archives the features, products, resource types and feature properties the file no
-/// longer names, and replaces a feature whose type changed: the old one archived, a new one
-/// created under its code.
+/// `prune` archives the features, resource types and feature properties the file no longer names
+/// (never a product), and replaces a feature whose type or level changed: the old one archived, a
+/// new one created under its code.
 pub async fn plan(client: &Client, catalog: &Catalog, prune: bool) -> anyhow::Result<Plan> {
     let resolved = catalog.resolve()?;
     let mut plan = Plan::default();
@@ -536,7 +539,6 @@ pub async fn plan(client: &Client, catalog: &Catalog, prune: bool) -> anyhow::Re
         unnamed
             .features
             .into_iter()
-            .chain(unnamed.products)
             .chain(unnamed.resource_types)
             .chain(unnamed.feature_properties),
     );
@@ -846,6 +848,15 @@ async fn feature(
             ));
         }
     }
+    // The server refuses a level change while the feature has rows, its own defaults included.
+    let read_level = code_of(&read["applies_per"]);
+    if read_level != spec.applies_per.as_deref() {
+        fixed_differ.push(format!(
+            "feature {code}: applies per {}, the file says {}",
+            read_level.unwrap_or("customer"),
+            spec.applies_per.as_deref().unwrap_or("customer")
+        ));
+    }
     if !fixed_differ.is_empty() {
         if prune {
             // An archived feature frees its code; its plan, add-on and customer rows stay on it.
@@ -883,14 +894,9 @@ async fn feature(
             fields.push(key.to_string());
         }
     }
-    for (key, want) in [
-        ("product", &spec.product),
-        ("applies_per", &spec.applies_per),
-    ] {
-        if code_of(&read[key]) != want.as_deref() {
-            body[key] = opt(want);
-            fields.push(key.to_string());
-        }
+    if code_of(&read["product"]) != spec.product.as_deref() {
+        body["product"] = opt(&spec.product);
+        fields.push("product".to_string());
     }
     if !rows_match(&read["defaults"], &desired.defaults) {
         body["defaults"] = json!(defaults);

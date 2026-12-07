@@ -22574,7 +22574,7 @@
           "Subscriptions"
         ],
         "summary": "Change the plan",
-        "description": "Moves the subscription to another plan, option or version. Seat counts and levels on the new\nplan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:\n\n- `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.\n- `downgrade` (any fixed fee, credit pack or billing period lower or dropped): `period_end`\n  only; `immediate` answers 422 `when_refused`.\n- Under a minimum commitment, any direction: `period_end` only.\n- On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.\n\nThe preview answers the `direction` before the change is sent.\n\nWith `checkout`, an immediate upgrade the customer can pay online is sold at a checkout: the\nanswer is `checkout_required` with the checkout's `url`, and the change is made once paid.",
+        "description": "Moves the subscription to another plan, option or version. Seat counts and levels on the new\nplan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:\n\n- `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.\n- `downgrade` (any fixed fee, credit pack or billing period lower or dropped, or a plan billing\n  nothing): `period_end` only; `immediate` answers 422 `when_refused`. From a plan billing\n  nothing to one that bills is always an `upgrade`.\n- Under a minimum commitment, any direction: `period_end` only.\n- On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.\n\nThe preview answers the `direction` before the change is sent.\n\nWith `checkout`, an immediate upgrade the customer can pay online is sold at a checkout: the\nanswer is `checkout_required` with the checkout's `url`, and the change is made once paid.",
         "operationId": "change_plan",
         "parameters": [
           {
@@ -28130,6 +28130,11 @@
           "name": {
             "type": "string",
             "description": "The charge's name; empty for the base price."
+          },
+          "percent": {
+            "type": "string",
+            "format": "decimal",
+            "description": "A share of the amount the usage sums, a decimal string: `\"0.7\"` for 0.7% of it. `price`\nis then absent."
           },
           "price": {
             "type": "string",

@@ -111,6 +111,54 @@ describe('levelsCountMoney', () => {
   })
 })
 
+describe('levels counting cents', () => {
+  // Revenue summed in cents of the customer's currency, scaled to whole units: money in any
+  // currency, its usage in whole units.
+  const cents = {
+    name: 'Volume band',
+    metricName: 'Invoiced volume',
+    unitSingular: 'cent',
+    unitPlural: 'cents',
+    unitConversionFactor: 100,
+    levels: [
+      { included: 50000n, amount: '350', overageRate: '0.007' },
+      { included: 100000n, amount: '650', overageRate: '0.007' },
+    ],
+    more: false,
+  }
+
+  it('count money in every currency with cents, never in one without them', () => {
+    const levels = volume(cents).price!.levels!
+    expect(levelsCountMoney(levels, 'EUR')).toBe(true)
+    expect(levelsCountMoney(levels, 'USD')).toBe(true)
+    expect(levelsCountMoney(levels, 'JPY')).toBe(false)
+    expect(
+      levelsCountMoney(volume({ ...cents, unitConversionFactor: 1000 }).price!.levels!, 'EUR')
+    ).toBe(false)
+  })
+
+  it('read the price on the period of their limit, not a month of it', () => {
+    const yearly = volume({
+      ...cents,
+      levels: [
+        { included: 600000n, amount: '3500', monthlyEquivalent: '291.67', overageRate: '0.007' },
+      ],
+    })
+    yearly.price!.period = BillingPeriod.ANNUAL
+    const reading = levelReading(yearly, 0, { currency: 'EUR', option: 'yearly' }, L)
+    expect(reading?.price).toMatchObject({ kind: 'priced', amount: '€3,500', per: '/ year' })
+    expect(reading?.limit).toBe('Up to €600K invoiced volume per year')
+  })
+
+  it('read the amounts included and the overage as a share of it', () => {
+    const levels = volume(cents).price!.levels!
+    expect(levelStops(levels, 'EUR', L).map(stop => stop.label)).toEqual(['€50K', '€100K'])
+    expect(overageLabel(levels, levels.levels[0], 'EUR', L)).toBe(
+      '0.7% overage on invoiced volume above your plan limit'
+    )
+  })
+})
+
 describe('levelReading', () => {
   it('reads the price, the limit and the overage of the level picked', () => {
     const reading = levelReading(volume(), 1, PAGE, L)
@@ -158,7 +206,12 @@ describe('levelReading', () => {
 
   it('names the metric when the unit has no name', () => {
     const reading = levelReading(
-      volume({ ...events, metricName: 'API calls', unitSingular: undefined, unitPlural: undefined }),
+      volume({
+        ...events,
+        metricName: 'API calls',
+        unitSingular: undefined,
+        unitPlural: undefined,
+      }),
       0,
       PAGE,
       L

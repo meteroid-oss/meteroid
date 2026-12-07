@@ -245,9 +245,23 @@ const CURRENCY_NAMES = (() => {
   }
 })()
 
+/** 100 for the euro, 1 for the yen: a currency's minor units in one of it. */
+const minorUnits = (code: string): number | undefined => {
+  try {
+    const digits = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+    }).resolvedOptions().maximumFractionDigits
+    return digits === undefined ? undefined : 10 ** digits
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Whether the metric counts money in `currency`: its unit is named as the currency ("EUR", "€",
- * "euros") and not scaled. Its usage is then an amount, and a rate per unit a share of it.
+ * "euros") and not scaled, or its unit is the cent of whichever currency it bills in, scaled to
+ * whole ones ("cents", 100). Its usage is then an amount, and a rate per unit a share of it.
  */
 export function unitIsCurrency(
   unit:
@@ -255,8 +269,19 @@ export function unitIsCurrency(
     | undefined,
   currency: string
 ): boolean {
-  if (!unit || (unit.conversionFactor ?? 1) !== 1) return false
+  if (!unit) return false
   const code = currency.trim().toUpperCase()
+  const factor = unit.conversionFactor ?? 1
+  if (factor !== 1) {
+    const labels = [unit.singular, unit.plural]
+      .map(label => label?.trim().toLowerCase())
+      .filter((label): label is string => !!label)
+    return (
+      factor === minorUnits(code) &&
+      labels.length > 0 &&
+      labels.every(label => label === 'cent' || label === 'cents')
+    )
+  }
   const names = new Set<string>([code.toLowerCase()])
   try {
     const symbol = (0)

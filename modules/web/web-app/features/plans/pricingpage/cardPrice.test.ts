@@ -142,6 +142,25 @@ describe('priceDisplay', () => {
     })
   })
 
+  it('leads with the share of a usage billed as a percentage', () => {
+    const share = create(CardExtraSchema, {
+      kind: CardExtra_Kind.USAGE,
+      name: 'Invoiced volume',
+      percent: '0.70',
+    })
+    const price = create(CardPriceSchema, {
+      amount: '0',
+      extras: [share, create(CardExtraSchema, { kind: CardExtra_Kind.CREDIT_PACK, amount: '0' })],
+    })
+    expect(read(priceDisplay(card({ price }), 'EUR', L))).toMatchObject({
+      kind: 'priced',
+      amount: '0.7%',
+      per: 'of invoiced volume',
+      lead: share,
+    })
+    expect(extraLabel(share, 'EUR', L)).toBe('+ 0.7% Invoiced volume')
+  })
+
   it('leads with the charge the server marks, the fixed amount beside it', () => {
     const seats = create(CardExtraSchema, {
       kind: CardExtra_Kind.PER_SEAT,
@@ -152,10 +171,7 @@ describe('priceDisplay', () => {
     const price = create(CardPriceSchema, {
       amount: '49',
       period: BillingPeriod.MONTHLY,
-      extras: [
-        seats,
-        create(CardExtraSchema, { kind: CardExtra_Kind.USAGE, name: 'API calls' }),
-      ],
+      extras: [seats, create(CardExtraSchema, { kind: CardExtra_Kind.USAGE, name: 'API calls' })],
     })
     expect(read(priceDisplay(card({ price }), 'USD', L))).toEqual({
       kind: 'priced',

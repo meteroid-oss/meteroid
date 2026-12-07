@@ -87,6 +87,11 @@ const compact = (value: number, locale?: string, currency?: string): string => {
 const rawIncluded = (levels: CardLevels, level: CardLevel): number =>
   rawQuantity(level.included, metricUnit(levels)) ?? Number(level.included)
 
+/** What a level includes as the card reads it: an amount of the currency when the levels count
+ * money (in whole units, cents scaled), else raw units. */
+const shownIncluded = (levels: CardLevels, level: CardLevel, money: boolean): number =>
+  money ? Number(level.included) : rawIncluded(levels, level)
+
 /** "€125K managed revenue", "50K events": what a level includes. */
 const includedLabel = (
   levels: CardLevels,
@@ -94,11 +99,11 @@ const includedLabel = (
   currency: string,
   locale?: string
 ): string => {
-  const raw = rawIncluded(levels, level)
   if (levelsCountMoney(levels, currency)) {
-    const amount = compact(raw, locale, currency)
+    const amount = compact(shownIncluded(levels, level, true), locale, currency)
     return levels.metricName ? `${amount} ${lowerFirst(levels.metricName)}` : amount
   }
+  const raw = rawIncluded(levels, level)
   return `${compact(raw, locale)} ${unitNoun(raw, shownUnit(levels))}`
 }
 
@@ -106,7 +111,7 @@ const includedLabel = (
 export const levelStops = (levels: CardLevels, currency: string, locale?: string): LevelStop[] => {
   const money = levelsCountMoney(levels, currency)
   const stops: LevelStop[] = levels.levels.map((level, index) => ({
-    label: compact(rawIncluded(levels, level), locale, money ? currency : undefined),
+    label: compact(shownIncluded(levels, level, money), locale, money ? currency : undefined),
     level: index,
   }))
   return levels.more && stops.length > 0 ? [...stops, { label: 'More' }] : stops
@@ -146,7 +151,8 @@ export const cardAtLevel = <
     price: {
       ...price,
       amount: level.amount,
-      monthlyEquivalent: level.monthlyEquivalent,
+      // On the period its limit reads ("€3,500 / year, up to €600K per year"), never a month's.
+      monthlyEquivalent: undefined,
       savingPercent: level.amount === price.amount ? price.savingPercent : undefined,
       fromLowest: false,
       extras: price.extras
