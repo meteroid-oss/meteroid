@@ -54,16 +54,6 @@ pub const UNRELEASED: &[Unreleased] = &[
         why: "Unit economics (Enterprise `intelligence` module): not in the v2 release.",
     },
     Unreleased {
-        prefix: "/api/v2/events/litellm",
-        webhook_events: &[],
-        why: "AI gateway ingestion (Enterprise `ai` module): not in the v2 release.",
-    },
-    Unreleased {
-        prefix: "/api/v2/events/otlp",
-        webhook_events: &[],
-        why: "AI gateway ingestion (Enterprise `ai` module): not in the v2 release.",
-    },
-    Unreleased {
         prefix: "/api/v1/sql",
         webhook_events: &["sql.scheduled_run.completed"],
         why: "The SQL API (Enterprise `intelligence` module): added after 2.3.3, so never on v1 \
@@ -234,7 +224,6 @@ mod tests {
     fn a_prefix_holds_its_subpaths_only() {
         assert!(is_unreleased("/api/v2/workflows"));
         assert!(is_unreleased("/api/v2/workflows/wf_1/invoke"));
-        assert!(is_unreleased("/api/v2/events/otlp/v1/traces"));
         assert!(is_unreleased("/api/v1/sql/query"));
         assert!(!is_unreleased("/api/v2/workflowsx"));
         assert!(!is_unreleased("/api/v2/events/ingest"));
