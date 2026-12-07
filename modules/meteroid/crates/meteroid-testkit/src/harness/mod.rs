@@ -10,6 +10,7 @@ mod emails;
 mod env;
 mod invoices;
 mod mailer;
+mod outbox;
 mod payments;
 pub mod reminders;
 mod subscriptions;

@@ -898,7 +898,7 @@
           "Checkout sessions"
         ],
         "summary": "Complete a checkout on the test gateway",
-        "description": "Pays a checkout as its hosted page would, with a new test card that succeeds, for the amount\nthe page shows: its subscription is created (`on_checkout`: activated) as the customer's\npayment creates it. For tests and server-side integrations on a test instance: only a\ncheckout whose customer pays by card on the test gateway is completed this way.",
+        "description": "Pays a checkout as its hosted page would, with a new test card that succeeds, for the amount\nthe page shows: what the customer's payment does follows, its subscription created\n(`on_checkout`: activated), its plan changed or its add-ons bought. For tests and server-side\nintegrations on a test instance: only a checkout whose customer pays by card on the test\ngateway is completed this way.",
         "operationId": "complete_checkout_session",
         "parameters": [
           {
@@ -1989,7 +1989,7 @@
           "Credit notes"
         ],
         "summary": "Issue a credit note",
-        "description": "Credits a finalized invoice, by line (`lines`, each by its id on the invoice) or in full, as\nthe dashboard does: the credit goes back as `type` says (to the customer's\nbalance, refunded, or the invoice's debt cancelled), its tax reversed as it was charged.\nFinalized at once unless `status: draft`. An `Idempotency-Key` is required: a retry never\ncredits twice.",
+        "description": "Credits a finalized invoice, by line (`lines`, each by its id on the invoice) or in full, as\nthe dashboard does: the credit goes back as `type` says (to the customer's\nbalance, refunded, or the invoice's debt cancelled), its tax reversed as it was charged.\nFinalized at once unless `status: draft`. A refund note gives its money back as it is issued\nwhen `refund` says how: through the payment provider, or recorded as refunded outside\nMeteroid; its `refund_status` follows. An `Idempotency-Key` is required: a retry never\ncredits twice.",
         "operationId": "create_credit_note",
         "requestBody": {
           "content": {
@@ -2053,7 +2053,7 @@
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
-            "description": "A line or an amount refused (more than what is left of a line…). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+            "description": "A line or an amount refused (more than what is left of a line…), or a `refund` refused (no settled payment its method can refund, several and none named). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2232,6 +2232,89 @@
         "x-meteroid-edition": "oss"
       }
     },
+    "/api/v2/credit-notes/{id}/finalize": {
+      "post": {
+        "tags": [
+          "Credit notes"
+        ],
+        "summary": "Finalize a draft credit note",
+        "description": "Issues it now: numbered and dated, its credit applied as its `type` says (to the customer's\nbalance, refunded, or the invoice's debt cancelled), as the dashboard issues a draft.",
+        "operationId": "finalize_credit_note",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Credit note id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency-Key"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundWithKey"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictWithKey",
+            "description": "Not a draft (`conflict`), or a payment of its invoice in progress. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "Its credit is refused as its invoice now stands (more than what is left to credit…). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
     "/api/v2/credit-notes/{id}/pdf": {
       "get": {
         "tags": [
@@ -2301,6 +2384,89 @@
           }
         ],
         "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/v2/credit-notes/{id}/void": {
+      "post": {
+        "tags": [
+          "Credit notes"
+        ],
+        "summary": "Void a credit note",
+        "description": "Cancels a finalized credit note: the credit it returned to the customer's balance is taken\nback and its invoice owes again what the note credited. A `credit_note.voided` webhook follows.\nRefused for the note of a voided invoice, and for one whose money was refunded or whose\ncancelled debt was carried to a later invoice.",
+        "operationId": "void_credit_note",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Credit note id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency-Key"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Voided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundWithKey"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictWithKey",
+            "description": "Not finalized (`conflict`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "Its invoice's account refuses it: the note of a voided invoice, its money refunded, its cancelled debt carried to a later invoice. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
       }
     },
     "/api/v2/credit-notes/{id}/xml": {
@@ -9364,6 +9530,7 @@
                       "amount_due": 22300,
                       "amount_paid": 0,
                       "payment_status": "unpaid",
+                      "auto_collection": true,
                       "taxes": [],
                       "coupons": [],
                       "files": {
@@ -9418,6 +9585,7 @@
                       "amount_due": 4500,
                       "amount_paid": 0,
                       "payment_status": "unpaid",
+                      "auto_collection": true,
                       "taxes": [],
                       "coupons": [],
                       "files": {
@@ -9559,6 +9727,7 @@
                   "amount_due": 130000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "ELXletwhYM0CJ",
@@ -9722,6 +9891,7 @@
                   "amount_due": 22300,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "wnyfOcKWrx6Pd",
@@ -9843,7 +10013,7 @@
           "Invoices"
         ],
         "summary": "Update an invoice",
-        "description": "A JSON merge patch. Custom properties change at any status. On a draft, the lines, memo,\npurchase order and due date change too: `lines` is the whole list, kept lines named by `id`,\neach priced as `quantity × unit_price`. The draft then finalizes from these lines, no longer\nfrom usage. Refused while a payment of the draft is in progress, and on a draft billing usage\nin credits.",
+        "description": "A JSON merge patch. Custom properties change at any status, `auto_collection` on a draft or\nan unpaid issued invoice. On a draft, the lines, memo, purchase order and due date change too:\n`lines` is the whole list, kept lines named by `id`, each priced as `quantity × unit_price`.\nThe draft then finalizes from these lines, no longer from usage. Refused while a payment of\nthe draft is in progress, and on a draft billing usage in credits.",
         "operationId": "update_invoice",
         "parameters": [
           {
@@ -9919,6 +10089,7 @@
                   "amount_due": 195000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "ELXletwhYM0CJ",
@@ -9984,7 +10155,7 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict",
-            "description": "Not a draft, for what only a draft changes (`invoice_not_draft`)"
+            "description": "Not a draft, for what only a draft changes (`invoice_not_draft`); `auto_collection` on a paid, void or written-off invoice (`conflict`)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -10074,6 +10245,7 @@
                   "amount_due": 195000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "ELXletwhYM0CJ",
@@ -10174,7 +10346,7 @@
           "Invoices"
         ],
         "summary": "Mark an invoice paid",
-        "description": "Records the whole amount due as received outside Meteroid (a transfer, a check): the invoice\nis paid. A part of it is recorded with `POST …/payments`.",
+        "description": "Records the whole amount due as received outside Meteroid (a transfer, a check): the invoice\nis paid, a written-off one `finalized` again. A part of it is recorded with `POST …/payments`.",
         "operationId": "mark_invoice_paid",
         "parameters": [
           {
@@ -10254,6 +10426,7 @@
                   "amount_paid": 22300,
                   "payment_status": "paid",
                   "paid_at": "2026-11-25T23:51:27.105Z",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "wnyfOcKWrx6Pd",
@@ -10385,7 +10558,7 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "Not an issued invoice (`invoice_not_finalized`: a draft or a void one; a written-off one is taken), or the key was used for another payment. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
@@ -10477,6 +10650,7 @@
                   "amount_due": 195000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "ELXletwhYM0CJ",
@@ -10653,7 +10827,7 @@
           "Invoices"
         ],
         "summary": "Record a payment",
-        "description": "Records a payment received outside Meteroid, in part or in whole: paying what is due makes\nthe invoice paid. An `Idempotency-Key` is required: a retry never records it twice.",
+        "description": "Records a payment received outside Meteroid, in part or in whole: paying what is due makes\nthe invoice paid. A written-off invoice takes it too: it is `finalized` again, collected as\nbefore it was written off. An `Idempotency-Key` is required: a retry never records it twice.",
         "operationId": "record_invoice_payment",
         "parameters": [
           {
@@ -10733,6 +10907,7 @@
                   "amount_due": 12300,
                   "amount_paid": 10000,
                   "payment_status": "partially_paid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "wnyfOcKWrx6Pd",
@@ -10850,7 +11025,7 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "Not an issued invoice (`invoice_not_finalized`: a draft or a void one; a written-off one is taken), or the key was used for another payment. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
@@ -10970,6 +11145,7 @@
                   "amount_due": 22300,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "wnyfOcKWrx6Pd",
@@ -11192,7 +11368,7 @@
           "Invoices"
         ],
         "summary": "Refresh a draft",
-        "description": "Prices the draft again against the usage, credits, coupons and tax as they are now (drafts are\nalso refreshed in the background; this forces it, after late events for instance). Refused\nwhile a payment of it is in progress, or once it is merged into a consolidated invoice.",
+        "description": "Prices the draft again against the usage, credits, coupons and tax as they are now (drafts are\nalso refreshed in the background; this forces it, after late events for instance). A one-off\ndraft keeps its lines as written: its customer details (unless overridden), its tax (by the\ncustomer's tax status) and its totals are computed again. Refused while a payment of it is in\nprogress, or once it is merged into a consolidated invoice.",
         "operationId": "refresh_invoice",
         "parameters": [
           {
@@ -11252,6 +11428,7 @@
                   "amount_due": 130000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "ELXletwhYM0CJ",
@@ -11320,10 +11497,11 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "Not a draft that can be refreshed (`invoice_not_draft`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "Not a draft (`invoice_not_draft`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
-            "$ref": "#/components/responses/IdempotencyKeyReused"
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "A payment of it is in progress, or it is merged into a consolidated invoice. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -11411,6 +11589,7 @@
                   "amount_due": 65000,
                   "amount_paid": 0,
                   "payment_status": "unpaid",
+                  "auto_collection": true,
                   "lines": [
                     {
                       "id": "XfdQpPTvDYyUL",
@@ -25723,6 +25902,133 @@
         }
       }
     },
+    "/api/v2/tenant": {
+      "get": {
+        "tags": [
+          "Tenant"
+        ],
+        "summary": "Get the tenant",
+        "description": "The tenant the credentials act on: its environment, reporting currency and the currencies it\nbills in.",
+        "operationId": "get_tenant",
+        "responses": {
+          "200": {
+            "description": "The tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "patch": {
+        "tags": [
+          "Tenant"
+        ],
+        "summary": "Update the tenant",
+        "description": "A JSON merge patch: `available_currencies`, replaced whole. A customer in a new currency can\nbe created as soon as it is added.",
+        "operationId": "update_tenant",
+        "requestBody": {
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenant"
+              },
+              "example": {
+                "available_currencies": [
+                  "EUR",
+                  "USD",
+                  "GBP"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "A currency refused (`/available_currencies/{index}`)"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
     "/api/v2/usage/summary": {
       "get": {
         "tags": [
@@ -33288,10 +33594,14 @@
             "type": "string",
             "description": "Why it was issued."
           },
+          "refund_status": {
+            "description": "Where the money of a refund note stands; read on a single note, absent from lists and on\nother notes.",
+            "$ref": "#/components/schemas/RefundStatus"
+          },
           "refunded": {
             "type": "integer",
             "format": "int64",
-            "description": "Of the total, what was refunded in money (positive)."
+            "description": "Of the total, what is to be refunded in money (positive): `refund_status` says whether\nthe money moved."
           },
           "status": {
             "$ref": "#/components/schemas/CreditNoteStatus",
@@ -35480,6 +35790,22 @@
           "invoice",
           "credit_note",
           "next_invoice"
+        ]
+      },
+      "DunningStatus": {
+        "type": "string",
+        "description": "Where the retries of an invoice's failed automatic charge stand.",
+        "enum": [
+          "retrying",
+          "stopped",
+          "exhausted",
+          "paused"
+        ],
+        "x-extensible-enum": [
+          "retrying",
+          "stopped",
+          "exhausted",
+          "paused"
         ]
       },
       "DuplicateQuote": {
@@ -37934,6 +38260,7 @@
           "amount_due",
           "amount_paid",
           "payment_status",
+          "auto_collection",
           "taxes",
           "coupons",
           "files",
@@ -37956,6 +38283,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Paid credit drawn on it, after tax."
+          },
+          "auto_collection": {
+            "type": "boolean",
+            "description": "Whether it is charged automatically to its subscription's payment method, first and on\neach retry; `false`: never, until set back (`dunning_status: paused` while it is due)."
           },
           "carried_balance": {
             "type": "integer",
@@ -38024,6 +38355,10 @@
             "format": "date",
             "description": "When it is due: `invoice_date` plus `net_terms`, unless set by hand; absent on a draft\nwhose due date is computed when it is issued."
           },
+          "dunning_status": {
+            "description": "Where the automatic charge's retries stand; read on a single invoice, absent from lists\nand outside dunning (no automatic charge failed and none is paused, or nothing is due).",
+            "$ref": "#/components/schemas/DunningStatus"
+          },
           "einvoicing_status": {
             "description": "Whether the structured e-invoice was produced; none when e-invoicing was off.",
             "$ref": "#/components/schemas/EInvoicingStatus"
@@ -38067,6 +38402,11 @@
             "format": "int32",
             "description": "Days it is due after it is issued."
           },
+          "next_payment_attempt_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the automatic charge is retried next, as the dunning policy plans it; absent once\nnone is planned."
+          },
           "number": {
             "type": "string",
             "description": "Its number as printed, from the invoicing entity's sequence when it is finalized; absent\nuntil then, and on an invoice closed or voided without being finalized."
@@ -38075,6 +38415,12 @@
             "type": "string",
             "format": "date-time",
             "description": "When it was paid in full."
+          },
+          "payment_attempt_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The automatic charges that failed so far (the customer's own attempts are not counted);\nread on a single invoice, absent from lists.",
+            "minimum": 0
           },
           "payment_status": {
             "$ref": "#/components/schemas/PaymentStatus",
@@ -38997,6 +39343,17 @@
               "null"
             ],
             "description": "Why it is issued."
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefundInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `type: refund` and `status: finalized`: the note's `refunded` amount given back as\nit is issued. Without it, no money moves (`refund_status: not_started`) until it is\nrefunded from the dashboard."
           },
           "status": {
             "$ref": "#/components/schemas/IssuedStatus",
@@ -46079,6 +46436,33 @@
           }
         }
       },
+      "RefundInput": {
+        "type": "object",
+        "description": "The refund a `type: refund` note makes as it is issued.",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/RefundMethod"
+          },
+          "payment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The invoice's payment refunded (`pay_…`, from the invoice's `payments`); by default its\nonly settled payment the method can refund. Required when it has several."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `external`: the transfer's reference."
+          }
+        },
+        "additionalProperties": false
+      },
       "RefundIssuedEvent": {
         "type": "object",
         "description": "The payload of `refund.issued` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `PaymentEventData`.",
@@ -46116,6 +46500,14 @@
           }
         }
       },
+      "RefundMethod": {
+        "type": "string",
+        "description": "How a refund note's money goes back: `payment_method`, refunded by the payment provider on the\npayment it was collected by; `external`, given back outside Meteroid (a transfer), recorded\nas done.",
+        "enum": [
+          "payment_method",
+          "external"
+        ]
+      },
       "RefundSettledEvent": {
         "type": "object",
         "description": "The payload of `refund.settled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `PaymentEventData`.",
@@ -46152,6 +46544,22 @@
             "$ref": "#/components/schemas/PaymentEventData"
           }
         }
+      },
+      "RefundStatus": {
+        "type": "string",
+        "description": "Where the money of a refund note stands: `not_started`, no refund was made (the note was\nissued without `refund`, or its refund was refused); `pending`, on its way through the\npayment provider; `succeeded`, all of `refunded` given back; `failed`, the provider refused\nit. A provider's webhook moves it from `pending`; `refund.*` webhooks follow each step.",
+        "enum": [
+          "not_started",
+          "pending",
+          "succeeded",
+          "failed"
+        ],
+        "x-extensible-enum": [
+          "not_started",
+          "pending",
+          "succeeded",
+          "failed"
+        ]
       },
       "RemainingTermFee": {
         "type": "object",
@@ -48722,6 +49130,45 @@
           "reverse_charge"
         ]
       },
+      "Tenant": {
+        "type": "object",
+        "description": "The tenant: its environment and the currencies it bills in.",
+        "required": [
+          "id",
+          "name",
+          "environment",
+          "livemode",
+          "currency",
+          "available_currencies"
+        ],
+        "properties": {
+          "available_currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The currencies its customers, plans and invoices may be in (ISO 4217)."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Its reporting currency (ISO 4217).",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/TenantEnvironment"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TenantId"
+          },
+          "livemode": {
+            "type": "boolean",
+            "description": "Whether it is live: a `production` environment, whose invoices and payments are real."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "TenantEnvironment": {
         "type": "string",
         "description": "The tenant's environment: `production` bills for real; the others are for tests.",
@@ -50422,6 +50869,13 @@
         "type": "object",
         "description": "A JSON merge patch of an invoice: its custom properties at any status; its lines, memo,\npurchase order and due date while it is a draft.",
         "properties": {
+          "auto_collection": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A draft's or an unpaid issued invoice's. `false`: no automatic charge is made, neither its\nfirst nor a retry; set back to `true`, its next attempt is planned as the dunning policy\nwould have."
+          },
           "custom_properties": {
             "type": [
               "object",
@@ -50911,6 +51365,23 @@
               }
             ],
             "description": "A stored resource of the customer to subscribe for, `{\"id\": …}` or\n`{\"type\": …, \"key\": …}`; `null`: the whole customer. Only before the subscription is active."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTenant": {
+        "type": "object",
+        "description": "A JSON merge patch of the tenant.",
+        "properties": {
+          "available_currencies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaced whole (ISO 4217, at least one). A currency removed is refused to new customers,\nplans and invoices; what is already in it keeps it."
           }
         },
         "additionalProperties": false
@@ -53425,6 +53896,10 @@
       "description": "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first.\n\n**Which endpoint changes what**\n\n| To change | Call |\n|---|---|\n| Its own fields | `PATCH /subscriptions/{id}` |\n| The plan, option or version, now or at the period's end | `POST …/plan-change` |\n| A managed quantity (seats) | `POST …/quantities/{quantity}` |\n| A usage level | `POST …/levels/{product}` |\n| Its charges and add-ons | `POST …/amendments` |\n| Anything from a given date, several changes at once (Enterprise) | `POST …/phases` |\n| An offer or a coupon (Enterprise) | `POST …/offers`, `POST …/coupons` |\n| End a grant or a coupon early | `POST …/grants/{id}/end`, `POST …/coupons/{coupon}/end` |\n| Its trial | `POST …/trial/extend`, `…/trial/end` |\n| Start one created `activation: manual` | `POST …/activate` |\n| End it | `POST …/cancel`; to ask why and offer to stay first (Enterprise), `POST …/cancellation-flow` |\n| Withdraw a change waiting for its date | `DELETE …/schedule/{id}` (a cancellation: `POST …/cancel/revoke`, the same) |\n\nA change with a `…/preview` twin can be priced there first, nothing written."
     },
     {
+      "name": "Tenant",
+      "description": "The tenant the credentials act on, and the currencies it bills in."
+    },
+    {
       "name": "Usage",
       "description": "Usage by metric: the tenant's, a customer's (with its costs, events and what no subscription priced) and a subscription's (with its estimate)."
     },
@@ -55024,7 +55499,8 @@
       "name": "More",
       "tags": [
         "Credentials",
-        "Feature requests"
+        "Feature requests",
+        "Tenant"
       ]
     }
   ]

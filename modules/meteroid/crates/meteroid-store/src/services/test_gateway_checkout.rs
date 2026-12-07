@@ -1,7 +1,8 @@
 //! Test-gateway cards without a browser, for tests and server-side integrations against a test
-//! instance: a plan checkout paid as the hosted page pays it, and a card saved for a customer as
-//! the portal saves one.
+//! instance: a checkout paid as the hosted page pays it, and a card saved for a customer as the
+//! portal saves one.
 use crate::adapters::payment::initialize_payment_connector;
+use crate::repositories::SubscriptionInterface;
 use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
 use crate::repositories::connectors::ConnectorsInterface;
 use crate::repositories::customer_connection::CustomerConnectionInterface;
@@ -20,7 +21,7 @@ use meteroid_domain::customers::Customer;
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::PaymentProvider;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::{CheckoutSessionStatus, CheckoutType};
+use meteroid_domain::{CheckoutSession, CheckoutSessionStatus, CheckoutType};
 
 /// Why a checkout is not completed on the test gateway.
 pub const NOT_ON_TEST_GATEWAY: &str = "Only a checkout whose customer pays by card on the test \
@@ -51,8 +52,8 @@ impl TestCard {
 }
 
 impl ServicesEdge {
-    /// Pays a self-serve or subscription-activation checkout with a new test card that succeeds,
-    /// for the amount the hosted page would show.
+    /// Pays a checkout with a new test card that succeeds, for the amount the hosted page would
+    /// show: a self-serve one, a subscription's activation, a plan change, an add-on purchase.
     pub async fn complete_checkout_on_test_gateway(
         &self,
         tenant_id: TenantId,
@@ -67,29 +68,11 @@ impl ServicesEdge {
                 "Only a checkout waiting for the customer is completed".to_owned(),
             )));
         }
-        let details = match session.checkout_type {
-            CheckoutType::SubscriptionActivation => {
-                let subscription_id = session.subscription_id.ok_or_else(|| {
-                    Report::new(StoreError::InvalidArgument(
-                        "the checkout names no subscription".to_owned(),
-                    ))
-                })?;
-                store
-                    .get_subscription_details(tenant_id, subscription_id)
-                    .await?
-            }
-            CheckoutType::SelfServe => {
-                self.build_preview_subscription_details(&session, tenant_id, None)
-                    .await?
-            }
-            _ => {
-                return Err(Report::new(StoreError::FailedPrecondition(
-                    "Only a checkout creating or activating a subscription is completed through \
-                     the API"
-                        .to_owned(),
-                )));
-            }
-        };
+        if session.checkout_type == CheckoutType::TopUp {
+            return Err(Report::new(StoreError::FailedPrecondition(
+                "A top-up checkout is completed on its hosted page only".to_owned(),
+            )));
+        }
         let customer = store
             .find_customer_by_id(session.customer_id, tenant_id)
             .await?;
@@ -101,14 +84,8 @@ impl ServicesEdge {
                 NOT_ON_TEST_GATEWAY,
             )
             .await?;
-        let invoice = match session.checkout_type {
-            CheckoutType::SelfServe => self.compute_new_subscription_invoice(&details).await?,
-            _ => {
-                self.compute_period_invoice(&details.subscription.current_period_start, &details)
-                    .await?
-            }
-        };
-        let amount = u64::try_from(invoice.amount_due).map_err(|_| {
+        let (amount_due, currency) = self.hosted_page_amount(tenant_id, &session).await?;
+        let amount = u64::try_from(amount_due).map_err(|_| {
             Report::new(StoreError::InvalidArgument(
                 "the checkout's amount due is negative".to_owned(),
             ))
@@ -118,10 +95,89 @@ impl ServicesEdge {
             checkout_session_id,
             method.id,
             amount,
-            details.subscription.currency.clone(),
+            currency,
             None,
         )
         .await
+    }
+
+    /// What the checkout's hosted page asks the customer to pay, and in which currency.
+    async fn hosted_page_amount(
+        &self,
+        tenant_id: TenantId,
+        session: &CheckoutSession,
+    ) -> StoreResult<(i64, String)> {
+        let subscription_id = || {
+            session.subscription_id.ok_or_else(|| {
+                Report::new(StoreError::InvalidArgument(
+                    "the checkout names no subscription".to_owned(),
+                ))
+            })
+        };
+        Ok(match session.checkout_type {
+            CheckoutType::SelfServe => {
+                let details = self
+                    .build_preview_subscription_details(session, tenant_id, None)
+                    .await?;
+                let invoice = self.compute_new_subscription_invoice(&details).await?;
+                (invoice.amount_due, details.subscription.currency)
+            }
+            CheckoutType::SubscriptionActivation => {
+                let details = self
+                    .store
+                    .get_subscription_details(tenant_id, subscription_id()?)
+                    .await?;
+                let invoice = self
+                    .compute_period_invoice(&details.subscription.current_period_start, &details)
+                    .await?;
+                (invoice.amount_due, details.subscription.currency)
+            }
+            CheckoutType::PlanChange => {
+                let subscription_id = subscription_id()?;
+                let change_date = session.change_date.ok_or_else(|| {
+                    Report::new(StoreError::InvalidArgument(
+                        "the plan change checkout has no change date".to_owned(),
+                    ))
+                })?;
+                let invoice = self
+                    .compute_plan_change_checkout_invoice_with(
+                        subscription_id,
+                        tenant_id,
+                        session.plan_target()?,
+                        &session.component_params(),
+                        change_date,
+                    )
+                    .await?;
+                let subscription = self
+                    .store
+                    .get_subscription(tenant_id, subscription_id)
+                    .await?;
+                (invoice.amount_due, subscription.currency)
+            }
+            CheckoutType::AddonPurchase => {
+                let subscription_id = subscription_id()?;
+                let add_ons = session.add_ons.as_ref().ok_or_else(|| {
+                    Report::new(StoreError::InvalidArgument(
+                        "the add-on checkout names no add-on".to_owned(),
+                    ))
+                })?;
+                // Priced on the day it completes, as its completion prices it.
+                let (invoice, _) = self
+                    .compute_addon_purchase_checkout_invoice(
+                        tenant_id,
+                        subscription_id,
+                        &add_ons.add_ons,
+                        common_clock::now().date_naive(),
+                    )
+                    .await?;
+                let subscription = self
+                    .store
+                    .get_subscription(tenant_id, subscription_id)
+                    .await?;
+                (invoice.amount_due, subscription.currency)
+            }
+            CheckoutType::TopUp => unreachable!("refused above"),
+        })
     }
 
     /// Saves a new test card for the customer, on its invoicing entity's card connector, which

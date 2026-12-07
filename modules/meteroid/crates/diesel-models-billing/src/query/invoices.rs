@@ -1354,6 +1354,31 @@ impl InvoiceRow {
             .into_db_result()
     }
 
+    /// A written-off invoice collected again: issued and due as before it was written off.
+    /// False when it was not written off.
+    pub async fn reverse_write_off(
+        conn: &mut PgConn,
+        id: InvoiceId,
+        tenant_id: TenantId,
+    ) -> DbResult<bool> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(i_dsl::invoice)
+            .filter(i_dsl::id.eq(id))
+            .filter(i_dsl::tenant_id.eq(tenant_id))
+            .filter(i_dsl::status.eq(InvoiceStatusEnum::Uncollectible))
+            .set((
+                i_dsl::status.eq(InvoiceStatusEnum::Finalized),
+                i_dsl::marked_as_uncollectible_at.eq(None::<NaiveDateTime>),
+            ))
+            .execute(conn)
+            .await
+            .map(|updated| updated > 0)
+            .attach("Error while reversing an invoice's write-off")
+            .into_db_result()
+    }
+
     pub async fn find_last_by_subscription_id(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
@@ -2937,6 +2962,39 @@ impl InvoiceRow {
             .map(|taken| taken > 0)
             .attach("Error while taking a draft's finalization")
             .into_db_result()
+    }
+
+    /// Turns its automatic collection on or off; off, no attempt stays planned.
+    pub async fn set_auto_collection(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: InvoiceId,
+        enabled: bool,
+    ) -> DbResult<()> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let target = i_dsl::invoice
+            .filter(i_dsl::id.eq(id))
+            .filter(i_dsl::tenant_id.eq(tenant_id));
+        let updated = if enabled {
+            diesel::update(target)
+                .set(i_dsl::auto_collection.eq(true))
+                .execute(conn)
+                .await
+        } else {
+            diesel::update(target)
+                .set((
+                    i_dsl::auto_collection.eq(false),
+                    i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
+                ))
+                .execute(conn)
+                .await
+        };
+        updated
+            .attach("Error while setting an invoice's automatic collection")
+            .into_db_result()
+            .map(|_| ())
     }
 
     /// When the invoice's payment is tried again; None once no attempt is left to make.

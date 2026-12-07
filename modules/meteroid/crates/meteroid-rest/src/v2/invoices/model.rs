@@ -344,6 +344,21 @@ pub struct Invoice {
     /// When it was paid in full.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid_at: Option<ApiDateTime>,
+    /// When the automatic charge is retried next, as the dunning policy plans it; absent once
+    /// none is planned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_payment_attempt_at: Option<ApiDateTime>,
+    /// The automatic charges that failed so far (the customer's own attempts are not counted);
+    /// read on a single invoice, absent from lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_attempt_count: Option<u32>,
+    /// Where the automatic charge's retries stand; read on a single invoice, absent from lists
+    /// and outside dunning (no automatic charge failed and none is paused, or nothing is due).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dunning_status: Option<DunningStatus>,
+    /// Whether it is charged automatically to its subscription's payment method, first and on
+    /// each retry; `false`: never, until set back (`dunning_status: paused` while it is due).
+    pub auto_collection: bool,
     /// Its lines, as issued; read on a single invoice, absent from lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<Vec<DocumentLine>>,
@@ -401,6 +416,21 @@ pub struct Invoice {
 }
 
 crate::v2_list!(InvoiceList, Invoice);
+
+/// Where the retries of an invoice's failed automatic charge stand.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DunningStatus {
+    /// A retry is planned: `next_payment_attempt_at`.
+    Retrying,
+    /// A hard decline stopped the retries; a new payment method starts them again.
+    Stopped,
+    /// The retries are spent: the invoice stays due, or its subscription is cancelled as the
+    /// dunning policy says.
+    Exhausted,
+    /// Its automatic collection is off (`auto_collection: false`): no charge is made.
+    Paused,
+}
 
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
@@ -471,6 +501,11 @@ pub struct UpdateInvoice {
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>, format = Date)]
     pub due_date: Option<Option<NaiveDate>>,
+    /// A draft's or an unpaid issued invoice's. `false`: no automatic charge is made, neither its
+    /// first nor a retry; set back to `true`, its next attempt is planned as the dunning policy
+    /// would have.
+    #[serde(default)]
+    pub auto_collection: Option<bool>,
 }
 
 impl UpdateInvoice {

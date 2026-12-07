@@ -1,6 +1,6 @@
 //! `GET /api/v2/invoices`, paged by keyset in SQL (invoices are an unbounded collection, ADR-0013
 //! §3), `GET /api/v2/invoices/{id}` with its lines, payments and credit notes, and its files.
-use super::model::{Invoice, InvoiceList, InvoiceListQuery, InvoicePayment};
+use super::model::{DunningStatus, Invoice, InvoiceList, InvoiceListQuery, InvoicePayment};
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::documents::{self, ProductCodes, document_not_found, filter_not_found, moment};
@@ -16,6 +16,7 @@ use axum::response::Response;
 use common_domain::ids::{BaseId, InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::invoice_collection::{AttemptOutcome, InvoiceCollection};
 use meteroid_domain::{Invoice as DomainInvoice, PaymentTransaction};
 use meteroid_store::repositories::document_pages::InvoicePageFilter;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
@@ -87,6 +88,10 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         amount_paid: invoice.collected(),
         payment_status: invoice.payment_status.into(),
         paid_at: invoice.paid_at.map(Into::into),
+        next_payment_attempt_at: invoice.next_payment_attempt_at.map(Into::into),
+        payment_attempt_count: None,
+        dunning_status: None,
+        auto_collection: invoice.auto_collection,
         lines: None,
         taxes: documents::taxes(&invoice.tax_breakdown),
         coupons: documents::coupons(&invoice.coupons),
@@ -109,6 +114,17 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         voided_at: invoice.voided_at.map(Into::into),
         marked_uncollectible_at: invoice.marked_as_uncollectible_at.map(Into::into),
     }
+}
+
+fn dunning_status(collection: &InvoiceCollection) -> Option<DunningStatus> {
+    collection.end?;
+    Some(if !collection.retries.is_empty() {
+        DunningStatus::Retrying
+    } else if collection.stopped_by.is_some() {
+        DunningStatus::Stopped
+    } else {
+        DunningStatus::Exhausted
+    })
 }
 
 pub(crate) fn payment(tx: PaymentTransaction, refs: &Refs) -> InvoicePayment {
@@ -172,8 +188,24 @@ pub async fn invoice(
     ids.credit_notes
         .extend(payments.iter().filter_map(|tx| tx.credit_note_id));
     let refs = Refs::load(state.store(), tenant_id, &ids).await?;
+    let collection = state.services().invoice_collection(tenant_id, id).await?;
 
     let mut out = summary(&invoice, corrected_by, &refs);
+    out.payment_attempt_count = Some(
+        collection
+            .attempts
+            .iter()
+            .filter(|attempt| attempt.outcome == AttemptOutcome::Failed && !attempt.by_customer)
+            .count() as u32,
+    );
+    out.dunning_status = if !invoice.auto_collection
+        && invoice.status == InvoiceStatusEnum::Finalized
+        && invoice.payment_status != meteroid_domain::enums::InvoicePaymentStatus::Paid
+    {
+        Some(DunningStatus::Paused)
+    } else {
+        dunning_status(&collection)
+    };
     out.lines = Some(documents::lines(&invoice.line_items, &products));
     out.payments = Some(payments.into_iter().map(|tx| payment(tx, &refs)).collect());
     out.credit_notes = Some(credit_notes);

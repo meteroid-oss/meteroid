@@ -1,5 +1,6 @@
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::Services;
 use crate::services::credit::ReissuedPurchase;
 use crate::services::credit::collected_payment::keep_collected_payment_tx;
@@ -17,7 +18,7 @@ use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
-use meteroid_domain::entity_activity::{Actor, AuditInput};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::outbox_event::{
     CheckoutPaymentKeptAsCreditEvent, OutboxEvent, PaymentTransactionEvent,
@@ -240,6 +241,29 @@ impl Services {
                     &None,
                 )
                 .await?;
+            }
+
+            // Money received on a written-off invoice is never refused: it is collected again.
+            if invoice.invoice.status == diesel_models::enums::InvoiceStatusEnum::Uncollectible
+                && InvoiceRow::reverse_write_off(conn, invoice_id, event.tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+            {
+                let mut activity = Activity::new(
+                    ActivityType::InvoiceWriteOffReversed,
+                    EntityType::Invoice,
+                    invoice_id.as_uuid(),
+                )
+                .with_metadata(serde_json::json!({
+                    "payment_id": event.payment_transaction_id.as_base62(),
+                }))
+                .agg_customer(invoice.invoice.customer_id);
+                if let Some(subscription_id) = subscription_id {
+                    activity = activity.agg_subscription(subscription_id);
+                }
+                self.store
+                    .record_tx(conn, event.tenant_id, &actor, AuditInput::Activity(activity))
+                    .await?;
             }
 
             // Dated at the payment that covered it, should this settlement pay it.

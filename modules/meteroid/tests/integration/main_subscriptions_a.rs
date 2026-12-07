@@ -66,4 +66,5 @@ mod subscription {
     mod trial_offers;
     mod trial_resolution;
     mod trials;
+    mod two_invoices_after_a_change;
 }

@@ -285,10 +285,14 @@ fn check_manual_payment_invoice(
             "Cannot mark an invoice merged into a consolidated parent as paid",
         ),
     };
-    if invoice.status != InvoiceStatusEnum::Finalized {
+    // A written-off invoice still takes the money: its settlement reverses the write-off.
+    if !matches!(
+        invoice.status,
+        InvoiceStatusEnum::Finalized | InvoiceStatusEnum::Uncollectible
+    ) {
         return Err(
             StateRefusal::InvoiceNotFinalized.report(StoreError::InvalidArgument(format!(
-                "Invoice must be in Finalized status to {action}"
+                "Invoice must be issued (finalized or written off) to {action}"
             ))),
         );
     }

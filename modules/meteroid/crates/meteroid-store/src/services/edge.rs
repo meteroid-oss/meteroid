@@ -733,12 +733,75 @@ impl ServicesEdge {
             .into());
         }
 
+        if invoice.manual && invoice.subscription_id.is_none() {
+            self.services
+                .refresh_one_off_draft(&mut conn, invoice_id, tenant_id)
+                .await?;
+        }
         self.services
             .refresh_draft_reading_usage_first(&mut conn, invoice_id, tenant_id)
             .await?;
 
         self.store
             .get_detailed_invoice_by_id(tenant_id, invoice_id)
+            .await
+    }
+
+    /// Turns the invoice's automatic collection on or off. Off, no charge is made for it, neither
+    /// its first nor a retry; back on, its next attempt is planned as the dunning policy would
+    /// have (see `resume_collection_tx`), never made here. A draft or an unpaid issued invoice
+    /// only.
+    pub async fn set_invoice_auto_collection(
+        &self,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+        enabled: bool,
+    ) -> StoreResult<()> {
+        self.store
+            .transaction(|conn| {
+                async move {
+                    diesel_models::invoices::InvoiceRow::lock_customer_of(
+                        conn, tenant_id, invoice_id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    let invoice = diesel_models::invoices::InvoiceRow::find_by_id(
+                        conn, tenant_id, invoice_id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    let open = match invoice.status {
+                        diesel_models::enums::InvoiceStatusEnum::Draft => true,
+                        diesel_models::enums::InvoiceStatusEnum::Finalized => {
+                            invoice.payment_status
+                                != diesel_models::enums::InvoicePaymentStatus::Paid
+                        }
+                        _ => false,
+                    };
+                    if !open {
+                        return Err(Report::new(StoreError::Conflict(
+                            "Only a draft or an unpaid issued invoice has its automatic \
+                             collection changed"
+                                .into(),
+                        )));
+                    }
+                    if invoice.auto_collection == enabled {
+                        return Ok(());
+                    }
+                    diesel_models::invoices::InvoiceRow::set_auto_collection(
+                        conn, tenant_id, invoice_id, enabled,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    if enabled {
+                        self.services
+                            .resume_collection_tx(conn, tenant_id, &invoice)
+                            .await?;
+                    }
+                    Ok(())
+                }
+                .scope_boxed()
+            })
             .await
     }
 

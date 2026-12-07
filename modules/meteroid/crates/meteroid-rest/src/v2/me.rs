@@ -119,7 +119,9 @@ impl From<InstanceLicenseCondition> for LicenseCondition {
 pub struct MeLicense {
     pub condition: LicenseCondition,
     /// The license's id, while licensed.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
     /// Signed for one activation of a reusable code, for a few hours, never renewed.
     pub ephemeral: bool,

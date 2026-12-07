@@ -1043,9 +1043,10 @@ pub async fn cancel_checkout_session(
 /// Complete a checkout on the test gateway
 ///
 /// Pays a checkout as its hosted page would, with a new test card that succeeds, for the amount
-/// the page shows: its subscription is created (`on_checkout`: activated) as the customer's
-/// payment creates it. For tests and server-side integrations on a test instance: only a
-/// checkout whose customer pays by card on the test gateway is completed this way.
+/// the page shows: what the customer's payment does follows, its subscription created
+/// (`on_checkout`: activated), its plan changed or its add-ons bought. For tests and server-side
+/// integrations on a test instance: only a checkout whose customer pays by card on the test
+/// gateway is completed this way.
 #[utoipa::path(
     post,
     tag = "Checkout sessions",

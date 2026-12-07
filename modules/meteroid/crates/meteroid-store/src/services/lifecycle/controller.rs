@@ -840,8 +840,8 @@ impl Services {
         let invoice = InvoiceRow::find_by_id(conn, tenant_id, invoice_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        // Written off or cancelled since.
-        if invoice.status != InvoiceStatusEnum::Finalized {
+        // Written off or cancelled since, or its automatic collection turned off.
+        if invoice.status != InvoiceStatusEnum::Finalized || !invoice.auto_collection {
             return Ok(());
         }
         // Collected since, or someone got there first (portal payment, manual charge).

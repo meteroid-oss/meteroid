@@ -376,11 +376,11 @@ pub async fn create_invoice(
 
 /// Update an invoice
 ///
-/// A JSON merge patch. Custom properties change at any status. On a draft, the lines, memo,
-/// purchase order and due date change too: `lines` is the whole list, kept lines named by `id`,
-/// each priced as `quantity × unit_price`. The draft then finalizes from these lines, no longer
-/// from usage. Refused while a payment of the draft is in progress, and on a draft billing usage
-/// in credits.
+/// A JSON merge patch. Custom properties change at any status, `auto_collection` on a draft or
+/// an unpaid issued invoice. On a draft, the lines, memo, purchase order and due date change too:
+/// `lines` is the whole list, kept lines named by `id`, each priced as `quantity × unit_price`.
+/// The draft then finalizes from these lines, no longer from usage. Refused while a payment of
+/// the draft is in progress, and on a draft billing usage in credits.
 #[utoipa::path(
     patch,
     tag = "Invoices",
@@ -390,7 +390,7 @@ pub async fn create_invoice(
     responses(
         (status = 200, description = "Updated", body = Invoice, example = json!(crate::v2::examples::response("update_invoice"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not a draft, for what only a draft changes (`invoice_not_draft`)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not a draft, for what only a draft changes (`invoice_not_draft`); `auto_collection` on a paid, void or written-off invoice (`conflict`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -406,6 +406,19 @@ pub async fn update_invoice(
     }
     let tenant_id = auth.tenant_id;
     let invoice = invoice_of(&state, tenant_id, &id).await?;
+    if body.edits_draft() && invoice.status != InvoiceStatusEnum::Draft {
+        return Err(Problem::conflict(
+            ProblemCode::InvoiceNotDraft,
+            "Only a draft's lines, memo, purchase order and due date change: an issued invoice \
+             is corrected by a credit note (POST /api/v2/credit-notes)",
+        ));
+    }
+    if let Some(enabled) = body.auto_collection {
+        state
+            .services
+            .set_invoice_auto_collection(tenant_id, invoice.id, enabled)
+            .await?;
+    }
     if !body.edits_draft() {
         if let Some(properties) = body.custom_properties {
             state
@@ -415,13 +428,6 @@ pub async fn update_invoice(
                 .map_err(|error| Problem::at("/custom_properties", error))?;
         }
         return Ok(written(&state, tenant_id, StatusCode::OK, invoice.id).await);
-    }
-    if invoice.status != InvoiceStatusEnum::Draft {
-        return Err(Problem::conflict(
-            ProblemCode::InvoiceNotDraft,
-            "Only a draft's lines, memo, purchase order and due date change: an issued invoice \
-             is corrected by a credit note (POST /api/v2/credit-notes)",
-        ));
     }
     if let Some(Some(due_date)) = body.due_date
         && due_date < invoice.invoice_date

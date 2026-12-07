@@ -58,6 +58,7 @@ pub mod refs;
 pub mod resource_types;
 pub mod segment;
 pub mod subscriptions;
+pub mod tenant;
 pub mod trials;
 pub mod usage;
 pub mod version;
@@ -112,6 +113,7 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("checkout_sessions", checkout_sessions::routes()),
         ("webhooks", webhooks::routes()),
         ("me", me::routes()),
+        ("tenant", tenant::routes()),
     ]
 }
 
@@ -191,6 +193,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Usage", description = "Usage by metric: the tenant's, a customer's (with its costs, events and what no subscription priced) and a subscription's (with its estimate)."),
         (name = "Checkout sessions", description = "A hosted checkout of a plan: the customer pays on its page, which creates the subscription."),
         (name = "Credentials", description = "The calling credentials: their tenant and organization, and the key."),
+        (name = "Tenant", description = "The tenant the credentials act on, and the currencies it bills in."),
         (name = "Webhooks", description = "Endpoints receiving signed event payloads, their secrets and deliveries.")
     )
 )]

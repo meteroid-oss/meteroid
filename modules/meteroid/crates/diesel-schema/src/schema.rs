@@ -2188,6 +2188,7 @@ diesel::table! {
         next_payment_attempt_at -> Nullable<Timestamp>,
         waived_at -> Nullable<Timestamp>,
         carried_balance -> Int8,
+        auto_collection -> Bool,
     }
 }
 

@@ -1843,7 +1843,7 @@ async fn an_uplift_renewal_rolls_the_term_on(#[future] test_env: TestEnv) {
         .await
         .expect("renewing from March");
     assert!(term.renewal_phase_id.is_some());
-    env.run_until(day(5, 2)).await;
+    env.run_until(day(6, 2)).await;
     assert_eq!(
         documents(&env, starter.sub_id).await[4..],
         [
@@ -1853,7 +1853,10 @@ async fn an_uplift_renewal_rolls_the_term_on(#[future] test_env: TestEnv) {
             "Recurring 2024-04-01: Seats 2024-04-01..2024-05-01 1100",
             "Recurring 2024-05-01: Platform Fee 2024-05-01..2024-06-01 3509",
             "Recurring 2024-05-01: Seats 2024-05-01..2024-06-01 1210",
-        ]
+            "Recurring 2024-06-01: Platform Fee 2024-06-01..2024-07-01 3509",
+            "Recurring 2024-06-01: Seats 2024-06-01..2024-07-01 1210",
+        ],
+        "an uplift once per term: June as May"
     );
     let term = env
         .services()

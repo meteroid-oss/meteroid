@@ -36,6 +36,7 @@ mod subscription {
     mod lock_order;
     mod lock_stress;
     mod metering_before_locks;
+    mod money_reversals;
     mod offers_running;
     mod past_due_list;
     mod payment_double_charge;

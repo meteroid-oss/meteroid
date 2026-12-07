@@ -5168,6 +5168,7 @@
           "amount_due": 22300,
           "amount_paid": 0,
           "payment_status": "unpaid",
+          "auto_collection": true,
           "taxes": [],
           "coupons": [],
           "files": {
@@ -5222,6 +5223,7 @@
           "amount_due": 4500,
           "amount_paid": 0,
           "payment_status": "unpaid",
+          "auto_collection": true,
           "taxes": [],
           "coupons": [],
           "files": {
@@ -5283,6 +5285,7 @@
       "amount_due": 22300,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "wnyfOcKWrx6Pd",
@@ -5407,6 +5410,7 @@
       "amount_due": 12300,
       "amount_paid": 10000,
       "payment_status": "partially_paid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "wnyfOcKWrx6Pd",
@@ -5544,6 +5548,7 @@
       "amount_due": 22300,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "wnyfOcKWrx6Pd",
@@ -5683,6 +5688,7 @@
       "amount_paid": 22300,
       "payment_status": "paid",
       "paid_at": "2026-11-25T23:51:27.105Z",
+      "auto_collection": true,
       "lines": [
         {
           "id": "wnyfOcKWrx6Pd",
@@ -5839,6 +5845,7 @@
       "amount_due": 130000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "ELXletwhYM0CJ",
@@ -5926,6 +5933,7 @@
       "amount_due": 195000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "ELXletwhYM0CJ",
@@ -6005,6 +6013,7 @@
       "amount_due": 195000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "ELXletwhYM0CJ",
@@ -6086,6 +6095,7 @@
       "amount_due": 195000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "ELXletwhYM0CJ",
@@ -6168,6 +6178,7 @@
       "amount_due": 65000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "XfdQpPTvDYyUL",
@@ -6589,6 +6600,7 @@
       "amount_due": 130000,
       "amount_paid": 0,
       "payment_status": "unpaid",
+      "auto_collection": true,
       "lines": [
         {
           "id": "ELXletwhYM0CJ",
@@ -7729,6 +7741,15 @@
       "custom_properties": {
         "cost_center": "RND-42"
       }
+    }
+  },
+  "update_tenant": {
+    "request": {
+      "available_currencies": [
+        "EUR",
+        "USD",
+        "GBP"
+      ]
     }
   },
   "create_credit_unit": {

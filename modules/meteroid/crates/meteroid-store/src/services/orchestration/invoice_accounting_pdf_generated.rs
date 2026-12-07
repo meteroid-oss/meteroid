@@ -115,7 +115,9 @@ impl Services {
                 subscription_payment_method,
                 subscription.charge_automatically,
             ) {
-                (ResolvedPaymentMethod::CustomerPaymentMethod(payment_method_id), true) => {
+                (ResolvedPaymentMethod::CustomerPaymentMethod(payment_method_id), true)
+                    if invoice.auto_collection =>
+                {
                     // we trigger auto payment
                     let evt: PgmqMessageNew =
                         PaymentRequestEvent::new(tenant_id, event.invoice_id, payment_method_id)

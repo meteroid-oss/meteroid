@@ -83,8 +83,10 @@ impl Services {
                     // patch carries no discount. Mirrors the routing in `finalize_invoice` and
                     // `consolidate`. Everything else still refreshes (credits, coupons, tax,
                     // annexes) and the row is stamped, so the sweep does not retry it hourly.
-                    let refresh_invoice_lines =
-                        refresh_invoice_lines && invoice.manually_edited_at.is_none();
+                    // A one-off written by hand has no subscription to recompute its lines from.
+                    let refresh_invoice_lines = refresh_invoice_lines
+                        && invoice.manually_edited_at.is_none()
+                        && !(invoice.manual && invoice.subscription_id.is_none());
 
                     let (patch, pool_bases) = self
                         .build_invoice_lines_patch_priced(

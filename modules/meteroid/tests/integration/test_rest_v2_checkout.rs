@@ -510,3 +510,85 @@ async fn test_rest_v2_checkout_completed_on_the_test_gateway() {
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
 }
+
+/// A plan change sold at a checkout, paid on the test gateway through the API for the amount its
+/// hosted page shows: the plan is changed and its invoice paid.
+#[tokio::test]
+async fn test_rest_v2_plan_change_checkout_completed_on_the_test_gateway() {
+    let f = fixture().await;
+    seed(&f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "plan-change-on-checkout",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "quantities": {"users": "2"},
+                "activation": "on_checkout"
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let subscription = created.body["id"].as_str().unwrap().to_owned();
+    let first = created.body["checkout_session"]["id"].as_str().unwrap();
+    let started = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{first}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::OK, "{:#}", started.body);
+
+    let changed = f
+        .post_once(
+            &format!("/api/v2/subscriptions/{subscription}/plan-change"),
+            "plan-change-checkout",
+            json!({"plan": "scale", "when": {"type": "immediate"}, "checkout": {}}),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{:#}", changed.body);
+    assert_eq!(
+        changed.body["status"], "checkout_required",
+        "{:#}",
+        changed.body
+    );
+    let session = changed.body["checkout"]["id"].as_str().unwrap().to_owned();
+    let still = f
+        .get(&format!("/api/v2/subscriptions/{subscription}"))
+        .await;
+    assert_eq!(still.body["plan"]["code"], "studio");
+
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    assert_eq!(
+        completed.body["status"], "completed",
+        "{:#}",
+        completed.body
+    );
+
+    let read = f
+        .get(&format!("/api/v2/subscriptions/{subscription}"))
+        .await;
+    assert_eq!(read.body["plan"]["code"], "scale", "{:#}", read.body);
+    let invoices = f
+        .get(&format!(
+            "/api/v2/invoices?subscription={subscription}&limit=100"
+        ))
+        .await;
+    let data = invoices.body["data"].as_array().unwrap();
+    assert!(data.len() >= 2, "{:#}", invoices.body);
+    assert!(
+        data.iter()
+            .all(|invoice| invoice["payment_status"] == "paid"),
+        "{:#}",
+        invoices.body
+    );
+}
