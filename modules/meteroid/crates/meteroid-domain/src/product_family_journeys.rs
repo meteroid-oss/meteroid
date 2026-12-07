@@ -50,6 +50,9 @@ pub struct ProductFamilyJourney {
     pub checkout_token: Option<String>,
     /// The hosted checkout's, kept while the sign-up is the destination.
     pub checkout: CheckoutSettings,
+    /// A subscription of the product line cancelled since this was turned on returns its customer
+    /// to the sign-up plan, which is free. Not the sign-up plan's own.
+    pub returns_cancelled: bool,
 }
 
 impl ProductFamilyJourney {
@@ -62,6 +65,7 @@ impl ProductFamilyJourney {
             signup_url: None,
             checkout_token: None,
             checkout: CheckoutSettings::default(),
+            returns_cancelled: false,
         }
     }
 
@@ -125,6 +129,7 @@ impl From<ProductFamilyJourneyRow> for ProductFamilyJourney {
                 success_url: row.checkout_success_url,
                 cancel_url: row.checkout_cancel_url,
             },
+            returns_cancelled: row.cancelled_return_since.is_some(),
         }
     }
 }

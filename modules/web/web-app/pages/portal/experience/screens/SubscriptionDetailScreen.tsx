@@ -327,6 +327,7 @@ export const SubscriptionDetailScreen = ({
         planName={sub.planName}
         periodEnd={sub.currentPeriodEnd}
         contractEndsOn={sub.contractEndsOn}
+        returnsTo={sub.cancelReturnsTo}
       />
     </div>
   )

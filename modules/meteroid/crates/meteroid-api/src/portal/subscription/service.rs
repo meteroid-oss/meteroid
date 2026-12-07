@@ -679,7 +679,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             }
         };
 
+        let cancel_returns_to = self
+            .services
+            .cancel_returns_to(tenant_id, details.subscription.plan_id)
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+
         let subscription = SubscriptionDetails {
+            cancel_returns_to,
             permissions: Some(meteroid_grpc_mapping::portal_policy::actions_to_proto(
                 policy.actions(),
             )),

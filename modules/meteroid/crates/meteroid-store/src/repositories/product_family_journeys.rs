@@ -66,6 +66,7 @@ impl ProductFamilyJourneysInterface for Store {
         let mut conn = self.get_conn().await?;
         ProductFamilyRow::find_by_id(&mut conn, journey.product_family_id, tenant_id).await?;
         let mut signup_option = journey.signup_option.clone();
+        let mut returns_to_free = false;
         if let Some(plan_id) = journey.signup_plan_id {
             let plan = PlanRow::get_with_version_by_id(
                 &mut conn,
@@ -103,6 +104,7 @@ impl ProductFamilyJourneysInterface for Store {
                 has_minimum,
             )
             .map_err(invalid)?;
+            returns_to_free = crate::services::signup::writes_no_document(&components, has_minimum);
             if let Some(alias) = signup_option.as_deref() {
                 let options = crate::services::subscriptions::currency::plan_options_of(
                     &mut conn,
@@ -127,6 +129,12 @@ impl ProductFamilyJourneysInterface for Store {
         } else if signup_option.is_some() {
             return Err(invalid("Pick a sign-up plan first"));
         }
+        if journey.returns_cancelled && !returns_to_free {
+            return Err(invalid(
+                "Only a free sign-up plan takes back cancelled customers: this one charges, grants \
+                 credit, reads usage or has a minimum commitment",
+            ));
+        }
         Ok(ProductFamilyJourneyRow {
             product_family_id: journey.product_family_id,
             tenant_id,
@@ -146,6 +154,8 @@ impl ProductFamilyJourneysInterface for Store {
             checkout_only_buyer_type: journey.checkout.allowed_buyer_types.to_row(),
             checkout_success_url: success_url,
             checkout_cancel_url: cancel_url,
+            // Kept by the upsert while on.
+            cancelled_return_since: journey.returns_cancelled.then(common_clock::now),
         }
         .upsert(&mut conn)
         .await?

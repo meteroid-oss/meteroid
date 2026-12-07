@@ -67,6 +67,14 @@ impl ProductFamilyJourneyRow {
                 j::checkout_token.eq(diesel::dsl::sql::<diesel::sql_types::Nullable<Text>>(
                     "COALESCE(product_family_journey.checkout_token, excluded.checkout_token)",
                 )),
+                // Kept while on: customers cancelled since then return, not those before.
+                j::cancelled_return_since.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Nullable<diesel::sql_types::Timestamptz>,
+                >(
+                    "CASE WHEN excluded.cancelled_return_since IS NULL THEN NULL
+                     ELSE COALESCE(product_family_journey.cancelled_return_since,
+                                   excluded.cancelled_return_since) END",
+                )),
                 j::updated_at.eq(common_clock::now()),
             ))
             .returning(ProductFamilyJourneyRow::as_returning());
@@ -416,5 +424,52 @@ pub async fn is_planless(
     .await
     .map(|row| row.value)
     .attach("Error while checking a customer has no plan in a product family")
+    .into_db_result()
+}
+
+#[derive(QueryableByName)]
+struct FamilyRow {
+    #[diesel(sql_type = Uuid)]
+    product_family_id: ProductFamilyId,
+}
+
+/// The product families whose journey takes `$2`, a customer not archived, back to its sign-up
+/// plan: its latest subscription there was cancelled since the journey turned it on, to a plan
+/// other than the sign-up plan, and nothing there is still going.
+pub async fn families_returning(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+) -> DbResult<Vec<ProductFamilyId>> {
+    diesel::sql_query(
+        "SELECT DISTINCT p.product_family_id
+         FROM subscription s
+         JOIN plan_version pv ON pv.id = s.plan_version_id
+         JOIN plan p ON p.id = pv.plan_id
+         JOIN product_family_journey j
+           ON j.product_family_id = p.product_family_id AND j.tenant_id = s.tenant_id
+         JOIN subscription_ending e ON e.subscription_id = s.id AND e.kind = 'CANCEL'
+         JOIN customer c ON c.id = s.customer_id AND c.tenant_id = s.tenant_id
+         WHERE s.tenant_id = $1 AND s.customer_id = $2 AND s.status = 'CANCELLED'
+           AND c.archived_at IS NULL
+           AND j.cancelled_return_since IS NOT NULL
+           AND e.at >= (j.cancelled_return_since AT TIME ZONE 'UTC')
+           AND p.id IS DISTINCT FROM j.signup_plan_id
+           AND NOT EXISTS (
+               SELECT 1 FROM subscription later
+               JOIN plan_version lpv ON lpv.id = later.plan_version_id
+               JOIN plan lp ON lp.id = lpv.plan_id
+               WHERE later.tenant_id = $1 AND later.customer_id = $2
+                 AND lp.product_family_id = p.product_family_id
+                 AND later.id <> s.id
+                 AND (later.created_at > s.created_at
+                      OR later.status NOT IN ('CANCELLED', 'ABORTED', 'COMPLETED')))",
+    )
+    .bind::<Uuid, _>(tenant_id)
+    .bind::<Uuid, _>(customer_id)
+    .get_results::<FamilyRow>(conn)
+    .await
+    .map(|rows| rows.into_iter().map(|row| row.product_family_id).collect())
+    .attach("Error while listing the product lines a cancelled customer returns to")
     .into_db_result()
 }

@@ -154,6 +154,9 @@ pub enum SubscriptionOrigin {
     /// Customers with no plan, started in bulk on the product line's free sign-up plan: no
     /// customer asked for it, so skip any welcome flow.
     SignupPlanBackfill,
+    /// A customer whose subscription was cancelled, returned to the product line's free sign-up
+    /// plan: not a new customer, so skip any welcome flow.
+    CancelledReturn,
 }
 
 #[skip_serializing_none]

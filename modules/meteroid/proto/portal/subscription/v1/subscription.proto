@@ -111,6 +111,8 @@ message SubscriptionDetails {
   optional PortalContract contract = 16;
   // What the customer may do with it, each action specified.
   api.selfserve.v1.PortalActions permissions = 17;
+  // The free plan a cancellation moves the customer to once it ends; unset: none.
+  optional string cancel_returns_to = 18;
 }
 
 message PortalContract {

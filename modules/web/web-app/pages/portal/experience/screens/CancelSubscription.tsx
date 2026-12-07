@@ -20,7 +20,13 @@ interface CancelSubscriptionProps {
   periodEnd?: string
   /** Set when the contract locks the period's end: the cancellation takes this term end. */
   contractEndsOn?: string
+  /** The free plan the customer moves to once the subscription ends. */
+  returnsTo?: string
 }
+
+/** ", then you move to Free" when the cancellation returns the customer to a free plan. */
+export const thenMovesTo = (returnsTo?: string) =>
+  returnsTo ? `, then you move to ${returnsTo}` : ''
 
 /** The module's cancel flow when one is installed, else the plain confirmation. */
 export const CancelSubscription = (props: CancelSubscriptionProps) => {
@@ -37,6 +43,7 @@ const PlainCancel = ({
   subscriptionId,
   planName,
   periodEnd,
+  returnsTo,
 }: CancelSubscriptionProps) => {
   const cancel = useMutation(cancelSubscription)
   const invalidatePortal = useInvalidatePortal()
@@ -45,7 +52,9 @@ const PlainCancel = ({
       await cancel.mutateAsync({ subscriptionId })
       await invalidatePortal()
       toast.success(
-        periodEnd ? `Your subscription ends on ${date(periodEnd)}.` : 'Cancellation scheduled'
+        periodEnd
+          ? `Your subscription ends on ${date(periodEnd)}${thenMovesTo(returnsTo)}.`
+          : 'Cancellation scheduled'
       )
       onDone('cancelled', periodEnd)
     } catch (e) {
@@ -63,8 +72,8 @@ const PlainCancel = ({
         </div>
         <p style={{ fontSize: 13, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
           {periodEnd
-            ? `Your subscription stays active until ${date(periodEnd)}. You can undo this until then.`
-            : 'Your subscription stays active until the end of the period. You can undo this until then.'}
+            ? `Your subscription stays active until ${date(periodEnd)}${thenMovesTo(returnsTo)}. You can undo this until then.`
+            : `Your subscription stays active until the end of the period${thenMovesTo(returnsTo)}. You can undo this until then.`}
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, marginTop: 4 }}>
           <PButton variant="secondary" onClick={onClose}>
@@ -87,6 +96,7 @@ const ContractCancel = ({
   subscriptionId,
   planName,
   endsOn,
+  returnsTo,
 }: CancelSubscriptionProps & { endsOn: string }) => {
   const cancel = useMutation(cancelSubscription)
   const invalidatePortal = useInvalidatePortal()
@@ -94,7 +104,9 @@ const ContractCancel = ({
     try {
       const res = await cancel.mutateAsync({ subscriptionId, atContractEnd: true })
       await invalidatePortal()
-      toast.success(`Your subscription ends on ${date(res.effectiveDate)}.`)
+      toast.success(
+        `Your subscription ends on ${date(res.effectiveDate)}${thenMovesTo(returnsTo)}.`
+      )
       onDone('cancelled', res.effectiveDate)
     } catch (e) {
       toast.error(customerError(e, 'Unable to cancel'))
@@ -111,8 +123,8 @@ const ContractCancel = ({
         </div>
         <p style={{ fontSize: 13, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
           Your contract runs until {date(endsOn)}. You can cancel now for that date: the
-          subscription stays active until then, and you can undo this until then. To end it earlier,
-          contact your account manager.
+          subscription stays active until then{thenMovesTo(returnsTo)}, and you can undo this until
+          then. To end it earlier, contact your account manager.
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, marginTop: 4 }}>
           <PButton variant="secondary" onClick={onClose}>

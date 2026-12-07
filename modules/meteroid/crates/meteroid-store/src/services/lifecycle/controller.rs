@@ -375,6 +375,14 @@ impl Services {
             self.settle_missed_endings_of(Some(customer_id), STEP_BUDGET as i64)
                 .await?;
             more |= self.refresh_drafts_of(customer).await?;
+            // Once its ending is settled, a cancelled customer may return to a free plan.
+            let edge = crate::services::ServicesEdge {
+                store: self.store.clone(),
+                services: self.clone(),
+            };
+            if let Err(error) = edge.return_cancelled_customer(tenant_id, customer_id).await {
+                failed.get_or_insert(error);
+            }
         }
         match failed {
             Some(error) => Err(error),

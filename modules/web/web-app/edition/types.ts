@@ -372,6 +372,8 @@ export interface PortalCancelFlowContext {
   subscriptionId: string
   planName: string
   periodEnd?: string
+  /** The free plan the customer moves to once the subscription ends. */
+  returnsTo?: string
   /** Called once the subscription is set to cancel or kept by an offer. */
   onDone: (outcome: CancelFlowOutcome, effectiveDate?: string) => void
   fallback: ReactNode

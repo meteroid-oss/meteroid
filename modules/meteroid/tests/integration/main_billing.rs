@@ -71,5 +71,6 @@ mod test_terminal_events_stay_dead;
 mod test_volume_agreements;
 mod test_wallet_guards;
 mod subscription {
+    mod cancelled_return;
     mod signup_backfill;
 }

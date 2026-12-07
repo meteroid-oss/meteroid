@@ -26530,7 +26530,8 @@
         "type": "string",
         "description": "What created a subscription, on a `subscription.created` it was not asked for alone.",
         "enum": [
-          "signup_plan_backfill"
+          "signup_plan_backfill",
+          "cancelled_return"
         ]
       },
       "SubscriptionStatusEnum": {

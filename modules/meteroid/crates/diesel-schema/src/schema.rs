@@ -3645,6 +3645,7 @@ diesel::table! {
         checkout_cancel_url -> Nullable<Text>,
         page_options -> Nullable<Array<Nullable<Text>>>,
         page_currencies -> Nullable<Array<Nullable<Text>>>,
+        cancelled_return_since -> Nullable<Timestamptz>,
     }
 }
 

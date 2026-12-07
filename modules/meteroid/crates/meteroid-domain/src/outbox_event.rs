@@ -1383,6 +1383,9 @@ pub enum SubscriptionUpdateType {
 pub enum SubscriptionOrigin {
     /// Customers with no plan, started in bulk on their product line's free sign-up plan.
     SignupPlanBackfill,
+    /// A customer whose subscription was cancelled, returned to the product line's free sign-up
+    /// plan (its journey's `returns_cancelled`).
+    CancelledReturn,
 }
 
 #[skip_serializing_none]

@@ -31,6 +31,9 @@ message ProductFamilyJourney {
   // Read-only: purchases started from the hosted checkout, and how many completed.
   uint32 checkout_started_count = 13;
   uint32 checkout_completed_count = 14;
+  // A subscription of the product line cancelled since this was turned on returns its customer to
+  // the sign-up plan, which must be free. Not a subscription to the sign-up plan itself.
+  bool returns_cancelled = 15;
 }
 
 // What the hosted checkout asks of a buyer and where it returns them, as a purchase link's.
