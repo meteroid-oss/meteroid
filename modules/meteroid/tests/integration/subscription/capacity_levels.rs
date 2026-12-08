@@ -119,13 +119,27 @@ async fn on_level(
     start: NaiveDate,
     included: u64,
 ) -> SubscriptionId {
-    let mut create = subscription()
+    on_level_with(env, customer, start, included, None).await
+}
+
+/// `on_level`, redeeming `coupon`.
+async fn on_level_with(
+    env: &TestEnv,
+    customer: CustomerId,
+    start: NaiveDate,
+    included: u64,
+    coupon: Option<CouponId>,
+) -> SubscriptionId {
+    let mut builder = subscription()
         .customer(customer)
         .plan_version(PLAN_VERSION_VOLUME_ID)
         .start_date(start)
         .on_start()
-        .no_trial()
-        .request();
+        .no_trial();
+    if let Some(coupon) = coupon {
+        builder = builder.coupon(coupon);
+    }
+    let mut create = builder.request();
     create.price_components = Some(CreateSubscriptionComponents {
         parameterized_components: vec![ComponentParameterization {
             component_id: COMP_LEVELS_ID,
@@ -847,4 +861,84 @@ async fn a_dated_discount_takes_the_overage_down_too() {
     assert_eq!(billed(d(2, 1), false), 38_320, "February's level 20% off");
     assert_eq!(billed(d(2, 1), true), 40_000, "February's overage 20% off");
     assert_eq!(billed(d(3, 1), false), 47_900, "March at the level's price");
+}
+
+/// A coupon limited to fixed fees takes 20 % off the €479 band price, January's and February's,
+/// never the overage; one limited to usage takes 20 % off January's 75,000 over the band at 0.5 %
+/// (375.00), billed in February, never the band. Rules: R-214
+#[tokio::test]
+async fn a_volume_bands_price_is_a_fixed_fee_and_its_overage_usage() {
+    use meteroid_domain::ChargeKind;
+    use meteroid_domain::coupons::{CouponCharges, CouponDiscount, CouponNew, CouponOptions};
+    use meteroid_store::repositories::coupons::CouponInterface;
+
+    let env = test_env_with_usage(usage_on(&[(d(1, 1), d(2, 1), 200_000)])).await;
+    seed_volume_plans(&env).await;
+    let coupon = |code: &str, kind: ChargeKind| {
+        let env = &env;
+        let code = code.to_owned();
+        async move {
+            env.store()
+                .create_coupon_with_terms(
+                    Actor::System,
+                    CouponNew {
+                        code: code.clone(),
+                        description: format!("20% off, {code}"),
+                        tenant_id: TENANT_ID,
+                        terms: CouponDiscount::Percentage(Decimal::from(20)).into(),
+                        expires_at: None,
+                        redemption_limit: None,
+                        recurring_value: None,
+                        reusable: true,
+                        plan_ids: vec![],
+                    },
+                    CouponOptions {
+                        charges: CouponCharges::Kinds(vec![kind]),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("coupon")
+                .id
+        }
+    };
+    let fees = coupon("FEES20", ChargeKind::Fixed).await;
+    let usage = coupon("USAGE20", ChargeKind::Usage).await;
+    let on_fees = on_level_with(&env, CUST_UBER_ID, d(1, 1), 125_000, Some(fees)).await;
+    let on_usage = on_level_with(&env, CUST_SPOTIFY_ID, d(1, 1), 125_000, Some(usage)).await;
+
+    env.process_cycles().await;
+
+    for (sub_id, expected) in [(on_fees, [9_580, 9_580]), (on_usage, [0, 7_500])] {
+        let invoices = env.get_invoices(sub_id).await;
+        let of = |start: NaiveDate| {
+            invoices
+                .iter()
+                .find(|i| {
+                    i.invoice_type == InvoiceType::Recurring && i.billing_period_start == start
+                })
+                .expect("the period's invoice")
+        };
+        let (january, february) = (of(d(1, 1)), of(d(2, 1)));
+        assert_eq!(january.subtotal, 47_900, "January's band");
+        assert_eq!(
+            february.subtotal,
+            47_900 + 37_500,
+            "February's band and January's overage"
+        );
+        assert_eq!(
+            [january.discount, february.discount],
+            expected,
+            "R-214: {:?}",
+            february.line_items
+        );
+        for line in &february.line_items {
+            let kind = if line.metric_id.is_some() {
+                ChargeKind::Usage
+            } else {
+                ChargeKind::Fixed
+            };
+            assert_eq!(line.charge_kind, Some(kind), "{line:?}");
+        }
+    }
 }

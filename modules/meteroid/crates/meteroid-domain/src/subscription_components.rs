@@ -597,15 +597,17 @@ impl SubscriptionFee {
         }
     }
 
-    /// What it charges for, as a coupon limited to some kinds of charge reads it (R-214).
+    /// What its price charges for, as a coupon limited to some kinds of charge reads it (R-214):
+    /// a volume band's price is a fixed fee; its overage lines are usage, by their charge.
     pub fn charge_kind(&self) -> crate::ChargeKind {
         use crate::ChargeKind;
         match self {
             SubscriptionFee::Rate { .. }
             | SubscriptionFee::Recurring { .. }
-            | SubscriptionFee::OneTime { .. } => ChargeKind::Fixed,
+            | SubscriptionFee::OneTime { .. }
+            | SubscriptionFee::Capacity { .. } => ChargeKind::Fixed,
             SubscriptionFee::Slot { .. } => ChargeKind::Seats,
-            SubscriptionFee::Usage { .. } | SubscriptionFee::Capacity { .. } => ChargeKind::Usage,
+            SubscriptionFee::Usage { .. } => ChargeKind::Usage,
             SubscriptionFee::Credit { .. } => ChargeKind::Credit,
         }
     }
