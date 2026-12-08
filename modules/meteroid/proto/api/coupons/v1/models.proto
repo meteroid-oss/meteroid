@@ -29,8 +29,9 @@ message Coupon {
   // Who may redeem it; unset: anyone with the code.
   optional meteroid.api.eligibility.v1.Eligibility eligibility = 17;
   optional string valid_from = 18;
-  // Billing periods starting within this many months of the first paid period. Unset with
-  // recurring_value set: the first invoices, as older coupons count; neither: forever.
+  // This many months from the first paid period: a percentage discounts the days within them of
+  // each billing period, a fixed amount comes off once per billing period starting within them.
+  // Unset with recurring_value set: the first invoices, as older coupons count; neither: forever.
   optional int32 duration_months = 19;
   // The catalog offer its code gives, in place of a discount of its own.
   optional meteroid.api.offers.v1.OfferRef offer = 21;

@@ -483,7 +483,7 @@ message QuoteCouponTerms {
   // Billing periods the discount applies to, for coupons made before `duration_months`; neither:
   // every period.
   optional uint32 recurring_value = 4;
-  // Months the discount applies to from the subscription's start: periods starting within them.
+  // Months the discount applies to from the subscription's start, as a coupon's months (R-089).
   optional uint32 duration_months = 5;
   // A code giving an offer (it has no `discount`): that offer and its grants.
   optional QuoteCouponOffer offer = 6;

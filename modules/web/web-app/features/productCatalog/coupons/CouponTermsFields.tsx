@@ -433,6 +433,8 @@ export const CouponDurationField = ({
   note,
 }: FieldsControl & { withOnce?: boolean; note?: string }) => {
   const months = useController({ control, name: 'durationMonths' })
+  const discountType = useWatch({ control, name: 'discountType' })
+  const span = months.field.value === 1 ? '1 month' : `${months.field.value || 'N'} months`
   return (
     <GenericFormField
       control={control}
@@ -482,9 +484,9 @@ export const CouponDurationField = ({
           )}
           {field.value === 'months' && (
             <p className="text-xs text-muted-foreground">
-              Billing periods starting within{' '}
-              {months.field.value === 1 ? '1 month' : `${months.field.value || 'N'} months`} of the
-              first paid period.
+              {discountType === 'fixed'
+                ? `Once per billing period starting within ${span} of the first paid period.`
+                : `The first ${span} from the first paid period: a longer billing period, such as annual, is discounted for its days within them.`}
             </p>
           )}
           {note && <p className="text-xs text-muted-foreground">{note}</p>}
