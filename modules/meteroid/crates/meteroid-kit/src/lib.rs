@@ -516,8 +516,11 @@ impl Modules {
     }
 
     #[cfg(feature = "api")]
-    pub fn rest_auth(&self, ctx: &ApiContext) -> Option<Arc<dyn RestDelegatedAuth>> {
-        self.api.iter().find_map(|module| module.rest_auth(ctx))
+    pub fn rest_auth(&self, ctx: &ApiContext) -> Vec<Arc<dyn RestDelegatedAuth>> {
+        self.api
+            .iter()
+            .filter_map(|module| module.rest_auth(ctx))
+            .collect()
     }
 
     #[cfg(feature = "api")]

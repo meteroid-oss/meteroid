@@ -2933,6 +2933,67 @@ diesel::table! {
 }
 
 diesel::table! {
+    oauth_authorization_code (id) {
+        id -> Uuid,
+        code_hash -> Text,
+        grant_id -> Uuid,
+        redirect_uri -> Text,
+        code_challenge -> Text,
+        scopes -> Array<Nullable<Text>>,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    oauth_client (id) {
+        id -> Uuid,
+        client_id -> Text,
+        client_secret_hash -> Nullable<Text>,
+        client_name -> Text,
+        client_uri -> Nullable<Text>,
+        logo_uri -> Nullable<Text>,
+        redirect_uris -> Array<Nullable<Text>>,
+        registration -> Text,
+        created_at -> Timestamptz,
+        refreshed_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    oauth_grant (id) {
+        id -> Uuid,
+        client_id -> Uuid,
+        user_id -> Uuid,
+        organization_id -> Uuid,
+        tenant_id -> Uuid,
+        resource -> Text,
+        scopes -> Array<Nullable<Text>>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+        revoked_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    oauth_token (id) {
+        id -> Uuid,
+        grant_id -> Uuid,
+        kind -> Text,
+        token_hash -> Text,
+        family_id -> Uuid,
+        scopes -> Array<Nullable<Text>>,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        revoked_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     oauth_verifier (id) {
         id -> Uuid,
         csrf_token -> Text,
@@ -5852,6 +5913,12 @@ diesel::joinable!(named_portal_policy -> tenant (tenant_id));
 diesel::joinable!(notification_channel -> tenant (tenant_id));
 diesel::joinable!(notification_delivery -> notification_channel (channel_id));
 diesel::joinable!(notification_delivery -> tenant (tenant_id));
+diesel::joinable!(oauth_authorization_code -> oauth_grant (grant_id));
+diesel::joinable!(oauth_grant -> oauth_client (client_id));
+diesel::joinable!(oauth_grant -> organization (organization_id));
+diesel::joinable!(oauth_grant -> tenant (tenant_id));
+diesel::joinable!(oauth_grant -> user (user_id));
+diesel::joinable!(oauth_token -> oauth_grant (grant_id));
 diesel::joinable!(offer_application -> coupon (coupon_id));
 diesel::joinable!(offer_application -> customer (customer_id));
 diesel::joinable!(offer_application -> subscription (subscription_id));
