@@ -127,11 +127,11 @@ async fn a_fixed_coupon_takes_its_amount_in_the_subscription_currency(#[future] 
         .has_coupons_count(1);
 }
 
-/// A redemption keeps the amount it was granted: the amount in its currency cannot be removed
-/// while it is active, and a changed amount leaves the redemption's as it was.
+/// A redeemed coupon keeps its discount: an amount cannot be changed or removed, a currency
+/// can be added.
 #[rstest]
 #[tokio::test]
-async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
+async fn a_redeemed_coupon_keeps_its_discount(#[future] test_env: TestEnv) {
     use meteroid_domain::coupons::CouponPatch;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
@@ -168,22 +168,53 @@ async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
         charges: None,
     };
 
-    let refused = env
+    let refusal = |fixed_amounts| {
+        let store = env.store();
+        async move {
+            let refused = store
+                .update_coupon(Actor::System, patch(fixed_amounts))
+                .await
+                .expect_err("refused");
+            format!("{refused:?}")
+        }
+    };
+    for fixed_amounts in [
+        BTreeMap::new(),
+        BTreeMap::from([("EUR".to_owned(), Decimal::from(20))]),
+    ] {
+        let refused = refusal(fixed_amounts).await;
+        assert!(
+            refused.contains("its discount can no longer change"),
+            "{refused}"
+        );
+    }
+    let percentage = env
         .store()
-        .update_coupon(Actor::System, patch(BTreeMap::new()))
+        .update_coupon(
+            Actor::System,
+            CouponPatch {
+                discount: Some(CouponDiscount::Percentage(Decimal::from(5))),
+                fixed_amounts: Some(BTreeMap::new()),
+                ..patch(BTreeMap::new())
+            },
+        )
         .await
         .expect_err("refused");
     assert!(
-        format!("{refused:?}").contains("redeemed on active subscriptions in EUR"),
-        "{refused:?}"
+        format!("{percentage:?}").contains("its discount can no longer change"),
+        "{percentage:?}"
     );
+
     env.store()
         .update_coupon(
             Actor::System,
-            patch(BTreeMap::from([("EUR".to_owned(), Decimal::from(20))])),
+            patch(BTreeMap::from([
+                ("EUR".to_owned(), Decimal::from(10)),
+                ("GBP".to_owned(), Decimal::from(8)),
+            ])),
         )
         .await
-        .expect("amount changed");
+        .expect("currency added");
     let details = env
         .store()
         .get_subscription_details(TENANT_ID, sub_id)

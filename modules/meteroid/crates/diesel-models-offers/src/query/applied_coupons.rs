@@ -146,30 +146,6 @@ impl AppliedCouponRow {
         Ok(())
     }
 
-    /// The currencies of the subscriptions on which `coupon_id` is actively redeemed.
-    pub async fn active_currencies_of_coupon(
-        conn: &mut PgConn,
-        coupon_id: CouponId,
-    ) -> DbResult<Vec<String>> {
-        use crate::schema::applied_coupon::dsl as ac_dsl;
-        use crate::schema::subscription::dsl as s_dsl;
-
-        let query = ac_dsl::applied_coupon
-            .inner_join(s_dsl::subscription.on(s_dsl::id.eq(ac_dsl::subscription_id)))
-            .filter(ac_dsl::coupon_id.eq(coupon_id))
-            .filter(ac_dsl::is_active.eq(true))
-            .select(s_dsl::currency)
-            .distinct();
-
-        let query = crate::debug_sql(query);
-
-        query
-            .get_results(conn)
-            .await
-            .attach("Error while listing the currencies a coupon is redeemed in")
-            .into_db_result()
-    }
-
     /// Updates applied coupon state after an invoice is finalized.
     ///
     /// This function handles the SQL NULL arithmetic issue where `NULL + 1 = NULL`.

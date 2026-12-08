@@ -202,6 +202,8 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   const coupon = query.data?.coupon
   // The server rejects switching a coupon between promotional credit and a discount.
   const isCreditCoupon = coupon?.discount?.discountType?.case === 'credit'
+  // Redeemed: its discount stays as it is, as a redemption reads it off the coupon.
+  const redeemed = (coupon?.redemptionCount ?? 0) > 0
 
   // The form from the coupon: when it loads or changes, and on Cancel.
   const resetFromCoupon = () => {
@@ -438,10 +440,18 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             <CouponOfferField control={termsControl} current={coupon.offer} />
           ) : (
             <>
-              <CouponDiscountField
-                control={termsControl}
-                locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
-              />
+              <fieldset disabled={redeemed} className="space-y-1">
+                <CouponDiscountField
+                  control={termsControl}
+                  locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
+                />
+                {redeemed && (
+                  <p className="text-xs text-muted-foreground">
+                    Redeemed, so its discount can no longer change. Create a new coupon to offer
+                    another.
+                  </p>
+                )}
+              </fieldset>
               {discountType !== 'credit' && duration !== undefined && (
                 <CouponDurationField
                   control={termsControl}
@@ -472,6 +482,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             eligibility={eligibility}
             onEligibilityChange={setEligibility}
             defaultOpen={termsSet}
+            redeemedAmounts={redeemed ? (fixed ? otherAmountsOf(fixed).length : 0) : undefined}
           />
         </form>
       </Form>

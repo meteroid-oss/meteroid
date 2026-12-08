@@ -1999,7 +1999,14 @@ async fn a_coupon_discount_is_locked_while_an_open_quote_offers_it() {
         })
         .await
         .unwrap();
-    edit("Spring offer", "10").await.unwrap();
+    let redeemed = edit("Spring offer", "10").await.unwrap_err();
+    assert_eq!(redeemed.code(), Code::InvalidArgument);
+    assert!(
+        redeemed
+            .message()
+            .contains("its discount can no longer change")
+    );
+    edit("Summer offer", "20").await.unwrap();
 }
 
 /// The quote offer tests' environment opening every gate, so a catalog offer can be named.

@@ -75,8 +75,11 @@ export interface CouponTermsFormFields {
 
 type FieldsControl = { control: Control<CouponTermsFormFields> }
 
-/** The same fixed discount in other currencies: a subscription in none of them can't redeem it. */
-export const OtherAmountsField = ({ control }: FieldsControl) => {
+/**
+ * The same fixed discount in other currencies: a subscription in none of them can't redeem it.
+ * `locked`: the first rows, a redeemed coupon's, are kept as they are.
+ */
+export const OtherAmountsField = ({ control, locked = 0 }: FieldsControl & { locked?: number }) => {
   const { fields, append, remove } = useFieldArray({ control, name: 'otherAmounts' })
   const main = useWatch({ control, name: 'currency' })
   const currencies = (useQuery(listTenantCurrencies).data?.currencies ?? []).filter(c => c !== main)
@@ -89,7 +92,7 @@ export const OtherAmountsField = ({ control }: FieldsControl) => {
       </span>
       <div className="space-y-2 md:col-span-8">
         {fields.map((field, index) => (
-          <div key={field.id} className="flex items-start gap-2">
+          <fieldset key={field.id} disabled={index < locked} className="flex items-start gap-2">
             <SelectFormField
               name={`otherAmounts.${index}.currency`}
               control={control}
@@ -111,17 +114,19 @@ export const OtherAmountsField = ({ control }: FieldsControl) => {
               placeholder="0.00"
               containerClassName="flex-1"
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0"
-              aria-label="Remove this currency"
-              onClick={() => remove(index)}
-            >
-              <Trash2Icon size={14} />
-            </Button>
-          </div>
+            {index >= locked && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0"
+                aria-label="Remove this currency"
+                onClick={() => remove(index)}
+              >
+                <Trash2Icon size={14} />
+              </Button>
+            )}
+          </fieldset>
         ))}
         <Button
           type="button"
@@ -507,9 +512,12 @@ export const MoreConditions = ({
   eligibility,
   onEligibilityChange,
   defaultOpen,
+  redeemedAmounts,
 }: FieldsControl & {
   kind: DiscountKind | 'offer' | undefined
   creating?: boolean
+  /** Redeemed: its credit terms and these first amounts in other currencies stay as they are. */
+  redeemedAmounts?: number
   eligibility: EligibilityDraft
   onEligibilityChange: (value: EligibilityDraft) => void
   defaultOpen?: boolean
@@ -614,9 +622,9 @@ export const MoreConditions = ({
           description="The same customer can use it on several subscriptions."
         />
       )}
-      {kind === 'fixed' && <OtherAmountsField control={control} />}
+      {kind === 'fixed' && <OtherAmountsField control={control} locked={redeemedAmounts} />}
       {credit && (
-        <>
+        <fieldset disabled={redeemedAmounts !== undefined} className="contents">
           <InputFormField
             name="creditExpiresInDays"
             label="Credit expires after (days)"
@@ -635,7 +643,7 @@ export const MoreConditions = ({
             layout="horizontal"
             description="The credit ends with that subscription."
           />
-        </>
+        </fieldset>
       )}
       {kind !== 'offer' && <CouponScopeFields control={control} />}
       {discounts && <CouponChargesField control={control} />}

@@ -25,7 +25,9 @@ use meteroid_domain::offers::GrantDefinition;
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::{AppliedCouponForDisplay, PaginatedVec, PaginationRequest};
 use meteroid_store_macros::with_conn_delegate;
+use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
+use std::collections::BTreeMap;
 
 #[with_conn_delegate]
 #[async_trait::async_trait]
@@ -221,49 +223,43 @@ fn refuse_if_valid_after_expiry(
     Ok(())
 }
 
-/// The currencies a fixed discount has an amount in.
-fn fixed_currencies(
-    discount: &CouponDiscount,
-    amounts: &std::collections::BTreeMap<String, rust_decimal::Decimal>,
-) -> Vec<String> {
-    match discount {
-        CouponDiscount::Fixed { currency, .. } => std::iter::once(currency.clone())
-            .chain(amounts.keys().cloned())
-            .collect(),
-        _ => Vec::new(),
-    }
+/// Whether the edit changes what a redemption was granted: its discount, or an amount it has in
+/// a currency. Adding a currency changes neither.
+fn changes_redeemed_terms(
+    current: &Coupon,
+    discount: Option<&CouponDiscount>,
+    amounts: &BTreeMap<String, Decimal>,
+) -> bool {
+    changes_terms(
+        (current.discount.as_ref(), &current.fixed_amounts),
+        (discount, amounts),
+    )
 }
 
-/// Refuses taking away a fixed discount's amount in a currency it is actively redeemed in.
-async fn refuse_removing_redeemed_amounts(
-    conn: &mut PgConn,
-    current: &Coupon,
-    discount: &CouponDiscount,
-    amounts: &std::collections::BTreeMap<String, rust_decimal::Decimal>,
-) -> StoreResult<()> {
-    let kept = fixed_currencies(discount, amounts);
-    let removed: Vec<String> = current
-        .discount
-        .as_ref()
-        .map_or_else(Vec::new, |had| {
-            fixed_currencies(had, &current.fixed_amounts)
-        })
-        .into_iter()
-        .filter(|currency| !kept.contains(currency))
-        .collect();
-    if removed.is_empty() {
-        return Ok(());
+type Terms<'a> = (Option<&'a CouponDiscount>, &'a BTreeMap<String, Decimal>);
+
+fn changes_terms((had, had_amounts): Terms, (discount, amounts): Terms) -> bool {
+    discount != had
+        || had_amounts
+            .iter()
+            .any(|(currency, amount)| amounts.get(currency) != Some(amount))
+}
+
+/// Once redeemed, a coupon's discount is fixed: a redemption reads a percentage off the coupon.
+async fn refuse_if_redeemed(conn: &mut PgConn, current: &Coupon) -> StoreResult<()> {
+    let redeemed = current.redemption_count > 0
+        || AppliedCouponRow::count_by_coupon_id(conn, current.id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            > 0;
+    if redeemed {
+        return Err(Report::new(StoreError::InvalidArgument(
+            "the coupon has been redeemed: its discount can no longer change; create a new coupon \
+             to offer another"
+                .to_owned(),
+        )));
     }
-    let redeemed = AppliedCouponRow::active_currencies_of_coupon(conn, current.id)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    match removed.iter().find(|currency| redeemed.contains(currency)) {
-        Some(currency) => Err(Report::new(StoreError::InvalidArgument(format!(
-            "the coupon is redeemed on active subscriptions in {currency}: its amount in \
-             {currency} cannot be removed"
-        )))),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// Refuses plans that are not the tenant's: a coupon is scoped to its own tenant's plans only.
@@ -585,11 +581,7 @@ impl CouponInterface for Store {
                     .as_ref()
                     .unwrap_or(&current.fixed_amounts);
                 match discount {
-                    Some(discount) => {
-                        validate_fixed_amounts(discount, fixed_amounts)?;
-                        refuse_removing_redeemed_amounts(conn, &current, discount, fixed_amounts)
-                            .await?;
-                    }
+                    Some(discount) => validate_fixed_amounts(discount, fixed_amounts)?,
                     None if !fixed_amounts.is_empty() => {
                         return Err(Report::new(StoreError::InvalidArgument(
                             "only a fixed discount has amounts in other currencies".to_owned(),
@@ -609,6 +601,9 @@ impl CouponInterface for Store {
                         )));
                     }
                     validate_duration_months(months, None)?;
+                }
+                if changes_redeemed_terms(&current, discount, fixed_amounts) {
+                    refuse_if_redeemed(conn, &current).await?;
                 }
                 let months_changed = coupon
                     .duration_months
@@ -1134,16 +1129,31 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_discount_has_amounts_in_its_own_currency_and_the_others() {
-        let usd = CouponDiscount::Fixed {
+    fn only_a_new_currency_leaves_the_redeemed_terms_as_they_were() {
+        let usd = |amount: i64| CouponDiscount::Fixed {
             currency: "USD".to_owned(),
-            amount: rust_decimal::Decimal::from(10),
+            amount: Decimal::from(amount),
         };
-        let amounts =
-            std::collections::BTreeMap::from([("EUR".to_owned(), rust_decimal::Decimal::from(9))]);
-        assert_eq!(fixed_currencies(&usd, &amounts), vec!["USD", "EUR"]);
-        let percentage = CouponDiscount::Percentage(rust_decimal::Decimal::from(10));
-        assert!(fixed_currencies(&percentage, &amounts).is_empty());
+        let eur = BTreeMap::from([("EUR".to_owned(), Decimal::from(9))]);
+        let had = (Some(&usd(10)), &eur);
+
+        let with_gbp = BTreeMap::from([
+            ("EUR".to_owned(), Decimal::from(9)),
+            ("GBP".to_owned(), Decimal::from(8)),
+        ]);
+        assert!(!changes_terms(had, (Some(&usd(10)), &with_gbp)));
+        assert!(changes_terms(had, (Some(&usd(11)), &eur)));
+        let eur_changed = BTreeMap::from([("EUR".to_owned(), Decimal::from(10))]);
+        assert!(changes_terms(had, (Some(&usd(10)), &eur_changed)));
+        assert!(changes_terms(had, (Some(&usd(10)), &BTreeMap::new())));
+        let percentage = CouponDiscount::Percentage(Decimal::from(20));
+        assert!(changes_terms(
+            (Some(&percentage), &BTreeMap::new()),
+            (
+                Some(&CouponDiscount::Percentage(Decimal::from(25))),
+                &BTreeMap::new()
+            ),
+        ));
     }
 
     #[test]
