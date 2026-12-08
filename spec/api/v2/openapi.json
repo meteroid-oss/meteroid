@@ -34153,6 +34153,35 @@
           }
         }
       },
+      "CustomCardPrice": {
+        "type": "object",
+        "description": "A card's price as written: \"0.7%\", \"of what you invoice\".",
+        "required": [
+          "amount",
+          "lines"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "The big figure: \"0.7%\", \"€15,000\", \"Custom\"."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The line under it: \"per year · up to €3M a year\"."
+          },
+          "detail_hint": {
+            "type": "string",
+            "description": "A tooltip on `detail`."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The lines below, in place of the computed extras."
+          }
+        }
+      },
       "CustomMinimum": {
         "type": "object",
         "description": "A minimum of its own in place of the plan's (Enterprise).",
@@ -44108,6 +44137,10 @@
           "cta_url": {
             "type": "string",
             "description": "Where a self-serve card's button leads: the product family's sign-up URL or Meteroid's\nhosted checkout, with `plan`, `currency` and `option` (when the plan sells the option\nshown) as query parameters. For a card with `price.levels`, append `capacity`, the\n`included` of the level picked. Append the visitor's `utm_*` parameters too, so the\npurchase is attributed to its campaign. Absent on a sales-led card (see `contact_url`), or\nwhile the product family has no sign-up URL."
+          },
+          "custom_price": {
+            "description": "The price as the operator wrote it, to show in place of `price` (and of \"Custom pricing\"\nwhen the price is hidden).",
+            "$ref": "#/components/schemas/CustomCardPrice"
           },
           "free": {
             "type": "boolean",

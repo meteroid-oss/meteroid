@@ -125,6 +125,7 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS sold_for_resource_type_id UUID;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_unlisted BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_custom_prices JSONB NOT NULL DEFAULT '[]';
     ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS attributed_to_type_id UUID,
         ADD COLUMN IF NOT EXISTS attribution_property TEXT;
     ALTER TABLE subscription_component ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;

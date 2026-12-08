@@ -199,14 +199,23 @@ export const signupParams = (
 export const levelReading = (
   card: Pick<
     PricingCard,
-    'planId' | 'options' | 'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed' | 'contactUrl'
+    | 'planId'
+    | 'options'
+    | 'free'
+    | 'price'
+    | 'hidePrice'
+    | 'optionNote'
+    | 'salesLed'
+    | 'contactUrl'
+    | 'customPrice'
   >,
   stop: number,
   page: { currency: string; option?: string },
   locale?: string
 ): LevelReading | undefined => {
   const levels = card.price?.levels
-  if (!levels || levels.levels.length === 0) return undefined
+  // A price written in place of the computed one offers no levels.
+  if (!levels || levels.levels.length === 0 || card.customPrice) return undefined
   const { currency } = page
   const period = card.price?.period
   const per = period === undefined ? '' : ` per ${PER[period]}`

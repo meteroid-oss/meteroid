@@ -539,6 +539,7 @@ async fn sales_led(env: &TestEnv, sales_led: bool) {
                 contact_url: Some("https://acme.test/contact".to_string()),
                 product_order: vec![],
                 hidden_product_ids: vec![],
+                custom_prices: vec![],
             },
         )
         .await

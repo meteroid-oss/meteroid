@@ -32,6 +32,15 @@ pub fn switches_from_proto(
     })
 }
 
+fn card_custom_price_to_proto(price: domain::CardCustomPrice) -> proto::CardCustomPrice {
+    proto::CardCustomPrice {
+        amount: price.amount,
+        detail: price.detail,
+        detail_hint: price.detail_hint,
+        lines: price.lines,
+    }
+}
+
 pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPage {
     proto::PlanPricingPage {
         plan_id: page.plan_id.as_proto(),
@@ -47,6 +56,21 @@ pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPa
             .hidden_product_ids
             .iter()
             .map(|id| id.as_proto())
+            .collect(),
+        custom_prices: page
+            .custom_prices
+            .into_iter()
+            .map(|custom| {
+                let price = card_custom_price_to_proto(custom.price);
+                proto::CustomPrice {
+                    option: custom.option,
+                    currency: custom.currency,
+                    amount: price.amount,
+                    detail: price.detail,
+                    detail_hint: price.detail_hint,
+                    lines: price.lines,
+                }
+            })
             .collect(),
         highlights: page
             .highlights
@@ -85,6 +109,20 @@ pub fn plan_page_from_proto(
             .iter()
             .map(ProductId::from_proto)
             .collect::<Result<_, Status>>()?,
+        custom_prices: page
+            .custom_prices
+            .into_iter()
+            .map(|custom| domain::CustomPrice {
+                option: custom.option,
+                currency: custom.currency,
+                price: domain::CardCustomPrice {
+                    amount: custom.amount,
+                    detail: custom.detail,
+                    detail_hint: custom.detail_hint,
+                    lines: custom.lines,
+                },
+            })
+            .collect(),
         highlights: page
             .highlights
             .into_iter()
@@ -236,6 +274,7 @@ fn card_to_proto(card: domain::PricingCard) -> proto::PricingCard {
         contact_url: card.contact_url,
         option_note: card.option_note,
         cta_url: card.cta_url,
+        custom_price: card.custom_price.map(card_custom_price_to_proto),
     }
 }
 

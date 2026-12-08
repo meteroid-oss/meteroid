@@ -267,6 +267,7 @@ impl PlanRow {
         contact_url: Option<String>,
         product_order: Vec<ProductId>,
         hidden_product_ids: Vec<ProductId>,
+        custom_prices: serde_json::Value,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
         use diesel_models_core::run::RunQueryDsl;
@@ -287,6 +288,7 @@ impl PlanRow {
                     .eq(product_order.into_iter().map(Some).collect::<Vec<_>>()),
                 p_dsl::pricing_hidden_product_ids
                     .eq(hidden_product_ids.into_iter().map(Some).collect::<Vec<_>>()),
+                p_dsl::pricing_custom_prices.eq(custom_prices),
                 p_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ))
             .returning(PlanRow::as_select());

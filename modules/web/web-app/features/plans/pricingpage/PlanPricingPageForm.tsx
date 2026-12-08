@@ -65,6 +65,12 @@ import { inheritedValue } from '@/features/entitlements/rows/grantDraft'
 import { useFeatures } from '@/features/entitlements/rows/useFeatures'
 import { isEntitlementDisabled } from '@/features/entitlements/utils'
 import {
+  CustomPrices,
+  type DraftCustomPrice,
+  fromCustomPrices,
+  toCustomPrices,
+} from '@/features/plans/pricingpage/CustomPrices'
+import {
   type OrderRow,
   inOrder,
   movedOrder,
@@ -85,7 +91,10 @@ import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { getResolvedEntitlementsForPlanVersion } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { EntitlementValueSchema, type ProductRef } from '@/rpc/api/entitlements/v1/models_pb'
-import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+import {
+  getPlanWithVersionByVersionId,
+  listPlans,
+} from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import {
   getPlanPricingPage,
   getPricingPage,
@@ -171,6 +180,7 @@ interface Draft {
   /** By product; empty: as computed. */
   productOrder: string[]
   hiddenProductIds: string[]
+  customPrices: DraftCustomPrice[]
 }
 
 const draftOf = (page?: PlanPricingPage): Draft => ({
@@ -184,6 +194,7 @@ const draftOf = (page?: PlanPricingPage): Draft => ({
   contactUrl: page?.contactUrl ?? '',
   productOrder: page?.productOrder ?? [],
   hiddenProductIds: page?.hiddenProductIds ?? [],
+  customPrices: fromCustomPrices(page?.customPrices ?? []),
 })
 
 // The link and the hidden price only read for a sales-led plan, but are kept while it is not.
@@ -199,6 +210,7 @@ const payloadOf = (planId: string, draft: Draft) => ({
   contactUrl: draft.contactUrl.trim() || undefined,
   productOrder: draft.productOrder,
   hiddenProductIds: draft.hiddenProductIds,
+  customPrices: toCustomPrices(draft.customPrices),
 })
 
 /** The copy as the form would save it: what `getPricingPage` takes as a `draft` to preview. */
@@ -285,6 +297,7 @@ const usePricingPageEditor = ({
     hidePrice: payload.hidePrice,
     productOrder: payload.productOrder,
     hiddenProductIds: payload.hiddenProductIds,
+    customPrices: payload.customPrices,
   }
   const preview = useDebounceValue(JSON.stringify(pricedAs), 300)
   const previewPage = useQuery(
@@ -298,6 +311,16 @@ const usePricingPageEditor = ({
     { placeholderData: keepPreviousData }
   ).data?.page
   const previewCard = previewPage?.cards.find(card => card.planId === planId)
+  // What a custom price can be scoped to: the version's own options shown on pages, then the
+  // page's others.
+  const versionOptions = useQuery(
+    getPlanWithVersionByVersionId,
+    planVersionId ? { localId: planVersionId } : skipToken
+  ).data?.plan?.version?.options
+  const optionChoices = [
+    ...(versionOptions ?? []).filter(o => !o.hidden).map(o => ({ alias: o.alias, name: o.name })),
+    ...(previewPage?.options ?? []),
+  ].filter((o, index, all) => all.findIndex(other => other.alias === o.alias) === index)
   // The plan of this product line marked popular now, when it's another one.
   const popularElsewhere = previewPage?.cards.find(
     card => card.popular && card.planId !== planId
@@ -342,6 +365,7 @@ const usePricingPageEditor = ({
     choosable,
     previewCard,
     previewPage,
+    optionChoices,
     popularElsewhere,
     /** Whether the plan's features have loaded (a feature highlight shows its value then). */
     featuresLoaded: entitlements !== undefined,
@@ -385,6 +409,7 @@ const Editor = (
     choosable,
     previewCard,
     previewPage,
+    optionChoices,
     popularElsewhere,
     featuresLoaded,
     saving,
@@ -464,6 +489,16 @@ const Editor = (
                 : [...draft.hiddenProductIds, ...productIds]
             )
           }
+        />
+      )}
+
+      {previewPage && (
+        <CustomPrices
+          value={draft.customPrices}
+          onChange={next => set('customPrices', next)}
+          options={optionChoices}
+          currencies={previewPage.currencies}
+          readOnly={readOnly}
         />
       )}
 
@@ -760,6 +795,13 @@ export const CardOrder = ({
           </ul>
         </SortableContext>
       </DndContext>
+      {preview?.kind === 'written' && (
+        <p className="text-xs text-muted-foreground">
+          Reads your custom price:{' '}
+          <span className="font-medium text-foreground">{preview.amount}</span>
+          {preview.detail && ` ${preview.detail}`}
+        </p>
+      )}
       {preview?.kind === 'priced' && (
         <p className="text-xs text-muted-foreground">
           Reads {preview.from && 'from '}

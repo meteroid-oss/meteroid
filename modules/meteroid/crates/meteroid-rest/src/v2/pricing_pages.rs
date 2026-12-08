@@ -239,6 +239,25 @@ pub struct PricingCard {
     /// Under the price when the plan does not sell the option shown ("Billed monthly").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub option_note: Option<String>,
+    /// The price as the operator wrote it, to show in place of `price` (and of "Custom pricing"
+    /// when the price is hidden).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_price: Option<CustomCardPrice>,
+}
+
+/// A card's price as written: "0.7%", "of what you invoice".
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct CustomCardPrice {
+    /// The big figure: "0.7%", "€15,000", "Custom".
+    pub amount: String,
+    /// The line under it: "per year · up to €3M a year".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// A tooltip on `detail`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail_hint: Option<String>,
+    /// The lines below, in place of the computed extras.
+    pub lines: Vec<String>,
 }
 
 /// A product family's pricing page: its self-serve ladder, one card per plan, priced in one
@@ -397,6 +416,12 @@ fn card(
         hide_price: card.hide_price,
         contact_url: card.contact_url,
         option_note: card.option_note,
+        custom_price: card.custom_price.map(|custom| CustomCardPrice {
+            amount: custom.amount,
+            detail: custom.detail,
+            detail_hint: custom.detail_hint,
+            lines: custom.lines,
+        }),
     }
 }
 

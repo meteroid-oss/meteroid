@@ -222,6 +222,7 @@ async fn sell_by_sales(env: &TestEnv, plan_id: PlanId, sales_led: bool) {
                 contact_url: Some("https://acme.test/contact".to_string()),
                 product_order: vec![],
                 hidden_product_ids: vec![],
+                custom_prices: vec![],
             },
         )
         .await

@@ -201,6 +201,8 @@ export type PriceDisplay =
   /** A sales-led plan whose price is not shown: "Custom pricing". */
   | { kind: 'custom' }
   | { kind: 'unavailable'; label: string }
+  /** As the operator wrote it, for the option and currency shown. */
+  | { kind: 'written'; amount: string; detail?: string; hint?: string; lines: string[] }
   | {
       kind: 'priced'
       amount: string
@@ -223,10 +225,23 @@ export type PriceDisplay =
 /** What a card's price block shows, in the page's currency: the item leading (the server marks
  * the first of its order that can), the others below it in that order. */
 export const priceDisplay = (
-  card: Pick<PricingCard, 'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed'>,
+  card: Pick<
+    PricingCard,
+    'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed' | 'customPrice'
+  >,
   currency: string,
   locale?: string
 ): PriceDisplay => {
+  const written = card.customPrice
+  if (written) {
+    return {
+      kind: 'written',
+      amount: written.amount,
+      detail: written.detail,
+      hint: written.detailHint,
+      lines: written.lines,
+    }
+  }
   if (card.hidePrice) return { kind: 'custom' }
   if (card.free) return { kind: 'free' }
   const price = card.price

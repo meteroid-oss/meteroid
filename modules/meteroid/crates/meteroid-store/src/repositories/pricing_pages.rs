@@ -33,6 +33,10 @@ use meteroid_domain::price_components::{OptionPrice, PriceComponent};
 use meteroid_domain::price_headline::{Catalog, card_period, in_order, narrowed, priced};
 use meteroid_domain::prices::{FeeStructure, extract_legacy_pricing};
 use meteroid_domain::pricing_pages::{
+    CardCustomPrice, CustomPrice, MAX_CUSTOM_AMOUNT_CHARS, MAX_CUSTOM_PRICE_LINES,
+    MAX_CUSTOM_PRICES, custom_price_for,
+};
+use meteroid_domain::pricing_pages::{
     CardExtra, CardLevel, CardLevels, CardPrice, Highlight, LadderSeller, MAX_COPY_CHARS,
     MAX_HIDDEN_CHARGES, MAX_HIGHLIGHTS, MAX_ORDERED_CHARGES, MAX_PAGE_CURRENCIES, MAX_PAGE_OPTIONS,
     PageOption, PlanPricingCharges, PlanPricingPage, PricingCard, PricingCharge, PricingPage,
@@ -125,6 +129,24 @@ fn highlights_of(row: &PlanRow) -> StoreResult<Vec<Highlight>> {
     })
 }
 
+fn custom_prices_of(row: &PlanRow) -> StoreResult<Vec<CustomPrice>> {
+    serde_json::from_value(row.pricing_custom_prices.clone()).map_err(|e| {
+        Report::new(StoreError::SerdeError(
+            "Failed to deserialize custom card prices".to_owned(),
+            e,
+        ))
+    })
+}
+
+fn custom_prices_json(prices: &[CustomPrice]) -> StoreResult<serde_json::Value> {
+    serde_json::to_value(prices).map_err(|e| {
+        Report::new(StoreError::SerdeError(
+            "Failed to serialize custom card prices".to_owned(),
+            e,
+        ))
+    })
+}
+
 fn page_of(row: &PlanRow) -> StoreResult<PlanPricingPage> {
     Ok(PlanPricingPage {
         plan_id: row.id,
@@ -138,6 +160,7 @@ fn page_of(row: &PlanRow) -> StoreResult<PlanPricingPage> {
         contact_url: row.pricing_contact_url.clone(),
         product_order: order_of(row),
         hidden_product_ids: hidden_of(row),
+        custom_prices: custom_prices_of(row)?,
     })
 }
 
@@ -206,6 +229,67 @@ fn checked_highlights(highlights: Vec<Highlight>) -> StoreResult<Vec<Highlight>>
         .collect()
 }
 
+/// Trimmed, blank lines dropped, currencies upper-case. Refused: no amount, copy past its limit,
+/// two prices for the same option and currency.
+fn checked_custom_prices(prices: Vec<CustomPrice>) -> StoreResult<Vec<CustomPrice>> {
+    if prices.len() > MAX_CUSTOM_PRICES {
+        return Err(invalid(format!(
+            "Write at most {MAX_CUSTOM_PRICES} custom prices"
+        )));
+    }
+    let mut seen = HashSet::new();
+    prices
+        .into_iter()
+        .map(|custom| {
+            let option = trimmed(custom.option);
+            if option.as_deref().is_some_and(|alias| !valid_alias(alias)) {
+                return Err(invalid("Pick the custom price's option among the plan's"));
+            }
+            let currency = trimmed(custom.currency).map(|c| c.to_ascii_uppercase());
+            if currency
+                .as_deref()
+                .is_some_and(|c| c.len() != 3 || !c.chars().all(|ch| ch.is_ascii_alphabetic()))
+            {
+                return Err(invalid("Pick the custom price's currency by its code"));
+            }
+            if !seen.insert((option.clone(), currency.clone())) {
+                return Err(invalid("Write one custom price per option and currency"));
+            }
+            let amount = custom.price.amount.trim().to_owned();
+            if amount.is_empty() {
+                return Err(invalid("Enter the custom price's amount"));
+            }
+            if amount.chars().count() > MAX_CUSTOM_AMOUNT_CHARS {
+                return Err(invalid(format!(
+                    "Keep the custom price's amount under {MAX_CUSTOM_AMOUNT_CHARS} characters"
+                )));
+            }
+            let lines = custom
+                .price
+                .lines
+                .into_iter()
+                .map(|line| checked_copy(Some(line), "custom price's lines"))
+                .filter_map(Result::transpose)
+                .collect::<StoreResult<Vec<String>>>()?;
+            if lines.len() > MAX_CUSTOM_PRICE_LINES {
+                return Err(invalid(format!(
+                    "Write at most {MAX_CUSTOM_PRICE_LINES} lines under a custom price"
+                )));
+            }
+            Ok(CustomPrice {
+                option,
+                currency,
+                price: CardCustomPrice {
+                    amount,
+                    detail: checked_copy(custom.price.detail, "line under the custom price")?,
+                    detail_hint: checked_copy(custom.price.detail_hint, "custom price's tooltip")?,
+                    lines,
+                },
+            })
+        })
+        .collect()
+}
+
 /// Each product once, in the order given.
 fn distinct(ids: Vec<ProductId>) -> Vec<ProductId> {
     let mut checked: Vec<ProductId> = Vec::with_capacity(ids.len());
@@ -265,6 +349,14 @@ fn with_draft(row: &mut PlanRow, draft: &PlanPricingPage) -> StoreResult<()> {
     row.pricing_contact_url = trimmed(draft.contact_url.clone());
     row.pricing_product_order = draft.product_order.iter().copied().map(Some).collect();
     row.pricing_hidden_product_ids = draft.hidden_product_ids.iter().copied().map(Some).collect();
+    // As saving reads them; one it would refuse is left off the preview.
+    let custom_prices: Vec<CustomPrice> = draft
+        .custom_prices
+        .iter()
+        .filter_map(|custom| checked_custom_prices(vec![custom.clone()]).ok())
+        .flatten()
+        .collect();
+    row.pricing_custom_prices = custom_prices_json(&custom_prices)?;
     Ok(())
 }
 
@@ -1191,6 +1283,12 @@ impl PricingPagesInterface for Store {
                         passed.map(|o| o.alias.as_str()),
                     )
                 });
+            let custom_price = custom_price_for(
+                &custom_prices_of(&plan.plan)?,
+                option.map(|o| o.alias.as_str()),
+                &currency,
+            )
+            .cloned();
             let includes_plan_name = cards.last().map(|card| card.plan_name.clone());
             cards.push(PricingCard {
                 plan_id: plan.plan.id,
@@ -1218,6 +1316,7 @@ impl PricingPagesInterface for Store {
                     .filter(|_| plan.plan.pricing_sales_led),
                 option_note,
                 cta_url,
+                custom_price,
             });
         }
 
@@ -1312,6 +1411,7 @@ impl Store {
         let highlights = checked_highlights(page.highlights)?;
         let product_order = checked_order(page.product_order)?;
         let hidden_product_ids = checked_hidden(page.hidden_product_ids)?;
+        let custom_prices = custom_prices_json(&checked_custom_prices(page.custom_prices)?)?;
         let sales_led = page.sales_led;
         // Hiding the price and the contact link only read for a sales-led plan (the cards gate
         // them), but stay stored, so a plan sold self-serve for a while keeps them.
@@ -1399,6 +1499,7 @@ impl Store {
             contact_url,
             product_order,
             hidden_product_ids,
+            custom_prices,
         )
         .await?;
         page_of(&row)

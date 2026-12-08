@@ -15,8 +15,8 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::pricing_pages::{
-    CardExtraKind, Highlight, PageOption, PlanPricingPage, PricingCard, PricingPage,
-    PricingPageRequest, PricingPageSwitches,
+    CardCustomPrice, CardExtraKind, CustomPrice, Highlight, PageOption, PlanPricingPage,
+    PricingCard, PricingPage, PricingPageRequest, PricingPageSwitches,
 };
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::repositories::{
@@ -227,6 +227,7 @@ fn copy(plan_id: PlanId) -> PlanPricingPage {
         contact_url: None,
         product_order: vec![],
         hidden_product_ids: vec![],
+        custom_prices: vec![],
     }
 }
 
@@ -457,6 +458,116 @@ async fn an_inactive_plan_is_hidden() {
     let page = page(&env, None).await;
     let names: Vec<_> = page.cards.iter().map(|c| c.plan_name.as_str()).collect();
     assert_eq!(names, vec!["Live"]);
+}
+
+fn custom(option: Option<&str>, currency: Option<&str>, amount: &str) -> CustomPrice {
+    CustomPrice {
+        option: option.map(str::to_owned),
+        currency: currency.map(str::to_owned),
+        price: CardCustomPrice {
+            amount: amount.to_owned(),
+            detail: Some(" of what you invoice ".to_owned()),
+            detail_hint: None,
+            lines: vec!["+ volume discounts".to_owned(), "  ".to_owned()],
+        },
+    }
+}
+
+/// A card reads the most specific price written for its option and currency, a hidden price
+/// included; two for the same option and currency are refused.
+#[tokio::test]
+async fn a_card_reads_the_most_specific_custom_price_written() {
+    let env = test_env().await;
+    let (start, ..) = rate_plan(&env, "Start", dec!(0)).await;
+    let (enterprise, ..) = rate_plan(&env, "Enterprise", dec!(500)).await;
+    ladder(&env, vec![start, enterprise]).await;
+    let store = env.store();
+
+    let saved = store
+        .update_plan_pricing_page(
+            TENANT_ID,
+            PlanPricingPage {
+                custom_prices: vec![
+                    custom(None, None, " 0.7% "),
+                    custom(None, Some("eur"), "€0.7%"),
+                    custom(Some("unsold"), None, "never"),
+                ],
+                ..copy(start)
+            },
+        )
+        .await
+        .expect("custom prices");
+    let eur = &saved.custom_prices[1];
+    assert_eq!(eur.currency.as_deref(), Some("EUR"));
+    assert_eq!(eur.price.detail.as_deref(), Some("of what you invoice"));
+    assert_eq!(
+        eur.price.lines,
+        vec!["+ volume discounts"],
+        "blank lines dropped"
+    );
+
+    store
+        .update_plan_pricing_page(
+            TENANT_ID,
+            PlanPricingPage {
+                sales_led: true,
+                hide_price: true,
+                custom_prices: vec![custom(None, None, "Custom")],
+                ..copy(enterprise)
+            },
+        )
+        .await
+        .expect("a hidden price written");
+
+    let shown = page(&env, None).await;
+    let written = |name| {
+        card(&shown, name)
+            .custom_price
+            .as_ref()
+            .map(|price| price.amount.clone())
+    };
+    assert_eq!(shown.currency, "EUR");
+    assert_eq!(
+        written("Start").as_deref(),
+        Some("€0.7%"),
+        "the currency's first"
+    );
+    assert_eq!(written("Enterprise").as_deref(), Some("Custom"));
+    assert!(card(&shown, "Enterprise").price.is_none());
+
+    let refused = store
+        .update_plan_pricing_page(
+            TENANT_ID,
+            PlanPricingPage {
+                custom_prices: vec![
+                    custom(None, Some("EUR"), "a"),
+                    custom(None, Some("eur"), "b"),
+                ],
+                ..copy(start)
+            },
+        )
+        .await
+        .expect_err("one per option and currency");
+    assert!(matches!(
+        refused.current_context(),
+        StoreError::InvalidArgument(_)
+    ));
+
+    let draft = page_of(
+        &env,
+        PricingPageRequest {
+            draft: Some(PlanPricingPage {
+                custom_prices: vec![],
+                ..copy(start)
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        card(&draft, "Start").custom_price.is_none(),
+        "a draft previews without"
+    );
 }
 
 /// A sales-led plan stays on the page with its contact link, its price shown unless hidden; a

@@ -698,6 +698,7 @@ async fn seed_sandbox_data(
                         contact_url: page.contact_url.map(str::to_string),
                         product_order: vec![],
                         hidden_product_ids: vec![],
+                        custom_prices: vec![],
                     },
                 )
                 .await?;

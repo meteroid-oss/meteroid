@@ -3308,6 +3308,7 @@ diesel::table! {
         sold_for_resource_type_id -> Nullable<Uuid>,
         trial_offer_id -> Nullable<Uuid>,
         pricing_unlisted -> Bool,
+        pricing_custom_prices -> Jsonb,
     }
 }
 

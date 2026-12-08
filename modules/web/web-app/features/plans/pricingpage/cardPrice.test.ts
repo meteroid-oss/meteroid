@@ -142,6 +142,22 @@ describe('priceDisplay', () => {
     })
   })
 
+  it('reads a custom price as written, even in place of a hidden one', () => {
+    const customPrice = {
+      amount: 'Custom',
+      detail: 'yearly agreement',
+      detailHint: 'Billed yearly',
+      lines: ['+ volume discounts'],
+    }
+    expect(priceDisplay(card({ hidePrice: true, salesLed: true, customPrice }), 'EUR')).toEqual({
+      kind: 'written',
+      amount: 'Custom',
+      detail: 'yearly agreement',
+      hint: 'Billed yearly',
+      lines: ['+ volume discounts'],
+    })
+  })
+
   it('leads with the share of a usage billed as a percentage', () => {
     const share = create(CardExtraSchema, {
       kind: CardExtra_Kind.USAGE,

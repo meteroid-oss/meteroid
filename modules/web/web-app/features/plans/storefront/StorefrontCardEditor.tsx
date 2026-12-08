@@ -22,6 +22,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { SortableGrip, SortableList } from '@/components/SortableList'
+import { CustomPrices } from '@/features/plans/pricingpage/CustomPrices'
 import {
   CardOrder,
   PlanPricingPageForm,
@@ -184,6 +185,7 @@ const CardFields = ({
     choosable,
     previewCard,
     previewPage,
+    optionChoices,
     popularElsewhere,
     featuresLoaded,
     canPickFeatures,
@@ -330,6 +332,16 @@ const CardFields = ({
                 : [...draft.hiddenProductIds, ...productIds]
             )
           }
+        />
+      )}
+
+      {previewPage && (
+        <CustomPrices
+          value={draft.customPrices}
+          onChange={next => set('customPrices', next)}
+          options={optionChoices}
+          currencies={previewPage.currencies}
+          readOnly={readOnly}
         />
       )}
 

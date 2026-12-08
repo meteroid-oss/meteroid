@@ -52,6 +52,8 @@ pub struct PlanRow {
     pub trial_offer_id: Option<OfferId>,
     /// Left off pricing pages; still on the self-serve ladder.
     pub pricing_unlisted: bool,
+    /// The card's price as written, by option and currency (`PlanPricingPage::custom_prices`).
+    pub pricing_custom_prices: serde_json::Value,
 }
 
 #[derive(Debug, Default, Insertable)]
