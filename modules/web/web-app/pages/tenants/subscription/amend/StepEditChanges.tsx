@@ -844,7 +844,7 @@ const LevelPicker = ({
   value: string
   onPick: (priceId: string) => void
 }) => {
-  const unit = useLevelUnit(fee, currency)
+  const unit = useLevelUnit(fee)
   return (
     <Select value={value} onValueChange={onPick}>
       <SelectTrigger className="h-8 w-auto text-xs" aria-label="Level">
@@ -873,7 +873,7 @@ const LevelBadge = ({
   from: bigint
   to: bigint
 }) => {
-  const unit = useLevelUnit(fee, currency)
+  const unit = useLevelUnit(fee)
   return (
     <Badge variant="outline" size="sm" className="ml-2 text-brand border-brand/30">
       Level {levelMove(from, to, currency, unit)}

@@ -725,6 +725,8 @@ pub struct BillableMetric {
     pub usage_group_key: Option<String>,
     /// How one unit and many units of the metric read, e.g. "token" / "tokens".
     pub unit_label: Option<UnitLabel>,
+    /// Its usage is an amount in the subscription's currency.
+    pub counts_money: bool,
     /// What the sandbox's generated events carry; `None`: the default sample.
     pub usage: Option<UsageSample>,
 }

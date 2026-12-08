@@ -46,6 +46,7 @@ pub fn metric_to_rest(metric: domain::BillableMetric) -> Metric {
         product_family_id: metric.product_family_id,
         product_id: metric.product_id,
         attributed_to,
+        counts_money: metric.counts_money,
         created_at: metric.created_at.into(),
         archived_at: metric.archived_at.map(Into::into),
     }
@@ -63,6 +64,7 @@ pub fn metric_meta_to_rest(meta: domain::BillableMetricMeta) -> MetricSummary {
         unit_singular: meta.unit_singular,
         attributed_to,
         unit_plural: meta.unit_plural,
+        counts_money: meta.counts_money,
         created_at: meta.created_at.into(),
         archived_at: meta.archived_at.map(Into::into),
     }

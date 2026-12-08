@@ -176,6 +176,7 @@ pub async fn create_metric(
                 tenant_id: authorized_state.tenant_id,
                 product_family_id: payload.product_family_id,
                 product_id: payload.product_id,
+                counts_money: payload.counts_money,
             },
         )
         .await
@@ -278,6 +279,7 @@ pub async fn update_metric(
                 filters,
                 unit_label,
                 usage_breakdown_key: payload.usage_breakdown_key,
+                counts_money: payload.counts_money,
             },
         )
         .await

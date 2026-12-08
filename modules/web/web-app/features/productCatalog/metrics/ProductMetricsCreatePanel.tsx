@@ -18,6 +18,11 @@ import { AggregationSection } from '@/features/productCatalog/metrics/Aggregatio
 import { type Attribution, attributionInit } from '@/features/productCatalog/metrics/AttributionPreview'
 import { AttributionSection } from '@/features/productCatalog/metrics/AttributionSection'
 import { EventCodeFormField } from '@/features/productCatalog/metrics/EventCodeFormField'
+import {
+  MeasureSection,
+  measureOf,
+  moneyConversion,
+} from '@/features/productCatalog/metrics/MeasureSection'
 import { MetricBuilderShell } from '@/features/productCatalog/metrics/MetricBuilderShell'
 import { MetricFiltersSection } from '@/features/productCatalog/metrics/MetricFiltersSection'
 import { MetricPreview } from '@/features/productCatalog/metrics/MetricPreview'
@@ -51,17 +56,31 @@ import {
 import { listProductFamilies } from '@/rpc/api/productfamilies/v1/productfamilies-ProductFamiliesService_connectquery'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
+const COUNTS = ['COUNT', 'COUNT_DISTINCT']
+
+/** Whether the form describes a metric of money: a count never is. */
+const countsMoney = (
+  input: Pick<CreateBillableMetricFormData, 'measures'> & {
+    aggregation?: { aggregationType?: string }
+  }
+) => input.measures === 'MONEY' && !COUNTS.includes(input.aggregation?.aggregationType ?? '')
+
 // Shared init-shape builders so the live preview and the create request derive
 // the aggregation / segmentation payloads identically from the same form values.
-const toAggregationInit = (aggregation: CreateBillableMetricFormData['aggregation']) => ({
-  aggregationType: Aggregation_AggregationType[aggregation.aggregationType],
-  aggregationKey: aggregation.aggregationKey,
-  unitConversion: aggregation.unitConversion && {
-    factor: aggregation.unitConversion.factor,
-    rounding:
-      Aggregation_UnitConversion_UnitConversionRounding[aggregation.unitConversion.rounding],
-  },
-})
+const toAggregationInit = (
+  aggregation: CreateBillableMetricFormData['aggregation'],
+  money?: Pick<CreateBillableMetricFormData, 'amountsIn'>
+) => {
+  const conversion = money ? moneyConversion(money.amountsIn) : aggregation.unitConversion
+  return {
+    aggregationType: Aggregation_AggregationType[aggregation.aggregationType],
+    aggregationKey: aggregation.aggregationKey,
+    unitConversion: conversion && {
+      factor: conversion.factor,
+      rounding: Aggregation_UnitConversion_UnitConversionRounding[conversion.rounding],
+    },
+  }
+}
 
 // Form filters → the proto/preview shape (op string → enum). Shared by submit and preview
 // so the metered value and the previewed series come from the exact same filter set.
@@ -148,6 +167,8 @@ export const ProductMetricsCreatePanel = ({
       filters: [],
       unitSingular: '',
       unitPlural: '',
+      measures: 'QUANTITY' as const,
+      amountsIn: 'WHOLE' as const,
     },
     mode: 'all',
   })
@@ -233,6 +254,10 @@ export const ProductMetricsCreatePanel = ({
         ),
         unitSingular: metric.unitLabel?.singular ?? '',
         unitPlural: metric.unitLabel?.plural ?? '',
+        ...measureOf({
+          countsMoney: metric.countsMoney,
+          factor: metric.aggregation?.unitConversion?.factor,
+        }),
       })
       setAttribution(
         metric.attributedTo && { typeId: metric.attributedTo.resourceTypeId, property: metric.attributedTo.property }
@@ -271,20 +296,22 @@ export const ProductMetricsCreatePanel = ({
   const submit = useCallback(
     async (input: CreateBillableMetricFormData) => {
       setIsSubmitting(true)
+      const money = countsMoney(input)
       try {
         // Create new metric (or duplicate via create)
         await createBillableMetricMut.mutateAsync({
           name: input.metricName,
           code: input.eventCode,
           description: input.metricDescription,
-          aggregation: toAggregationInit(input.aggregation),
+          aggregation: toAggregationInit(input.aggregation, money ? input : undefined),
+          countsMoney: money,
           segmentationMatrix: toSegmentationMatrixInit(input.segmentationMatrix),
           filters: toFilterInit(input.filters),
           usageGroupKey: input.usageGroupKey ?? undefined,
           usageBreakdownKey: input.usageBreakdownKey ?? undefined,
           familyLocalId: input.productFamilyId,
           unitLabel:
-            input.unitSingular && input.unitPlural
+            !money && input.unitSingular && input.unitPlural
               ? { singular: input.unitSingular, plural: input.unitPlural }
               : undefined,
           attributedTo: attributionInit(attribution),
@@ -302,14 +329,27 @@ export const ProductMetricsCreatePanel = ({
   )
 
   // Live form values driving the inline preview (same helpers as submit).
-  const [previewCode, previewAggregation, previewSegmentation, previewGroupKey, previewFilters] =
-    methods.watch([
-      'eventCode',
-      'aggregation',
-      'segmentationMatrix',
-      'usageGroupKey',
-      'filters',
-    ])
+  const [
+    previewCode,
+    previewAggregation,
+    previewSegmentation,
+    previewGroupKey,
+    previewFilters,
+    measures,
+    amountsIn,
+  ] = methods.watch([
+    'eventCode',
+    'aggregation',
+    'segmentationMatrix',
+    'usageGroupKey',
+    'filters',
+    'measures',
+    'amountsIn',
+  ])
+  const money = countsMoney({ measures, aggregation: previewAggregation })
+  const measured = previewAggregation?.aggregationType
+    ? !COUNTS.includes(previewAggregation.aggregationType)
+    : false
 
   const isDuplicating = !!sourceMetricId
 
@@ -407,8 +447,9 @@ export const ProductMetricsCreatePanel = ({
             </SettingsSection>
 
             <AggregationSection methods={methods} />
-            <UnitConversionSection methods={methods} />
-            <UnitLabelSection control={methods.control} />
+            {measured && <MeasureSection aggregationKey={previewAggregation?.aggregationKey} />}
+            {!money && <UnitConversionSection methods={methods} />}
+            {!money && <UnitLabelSection control={methods.control} />}
             <AttributionSection value={attribution} onChange={setAttribution} />
             <UsageGroupKeySection methods={methods} />
             <Slot
@@ -428,7 +469,7 @@ export const ProductMetricsCreatePanel = ({
             code={previewCode ?? ''}
             aggregation={
               previewAggregation?.aggregationType
-                ? toAggregationInit(previewAggregation)
+                ? toAggregationInit(previewAggregation, money ? { amountsIn } : undefined)
                 : undefined
             }
             segmentationMatrix={toSegmentationMatrixInit(previewSegmentation)}

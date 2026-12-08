@@ -240,6 +240,9 @@ pub struct Metric {
     pub product: Option<ProductRef>,
     /// Whose subscriptions bill its events.
     pub attributed_to: AttributedTo,
+    /// Its usage is an amount of money in the subscription's currency: in whole units, or in
+    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    pub counts_money: bool,
     /// Archived: off the catalog for new uses; what already names it keeps billing.
     pub archived: bool,
     pub created_at: ApiDateTime,
@@ -309,6 +312,10 @@ pub struct CreateMetric {
     /// The customer's own subscriptions when left out.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// Its usage is an amount of money in the subscription's currency: in whole units, or in
+    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    #[serde(default)]
+    pub counts_money: bool,
 }
 
 /// A merge patch. The code, event code, aggregation, group, family and product never change.
@@ -344,6 +351,9 @@ pub struct UpdateMetric {
     /// once a subscription for a resource has invoiced the metric, refused while one is live.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// Refused while a percentage or a price from events bills the metric.
+    #[serde(default)]
+    pub counts_money: Option<bool>,
 }
 
 /// An attribution to preview, as an update would set it.
@@ -488,6 +498,7 @@ fn to_api(m: BillableMetric, refs: &Refs, types: &HashMap<ResourceTypeId, String
         family: refs.product_family(m.product_family_id),
         product: m.product_id.map(|id| refs.product(id)),
         attributed_to,
+        counts_money: m.counts_money,
         archived: m.archived_at.is_some(),
         created_at: m.created_at.into(),
     }
@@ -823,6 +834,7 @@ pub async fn create_metric(
                 product_family_id: family_id,
                 product_id,
                 attributed_to: attribution.clone(),
+                counts_money: body.counts_money,
             },
         )
         .await
@@ -946,6 +958,7 @@ pub async fn update_metric(
                 unit_label,
                 usage_breakdown_key: body.breakdown_by,
                 attributed_to: attribution,
+                counts_money: body.counts_money,
             },
         )
         .await

@@ -63,6 +63,7 @@ async fn test_billable_metrics_basic() {
             family_local_id: family.local_id.clone(),
             product_id: None,
             filters: vec![],
+            counts_money: false,
         })
         .await
         .unwrap()

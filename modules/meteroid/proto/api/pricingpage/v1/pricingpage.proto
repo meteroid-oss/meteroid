@@ -202,8 +202,7 @@ message CardLevels {
   string name = 1;
   // By the usage they include, smallest first.
   repeated CardLevel levels = 2;
-  // What the charge counts, as its metric names it. Usage counting money in the page's currency
-  // (unit named as the currency, not converted) reads as an amount, its overage as a share of it.
+  // What the charge counts, as its metric names it.
   optional string metric_name = 3;
   optional string unit_singular = 4;
   optional string unit_plural = 5;
@@ -216,6 +215,8 @@ message CardLevels {
   optional string more_contact_url = 8;
   // The sales-led plan the "More" stop leads to; absent when it is the card's own.
   optional string more_plan_name = 9;
+  // Its metric counts money: a level reads as an amount, its overage as a share of it.
+  bool counts_money = 10;
 }
 
 message CardLevel {

@@ -313,6 +313,24 @@ pub mod invoices {
             name: item.name.clone(),
             amount: item.tax_amount,
             overridden: item.overridden,
+            exemption_type: item
+                .exemption_type
+                .as_ref()
+                .map(|exemption| tax_exemption_to_server(exemption) as i32),
+            exemption_reason: item.exemption_reason.clone(),
+        }
+    }
+
+    fn tax_exemption_to_server(
+        exemption: &domain::TaxExemptionType,
+    ) -> meteroid_grpc::meteroid::api::invoices::v1::TaxExemptionType {
+        use meteroid_grpc::meteroid::api::invoices::v1::TaxExemptionType as Server;
+        match exemption {
+            domain::TaxExemptionType::ReverseCharge => Server::ReverseCharge,
+            domain::TaxExemptionType::TaxExempt => Server::TaxExempt,
+            domain::TaxExemptionType::NotRegistered => Server::NotRegistered,
+            domain::TaxExemptionType::Export => Server::Export,
+            domain::TaxExemptionType::NoVatTerritory => Server::NoVatTerritory,
         }
     }
 

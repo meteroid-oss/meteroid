@@ -43,6 +43,8 @@ pub struct BillableMetric {
     /// `None`: attributed to the customer only; see [`BillableMetric::attribution`].
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    /// Its usage is an amount in the subscription's currency: whole units, or cents at factor 100.
+    pub counts_money: bool,
     /// The events of the customer the metric counts when read for a subscription.
     #[ghost({crate::usage_attribution::UsageScope::default()})]
     pub usage_scope: crate::usage_attribution::UsageScope,
@@ -266,6 +268,7 @@ pub struct BillableMetricNew {
     pub product_id: Option<ProductId>,
     /// `None`: the customer only.
     pub attributed_to: Option<MetricAttribution>,
+    pub counts_money: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +283,7 @@ pub struct BillableMetricUpdate {
     pub usage_breakdown_key: Option<Option<String>>,
     /// `Some(None)`: back to the customer only. Applies to unfinalized periods.
     pub attributed_to: Option<Option<MetricAttribution>>,
+    pub counts_money: Option<bool>,
 }
 
 #[derive(Clone, Debug, o2o)]
@@ -306,6 +310,7 @@ pub struct BillableMetricMeta {
     pub archived_at: Option<NaiveDateTime>,
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    pub counts_money: bool,
 }
 
 impl BillableMetricMeta {
@@ -318,6 +323,50 @@ impl BillableMetricMeta {
 }
 
 pub const MAX_UNIT_LABEL_LEN: usize = 32;
+
+/// The conversion factor of a metric counting money in cents.
+pub const CENTS_FACTOR: i32 = 100;
+
+/// A metric counting money sums, or reads the least, most, mean or latest of, amounts in whole
+/// units or in cents: a count is no amount.
+pub fn validate_money_metric(
+    counts_money: bool,
+    aggregation_type: BillingMetricAggregateEnum,
+    unit_conversion_factor: Option<i32>,
+) -> Result<(), String> {
+    if !counts_money {
+        return Ok(());
+    }
+    if matches!(
+        aggregation_type,
+        BillingMetricAggregateEnum::Count | BillingMetricAggregateEnum::CountDistinct
+    ) {
+        return Err("a metric counting money reads an amount, not a count of events".to_owned());
+    }
+    match unit_conversion_factor {
+        None | Some(1) | Some(CENTS_FACTOR) => Ok(()),
+        Some(_) => Err(
+            "a metric counting money reads amounts in whole units or in cents (factor 100)"
+                .to_owned(),
+        ),
+    }
+}
+
+/// Amounts in cents price only in a currency of two decimals: a yen has no cents.
+pub fn validate_money_metric_currency(
+    metric_name: &str,
+    unit_conversion_factor: Option<i32>,
+    currency: &str,
+) -> Result<(), String> {
+    if unit_conversion_factor == Some(CENTS_FACTOR)
+        && crate::subscription_phases::precision_of(currency) != 2
+    {
+        return Err(format!(
+            "'{metric_name}' reads amounts in cents, which {currency} does not have: read them in whole units"
+        ));
+    }
+    Ok(())
+}
 
 /// What one unit of a metric is called, e.g. "token" / "tokens".
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,6 +419,21 @@ impl MetricUnitLabel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn money_metrics_read_amounts_in_whole_units_or_cents() {
+        use BillingMetricAggregateEnum::*;
+        assert!(validate_money_metric(false, Count, Some(1000)).is_ok());
+        assert!(validate_money_metric(true, Sum, None).is_ok());
+        assert!(validate_money_metric(true, Max, Some(100)).is_ok());
+        assert!(validate_money_metric(true, Sum, Some(1000)).is_err());
+        assert!(validate_money_metric(true, Count, None).is_err());
+        assert!(validate_money_metric(true, CountDistinct, None).is_err());
+        assert!(validate_money_metric_currency("volume", Some(100), "EUR").is_ok());
+        assert!(validate_money_metric_currency("volume", None, "JPY").is_ok());
+        assert!(validate_money_metric_currency("volume", Some(100), "JPY").is_err());
+        assert!(validate_money_metric_currency("volume", Some(100), "KWD").is_err());
+    }
 
     #[test]
     fn unit_label_is_both_or_neither_and_trimmed() {

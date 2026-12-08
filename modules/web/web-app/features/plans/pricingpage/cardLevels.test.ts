@@ -12,7 +12,6 @@ import {
   cardAtLevel,
   levelReading,
   levelStops,
-  levelsCountMoney,
   overageLabel,
   signupParams,
 } from './cardLevels'
@@ -49,8 +48,7 @@ const volume = (
       levels: {
         name: 'Managed revenue',
         metricName: 'Managed revenue',
-        unitSingular: 'USD',
-        unitPlural: 'USD',
+        countsMoney: true,
         levels: [
           { included: 50000n, amount: '228', overageRate: '0.005' },
           { included: 125000n, amount: '508', overageRate: '0.005' },
@@ -68,6 +66,7 @@ const volume = (
 /** The same levels counting events. */
 const events = {
   metricName: 'Events',
+  countsMoney: false,
   unitSingular: 'event',
   unitPlural: 'events',
   levels: [
@@ -95,19 +94,12 @@ describe('levelStops', () => {
   })
 })
 
-describe('levelsCountMoney', () => {
-  it('follows the plan editor: a unit named as the currency, unscaled', () => {
-    const levels = (init: Partial<MessageInitShape<typeof CardLevelsSchema>>) =>
-      volume(init).price!.levels!
-    expect(levelsCountMoney(levels({}), 'USD')).toBe(true)
-    expect(levelsCountMoney(levels({}), 'EUR')).toBe(false)
-    expect(levelsCountMoney(levels({ unitSingular: 'dollar', unitPlural: 'dollars' }), 'USD')).toBe(
-      false
-    )
-    expect(levelsCountMoney(levels({ unitConversionFactor: 100 }), 'USD')).toBe(false)
-    expect(
-      levelsCountMoney(levels({ unitSingular: undefined, unitPlural: undefined }), 'USD')
-    ).toBe(false)
+describe('levels counting money', () => {
+  it('read as money as their metric says, whatever its unit is called', () => {
+    const named = volume({ countsMoney: false, unitSingular: 'USD', unitPlural: 'USD' })
+    expect(levelStops(named.price!.levels!, 'USD', L)[0].label).toBe('50K')
+    const unnamed = volume({ unitSingular: 'event', unitPlural: 'events' })
+    expect(levelStops(unnamed.price!.levels!, 'USD', L)[0].label).toBe('$50K')
   })
 })
 
@@ -120,22 +112,13 @@ describe('levels counting cents', () => {
     unitSingular: 'cent',
     unitPlural: 'cents',
     unitConversionFactor: 100,
+    countsMoney: true,
     levels: [
       { included: 50000n, amount: '350', overageRate: '0.007' },
       { included: 100000n, amount: '650', overageRate: '0.007' },
     ],
     more: false,
   }
-
-  it('count money in every currency with cents, never in one without them', () => {
-    const levels = volume(cents).price!.levels!
-    expect(levelsCountMoney(levels, 'EUR')).toBe(true)
-    expect(levelsCountMoney(levels, 'USD')).toBe(true)
-    expect(levelsCountMoney(levels, 'JPY')).toBe(false)
-    expect(
-      levelsCountMoney(volume({ ...cents, unitConversionFactor: 1000 }).price!.levels!, 'EUR')
-    ).toBe(false)
-  })
 
   it('read the price on the period of their limit, not a month of it', () => {
     const yearly = volume({

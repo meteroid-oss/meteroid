@@ -340,12 +340,13 @@ pub struct CardLevels {
     pub name: String,
     /// By the usage they include, smallest first.
     pub levels: Vec<CardLevel>,
-    /// What the charge counts, as its metric names it: a page reads usage counting money in the
-    /// card's currency as an amount, and its overage as a share of it.
+    /// What the charge counts, as its metric names it.
     pub metric_name: Option<String>,
     pub unit_singular: Option<String>,
     pub unit_plural: Option<String>,
     pub unit_conversion_factor: Option<i32>,
+    /// Its metric counts money: a level reads as an amount, its overage as a share of it.
+    pub counts_money: bool,
     /// A last stop past the largest level, sold by contacting sales; none when the ladder sells
     /// nothing so.
     pub more: Option<LevelsMore>,

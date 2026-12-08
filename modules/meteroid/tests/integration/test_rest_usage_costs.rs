@@ -471,6 +471,7 @@ impl Api {
                     tenant_id: TENANT_ID,
                     product_family_id: PRODUCT_FAMILY_ID,
                     product_id: None,
+                    counts_money: false,
                 },
             )
             .await
@@ -2011,6 +2012,7 @@ async fn a_breakdown_key_breaks_the_renewal_line_down_without_repricing_it() {
                 unit_label: None,
                 usage_breakdown_key: Some(Some("region".to_owned())),
                 attributed_to: None,
+                counts_money: None,
             },
         )
         .await

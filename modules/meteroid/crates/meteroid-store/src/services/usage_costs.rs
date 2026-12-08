@@ -1838,6 +1838,7 @@ mod tests {
         BillableMetric {
             attributed_to_type_id: None,
             attribution_property: None,
+            counts_money: false,
             id: BillableMetricId::new(),
             name: "API calls".to_owned(),
             description: None,

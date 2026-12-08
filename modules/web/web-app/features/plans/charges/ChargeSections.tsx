@@ -196,7 +196,6 @@ export const ChargeSections = ({
     shape,
     onShapeChange,
     methods,
-    currency,
     term,
     lock,
     context,

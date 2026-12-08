@@ -339,6 +339,7 @@ async fn test_metering_e2e() {
             family_local_id: "default".to_string(),
             product_id: None,
             filters: vec![],
+            counts_money: false,
         }))
         .await
         .expect("Could not create meter");

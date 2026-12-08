@@ -2314,6 +2314,7 @@ mod pending_usage_tests {
             rated_dimensions: rated_dimensions.iter().map(|d| (*d).to_owned()).collect(),
             attributed_to_type_id: None,
             attribution_property: None,
+            counts_money: false,
         }
     }
 

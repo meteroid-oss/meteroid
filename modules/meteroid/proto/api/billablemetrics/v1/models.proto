@@ -141,6 +141,8 @@ message BillableMetric {
   optional string usage_breakdown_key = 15;
   // Absent: attributed to the customer only.
   optional MetricAttribution attributed_to = 16;
+  // Its usage is an amount in the subscription's currency: whole units, or cents at factor 100.
+  bool counts_money = 17;
 }
 
 // An event's resource is read from `property`, else from the first of the type's keys it has.
@@ -162,5 +164,6 @@ message BillableMetricMeta {
   MetricUnitLabel unit_label = 11;
   // Absent: attributed to the customer only.
   optional MetricAttribution attributed_to = 12;
+  bool counts_money = 13;
 }
 

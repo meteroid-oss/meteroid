@@ -9,6 +9,7 @@ import {
   lineShownUnitPrice,
 } from '@/features/invoices/invoiceSummary'
 import { packCreditText } from '@/features/invoices/packCredit'
+import { taxNote } from '@/features/invoices/taxNote'
 import { getCountryName } from '@/features/settings/utils'
 import { InvoicePaymentStatus } from '@/rpc/api/invoices/v1/models_pb'
 import { parseAndFormatDate } from '@/utils/date'
@@ -477,21 +478,9 @@ export const InvoiceSummary = ({ invoicePaymentData }: InvoicePaymentData) => {
         <div>
           <div className="text-gray-900 mb-2">Tax information</div>
           <div className="text-gray-600 text-xs">
-            {invoice.taxBreakdown && invoice.taxBreakdown.length > 0 ? (
-              <>
-                {invoice.taxBreakdown.some(item => item.name.toLowerCase().includes('reverse')) ? (
-                  <div>Reverse charge mechanism applies. VAT is payable by the recipient.</div>
-                ) : invoice.taxBreakdown.some(item =>
-                    item.name.toLowerCase().includes('exempt')
-                  ) ? (
-                  <div>This invoice is exempt from VAT.</div>
-                ) : (
-                  <div>All prices include applicable taxes.</div>
-                )}
-              </>
-            ) : (
-              <div>No tax applied</div>
-            )}
+            {taxNote(invoice).map(note => (
+              <div key={note}>{note}</div>
+            ))}
           </div>
         </div>
       </div>

@@ -201,6 +201,9 @@ pub struct Metric {
     )]
     pub product_id: Option<ProductId>,
     pub attributed_to: AttributedTo,
+    /// Its usage is an amount of money in the subscription's currency: in whole units, or in
+    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    pub counts_money: bool,
     pub created_at: ApiDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
@@ -252,6 +255,7 @@ pub struct MetricSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_plural: Option<String>,
     pub attributed_to: AttributedTo,
+    pub counts_money: bool,
     pub created_at: ApiDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
@@ -296,6 +300,10 @@ pub struct CreateMetricRequest {
     pub product_id: Option<ProductId>,
     #[serde(default)]
     pub attributed_to: AttributedTo,
+    /// Its usage is an amount of money in the subscription's currency: in whole units, or in
+    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    #[serde(default)]
+    pub counts_money: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Validate, ToSchema)]
@@ -328,6 +336,9 @@ pub struct UpdateMetricRequest {
     /// metric instead. Otherwise the customers' drafts are recomputed; finalized invoices stay.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// Absent = unchanged. Refused while a percentage or a price from events bills the metric.
+    #[serde(default)]
+    pub counts_money: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Validate, IntoParams)]

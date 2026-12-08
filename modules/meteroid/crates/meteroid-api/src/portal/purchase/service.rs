@@ -142,6 +142,7 @@ impl PurchaseService for PurchaseServiceComponents {
                                 .map(|fee| subscription_fee_to_grpc(fee, period))
                                 .collect(),
                             unit: c.unit,
+                            counts_money: c.counts_money,
                         }
                     })
                     .collect(),

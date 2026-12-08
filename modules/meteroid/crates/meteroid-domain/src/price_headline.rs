@@ -313,6 +313,7 @@ fn card_levels(component: &PriceComponent, catalog: &Catalog) -> CardLevels {
         unit_singular: metric.and_then(|metric| named(&metric.unit_singular)),
         unit_plural: metric.and_then(|metric| named(&metric.unit_plural)),
         unit_conversion_factor: metric.and_then(|metric| metric.unit_conversion_factor),
+        counts_money: metric.is_some_and(|metric| metric.counts_money),
         more: None,
         product_id: component.product_id,
     }

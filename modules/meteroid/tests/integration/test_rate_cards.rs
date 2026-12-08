@@ -390,6 +390,7 @@ async fn a_rate_card_rates_a_metric_declaring_its_dimension_values() {
                 tenant_id: crate::data::ids::TENANT_ID,
                 product_family_id: crate::data::ids::PRODUCT_FAMILY_ID,
                 product_id: None,
+                counts_money: false,
             },
         )
         .await

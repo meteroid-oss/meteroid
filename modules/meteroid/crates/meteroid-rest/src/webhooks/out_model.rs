@@ -234,6 +234,8 @@ pub struct WebhookOutMetricEventData {
     pub unit_singular: Option<String>,
     /// What several units of the metric are called, e.g. `tokens`.
     pub unit_plural: Option<String>,
+    /// Its usage is an amount of money in the subscription's currency.
+    pub counts_money: bool,
     #[from(~.into())]
     pub created_at: ApiDateTime,
     #[serde(serialize_with = "string_serde::serialize")]

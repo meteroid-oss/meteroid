@@ -929,6 +929,7 @@ mod tests {
             archived_at: None,
             attributed_to_type_id: None,
             attribution_property: None,
+            counts_money: false,
         };
         let card = card_dimensions(
             &["model".to_string(), "token_type".to_string()],

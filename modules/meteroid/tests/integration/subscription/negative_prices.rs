@@ -137,6 +137,7 @@ async fn reversal_metric(env: &TestEnv) -> BillableMetricId {
         unit_plural: None,
         attributed_to_type_id: None,
         attribution_property: None,
+        counts_money: true,
     }
     .insert(&mut env.conn().await)
     .await

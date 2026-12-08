@@ -153,6 +153,7 @@ impl Stack {
                     tenant_id: TENANT_ID,
                     product_family_id: PRODUCT_FAMILY_ID,
                     product_id: None,
+                    counts_money: false,
                 },
             )
             .await
@@ -1912,6 +1913,7 @@ async fn test_an_attribution_change_is_refused_while_a_subscription_for_a_resour
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                counts_money: false,
             },
         )
         .await
@@ -2013,6 +2015,7 @@ async fn test_the_attribution_preview_of_a_max_metric_reads_each_subscription_s_
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                counts_money: false,
             },
         )
         .await
@@ -5124,6 +5127,7 @@ async fn test_a_late_fee_for_a_metric_no_other_prices_bills_from_its_date() {
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                counts_money: false,
             },
         )
         .await

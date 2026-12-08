@@ -94,6 +94,12 @@ const unitLabelText = z
   .regex(/^[^\p{Cc}]*$/u, 'Must not contain control characters')
   .optional()
 
+/** Whether a metric counts a quantity or money, and how its events write amounts. */
+export const measureFields = {
+  measures: z.enum(['QUANTITY', 'MONEY']).default('QUANTITY'),
+  amountsIn: z.enum(['WHOLE', 'CENTS']).default('WHOLE'),
+}
+
 export const unitLabelFields = {
   unitSingular: unitLabelText,
   unitPlural: unitLabelText,
@@ -150,6 +156,7 @@ export const createBillableMetricSchema = z
         )
       ),
     ...unitLabelFields,
+    ...measureFields,
   })
   .superRefine(refineUnitLabel)
   .superRefine((data, ctx) => {

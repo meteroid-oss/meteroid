@@ -4,7 +4,6 @@
 //! refused the same way.
 use common_domain::actor::Actor;
 use common_domain::ids::BillableMetricId;
-use meteroid_domain::BillableMetricNew;
 use meteroid_domain::StoreResult;
 use meteroid_domain::enums::{BillingMetricAggregateEnum, BillingPeriodEnum, FeeTypeEnum};
 use meteroid_domain::errors::StoreError;
@@ -13,6 +12,7 @@ use meteroid_domain::price_components::{
 };
 use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
 use meteroid_domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::{BillableMetricNew, BillableMetricUpdate};
 use meteroid_domain::{CreateSubscriptionComponents, add_ons::AddOn};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -27,6 +27,20 @@ async fn metric(
     code: &str,
     aggregation_type: BillingMetricAggregateEnum,
 ) -> BillableMetricId {
+    metric_of(env, code, aggregation_type, false, None).await
+}
+
+async fn money_metric(env: &TestEnv, code: &str, factor: Option<i32>) -> BillableMetricId {
+    metric_of(env, code, BillingMetricAggregateEnum::Sum, true, factor).await
+}
+
+async fn metric_of(
+    env: &TestEnv,
+    code: &str,
+    aggregation_type: BillingMetricAggregateEnum,
+    counts_money: bool,
+    unit_conversion_factor: Option<i32>,
+) -> BillableMetricId {
     env.store()
         .insert_billable_metric(
             Actor::System,
@@ -38,7 +52,7 @@ async fn metric(
                 catalog_code: None,
                 aggregation_type,
                 aggregation_key: Some("user_id".to_owned()),
-                unit_conversion_factor: None,
+                unit_conversion_factor,
                 unit_conversion_rounding: None,
                 segmentation_matrix: None,
                 filters: None,
@@ -48,6 +62,7 @@ async fn metric(
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                counts_money,
             },
         )
         .await
@@ -185,7 +200,7 @@ fn refused_as_not_an_amount(err: &error_stack::Report<StoreError>) -> bool {
 async fn an_add_on_priced_on_an_amount_needs_a_summed_metric() {
     let env = test_env().await;
     let payments = metric(&env, "payments", BillingMetricAggregateEnum::Count).await;
-    let volume = metric(&env, "payment_volume", BillingMetricAggregateEnum::Sum).await;
+    let volume = money_metric(&env, "payment_volume", None).await;
     for model in on_an_amount() {
         let err = add_on(&env, payments, model.clone())
             .await
@@ -202,7 +217,7 @@ async fn an_add_on_priced_on_an_amount_needs_a_summed_metric() {
 async fn a_subscriptions_own_price_on_an_amount_needs_a_summed_metric() {
     let env = test_env().await;
     let payments = metric(&env, "payments", BillingMetricAggregateEnum::Count).await;
-    let volume = metric(&env, "payment_volume", BillingMetricAggregateEnum::Sum).await;
+    let volume = money_metric(&env, "payment_volume", None).await;
     for model in on_an_amount() {
         let subscribe = |metric_id| {
             let mut request = subscription()
@@ -225,4 +240,76 @@ async fn a_subscriptions_own_price_on_an_amount_needs_a_summed_metric() {
             .await
             .unwrap_or_else(|err| panic!("{model:?} on a sum: {err:?}"));
     }
+}
+
+/// A percentage or a price from events bills money: a summed metric of anything else is refused,
+/// and so is one of cents priced in a currency without them.
+#[tokio::test]
+async fn an_amount_is_priced_on_a_metric_counting_money() {
+    let env = test_env().await;
+    let minutes = metric(&env, "minutes", BillingMetricAggregateEnum::Sum).await;
+    let cents = money_metric(&env, "volume_cents", Some(100)).await;
+    for model in on_an_amount() {
+        let err = add_on(&env, minutes, model.clone())
+            .await
+            .expect_err("a quantity is refused");
+        assert!(
+            format!("{err:?}").contains("does not count money"),
+            "{model:?}: {err:?}"
+        );
+        add_on(&env, cents, model.clone())
+            .await
+            .unwrap_or_else(|err| panic!("{model:?} on cents in EUR: {err:?}"));
+    }
+}
+
+/// What a metric counts changes only as long as its prices still fit it.
+#[tokio::test]
+async fn a_metric_priced_on_an_amount_keeps_counting_money() {
+    let env = test_env().await;
+    let volume = money_metric(&env, "payment_volume", None).await;
+    add_on(&env, volume, on_an_amount()[0].clone())
+        .await
+        .expect("a percentage of a volume");
+    let update = |counts_money: Option<bool>, factor: Option<Option<i32>>| BillableMetricUpdate {
+        name: None,
+        description: None,
+        unit_conversion_factor: factor,
+        unit_conversion_rounding: None,
+        segmentation_matrix: None,
+        filters: None,
+        unit_label: None,
+        usage_breakdown_key: None,
+        attributed_to: None,
+        counts_money,
+    };
+    let err = env
+        .services()
+        .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(false), None))
+        .await
+        .expect_err("a percentage bills money");
+    assert!(format!("{err:?}").contains("it counts money"), "{err:?}");
+    let err = env
+        .services()
+        .update_billable_metric(
+            Actor::System,
+            volume,
+            TENANT_ID,
+            update(None, Some(Some(1000))),
+        )
+        .await
+        .expect_err("money is read in whole units or cents");
+    assert!(
+        format!("{err:?}").contains("whole units or in cents"),
+        "{err:?}"
+    );
+    env.services()
+        .update_billable_metric(
+            Actor::System,
+            volume,
+            TENANT_ID,
+            update(None, Some(Some(100))),
+        )
+        .await
+        .expect("cents of a EUR price");
 }

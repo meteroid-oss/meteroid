@@ -680,6 +680,7 @@ mod tests {
             attribution_property: property.map(str::to_owned),
             usage_scope: UsageScope::default(),
             rated_dimensions: Vec::new(),
+            counts_money: false,
         }
     }
 

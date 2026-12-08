@@ -1315,9 +1315,14 @@
         "description": "The usage levels a visitor picks between.",
         "required": [
           "name",
-          "levels"
+          "levels",
+          "counts_money"
         ],
         "properties": {
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its metric counts money: a level is an amount in the page's currency, its overage rate a\nshare of the amount past it."
+          },
           "levels": {
             "type": "array",
             "items": {

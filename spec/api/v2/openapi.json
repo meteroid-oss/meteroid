@@ -28948,9 +28948,14 @@
         "description": "The usage levels a visitor picks between.",
         "required": [
           "name",
-          "levels"
+          "levels",
+          "counts_money"
         ],
         "properties": {
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its metric counts money: a level is an amount in the page's currency, its overage rate a\nshare of the amount past it."
+          },
           "levels": {
             "type": "array",
             "items": {
@@ -32048,6 +32053,10 @@
             "minLength": 1,
             "maxLength": 64,
             "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
           },
           "description": {
             "type": [
@@ -40374,6 +40383,7 @@
           "filters",
           "family",
           "attributed_to",
+          "counts_money",
           "archived",
           "created_at"
         ],
@@ -40400,6 +40410,10 @@
           "code": {
             "type": "string",
             "description": "Unique per tenant, immutable: what paths and references name the metric by."
+          },
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
           },
           "created_at": {
             "type": "string",
@@ -51015,6 +51029,13 @@
               "null"
             ],
             "description": "The event property each invoice line is broken down by; `null` removes it. Refused\n(`403`) when usage breakdowns are not in the organization's plan."
+          },
+          "counts_money": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Refused while a percentage or a price from events bills the metric."
           },
           "description": {
             "type": [

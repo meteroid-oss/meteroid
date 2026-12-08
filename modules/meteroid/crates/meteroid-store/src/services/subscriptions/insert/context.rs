@@ -1043,7 +1043,7 @@ pub(crate) async fn resolve_fee_read_only(
                 conn,
                 tenant_id,
                 fee_structure,
-                [&price.pricing],
+                [(&price.pricing, price.currency.as_str())],
             )
             .await?;
             let units = load_credit_units(conn, tenant_id, price.credit_unit_ids()).await?;
@@ -1063,7 +1063,7 @@ pub(crate) async fn resolve_fee_read_only(
                 conn,
                 tenant_id,
                 fee_structure,
-                [&price_input.pricing],
+                [(&price_input.pricing, price_input.currency.as_str())],
             )
             .await?;
             let units =

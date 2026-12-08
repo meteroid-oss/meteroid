@@ -196,6 +196,7 @@ fn levels_to_proto(levels: domain::CardLevels) -> proto::CardLevels {
         unit_singular: levels.unit_singular,
         unit_plural: levels.unit_plural,
         unit_conversion_factor: levels.unit_conversion_factor,
+        counts_money: levels.counts_money,
         more,
         more_contact_url,
         more_plan_name,

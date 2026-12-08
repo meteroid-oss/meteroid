@@ -145,6 +145,7 @@ async fn test_metering_ingestion() {
             family_local_id: family.local_id.clone(),
             product_id: None,
             filters: vec![],
+            counts_money: false,
         })
         .await
         .unwrap()
@@ -574,6 +575,7 @@ async fn test_metering_ingestion() {
             }],
         }),
         unit_label: None,
+        counts_money: None,
     };
 
     let period = Period {

@@ -305,12 +305,28 @@ message ConsolidatedChild {
   int64 total = 4;
 }
 
+// Why a tax line charges no tax.
+enum TaxExemptionType {
+  TAX_EXEMPTION_TYPE_UNSPECIFIED = 0;
+  TAX_EXEMPTION_TYPE_REVERSE_CHARGE = 1;
+  TAX_EXEMPTION_TYPE_TAX_EXEMPT = 2;
+  // No tax applied and no reason established: no exemption may be claimed for it.
+  TAX_EXEMPTION_TYPE_NOT_REGISTERED = 3;
+  TAX_EXEMPTION_TYPE_EXPORT = 4;
+  // Out of the scope of VAT within the seller's own territory.
+  TAX_EXEMPTION_TYPE_NO_VAT_TERRITORY = 5;
+}
+
 message TaxBreakdownItem {
   string name = 1;
   string tax_rate = 2;
   int64 amount = 3;
   // A merchant override replaced the built-in EU VAT engine rate on this line.
   bool overridden = 4;
+  // Absent: the line charges tax.
+  optional TaxExemptionType exemption_type = 5;
+  // The legal mention the invoice prints for the exemption.
+  optional string exemption_reason = 6;
 }
 
 message CouponLineItem {

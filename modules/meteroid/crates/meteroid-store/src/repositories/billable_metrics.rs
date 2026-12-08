@@ -220,6 +220,12 @@ impl BillableMetricInterface for Store {
             billable_metric.segmentation_matrix.as_ref(),
         )
         .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+        meteroid_domain::billable_metrics::validate_money_metric(
+            billable_metric.counts_money,
+            billable_metric.aggregation_type,
+            billable_metric.unit_conversion_factor,
+        )
+        .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
 
         let mut conn = self.get_conn().await?;
 
@@ -280,6 +286,7 @@ impl BillableMetricInterface for Store {
             catalog_code: billable_metric.catalog_code,
             attributed_to_type_id,
             attribution_property,
+            counts_money: billable_metric.counts_money,
         };
 
         let tenant_id = insertable_entity.tenant_id;
@@ -465,7 +472,10 @@ impl BillableMetricInterface for Store {
             updated_at: Some(common_clock::now().naive_utc()),
             attributed_to_type_id,
             attribution_property,
+            counts_money: update.counts_money,
         };
+        let reads_amounts_anew =
+            patch.counts_money.is_some() || patch.unit_conversion_factor.is_some();
 
         self.transaction_bumping_tenant(tenant_id, |conn| {
             let actor = &actor;
@@ -498,6 +508,9 @@ impl BillableMetricInterface for Store {
                     metric.segmentation_matrix.as_ref(),
                 )
                 .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+                if reads_amounts_anew {
+                    ensure_prices_still_fit(conn, tenant_id, &metric).await?;
+                }
 
                 self.internal
                     .record_outbox_batch_tx(
@@ -514,6 +527,49 @@ impl BillableMetricInterface for Store {
         })
         .await
     }
+}
+
+/// A metric's prices still fit once what it counts changes: a percentage or a price from events
+/// bills money, and amounts in cents price only in a currency that has them.
+async fn ensure_prices_still_fit(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    metric: &BillableMetric,
+) -> StoreResult<()> {
+    use diesel_models::billable_metrics::MetricPriceRow;
+    use meteroid_domain::price_components::UsagePricingModel;
+    use meteroid_domain::prices::Pricing;
+
+    meteroid_domain::billable_metrics::validate_money_metric(
+        metric.counts_money,
+        metric.aggregation_type,
+        metric.unit_conversion_factor,
+    )
+    .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+    for price in MetricPriceRow::list_for_metric(conn, tenant_id, metric.id).await? {
+        if metric.counts_money {
+            meteroid_domain::billable_metrics::validate_money_metric_currency(
+                &metric.name,
+                metric.unit_conversion_factor,
+                &price.currency,
+            )
+            .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+            continue;
+        }
+        let pricing: Option<Pricing> = serde_json::from_value(price.pricing).ok();
+        if matches!(
+            pricing,
+            Some(Pricing::Usage(
+                UsagePricingModel::Percentage { .. } | UsagePricingModel::Dynamic
+            ))
+        ) {
+            return Err(Report::new(StoreError::InvalidArgument(format!(
+                "'{}' is billed as a percentage or a price from events: it counts money",
+                metric.name
+            ))));
+        }
+    }
+    Ok(())
 }
 
 fn attribution_columns(

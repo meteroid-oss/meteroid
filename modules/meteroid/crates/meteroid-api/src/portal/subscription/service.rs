@@ -1552,6 +1552,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                         levels: vec![],
                         add_on_id: None,
                         scheduled,
+                        counts_money: false,
                     });
                 }
                 SubscriptionFee::Capacity {
@@ -1560,11 +1561,12 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                     ..
                 } => {
                     // What its units count, as its metric names them.
-                    let unit = details
+                    let metric = details
                         .metrics
                         .iter()
-                        .find(|metric| metric.id == *metric_id)
-                        .and_then(|metric| metric.unit_plural.clone());
+                        .find(|metric| metric.id == *metric_id);
+                    let unit = metric.and_then(|metric| metric.unit_plural.clone());
+                    let counts_money = metric.is_some_and(|metric| metric.counts_money);
                     // Its levels, when the plan sells several: the customer moves between them
                     // with ChangeLevel (R-135).
                     let cell = levels
@@ -1599,6 +1601,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                             .collect(),
                         add_on_id: None,
                         scheduled: None,
+                        counts_money,
                     });
                 }
                 _ => continue,
@@ -1644,6 +1647,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 levels: vec![],
                 add_on_id: Some(add_on.add_on_id.as_proto()),
                 scheduled,
+                counts_money: false,
             });
         }
 
@@ -2381,20 +2385,24 @@ impl PortalSubscriptionServiceComponents {
                 .await
                 .map_err(Into::<PortalSubscriptionApiError>::into)?
         };
-        let unit_of = |id: BillableMetricId| {
+        let metric = |id: BillableMetricId| {
             details
                 .metrics
                 .iter()
                 .chain(fetched.iter())
                 .find(|m| m.id == id)
-                .and_then(|m| m.unit_plural.clone())
         };
         Ok(picks
             .iter()
             .map(|pick| PlanChangeLevels {
                 component_id: pick.component.id.as_proto(),
                 name: pick.component.name.clone(),
-                unit: metric_of(pick).and_then(unit_of),
+                unit: metric_of(pick)
+                    .and_then(metric)
+                    .and_then(|m| m.unit_plural.clone()),
+                counts_money: metric_of(pick)
+                    .and_then(metric)
+                    .is_some_and(|m| m.counts_money),
                 levels: pick
                     .levels
                     .iter()

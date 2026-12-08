@@ -745,7 +745,7 @@ const LevelChangeRow = ({
   to: bigint
   now: boolean
 }) => {
-  const unit = useLevelUnit(fee, currency)
+  const unit = useLevelUnit(fee)
   return (
     <ChangeRow
       kind="edit"

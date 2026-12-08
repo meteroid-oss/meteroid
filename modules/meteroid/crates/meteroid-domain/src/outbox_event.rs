@@ -1354,6 +1354,8 @@ pub struct BillableMetricEvent {
     pub usage_breakdown_key: Option<String>,
     pub unit_singular: Option<String>,
     pub unit_plural: Option<String>,
+    #[serde(default)]
+    pub counts_money: bool,
     pub created_at: NaiveDateTime,
     pub product_family_id: ProductFamilyId,
     pub product_id: Option<ProductId>,

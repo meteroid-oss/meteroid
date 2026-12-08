@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
-import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { levelWords } from '@/features/subscriptions/capacityLevels'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -544,10 +543,7 @@ const LevelChoices = ({
   picked?: bigint
   onPick: (included: bigint) => void
 }) => {
-  const unit = {
-    money: unitIsCurrency({ plural: charge.unit ?? null }, currency),
-    plural: charge.unit,
-  }
+  const unit = { money: charge.countsMoney, plural: charge.unit }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <span style={{ fontSize: 12.5, color: 'var(--mtp-text-2)' }}>{charge.name}</span>

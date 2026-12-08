@@ -79,17 +79,19 @@ pub(crate) async fn ensure_dimension_rates_add_up<'a>(
     conn: &mut PgConn,
     tenant_id: TenantId,
     structure: &FeeStructure,
-    pricings: impl IntoIterator<Item = &'a Pricing>,
+    prices: impl IntoIterator<Item = (&'a Pricing, &'a str)>,
 ) -> StoreResult<()> {
     let FeeStructure::Usage { metric_id, .. } = structure else {
         return Ok(());
     };
-    let pricings: Vec<&Pricing> = pricings.into_iter().collect();
-    let by_dimension = pricings.iter().any(|pricing| rates_by_dimension(pricing));
-    let of_amount = pricings.iter().any(|pricing| priced_on_amount(pricing));
-    if !by_dimension && !of_amount {
+    let prices: Vec<(&Pricing, &str)> = prices.into_iter().collect();
+    if prices.is_empty() {
         return Ok(());
     }
+    let by_dimension = prices
+        .iter()
+        .any(|(pricing, _)| rates_by_dimension(pricing));
+    let of_amount = prices.iter().any(|(pricing, _)| priced_on_amount(pricing));
     let metric = BillableMetricRow::find_by_id(conn, *metric_id, tenant_id).await?;
     if by_dimension && !adds_up(metric.aggregation_type.clone()) {
         return Err(Report::new(StoreError::InvalidArgument(format!(
@@ -100,6 +102,21 @@ pub(crate) async fn ensure_dimension_rates_add_up<'a>(
     if of_amount && !matches!(metric.aggregation_type, BillingMetricAggregateEnum::Sum) {
         return Err(Report::new(StoreError::InvalidArgument(format!(
             "a percentage or a price from events bills an amount the metric sums: '{}' is not a sum",
+            metric.name
+        ))));
+    }
+    if metric.counts_money {
+        for (_, currency) in &prices {
+            meteroid_domain::billable_metrics::validate_money_metric_currency(
+                &metric.name,
+                metric.unit_conversion_factor,
+                currency,
+            )
+            .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+        }
+    } else if of_amount {
+        return Err(Report::new(StoreError::InvalidArgument(format!(
+            "a percentage or a price from events bills an amount of money: '{}' does not count money",
             metric.name
         ))));
     }
@@ -183,20 +200,20 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
     conn: &mut PgConn,
     tenant_id: TenantId,
     structure: &FeeStructure,
-    pricings: impl IntoIterator<Item = &'a Pricing>,
+    prices: impl IntoIterator<Item = (&'a Pricing, &'a str)>,
 ) -> StoreResult<()> {
     use diesel_models::rate_cards::RateCardRow;
     use meteroid_domain::price_components::UsagePricingModel;
 
-    let pricings: Vec<&Pricing> = pricings.into_iter().collect();
-    ensure_dimension_rates_add_up(conn, tenant_id, structure, pricings.iter().copied()).await?;
+    let prices: Vec<(&Pricing, &str)> = prices.into_iter().collect();
+    ensure_dimension_rates_add_up(conn, tenant_id, structure, prices.iter().copied()).await?;
     crate::services::credit::unit_wallets::ensure_pack_products_known(
         conn,
         tenant_id,
-        pricings.iter().copied(),
+        prices.iter().map(|(pricing, _)| *pricing),
     )
     .await?;
-    for pricing in pricings {
+    for (pricing, _) in prices {
         meteroid_domain::prices::validate_pricing_fits(structure, pricing)?;
         if let Pricing::Usage(UsagePricingModel::RateCard {
             rate_card_id,
@@ -364,7 +381,13 @@ pub async fn resolve_component_internal(
                 // Checked against the charge before it is written: a price that cannot price
                 // it is refused as such, not by what writing it trips first.
                 if let Some(structure) = &fee_structure {
-                    ensure_prices_fit_charge(conn, tenant_id, structure, [&input.pricing]).await?;
+                    ensure_prices_fit_charge(
+                        conn,
+                        tenant_id,
+                        structure,
+                        [(&input.pricing, input.currency.as_str())],
+                    )
+                    .await?;
                 }
                 let pricing_json = serde_json::to_value(&input.pricing).map_err(|e| {
                     Report::new(StoreError::SerdeError(
@@ -397,7 +420,7 @@ pub async fn resolve_component_internal(
             conn,
             tenant_id,
             structure,
-            prices.iter().map(|p| &p.pricing),
+            prices.iter().map(|p| (&p.pricing, p.currency.as_str())),
         )
         .await?;
     }
@@ -893,7 +916,9 @@ pub(crate) async fn write_component_cell_tx(
         conn,
         tenant_id,
         structure,
-        prices.iter().map(|price| &price.pricing),
+        prices
+            .iter()
+            .map(|price| (&price.pricing, price.currency.as_str())),
     )
     .await?;
     // `check_cell_prices` made the prices written all of one kind.
@@ -926,7 +951,9 @@ pub(crate) async fn write_component_cell_tx(
         conn,
         tenant_id,
         structure,
-        prices.iter().map(|price| &price.pricing),
+        prices
+            .iter()
+            .map(|price| (&price.pricing, price.currency.as_str())),
     )
     .await?;
 
@@ -1185,7 +1212,9 @@ impl PriceComponentInterface for Store {
                     conn,
                     tenant_id,
                     &structure,
-                    prices.iter().map(|price| &price.pricing),
+                    prices
+                        .iter()
+                        .map(|price| (&price.pricing, price.currency.as_str())),
                 )
                 .await?;
                 price_component.fee_structure = Some(structure);
@@ -1416,8 +1445,11 @@ impl PriceComponentInterface for Store {
                             &structure,
                             prices
                                 .iter()
-                                .map(|price| &price.pricing)
-                                .chain(kept.iter().map(|price| &price.pricing)),
+                                .map(|price| (&price.pricing, price.currency.as_str()))
+                                .chain(
+                                    kept.iter()
+                                        .map(|price| (&price.pricing, price.currency.as_str())),
+                                ),
                         )
                         .await?;
                         meteroid_domain::price_components::structure_json(Some(&structure))?

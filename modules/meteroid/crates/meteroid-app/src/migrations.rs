@@ -128,6 +128,8 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_custom_prices JSONB NOT NULL DEFAULT '[]';
     ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS attributed_to_type_id UUID,
         ADD COLUMN IF NOT EXISTS attribution_property TEXT;
+    ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS counts_money BOOLEAN NOT NULL
+        DEFAULT FALSE;
     ALTER TABLE subscription_component ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE subscription_add_on ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS discounts_until DATE;

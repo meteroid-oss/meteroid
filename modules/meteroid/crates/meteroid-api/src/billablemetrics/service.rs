@@ -113,6 +113,7 @@ impl BillableMetricsService for BillableMetricsComponents {
                     tenant_id,
                     product_family_id: ProductFamilyId::from_proto(inner.family_local_id)?,
                     product_id: ProductId::from_proto_opt(inner.product_id)?,
+                    counts_money: inner.counts_money,
                 },
             )
             .await
@@ -307,6 +308,7 @@ impl BillableMetricsService for BillableMetricsComponents {
             filters,
             unit_label,
             usage_breakdown_key: inner.usage_breakdown_key.map(Some),
+            counts_money: inner.counts_money,
         };
 
         let domain_billable_metric = self

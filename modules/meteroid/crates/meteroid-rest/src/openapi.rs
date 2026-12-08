@@ -1261,6 +1261,7 @@ impl Modify for WebhooksAddon {
                             usage_breakdown_key: None,
                             unit_singular: None,
                             unit_plural: None,
+                            counts_money: false,
                             created_at: Default::default(),
                             product_family_id: Default::default(),
                             product_id: None,

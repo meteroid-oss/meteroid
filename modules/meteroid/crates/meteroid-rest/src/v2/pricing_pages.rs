@@ -148,6 +148,9 @@ pub struct CardLevels {
     /// The metric's unit, for several ("tokens").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_plural: Option<String>,
+    /// Its metric counts money: a level is an amount in the page's currency, its overage rate a
+    /// share of the amount past it.
+    pub counts_money: bool,
     /// A last stop past the largest level, sold by contacting sales; none when the ladder sells
     /// nothing so.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -397,6 +400,7 @@ fn card(
                 metric_name: levels.metric_name,
                 unit_singular: levels.unit_singular,
                 unit_plural: levels.unit_plural,
+                counts_money: levels.counts_money,
                 more: levels.more.map(|more| LevelsMore {
                     contact_url: more.contact_url,
                     plan_name: more.plan_name,

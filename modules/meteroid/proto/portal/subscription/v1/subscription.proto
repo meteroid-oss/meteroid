@@ -364,6 +364,8 @@ message PlanChangeLevels {
   repeated CapacityLevel levels = 4;
   // The units of the level held now; unset when the subscription does not have this charge.
   optional uint64 held = 5;
+  // Its metric counts money: a level is an amount in the subscription's currency.
+  bool counts_money = 6;
 }
 
 message PreviewPlanChangeResponse {
@@ -537,6 +539,8 @@ message AdjustableComponent {
   optional string add_on_id = 11;
   // Seats: a change waiting for the period's end (a decrease), the count it leaves from then.
   optional ScheduledSeats scheduled = 12;
+  // Capacity: its metric counts money, a level being an amount in `currency`.
+  bool counts_money = 13;
 }
 
 message ScheduledSeats {

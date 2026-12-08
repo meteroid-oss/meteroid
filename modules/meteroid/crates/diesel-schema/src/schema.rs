@@ -826,6 +826,7 @@ diesel::table! {
         catalog_code -> Text,
         attributed_to_type_id -> Nullable<Uuid>,
         attribution_property -> Nullable<Text>,
+        counts_money -> Bool,
     }
 }
 

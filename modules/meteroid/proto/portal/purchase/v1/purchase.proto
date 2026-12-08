@@ -32,6 +32,8 @@ message OfferComponent {
   repeated meteroid.api.subscriptions.v1.SubscriptionFee levels = 5;
   // What a usage-levels charge's units count, as its metric names them (plural).
   optional string unit = 6;
+  // A usage-levels charge whose metric counts money: a level is an amount in the currency.
+  bool counts_money = 7;
 }
 
 // A level picked for a usage-levels charge, by the units it includes.

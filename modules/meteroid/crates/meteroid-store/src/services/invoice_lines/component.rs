@@ -572,6 +572,7 @@ mod unit_conversion_tests {
         BillableMetric {
             attributed_to_type_id: None,
             attribution_property: None,
+            counts_money: false,
             id: BillableMetricId::new(),
             name: "Tokens".to_owned(),
             description: None,

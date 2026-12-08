@@ -4,7 +4,7 @@ import {
   rawQuantity,
   unitNoun,
 } from '@/features/billing/metrics/units'
-import { percentOf, unitIsCurrency } from '@/features/plans/charges/kinds'
+import { percentOf } from '@/features/plans/charges/kinds'
 import {
   type PriceDisplay,
   formatAmount,
@@ -52,11 +52,6 @@ const shownUnit = (levels: CardLevels): MetricUnit => {
   return { ...unit, singular: name, plural: name }
 }
 
-/** Whether the levels count money in `currency`, by the plan editor's strict rule: their usage
- * then reads as an amount, their overage as a share of it. */
-export const levelsCountMoney = (levels: CardLevels, currency: string): boolean =>
-  unitIsCurrency(metricUnit(levels), currency)
-
 /** "Managed revenue" → "managed revenue"; an acronym ("MRR", "API calls") keeps its case. */
 const lowerFirst = (name: string) =>
   name.length > 1 && name[1] === name[1].toLowerCase()
@@ -99,7 +94,7 @@ const includedLabel = (
   currency: string,
   locale?: string
 ): string => {
-  if (levelsCountMoney(levels, currency)) {
+  if (levels.countsMoney) {
     const amount = compact(shownIncluded(levels, level, true), locale, currency)
     return levels.metricName ? `${amount} ${lowerFirst(levels.metricName)}` : amount
   }
@@ -109,7 +104,7 @@ const includedLabel = (
 
 /** The stops a visitor moves between: each level, smallest first, then "More" when offered. */
 export const levelStops = (levels: CardLevels, currency: string, locale?: string): LevelStop[] => {
-  const money = levelsCountMoney(levels, currency)
+  const money = levels.countsMoney
   const stops: LevelStop[] = levels.levels.map((level, index) => ({
     label: compact(shownIncluded(levels, level, money), locale, money ? currency : undefined),
     level: index,
@@ -127,7 +122,7 @@ export const overageLabel = (
 ): string | undefined => {
   const rate = level.overageRate
   if (!rate || !(Number(rate) > 0)) return undefined
-  if (levelsCountMoney(levels, currency)) {
+  if (levels.countsMoney) {
     const what = levels.metricName ? lowerFirst(levels.metricName) : 'usage'
     return `${percentOf(rate)} overage on ${what} above your plan limit`
   }

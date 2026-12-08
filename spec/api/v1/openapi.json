@@ -15790,6 +15790,10 @@
           "code": {
             "type": "string"
           },
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
+          },
           "description": {
             "type": [
               "string",
@@ -21937,6 +21941,7 @@
           "aggregation_type",
           "product_family_id",
           "attributed_to",
+          "counts_money",
           "created_at"
         ],
         "properties": {
@@ -21961,6 +21966,10 @@
           },
           "code": {
             "type": "string"
+          },
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
           },
           "created_at": {
             "type": "string",
@@ -22099,6 +22108,7 @@
           "name",
           "code",
           "aggregation_type",
+          "counts_money",
           "created_at",
           "product_family_id"
         ],
@@ -22114,6 +22124,10 @@
           },
           "code": {
             "type": "string"
+          },
+          "counts_money": {
+            "type": "boolean",
+            "description": "Its usage is an amount of money in the subscription's currency."
           },
           "created_at": {
             "type": "string",
@@ -22279,6 +22293,7 @@
           "code",
           "aggregation_type",
           "attributed_to",
+          "counts_money",
           "created_at"
         ],
         "properties": {
@@ -22303,6 +22318,9 @@
           },
           "code": {
             "type": "string"
+          },
+          "counts_money": {
+            "type": "boolean"
           },
           "created_at": {
             "type": "string",
@@ -27552,6 +27570,13 @@
               }
             ]
           },
+          "counts_money": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Absent = unchanged. Refused while a percentage or a price from events bills the metric."
+          },
           "description": {
             "type": [
               "string",
@@ -30231,6 +30256,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
+                "counts_money": false,
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"
@@ -30267,6 +30293,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
+                "counts_money": false,
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"
@@ -30303,6 +30330,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
+                "counts_money": false,
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"

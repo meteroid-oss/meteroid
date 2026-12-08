@@ -36,6 +36,8 @@ pub struct BillableMetricRow {
     pub attributed_to_type_id: Option<ResourceTypeId>,
     /// `None`: the first of the type's keys present on the event.
     pub attribution_property: Option<String>,
+    /// Its usage is an amount in the subscription's currency: whole units, or cents at factor 100.
+    pub counts_money: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -63,6 +65,7 @@ pub struct BillableMetricRowNew {
     pub catalog_code: Option<String>,
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    pub counts_money: bool,
 }
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
@@ -84,6 +87,7 @@ pub struct BillableMetricMetaRow {
     pub archived_at: Option<NaiveDateTime>,
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    pub counts_money: bool,
 }
 
 #[derive(Debug, Clone, diesel::AsChangeset)]
@@ -102,4 +106,14 @@ pub struct BillableMetricRowPatch {
     pub updated_at: Option<NaiveDateTime>,
     pub attributed_to_type_id: Option<Option<ResourceTypeId>>,
     pub attribution_property: Option<Option<String>>,
+    pub counts_money: Option<bool>,
+}
+
+/// A live price of a charge billing a metric: a plan's, an add-on's or its product's.
+#[derive(diesel::QueryableByName, Debug)]
+pub struct MetricPriceRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub currency: String,
+    #[diesel(sql_type = diesel::sql_types::Jsonb)]
+    pub pricing: serde_json::Value,
 }

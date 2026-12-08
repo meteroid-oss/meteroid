@@ -110,6 +110,7 @@ fn segmented_metric(name: &str, aggregation_type: BillingMetricAggregateEnum) ->
         tenant_id: TENANT_ID,
         product_family_id: PRODUCT_FAMILY_ID,
         product_id: None,
+        counts_money: false,
     }
 }
 

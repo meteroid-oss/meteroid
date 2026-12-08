@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use rust_decimal_macros::dec;
 
 use common_domain::actor::Actor;
-use common_domain::ids::SubscriptionId;
+use common_domain::ids::{BaseId, SubscriptionId};
 use meteroid_domain::Invoice;
 use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_domain::price_components::{ProductRef, UsagePricingModel};
@@ -20,6 +20,12 @@ use crate::harness::TestEnv;
 
 /// Start: EUR 350 of credit once, paying the invoiced volume only, then 0.7% of the volume.
 async fn start_plan(env: &TestEnv) {
+    use diesel_models::run::RunQueryDsl;
+    diesel::sql_query("UPDATE billable_metric SET counts_money = TRUE WHERE id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(METRIC_BANDWIDTH.as_uuid())
+        .execute(&mut env.conn().await)
+        .await
+        .expect("the volume counts money");
     add_component(
         env,
         "First EUR 50,000 invoiced free",

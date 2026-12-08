@@ -1378,6 +1378,7 @@ mod tests {
             usage_breakdown_key: None,
             attributed_to_type_id: None,
             attribution_property: None,
+            counts_money: false,
             created_at: NaiveDateTime::default(),
             updated_at: None,
             archived_at: None,

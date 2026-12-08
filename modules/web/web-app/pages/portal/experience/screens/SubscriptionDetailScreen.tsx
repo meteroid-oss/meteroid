@@ -2,7 +2,6 @@ import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { levelSize, levelWords } from '@/features/subscriptions/capacityLevels'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
@@ -822,7 +821,7 @@ const CommitmentsCard = ({
                       { included: BigInt(c.current), rate: c.unitFee.amount },
                       currency,
                       c.unitFee.cadence,
-                      capacityUnit(c, currency)
+                      capacityUnit(c)
                     )}
               </span>
               {isSeats && c.scheduled && (
@@ -964,9 +963,9 @@ const CommitmentsCard = ({
   )
 }
 
-/** How a usage-levels charge's sizes read: money when its metric counts the currency. */
-const capacityUnit = (c: AdjustableComponent, currency: string): LevelUnit => ({
-  money: unitIsCurrency({ plural: c.unit ?? null }, currency),
+/** How a usage-levels charge's sizes read: money when its metric counts money. */
+const capacityUnit = (c: AdjustableComponent): LevelUnit => ({
+  money: c.countsMoney,
   plural: c.unit,
 })
 
@@ -1000,7 +999,7 @@ const LevelChangeModal = ({
   onConfirm: (level: CapacityLevel) => void
 }) => {
   const [picked, setPicked] = useState<CapacityLevel | null>(null)
-  const unit = capacityUnit(component, currency)
+  const unit = capacityUnit(component)
   const held = BigInt(component.current)
   const period = component.unitFee?.cadence ?? SubscriptionFeeBillingPeriod.MONTHLY
   const preview = useQuery(

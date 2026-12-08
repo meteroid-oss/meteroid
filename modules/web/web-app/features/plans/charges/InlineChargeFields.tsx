@@ -55,7 +55,6 @@ import {
   isAllowanceTiers,
   kindOffered,
   splitLastTier,
-  unitIsCurrency,
   withIncludedUsage,
 } from './kinds'
 import { singular } from './summary'
@@ -385,6 +384,8 @@ export const MODEL_OPTIONS: Record<ChargeShape['source'], [RatingModel, string][
   ],
 }
 
+const AMOUNT_MODELS: RatingModel[] = ['percentage', 'dynamic']
+
 /** What the rating models mean, beside the "Priced" choice. */
 export const pricedHelp = (symbol: string) => (
   <span className="block space-y-1.5">
@@ -404,7 +405,8 @@ export const pricedHelp = (symbol: string) => (
     </span>
     <span className="block">
       <strong>Percentage</strong>: a share of the amount the metric sums, such as 2.9% of payment
-      volume. <strong>Price from events</strong>: that amount billed as is.
+      volume. <strong>Price from events</strong>: that amount billed as is. Both are offered on a
+      metric that counts money.
     </span>
   </span>
 )
@@ -417,7 +419,6 @@ export function useChargeShape({
   shape,
   onShapeChange,
   methods,
-  currency,
   term,
   lock,
   context,
@@ -427,7 +428,6 @@ export function useChargeShape({
   shape: ChargeShape
   onShapeChange: (shape: ChargeShape) => void
   methods: Methods<z.ZodType>
-  currency: string
   term: BillingPeriod
   lock?: ChargeLock
   context: ChargeBodyContext
@@ -451,7 +451,7 @@ export function useChargeShape({
     (context.metric?.id === metricId ? context.metric : undefined)
   const unit: MetricUnit | undefined = metricUnitFromProto(metric)
   // Overage on a metric counting money reads as a share of it, unless priced in a credit unit.
-  const moneyUnit = unitIsCurrency(unit, currency) && !values.creditUnitId
+  const moneyUnit = !!metric?.countsMoney && !values.creditUnitId
   const seat = singular(
     (values.slotUnitName as string | undefined) || context.slotUnitName || 'Seats'
   )
@@ -504,7 +504,12 @@ export function useChargeShape({
     setAsTiers(model === 'tiered')
   }
   const setCadence = (next: Cadence) => methods.setValue('term', next, { shouldDirty: true })
-  const models = MODEL_OPTIONS[s.source].filter(([model]) => model === s.model || !!fits({ model }))
+  // A percentage or a price from events bills an amount: offered on a metric counting money.
+  const models = MODEL_OPTIONS[s.source].filter(
+    ([model]) =>
+      model === s.model ||
+      (!!fits({ model }) && (!AMOUNT_MODELS.includes(model) || !!metric?.countsMoney))
+  )
   const billings = billingsFor(s).filter(billing => billing === s.billing || fits({ billing }))
   return {
     control,
@@ -594,7 +599,6 @@ export const ChargeBody = ({
     shape,
     onShapeChange,
     methods,
-    currency,
     term,
     lock,
     context,

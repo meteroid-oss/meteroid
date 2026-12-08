@@ -24,6 +24,7 @@ pub fn attribute(attributed_to: Option<MetricAttribution>) -> BillableMetricUpda
         unit_label: None,
         usage_breakdown_key: None,
         attributed_to: Some(attributed_to),
+        counts_money: None,
     }
 }
 

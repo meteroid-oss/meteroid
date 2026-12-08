@@ -437,6 +437,7 @@ async fn seed_sandbox_data(
                     description: None,
                     product_family_id: product_family.id,
                     product_id: None,
+                    counts_money: metric.counts_money,
                 },
             )
             .await?;

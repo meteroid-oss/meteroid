@@ -24,6 +24,9 @@ message CreateBillableMetricRequest {
   optional string usage_breakdown_key = 11;
   // Absent: attributed to the customer only.
   optional MetricAttribution attributed_to = 12;
+  // Its usage is an amount in the subscription's currency: whole units, or cents with a unit
+  // conversion factor of 100. Not a count.
+  bool counts_money = 13;
 }
 
 message CreateBillableMetricResponse {
@@ -79,6 +82,8 @@ message UpdateBillableMetricRequest {
   optional string usage_breakdown_key = 8;
   // Absent = unchanged. Applies to unfinalized periods: their drafts are recomputed.
   optional MetricAttributionChange attribution = 9;
+  // Absent = unchanged. Refused while a percentage or a price from events bills the metric.
+  optional bool counts_money = 10;
 }
 
 message MetricAttributionChange {
