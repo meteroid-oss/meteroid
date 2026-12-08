@@ -65,6 +65,7 @@ mod test_rate_limit;
 mod test_rbac;
 mod test_release_upgrade;
 mod test_rest_client_api;
+mod test_rest_client_api_v2;
 mod test_rest_client_public;
 mod test_rest_credit_units;
 mod test_rest_entitlements;

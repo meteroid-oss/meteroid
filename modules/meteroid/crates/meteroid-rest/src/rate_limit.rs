@@ -1,3 +1,4 @@
+use common_domain::ids::{OrganizationId, TenantId};
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantEnv};
 use rate_limiter::middleware::axum::RateLimitState;
 use rate_limiter::{BatchTooLarge, RateLimitConfig, RateLimitResult, RateLimiter};
@@ -215,7 +216,23 @@ pub async fn rate_limit_usage_costs(
     state: &AppState,
     auth: &AuthorizedAsTenant,
 ) -> Result<(), RestApiError> {
-    let (limiter, bucket) = match auth.tenant_env {
+    rate_limit_usage_costs_of(
+        state,
+        auth.organization_id,
+        auth.tenant_id,
+        auth.tenant_env.clone(),
+    )
+    .await
+}
+
+/// As [`rate_limit_usage_costs`], for a tenant read without a tenant credential.
+pub async fn rate_limit_usage_costs_of(
+    state: &AppState,
+    organization_id: OrganizationId,
+    tenant_id: TenantId,
+    tenant_env: TenantEnv,
+) -> Result<(), RestApiError> {
+    let (limiter, bucket) = match tenant_env {
         TenantEnv::Production => (
             &state.rest_rate_limiters.prod.usage_costs,
             USAGE_COSTS_BUCKET,
@@ -227,12 +244,12 @@ pub async fn rate_limit_usage_costs(
     };
     let per_minute = state
         .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
+        .resolve_tenant(organization_id, tenant_id)
         .await
         .usage_costs_rate_limit();
     let limiter = org_limiter(limiter, bucket, per_minute.map(RateLimitConfig::per_minute));
 
-    match limiter.check(&auth.tenant_id).await {
+    match limiter.check(&tenant_id).await {
         RateLimitResult::Allowed { .. } => Ok(()),
         RateLimitResult::RateLimited { retry_after, .. } => {
             Err(RestApiError::RetryAfter(retry_after))

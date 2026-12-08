@@ -3,25 +3,27 @@ use crate::portal::subscription::error::PortalSubscriptionApiError;
 use crate::portal::wallets::mapping::credit_unit_label;
 use common_domain::ids::{AddOnId, BillableMetricId, CreditUnitId, PlanVersionId, SubscriptionId};
 use common_grpc::middleware::server::auth::RequestExt;
-use error_stack::Report;
 use meteroid_app::conversions::ProtoConv;
-use meteroid_app::features::ensure_portal_self_service;
+use meteroid_app::features::{PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_portal_self_service};
+use meteroid_app::portal::plan_change::{
+    CustomerOffer, PlanChangeError, PlanChangeOutcome, PlanChangeRequest, PlanChanges,
+    SelfServiceRefusal, admits, current_alias, invoice_pending, kept_option, listing_currency,
+    offered_options, plan_change_action, pricing_of,
+};
 use meteroid_domain::enums::{
     BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionFeeBillingPeriod,
 };
 use meteroid_domain::managed_quantities::SeatChange;
-use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::plan_options::PlanOption;
 use meteroid_domain::plans::FullPlan;
 use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
-use meteroid_domain::price_cells::{OptionPricing, cadence_free, resolve_option, sold_options};
+use meteroid_domain::price_cells::cadence_free;
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_changes::{
     ChangeDirection as DomainChangeDirection, PlanChangeMode, PlanTarget,
 };
-use meteroid_domain::subscription_components::{
-    ComponentParameterization, SubscriptionComponent, SubscriptionFee,
-};
-use meteroid_domain::usage_levels::{LevelPick, plan_change_levels};
+use meteroid_domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
+use meteroid_domain::usage_levels::LevelPick;
 use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
 use meteroid_grpc::meteroid::portal::subscription::v1::portal_subscription_service_server::PortalSubscriptionService;
@@ -31,7 +33,6 @@ use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
-use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -188,24 +189,6 @@ fn fee_credit_unit_to_grpc(
 // ---------------------------------------------------------------------------
 // Direction mapping
 // ---------------------------------------------------------------------------
-
-/// An upgrade applies at once, unless a minimum commitment holds it to the period's end; any other
-/// change is scheduled there.
-fn applies_now(preview: &meteroid_domain::subscription_changes::PlanChangePreviewExtended) -> bool {
-    preview.change_direction == DomainChangeDirection::Upgrade && preview.immediate_allowed
-}
-
-/// What a customer's plan change is, as their portal policy governs it: another option of the
-/// plan they are on is never a downgrade to arrange; a move that bills no less is an upgrade.
-fn plan_change_action(offer: &CustomerOffer, direction: DomainChangeDirection) -> PortalAction {
-    if offer.period_switch {
-        PortalAction::SwitchOption
-    } else if direction == DomainChangeDirection::Downgrade {
-        PortalAction::Downgrade
-    } else {
-        PortalAction::Upgrade
-    }
-}
 
 fn map_change_direction(dir: DomainChangeDirection) -> i32 {
     match dir {
@@ -538,27 +521,6 @@ fn pick_plan_headline_fee(
         )
 }
 
-/// Why a customer may not self-serve changes to a subscription.
-enum SelfServiceRefusal {
-    Status,
-    PendingChange,
-    NotOnOffer,
-}
-
-impl SelfServiceRefusal {
-    fn message(&self) -> &'static str {
-        match self {
-            SelfServiceRefusal::Status => {
-                "This subscription can only be changed while it is active"
-            }
-            SelfServiceRefusal::PendingChange => {
-                "A plan change or cancellation is already scheduled: cancel it to make another change"
-            }
-            SelfServiceRefusal::NotOnOffer => "Managed by your account team",
-        }
-    }
-}
-
 #[tonic::async_trait]
 impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
@@ -889,67 +851,18 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         let tenant_id = request.tenant()?;
         let customer_id = request.portal_resource()?.customer()?;
         let inner = request.into_inner();
-
-        let subscription_id = SubscriptionId::from_proto(&inner.subscription_id)?;
-        let new_plan_version_id = PlanVersionId::from_proto(&inner.new_plan_version_id)?;
-
-        // Verify ownership
-        let details = self
-            .store
-            .get_subscription_details(tenant_id, subscription_id)
+        let asked = plan_change_request(
+            &inner.subscription_id,
+            &inner.new_plan_version_id,
+            inner.option,
+            &inner.levels,
+        )?;
+        let previewed = self
+            .plan_changes()
+            .preview(tenant_id, customer_id, asked)
             .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        if details.subscription.customer_id != customer_id {
-            return Err(PortalSubscriptionApiError::Unauthorized.into());
-        }
-
-        let (target, _, cells) = self
-            .self_service_target(tenant_id, &details, new_plan_version_id, inner.option)
-            .await?;
-        let picks = plan_change_levels(
-            &details.price_components,
-            &cells,
-            &level_choices(&inner.levels)?,
-        )
-        .map_err(|e| PortalSubscriptionApiError::from(Report::new(e)))?;
-        let component_params: Vec<_> = picks.iter().map(LevelPick::parameterization).collect();
-
-        // Get target plan name
-        let target_plan = self
-            .store
-            .get_plan_by_version_id(new_plan_version_id, tenant_id)
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        // First preview without mode to detect direction cheaply
-        let initial_result = self
-            .services
-            .preview_plan_change(
-                subscription_id,
-                tenant_id,
-                target.clone(),
-                component_params.clone(),
-                None,
-            )
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        // For upgrades, re-preview with Immediate mode to get proration + correct effective_date
-        let result = if applies_now(&initial_result) {
-            self.services
-                .preview_plan_change(
-                    subscription_id,
-                    tenant_id,
-                    target,
-                    component_params,
-                    Some(PlanChangeMode::Immediate),
-                )
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?
-        } else {
-            initial_result
-        };
+            .map_err(plan_change_status)?;
+        let result = &previewed.result;
 
         let mut component_changes: Vec<ComponentChangePreview> = Vec::new();
         for c in &result.preview.matched {
@@ -990,7 +903,12 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         }
 
         let levels = self
-            .plan_change_levels_proto(tenant_id, &details, &picks, &result.preview)
+            .plan_change_levels_proto(
+                tenant_id,
+                &previewed.details,
+                &previewed.picks(),
+                &result.preview,
+            )
             .await?;
 
         Ok(Response::new(PreviewPlanChangeResponse {
@@ -1000,7 +918,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 change_direction: map_change_direction(result.change_direction),
                 proration,
             }),
-            new_plan_name: target_plan.plan.name,
+            new_plan_name: previewed.plan.name.clone(),
             levels,
         }))
     }
@@ -1011,130 +929,48 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         request: Request<ConfirmPlanChangeRequest>,
     ) -> Result<Response<ConfirmPlanChangeResponse>, Status> {
         let tenant_id = request.tenant()?;
-        ensure_portal_self_service(self.feature_resolver.as_ref(), &self.store, tenant_id).await?;
         let delegated = request.delegated();
         let customer_id = request.portal_resource()?.customer()?;
         let inner = request.into_inner();
-
-        let subscription_id = SubscriptionId::from_proto(&inner.subscription_id)?;
-        let new_plan_version_id = PlanVersionId::from_proto(&inner.new_plan_version_id)?;
-
-        // Verify ownership
-        let details = self
-            .store
-            .get_subscription_details(tenant_id, subscription_id)
+        let asked = plan_change_request(
+            &inner.subscription_id,
+            &inner.new_plan_version_id,
+            inner.option,
+            &inner.levels,
+        )?;
+        let confirmed = self
+            .plan_changes()
+            .confirm(tenant_id, customer_id, asked, delegated)
             .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+            .map_err(plan_change_status)?;
 
-        if details.subscription.customer_id != customer_id {
-            return Err(PortalSubscriptionApiError::Unauthorized.into());
-        }
-
-        let (target, offer, cells) = self
-            .self_service_target(tenant_id, &details, new_plan_version_id, inner.option)
-            .await?;
-        let component_params: Vec<_> = plan_change_levels(
-            &details.price_components,
-            &cells,
-            &level_choices(&inner.levels)?,
-        )
-        .map_err(|e| PortalSubscriptionApiError::from(Report::new(e)))?
-        .iter()
-        .map(LevelPick::parameterization)
-        .collect();
-
-        // Detect direction to determine mode
-        let preview_result = self
-            .services
-            .preview_plan_change(
-                subscription_id,
-                tenant_id,
-                target.clone(),
-                component_params.clone(),
-                None,
-            )
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        let direction = preview_result.change_direction;
-        self.policies
-            .ensure(
-                tenant_id,
-                details.subscription.id,
-                plan_change_action(&offer, direction),
-            )
-            .await?;
-
-        match direction {
-            DomainChangeDirection::Upgrade if applies_now(&preview_result) => {
-                if self.collects_online(tenant_id, &details).await? {
-                    self.create_plan_change_checkout_response(
-                        tenant_id,
-                        delegated,
-                        subscription_id,
-                        target,
-                        component_params,
-                        &details,
-                        direction,
-                    )
-                    .await
-                } else {
-                    // Nothing to pay online with: applied now, billed on an invoice.
-                    let result = self
-                        .services
-                        .apply_plan_change_immediate(
-                            common_domain::actor::Actor::Customer { id: customer_id },
-                            subscription_id,
-                            tenant_id,
-                            target,
-                            component_params,
-                        )
-                        .await
-                        .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-                    Ok(Response::new(ConfirmPlanChangeResponse {
-                        effective_date: result.effective_date.as_proto(),
-                        change_direction: map_change_direction(direction),
-                        scheduled_event_id: None,
-                        invoice_pending: invoice_pending(
-                            &details,
-                            result.adjustment_invoice_id.is_some()
-                                || result.first_invoice_id.is_some(),
-                        ),
-                        adjustment_invoice_id: result
-                            .adjustment_invoice_id
-                            .map(|id| id.to_string()),
-                        status: PlanChangeStatus::PlanChangeCompleted.into(),
-                        checkout_token: None,
-                    }))
-                }
+        let mut response = ConfirmPlanChangeResponse {
+            effective_date: confirmed.effective_date.as_proto(),
+            change_direction: map_change_direction(confirmed.direction),
+            scheduled_event_id: None,
+            adjustment_invoice_id: None,
+            status: PlanChangeStatus::PlanChangeCompleted.into(),
+            checkout_token: None,
+            invoice_pending: false,
+        };
+        match confirmed.outcome {
+            PlanChangeOutcome::Completed {
+                adjustment_invoice_id,
+                invoice_pending,
+            } => {
+                response.adjustment_invoice_id = adjustment_invoice_id.map(|id| id.to_string());
+                response.invoice_pending = invoice_pending;
             }
-            DomainChangeDirection::Upgrade
-            | DomainChangeDirection::Downgrade
-            | DomainChangeDirection::Lateral => {
-                let event = self
-                    .services
-                    .schedule_plan_change(
-                        common_domain::actor::Actor::Customer { id: customer_id },
-                        subscription_id,
-                        tenant_id,
-                        target,
-                        component_params,
-                    )
-                    .await
-                    .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-                Ok(Response::new(ConfirmPlanChangeResponse {
-                    effective_date: event.scheduled_time.date().as_proto(),
-                    change_direction: map_change_direction(direction),
-                    scheduled_event_id: Some(event.id.to_string()),
-                    adjustment_invoice_id: None,
-                    status: PlanChangeStatus::PlanChangeScheduled.into(),
-                    checkout_token: None,
-                    invoice_pending: false,
-                }))
+            PlanChangeOutcome::Scheduled { scheduled_event_id } => {
+                response.status = PlanChangeStatus::PlanChangeScheduled.into();
+                response.scheduled_event_id = Some(scheduled_event_id.to_string());
+            }
+            PlanChangeOutcome::CheckoutRequired { checkout_token, .. } => {
+                response.status = PlanChangeStatus::PlanChangeCheckoutRequired.into();
+                response.checkout_token = Some(checkout_token);
             }
         }
+        Ok(Response::new(response))
     }
 
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
@@ -2379,12 +2215,6 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
     }
 }
 
-/// A customer's change billed outside a checkout, on a subscription whose invoices the team
-/// finalizes: its invoice is a draft until then (R-166).
-fn invoice_pending(details: &meteroid_domain::SubscriptionDetails, invoiced: bool) -> bool {
-    invoiced && !details.subscription.auto_advance_invoices
-}
-
 /// A usage-levels charge's fee at `level`: its current fee, repriced.
 fn level_fee(
     current: &SubscriptionFee,
@@ -2666,9 +2496,17 @@ impl PortalSubscriptionServiceComponents {
         Ok(self.self_service_plan(tenant_id, details).await?.is_ok())
     }
 
-    /// What a customer's plan change moves to: a self-serve plan of the family sold in their
-    /// currency, or another option of their own plan, always an option offered to them. Returns
-    /// the offer read for it, and the target's components narrowed to the cells it lands on.
+    fn plan_changes(&self) -> PlanChanges<'_> {
+        PlanChanges {
+            store: &self.store,
+            services: &self.services,
+            entitlements: self.feature_resolver.as_ref(),
+            policies: &self.policies,
+        }
+    }
+
+    /// What a customer's plan change moves to, the offer read for it, and the target's
+    /// components narrowed to the cells it lands on.
     async fn self_service_target(
         &self,
         tenant_id: common_domain::ids::TenantId,
@@ -2683,146 +2521,23 @@ impl PortalSubscriptionServiceComponents {
         ),
         Status,
     > {
-        let plan = self
-            .self_service_plan(tenant_id, details)
-            .await?
-            .map_err(|refusal| {
-                Status::from(PortalSubscriptionApiError::FailedPrecondition(
-                    refusal.message().to_string(),
-                ))
-            })?;
-        let mut offer = self.customer_offer(tenant_id, details).await?;
-        let asked = crate::plans::mapping::plans::option_ref_from_proto(asked_option);
-
-        let same_version = new_plan_version_id == details.subscription.plan_version_id;
-        if !same_version {
-            let offered = self
-                .store
-                .list_self_service_plans(
-                    tenant_id,
-                    plan.product_family_id,
-                    listing_currency(details),
-                    plan.id,
-                    false,
-                )
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?;
-            let Some(target) = offered
-                .iter()
-                .find(|p| p.plan_version_id == new_plan_version_id)
-            else {
-                return Err(PortalSubscriptionApiError::InvalidArgument(
-                    "This plan is not available to switch to".to_string(),
-                )
-                .into());
-            };
-            let target = self
-                .store
-                .get_plan(
-                    target.plan_id,
-                    tenant_id,
-                    meteroid_domain::PlanVersionFilter::Active,
-                )
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?;
-            if let Err(refusal) = admits(target.plan.eligibility.as_ref(), details) {
-                return Err(PortalSubscriptionApiError::FailedPrecondition(refusal).into());
-            }
-        }
-
-        // The option the change lands on is always one offered to the customer in their
-        // currency: the one asked, else their own, never one priced elsewhere.
-        let components = {
-            use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
-            self.store
-                .list_price_components(new_plan_version_id, tenant_id)
-                .await
-                .map_err(Into::<PortalSubscriptionApiError>::into)?
-        };
-        let target_plan = self
-            .store
-            .get_plan_by_version_id(new_plan_version_id, tenant_id)
+        let resolved = self
+            .plan_changes()
+            .target(tenant_id, details, new_plan_version_id, asked_option)
             .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-        let free = target_plan.version.as_ref().is_some_and(|version| {
-            meteroid_domain::price_components::bills_nothing(&components, version.minimum.is_some())
-        });
-        let options = target_plan
-            .version
-            .map(|version| version.options)
-            .unwrap_or_default();
-        let asked_option = asked
-            .as_ref()
-            .and_then(|asked| resolve_option(&options, Some(asked)).ok())
-            .map(|option| PlanOptionRef::Alias(option.alias.clone()));
-        // As the change itself prices it (ADR-0028, `provisional::currency_on_leaving_tx`).
-        offer.currency = self
-            .services
-            .plan_change_currency(
-                &details.subscription,
-                new_plan_version_id,
-                asked_option.as_ref(),
-            )
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-        let current = current_alias(details);
-        let offered = offered_options(&offer, current, same_version, &options, &components, free);
-        let option = match &asked {
-            Some(asked) => {
-                let option = resolve_option(&options, Some(asked)).map_err(|_| {
-                    Status::from(PortalSubscriptionApiError::InvalidArgument(
-                        "This option is not available to you".to_string(),
-                    ))
-                })?;
-                offered.iter().copied().find(|o| o.id == option.id)
-            }
-            None => kept_option(&offered, current),
-        };
-        let Some(option) = option else {
-            return Err(PortalSubscriptionApiError::InvalidArgument(
-                if offered.is_empty() || asked.is_none() {
-                    "This plan is not available to you"
-                } else {
-                    "This option is not available to you"
-                }
-                .to_string(),
-            )
-            .into());
-        };
-        let switches = current != Some(option.alias.as_str());
-        if same_version && !switches {
-            return Err(PortalSubscriptionApiError::InvalidArgument(
-                "This is your current plan".to_string(),
-            )
-            .into());
-        }
-        // A move to another option of the plan they are on.
-        offer.period_switch = same_version && switches;
-        let mut cells = components;
-        pricing_of(option, &offer.currency).narrow(&mut cells);
-        Ok((
-            PlanTarget {
-                version: new_plan_version_id,
-                // By alias: a plan-change checkout keeps it as text.
-                option: Some(PlanOptionRef::Alias(option.alias.clone())),
-                prices: Vec::new(),
-            },
-            offer,
-            cells,
-        ))
+            .map_err(plan_change_status)?;
+        Ok((resolved.target, resolved.offer, resolved.cells))
     }
 
-    /// What the customer may do with the subscription, and its currency plans are priced in.
     async fn customer_offer(
         &self,
         tenant_id: common_domain::ids::TenantId,
         details: &meteroid_domain::SubscriptionDetails,
     ) -> Result<CustomerOffer, Status> {
-        Ok(CustomerOffer {
-            policy: self.policies.of(tenant_id, details.subscription.id).await?,
-            currency: details.subscription.currency.clone(),
-            period_switch: false,
-        })
+        self.plan_changes()
+            .customer_offer(tenant_id, details)
+            .await
+            .map_err(plan_change_status)
     }
 
     /// `catalog` as the customer may move to it: a price per option offered in their currency.
@@ -2933,77 +2648,26 @@ impl PortalSubscriptionServiceComponents {
         }))
     }
 
-    /// The subscription's plan when the customer may self-serve it, else why not.
     async fn self_service_plan(
         &self,
         tenant_id: common_domain::ids::TenantId,
         details: &meteroid_domain::SubscriptionDetails,
     ) -> Result<Result<meteroid_domain::Plan, SelfServiceRefusal>, Status> {
-        if let Err(refusal) = self.self_service_open(tenant_id, details).await? {
-            return Ok(Err(refusal));
-        }
-
-        // A plan not on offer (no self-service rank) is managed by the account team; how one on
-        // offer is sold is its subscriptions' portal policy.
-        let plan = self
-            .store
-            .get_plan(
-                details.subscription.plan_id,
-                tenant_id,
-                meteroid_domain::PlanVersionFilter::Active,
-            )
+        self.plan_changes()
+            .self_service_plan(tenant_id, details)
             .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        Ok(if plan.plan.self_service_rank.is_some() {
-            Ok(plan.plan)
-        } else {
-            Err(SelfServiceRefusal::NotOnOffer)
-        })
+            .map_err(plan_change_status)
     }
 
-    /// Whether the subscription is open to the customer's changes: active, no change pending.
     async fn self_service_open(
         &self,
         tenant_id: common_domain::ids::TenantId,
         details: &meteroid_domain::SubscriptionDetails,
     ) -> Result<Result<(), SelfServiceRefusal>, Status> {
-        use meteroid_domain::SubscriptionStatusEnum;
-
-        let status_ok = matches!(
-            details.subscription.status,
-            SubscriptionStatusEnum::Active | SubscriptionStatusEnum::TrialActive
-        );
-        if !status_ok {
-            return Ok(Err(SelfServiceRefusal::Status));
-        }
-
-        // A pending cancellation, plan change or phase blocks further self-service edits; a
-        // rollout's price change does not: the customer's own plan change supersedes it.
-        let rollout_changes: Vec<_> = meteroid_store::services::rollouts::pending_price_changes(
-            &self.store,
-            tenant_id,
-            details.subscription.id,
-        )
-        .await
-        .map_err(Into::<PortalSubscriptionApiError>::into)?
-        .into_iter()
-        .flat_map(|change| change.change_ids)
-        .collect();
-        let has_blocking_event = details.pending_events.iter().any(|e| {
-            !rollout_changes.contains(&e.id)
-                && matches!(
-                    e.event_type,
-                    ScheduledEventTypeEnum::CancelSubscription
-                        | ScheduledEventTypeEnum::ApplyPlanChange
-                        | ScheduledEventTypeEnum::ApplyPhase
-                )
-        });
-        Ok(if has_blocking_event {
-            Err(SelfServiceRefusal::PendingChange)
-        } else {
-            Ok(())
-        })
+        self.plan_changes()
+            .self_service_open(tenant_id, details)
+            .await
+            .map_err(plan_change_status)
     }
 
     /// Refuses to complete a plan-change or add-on checkout (only the customer starts one, here)
@@ -3251,127 +2915,6 @@ impl PortalSubscriptionServiceComponents {
             .resolve_subscription_fee(&prices_map, &units, None)
             .map_err(|e| PortalSubscriptionApiError::InvalidArgument(e.to_string()).into())
     }
-
-    /// Creates a checkout session for plan change and returns the appropriate response.
-    #[allow(clippy::too_many_arguments)]
-    async fn create_plan_change_checkout_response(
-        &self,
-        tenant_id: common_domain::ids::TenantId,
-        delegated: bool,
-        subscription_id: SubscriptionId,
-        target: PlanTarget,
-        component_params: Vec<ComponentParameterization>,
-        details: &meteroid_domain::SubscriptionDetails,
-        direction: DomainChangeDirection,
-    ) -> Result<Response<ConfirmPlanChangeResponse>, tonic::Status> {
-        let session = self
-            .services
-            .create_plan_change_checkout_session_with(
-                tenant_id,
-                subscription_id,
-                target,
-                component_params,
-                details.subscription.customer_id,
-                details.subscription.payment_methods_config.clone(),
-                common_clock::now().date_naive(),
-                None,
-                None,
-            )
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        let token = self
-            .store
-            .checkout_portal_token(tenant_id, session.id, delegated)
-            .await
-            .map_err(Into::<PortalSubscriptionApiError>::into)?;
-
-        let today = common_clock::now().date_naive();
-
-        Ok(Response::new(ConfirmPlanChangeResponse {
-            effective_date: today.as_proto(),
-            change_direction: map_change_direction(direction),
-            scheduled_event_id: None,
-            adjustment_invoice_id: None,
-            status: PlanChangeStatus::PlanChangeCheckoutRequired.into(),
-            checkout_token: Some(token),
-            invoice_pending: false,
-        }))
-    }
-}
-
-/// What a customer may move to: their subscription's policy and their currency's prices.
-#[derive(Clone)]
-struct CustomerOffer {
-    policy: meteroid_domain::portal_policy::PortalPolicy,
-    /// The subscription's currency: a plan change keeps it, unless provisional (ADR-0028).
-    currency: String,
-    /// Whether the change resolved moves to another option of the same plan.
-    period_switch: bool,
-}
-
-impl CustomerOffer {
-    /// Other options of a plan are offered unless switching is hidden.
-    fn switches_options(&self) -> bool {
-        self.policy.access(PortalAction::SwitchOption) != PortalAccess::Hidden
-    }
-
-    fn self_serve_downgrade(&self) -> bool {
-        self.policy.allows(PortalAction::Downgrade)
-    }
-}
-
-/// The currency the plans a subscription may move to are listed in: its own, fixed; a
-/// provisional one (ADR-0028) its customer's, else any.
-fn listing_currency(details: &meteroid_domain::SubscriptionDetails) -> Option<&str> {
-    if details.subscription.currency_provisional {
-        details.customer.currency.as_deref()
-    } else {
-        Some(details.subscription.currency.as_str())
-    }
-}
-
-/// The alias of the option the subscription bought; none for one made before options.
-fn current_alias(details: &meteroid_domain::SubscriptionDetails) -> Option<&str> {
-    details
-        .plan_option
-        .as_ref()
-        .map(|option| option.alias.as_str())
-}
-
-fn pricing_of(option: &PlanOption, currency: &str) -> OptionPricing {
-    OptionPricing::new(option.id, currency)
-}
-
-/// The options of a plan offered in the customer's currency: every one sold there when they may
-/// switch, else only the one a change keeps them on. Empty: not offered. A hidden option never
-/// is, but the one they are on of their own plan (`own`). A plan billing nothing (`free`) sells
-/// all its options in every currency (ADR-0028).
-fn offered_options<'a>(
-    offer: &CustomerOffer,
-    current: Option<&str>,
-    own: bool,
-    options: &'a [PlanOption],
-    components: &[meteroid_domain::price_components::PriceComponent],
-    free: bool,
-) -> Vec<&'a PlanOption> {
-    let mut sold = if free {
-        options.iter().collect()
-    } else {
-        sold_options(options, components, &offer.currency)
-    };
-    sold.retain(|o| !o.hidden || (own && current == Some(o.alias.as_str())));
-    if offer.switches_options() {
-        return sold;
-    }
-    kept_option(&sold, current).into_iter().collect()
-}
-
-/// The option a change lands on when none is asked: the customer's own alias, else the first.
-fn kept_option<'a>(offered: &[&'a PlanOption], current: Option<&str>) -> Option<&'a PlanOption> {
-    current
-        .and_then(|alias| offered.iter().copied().find(|o| o.alias == alias))
-        .or_else(|| offered.first().copied())
 }
 
 /// The period a plan's price reads on: the shortest its fixed recurring fees bill on, else the
@@ -3387,18 +2930,6 @@ fn headline_cadence(
         .map(|p| p.cadence)
         .min()
         .unwrap_or(fallback)
-}
-
-/// Whether the customer may get a plan of `rule` by themselves.
-fn admits(
-    rule: Option<&meteroid_domain::eligibility::Eligibility>,
-    details: &meteroid_domain::SubscriptionDetails,
-) -> Result<(), String> {
-    let Some(rule) = rule else {
-        return Ok(());
-    };
-    let facts = meteroid_domain::eligibility::CustomerFacts::of(&details.customer);
-    meteroid_domain::eligibility::check(rule, &facts).map_err(|e| e.message())
 }
 
 fn portal_trial_to_proto(
@@ -3512,42 +3043,36 @@ async fn scheduled_seats(
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use meteroid_domain::subscription_changes::{
-        PlanChangePreview as DomainPreview, PlanChangePreviewExtended,
-    };
+/// A plan change as the portal asks it.
+fn plan_change_request(
+    subscription_id: &str,
+    new_plan_version_id: &str,
+    option: Option<String>,
+    levels: &[LevelChoice],
+) -> Result<PlanChangeRequest, Status> {
+    Ok(PlanChangeRequest {
+        subscription_id: SubscriptionId::from_proto(subscription_id)?,
+        plan_version_id: PlanVersionId::from_proto(new_plan_version_id)?,
+        option,
+        levels: level_choices(levels)?,
+    })
+}
 
-    fn preview(
-        direction: DomainChangeDirection,
-        immediate_allowed: bool,
-    ) -> PlanChangePreviewExtended {
-        PlanChangePreviewExtended {
-            preview: DomainPreview {
-                matched: vec![],
-                added: vec![],
-                removed: vec![],
-                effective_date: chrono::NaiveDate::from_ymd_opt(2024, 1, 16).unwrap(),
-            },
-            proration: None,
-            change_direction: direction,
-            immediate_allowed,
-            currency: "EUR".to_string(),
+fn plan_change_status(error: PlanChangeError) -> Status {
+    match error {
+        PlanChangeError::NotInPlan => Status::permission_denied(PORTAL_SELF_SERVICE_NOT_IN_PLAN),
+        PlanChangeError::NotYours => PortalSubscriptionApiError::Unauthorized.into(),
+        PlanChangeError::Refused(_) | PlanChangeError::Ineligible(_) => {
+            PortalSubscriptionApiError::FailedPrecondition(error.to_string()).into()
         }
-    }
-
-    #[test]
-    fn a_minimum_commitment_routes_an_upgrade_to_the_period_end() {
-        assert!(applies_now(&preview(DomainChangeDirection::Upgrade, true)));
-        assert!(!applies_now(&preview(
-            DomainChangeDirection::Upgrade,
-            false
-        )));
-        assert!(!applies_now(&preview(
-            DomainChangeDirection::Downgrade,
-            true
-        )));
-        assert!(!applies_now(&preview(DomainChangeDirection::Lateral, true)));
+        PlanChangeError::PlanNotOffered
+        | PlanChangeError::PlanNotAvailable
+        | PlanChangeError::OptionNotAvailable
+        | PlanChangeError::CurrentPlan => {
+            PortalSubscriptionApiError::InvalidArgument(error.to_string()).into()
+        }
+        PlanChangeError::PolicyRefused(message) => Status::failed_precondition(message),
+        PlanChangeError::Store(report) => PortalSubscriptionApiError::from(report).into(),
+        PlanChangeError::Status(status) => status,
     }
 }

@@ -246,9 +246,17 @@ pub async fn list_subscription_usage_costs(
 }
 
 pub(crate) async fn usage_costs_open(state: &AppState, auth: &AuthorizedAsTenant) -> bool {
+    usage_costs_open_of(state, auth.organization_id, auth.tenant_id).await
+}
+
+pub(crate) async fn usage_costs_open_of(
+    state: &AppState,
+    organization_id: common_domain::ids::OrganizationId,
+    tenant_id: common_domain::ids::TenantId,
+) -> bool {
     state
         .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
+        .resolve_tenant(organization_id, tenant_id)
         .await
         .is_enabled(gates::USAGE_COSTS)
 }

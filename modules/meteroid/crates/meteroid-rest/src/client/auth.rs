@@ -49,6 +49,16 @@ pub async fn client_auth_middleware(
         return Ok(next.run(req).await);
     }
 
+    if crate::client::v2::is_public_or_customer_route(req.method(), path)
+        && bearer(req.headers()).is_some_and(is_publishable_key)
+    {
+        let authorized = authorize_publishable(req.headers(), &app_state.store)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        req.extensions_mut().insert(authorized);
+        return Ok(next.run(req).await);
+    }
+
     let writes = writes(req.method(), path);
     let authorized = authorize(req.headers(), &app_state, writes)
         .await
@@ -68,11 +78,29 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|s| s.strip_prefix("Bearer "))
 }
 
-/// Posts that only read, answered like a `GET` would be.
-const READING_POSTS: &[&str] = &["/api/client/v1/entitlements/check"];
+/// Posts that only read, answered like a `GET` would be; `{id}` stands for one path segment.
+const READING_POSTS: &[&str] = &[
+    "/api/client/v1/entitlements/check",
+    "/api/client/v2/entitlements/check",
+    "/api/client/v2/subscriptions/{id}/plan-change/preview",
+];
+
+fn matches_route(route: &str, path: &str) -> bool {
+    let (mut route, mut path) = (route.split('/'), path.split('/'));
+    loop {
+        match (route.next(), path.next()) {
+            (None, None) => return true,
+            (Some("{id}"), Some(segment)) if !segment.is_empty() => {}
+            (Some(expected), Some(segment)) if expected == segment => {}
+            _ => return false,
+        }
+    }
+}
 
 fn writes(method: &http::Method, path: &str) -> bool {
-    !(method.is_safe() || *method == http::Method::POST && READING_POSTS.contains(&path))
+    !(method.is_safe()
+        || *method == http::Method::POST
+            && READING_POSTS.iter().any(|route| matches_route(route, path)))
 }
 
 async fn authorize(
@@ -359,6 +387,27 @@ mod tests {
         assert!(writes(&Method::DELETE, "/api/client/v1/customer"));
         assert!(!writes(&Method::GET, "/api/client/v1/customer"));
         assert!(!writes(&Method::POST, "/api/client/v1/entitlements/check"));
+        assert!(!writes(&Method::POST, "/api/client/v2/entitlements/check"));
+        assert!(writes(
+            &Method::POST,
+            "/api/client/v2/invoices/inv_1/payment-link"
+        ));
+        assert!(!writes(
+            &Method::POST,
+            "/api/client/v2/subscriptions/sub_1/plan-change/preview"
+        ));
+        assert!(writes(
+            &Method::POST,
+            "/api/client/v2/subscriptions/sub_1/plan-change"
+        ));
+        assert!(writes(
+            &Method::POST,
+            "/api/client/v2/subscriptions//plan-change/preview"
+        ));
+        assert!(writes(
+            &Method::POST,
+            "/api/client/v2/subscriptions/a/b/plan-change/preview"
+        ));
 
         assert!(grants_manage(None));
         assert!(grants_manage(Some(&[PortalScope::Manage])));

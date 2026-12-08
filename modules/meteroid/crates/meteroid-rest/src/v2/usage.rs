@@ -24,7 +24,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime};
-use common_domain::ids::{CreditUnitId, TenantId};
+use common_domain::ids::{CreditUnitId, OrganizationId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::usage_costs::{
@@ -1022,10 +1022,30 @@ pub async fn get_subscription_usage(
     Query(query): Query<SubscriptionUsageQuery>,
 ) -> Result<Json<Usage>, Problem> {
     crate::rate_limit::rate_limit_usage_costs(&state, &auth).await?;
-    let tenant_id = auth.tenant_id;
-    let subscription_id = ids::subscription_id(&state, tenant_id, &id_or_external_id).await?;
+    let subscription_id = ids::subscription_id(&state, auth.tenant_id, &id_or_external_id).await?;
+    Ok(Json(
+        subscription_usage(
+            &state,
+            auth.organization_id,
+            auth.tenant_id,
+            subscription_id,
+            &query,
+        )
+        .await?,
+    ))
+}
+
+/// A subscription's usage by metric, as `get_subscription_usage` reads it; the caller counts the
+/// read towards the usage rate limit.
+pub(crate) async fn subscription_usage(
+    state: &AppState,
+    organization_id: OrganizationId,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    query: &SubscriptionUsageQuery,
+) -> Result<Usage, Problem> {
     let metric = match query.metric.as_deref() {
-        Some(raw) => Some(named_metric(&state, tenant_id, raw).await?.id),
+        Some(raw) => Some(named_metric(state, tenant_id, raw).await?.id),
         None => None,
     };
 
@@ -1034,7 +1054,7 @@ pub async fn get_subscription_usage(
             .subscription_usage
             .try_get_with(
                 (tenant_id, subscription_id),
-                current_period_usage(&state, tenant_id, subscription_id),
+                current_period_usage(state, tenant_id, subscription_id),
             )
             .await
             .map_err(|error| Problem::from((*error).clone()))?;
@@ -1045,11 +1065,12 @@ pub async fn get_subscription_usage(
                 .await;
         }
         let mut reading = current.only_metric(metric);
-        if !crate::usage_costs::router::usage_costs_open(&state, &auth).await {
+        if !crate::usage_costs::router::usage_costs_open_of(state, organization_id, tenant_id).await
+        {
             reading = reading.without_costs();
         }
         let (from, to) = (instant(reading.period_start), instant(reading.period_end));
-        return Ok(Json(render(&state, tenant_id, &reading, from, to).await?));
+        return render(state, tenant_id, &reading, from, to).await;
     }
 
     let details = state
@@ -1077,17 +1098,15 @@ pub async fn get_subscription_usage(
         .into_iter()
         .filter(|billed| metric.is_none_or(|id| billed.id == id))
         .collect();
-    Ok(Json(
-        usage_over(
-            &state,
-            tenant_id,
-            Some(details.subscription.customer_id),
-            &metrics,
-            from,
-            to,
-        )
-        .await?,
-    ))
+    usage_over(
+        state,
+        tenant_id,
+        Some(details.subscription.customer_id),
+        &metrics,
+        from,
+        to,
+    )
+    .await
 }
 
 /// Estimate an event's fee

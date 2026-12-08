@@ -1475,11 +1475,13 @@ fn finish_operation(
     operation: &mut Map<String, Value>,
     paged: &BTreeSet<String>,
 ) {
-    // OAuth's endpoints authenticate the client in the request: no key claims a key there.
+    // OAuth's endpoints authenticate the client in the request, and the client API's keep no
+    // answer for a customer token: no key claims a key there.
     let keyed = (method == "post"
         && !path.ends_with("/preview")
         && !keyless_post(path)
-        && !path.starts_with(crate::v2::OAUTH_PREFIX))
+        && !path.starts_with(crate::v2::OAUTH_PREFIX)
+        && !path.starts_with(crate::client::v2::PREFIX))
         || (method == "patch" && KEYED_PATCHES.contains(&path));
     let idempotency = keyed.then(|| {
         let id = operation
@@ -2657,6 +2659,7 @@ mod tests {
                 || path.ends_with("/preview")
                 || keyless_post(path)
                 || path.starts_with(crate::v2::OAUTH_PREFIX)
+                || path.starts_with(crate::client::v2::PREFIX)
             {
                 assert_eq!(taken, None, "{method} {path}");
             } else {

@@ -97,6 +97,9 @@ pub struct RestRoutes {
     /// Part of the client API (`/api/client/v1`): authenticated with a customer portal token and
     /// published in the edition's client spec.
     pub client: OpenApiRouter,
+    /// Part of the client API v2 (`/api/client/v2`): API v2's conventions, problems for errors,
+    /// published in the edition's client v2 spec. Empty by default.
+    pub client_v2: OpenApiRouter,
     /// Part of the public REST API v2 (`/api/v2`, ADR-0013): mounted beside core's v2 routes,
     /// under v2's version, problem and idempotency middlewares, and published in the edition's v2
     /// spec. Empty by default.
@@ -225,6 +228,12 @@ pub trait ApiModule: Send + Sync {
     #[cfg(feature = "api")]
     /// The API v2 operations `rest` publishes (`RestRoutes::v2`).
     fn openapi_v2(&self) -> Option<utoipa::openapi::OpenApi> {
+        None
+    }
+
+    #[cfg(feature = "api")]
+    /// The client API v2 operations `rest` publishes (`RestRoutes::client_v2`).
+    fn client_openapi_v2(&self) -> Option<utoipa::openapi::OpenApi> {
         None
     }
 
@@ -677,6 +686,12 @@ impl Modules {
                 self.api
                     .iter()
                     .filter_map(|m| marked(m, m.client_openapi()))
+                    .collect(),
+            ),
+            client_v2: merged(
+                self.api
+                    .iter()
+                    .filter_map(|m| marked(m, m.client_openapi_v2()))
                     .collect(),
             ),
             api_v2: merged(v2_modules.iter().map(|(_, doc)| doc.clone()).collect()),

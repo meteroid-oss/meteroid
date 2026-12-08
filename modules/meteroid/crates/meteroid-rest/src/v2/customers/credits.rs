@@ -268,7 +268,7 @@ pub struct Wallet {
 }
 
 /// What wallets name, to read in one round.
-fn wallet_ids<'a>(wallets: impl IntoIterator<Item = &'a v1::Wallet>) -> ReferenceIds {
+pub(crate) fn wallet_ids<'a>(wallets: impl IntoIterator<Item = &'a v1::Wallet>) -> ReferenceIds {
     let mut ids = ReferenceIds::default();
     for wallet in wallets {
         ids.credit_unit_codes.extend(wallet.credit_unit.clone());
@@ -283,7 +283,7 @@ fn wallet_ids<'a>(wallets: impl IntoIterator<Item = &'a v1::Wallet>) -> Referenc
 }
 
 impl Wallet {
-    fn new(wallet: v1::Wallet, refs: &Refs) -> Self {
+    pub(crate) fn new(wallet: v1::Wallet, refs: &Refs) -> Self {
         Wallet {
             currency: wallet.currency.map(|currency| currency.to_string()),
             credit_unit: wallet
@@ -392,7 +392,7 @@ pub struct UpdateWallet {
 
 /// The customer's wallets as v1 computes them: per currency or credit unit, the customer's own
 /// currency first, with their live balance.
-async fn wallets(
+pub(crate) async fn wallets(
     state: &impl Reader,
     tenant_id: TenantId,
     customer: &Customer,

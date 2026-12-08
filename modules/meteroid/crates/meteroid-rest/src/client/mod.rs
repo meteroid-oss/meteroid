@@ -9,13 +9,14 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 mod auth;
-mod entitlements;
-mod feature_requests;
+pub(crate) mod entitlements;
+pub(crate) mod feature_requests;
 mod legacy;
 mod mapping;
 pub mod model;
-mod public;
+pub(crate) mod public;
 mod router;
+pub mod v2;
 
 pub use auth::client_auth_middleware;
 pub use legacy::{is_v2_3_3_route, legacy_errors};

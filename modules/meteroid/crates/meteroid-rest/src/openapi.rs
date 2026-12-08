@@ -270,6 +270,16 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
         .expect("Failed to serialize the v2 OpenAPI"),
     );
 
+    let client_v2_path = format!("{dir}/client/v2/openapi.json");
+    println!("Generating OpenAPI spec {client_v2_path:?}");
+    let (_router, client_v2_api) = crate::client::v2::client_api_v2(edition.client_v2.clone());
+    std::fs::create_dir_all(format!("{dir}/client/v2")).expect("Unable to create spec/client/v2");
+    write_if_changed(
+        &client_v2_path,
+        &serde_json::to_string_pretty(&crate::client::v2::spec_json(&client_v2_api))
+            .expect("Failed to serialize the client v2 OpenAPI"),
+    );
+
     let client_path = format!("{dir}/client/v1/openapi.json");
     println!("Generating OpenAPI spec {client_path:?}");
     let (_router, client_api) = crate::client::client_api(edition.client);

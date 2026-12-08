@@ -33,7 +33,7 @@ fn updated_at(invoice: &DomainInvoice) -> chrono::NaiveDateTime {
 }
 
 /// What invoices name, to read in one round: `corrected_by` the invoices reissued in their place.
-fn reference_ids<'a>(
+pub(crate) fn reference_ids<'a>(
     invoices: impl IntoIterator<Item = &'a DomainInvoice>,
     corrected_by: impl IntoIterator<Item = InvoiceId>,
 ) -> ReferenceIds {
@@ -50,7 +50,7 @@ fn reference_ids<'a>(
 
 /// Numbered from the entity's sequence once finalized: a draft, closed or voided before that,
 /// keeps its placeholder.
-fn issued(invoice: &DomainInvoice) -> bool {
+pub(crate) fn issued(invoice: &DomainInvoice) -> bool {
     match invoice.status {
         InvoiceStatusEnum::Draft | InvoiceStatusEnum::Closed => false,
         InvoiceStatusEnum::Void => invoice.finalized_at.is_some(),

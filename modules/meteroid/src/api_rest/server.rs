@@ -110,6 +110,7 @@ where
     };
     let mut module_api = OpenApiRouter::new();
     let mut module_client = OpenApiRouter::new();
+    let mut module_client_v2 = OpenApiRouter::new();
     let mut module_v2 = OpenApiRouter::new();
     let mut module_other = Router::new();
     let mut body_limits: HashMap<&'static str, usize> = HashMap::new();
@@ -117,6 +118,7 @@ where
         let routes = module.rest(&module_ctx).await;
         module_api = module_api.merge(routes.api);
         module_client = module_client.merge(routes.client);
+        module_client_v2 = module_client_v2.merge(routes.client_v2);
         module_v2 = module_v2.merge(routes.v2);
         module_other = module_other.merge(routes.other);
         body_limits.extend(routes.body_limits);
@@ -173,6 +175,7 @@ where
     // The modules' share of the specs as the edition publishes it (`ApiModule::openapi`).
     let (module_api, _) = module_api.split_for_parts();
     let (module_client, _) = module_client.split_for_parts();
+    let (module_client_v2, _) = module_client_v2.split_for_parts();
     let (module_v2, _) = module_v2.split_for_parts();
     let edition = modules.spec();
     let (api_router, mut open_api) = crate::api_rest::openapi::edition_spec(&edition);
@@ -193,6 +196,13 @@ where
     let v2_openapi_json: bytes::Bytes = serde_json::to_vec(&v2_openapi_value)
         .expect("Failed to serialize the v2 OpenAPI")
         .into();
+
+    let (client_v2_router, client_v2_open_api) =
+        crate::api_rest::client::v2::client_api_v2(edition.client_v2.clone());
+    let client_v2_openapi_json: bytes::Bytes =
+        serde_json::to_vec(&crate::api_rest::client::v2::spec_json(&client_v2_open_api))
+            .expect("Failed to serialize the client v2 OpenAPI")
+            .into();
 
     let (client_router, client_open_api) = crate::api_rest::client::client_api(edition.client);
     let client_openapi_json: bytes::Bytes =
@@ -233,6 +243,15 @@ where
                 )
             }),
         )
+        .route(
+            "/api-docs/client/v2/openapi.json",
+            get(|| async move {
+                (
+                    [(http::header::CONTENT_TYPE, "application/json")],
+                    client_v2_openapi_json,
+                )
+            }),
+        )
         // The reference opens on v2; v1, frozen, stays readable beside it.
         .merge(Scalar::with_url("/scalar", v2_openapi_value))
         .merge(Scalar::with_url("/scalar/v1", openapi_value))
@@ -247,11 +266,13 @@ where
         .merge(api_router)
         .merge(v2_router)
         .merge(client_router)
+        .merge(client_v2_router)
         .fallback(handler_404)
         .with_state(app_state)
         // Module routes come with their own state.
         .merge(module_api)
         .merge(module_client)
+        .merge(module_client_v2)
         .merge(module_v2)
         .merge(module_other);
 
