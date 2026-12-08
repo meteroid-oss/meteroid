@@ -174,8 +174,15 @@ pub(crate) async fn resolve_tx(
 /// Why `grant` cannot be given on a subscription in `currency` (R-189): credit in another
 /// currency, a fixed discount with no amount in it.
 pub(crate) fn not_givable_in(grant: &OfferGrant, currency: &str) -> Option<NotApplicable> {
+    definition_not_givable_in(&grant.definition, currency)
+}
+
+pub(crate) fn definition_not_givable_in(
+    definition: &GrantDefinition,
+    currency: &str,
+) -> Option<NotApplicable> {
     use meteroid_domain::coupons::CouponDiscount;
-    match &grant.definition {
+    match definition {
         GrantDefinition::Credit(credit) if credit.currency != currency => {
             Some(NotApplicable::Currency)
         }

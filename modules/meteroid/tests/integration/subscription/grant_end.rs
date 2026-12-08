@@ -462,27 +462,18 @@ async fn ending_a_grant_publishes_offer_grant_ended_once_with_reason_revoked(
     );
 }
 
-/// Starter's start offer, 20% for 3 months, its coupon restricted to Starter: an immediate change
-/// to Pro on January 10 ends the grant then, `offer.grant_ended` sent once, reason
-/// `plan_changed`.
+/// Starter's start offer, 20% for 3 months: an immediate change to Pro, which does not name it,
+/// on January 10 ends the grant then, `offer.grant_ended` sent once, reason `plan_changed`.
 /// Rules: B13
 #[rstest]
 #[tokio::test]
-async fn a_switch_off_its_coupon_s_plans_ends_the_grant_with_reason_plan_changed(
+async fn a_switch_off_its_start_offer_s_plans_ends_the_grant_with_reason_plan_changed(
     #[future] test_env: TestEnv,
 ) {
-    use common_domain::ids::BaseId;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let offer = start_offer(&env, PLAN_STARTER_ID, vec![discount(dec!(20), 3)]).await;
-    let given = grant_of(&offer, GrantKind::Discount);
-    let (grant, coupon) = (given.id, given.coupon_id.expect("its coupon"));
-    diesel::sql_query("INSERT INTO coupon_plan (coupon_id, plan_id) VALUES ($1, $2)")
-        .bind::<diesel::sql_types::Uuid, _>(coupon.as_uuid())
-        .bind::<diesel::sql_types::Uuid, _>(PLAN_STARTER_ID.as_uuid())
-        .execute(&mut env.conn().await)
-        .await
-        .expect("restricted to Starter");
+    let grant = grant_of(&offer, GrantKind::Discount).id;
     let sub_id = starter().create(env.services()).await;
 
     env.set_now(at(1, 10, 12));
@@ -500,6 +491,59 @@ async fn a_switch_off_its_coupon_s_plans_ends_the_grant_with_reason_plan_changed
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0].reason, GrantEndReason::PlanChanged);
     assert_eq!(
+        status_of(&grants(&env, sub_id).await, grant),
+        GrantStatus::Ended
+    );
+}
+
+/// An offer an operator gave the customer, 20% for 3 months, is the customer's whatever the plan:
+/// an immediate change to Pro keeps the grant.
+/// Rules: B13
+#[rstest]
+#[tokio::test]
+async fn a_switch_keeps_an_offer_given_to_the_customer(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let offer = env
+        .services()
+        .create_offer(
+            TENANT_ID,
+            meteroid_domain::offers::OfferNew {
+                name: "Loyalty".to_string(),
+                description: None,
+                trial: None,
+                grants: vec![discount(dec!(20), 3)],
+                eligibility: meteroid_domain::trials::TrialEligibility::Offer,
+            },
+        )
+        .await
+        .expect("a catalog offer");
+    let grant = grant_of(&offer, GrantKind::Discount).id;
+    let sub_id = starter().create(env.services()).await;
+    env.services()
+        .apply_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            sub_id,
+            offer.id,
+            meteroid_domain::offers::OfferSource::Operator,
+        )
+        .await
+        .expect("given by an operator");
+
+    env.set_now(at(1, 10, 12));
+    env.services()
+        .apply_plan_change_immediate(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+        )
+        .await
+        .expect("Pro from January 10");
+    assert!(ended_events(&env, grant).await.is_empty());
+    assert_ne!(
         status_of(&grants(&env, sub_id).await, grant),
         GrantStatus::Ended
     );

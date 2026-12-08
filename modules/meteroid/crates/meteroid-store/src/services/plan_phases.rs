@@ -96,6 +96,10 @@ impl Services {
                     validate_tx(conn, tenant_id, plan_version_id, &mut phases, true, true).await?;
                     on_every_period(&phases, &template_fees(&components))?;
                     refuse_ambiguous_amounts(&phases, &components)?;
+                    promotions_givable_in(
+                        &phases,
+                        &meteroid_domain::price_cells::currencies(&components),
+                    )?;
                     let now = common_clock::now().naive_utc();
                     let mut rows = Vec::new();
                     for (seq, phase) in phases.iter().enumerate() {
@@ -386,6 +390,7 @@ pub(crate) async fn write_quote_schedule_tx(
         meteroid_domain::subscription_phases::precision_of(&detailed.quote.currency),
     )?;
     check_quote_schedule(&detailed, &phases)?;
+    promotions_givable_in(&phases, std::slice::from_ref(&detailed.quote.currency))?;
     for fee in phases
         .iter()
         .flat_map(|phase| &phase.terms.components)
@@ -937,15 +942,7 @@ fn every_cell_priced(
         .map(|cell| (cell.option, cell.currency.trim().to_ascii_uppercase()))
         .collect();
     priced.sort();
-    let at = match phase
-        .label
-        .as_deref()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-    {
-        Some(label) => label.to_string(),
-        None => format!("the phase at {} months", phase.offset_months),
-    };
+    let at = phase_name(phase);
     if let Some((_, currency)) = sold_in.iter().find(|cell| !priced.contains(cell)) {
         return Err(invalid(format!(
             "{}: {at} has no price in {currency} for an option the plan sells it in",
@@ -979,7 +976,54 @@ pub(crate) async fn ensure_template_fits_prices_tx(
         tenant_id,
     )
     .await?;
-    refuse_ambiguous_amounts(&phases, &components)
+    refuse_ambiguous_amounts(&phases, &components)?;
+    promotions_givable_in(
+        &phases,
+        &meteroid_domain::price_cells::currencies(&components),
+    )
+}
+
+fn phase_name(phase: &PlanPhaseTemplate) -> String {
+    match phase
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        Some(label) => label.to_string(),
+        None => format!("the phase at {} months", phase.offset_months),
+    }
+}
+
+/// Every phase promotion givable in each currency a subscription may bill in (R-189): a credit
+/// in another currency, or a fixed discount with no amount in it, would refuse the creation.
+fn promotions_givable_in(phases: &[PlanPhaseTemplate], currencies: &[String]) -> StoreResult<()> {
+    use meteroid_domain::errors::NotApplicable;
+    use meteroid_domain::offers::GrantDefinition;
+    for phase in phases {
+        for promotion in &phase.terms.promotions {
+            for currency in currencies {
+                let currency = currency.trim().to_ascii_uppercase();
+                let Some(reason) = crate::services::offers::resolve::definition_not_givable_in(
+                    &promotion.definition,
+                    &currency,
+                ) else {
+                    continue;
+                };
+                let at = phase_name(phase);
+                return Err(invalid(match (&promotion.definition, reason) {
+                    (GrantDefinition::Credit(credit), NotApplicable::Currency) => format!(
+                        "{at}: a promotion gives credit in {}, and a subscription may bill in {currency}",
+                        credit.currency
+                    ),
+                    _ => format!(
+                        "{at}: a promotion gives a fixed discount with no amount in {currency}, a currency a subscription may bill in"
+                    ),
+                }));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The plan version's template, in order.

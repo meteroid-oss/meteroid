@@ -23,6 +23,7 @@ use meteroid_grpc::meteroid::api::coupons::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::plans::PlansInterface;
 use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use tonic::{Request, Response, Status};
@@ -172,6 +173,12 @@ impl CouponsService for CouponsServiceComponents {
                 ));
             }
         };
+        // Counted in invoices, 3 would discount 3 years of an annual option: once, or months.
+        if req.recurring_value.is_some_and(|invoices| invoices > 1) {
+            return Err(Status::invalid_argument(
+                "a coupon discounts once, for months or forever",
+            ));
+        }
         let plan_ids = req
             .plan_ids
             .into_iter()
@@ -375,14 +382,26 @@ impl CouponsService for CouponsServiceComponents {
                     ),
                     None => None,
                 };
-                let currency = req
-                    .currency
-                    .filter(|currency| !currency.is_empty())
-                    .or_else(|| version.as_ref().map(|v| v.currency.clone()));
+                let customer = CustomerId::from_proto_opt(req.customer_id)?;
+                // As a creation bills: the customer's currency before the plan's.
+                let currency = match req.currency.filter(|currency| !currency.is_empty()) {
+                    Some(currency) => Some(currency),
+                    None => match customer {
+                        Some(id) => {
+                            self.store
+                                .find_customer_by_id(id, tenant_id)
+                                .await
+                                .map_err(store_status)?
+                                .currency
+                        }
+                        None => None,
+                    }
+                    .or_else(|| version.as_ref().map(|v| v.currency.clone())),
+                };
                 let add_on_ids = add_on_ids_from_proto(req.add_on_ids)?;
                 let ctx = CodeContext {
                     tenant_id,
-                    customer: CustomerId::from_proto_opt(req.customer_id)?,
+                    customer,
                     plan: version.map(|v| (v.plan_id, v.id)),
                     add_on_ids: &add_on_ids,
                     currency: currency.as_deref(),

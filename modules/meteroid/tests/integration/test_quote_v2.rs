@@ -1752,7 +1752,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                 percentage: "20".to_owned(),
             },
         ),
-        Some(3),
+        Some(1),
     )
     .await;
     let setup = coupon(
@@ -1768,6 +1768,23 @@ async fn the_document_states_the_terms_of_its_coupons() {
         None,
     )
     .await;
+    // A fixed discount in dollars reads in the quote's euros, as its subscription redeems it.
+    let partner = coupon(
+        "PARTNER",
+        "",
+        api::coupons::v1::coupon_discount::DiscountType::Fixed(
+            api::coupons::v1::coupon_discount::FixedDiscount {
+                amount: "110".to_owned(),
+                currency: "USD".to_owned(),
+                amounts: vec![api::coupons::v1::coupon_discount::CurrencyAmount {
+                    currency: "EUR".to_owned(),
+                    amount: "100".to_owned(),
+                }],
+            },
+        ),
+        None,
+    )
+    .await;
 
     let created = env
         .create(api::quotes::v1::CreateQuote {
@@ -1775,6 +1792,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                 coupons: vec![
                     api::quotes::v1::CreateQuoteCoupon { coupon_id: welcome },
                     api::quotes::v1::CreateQuoteCoupon { coupon_id: setup },
+                    api::quotes::v1::CreateQuoteCoupon { coupon_id: partner },
                 ],
             }),
             ..quote()
@@ -1795,7 +1813,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                     },
                 )),
             }),
-            recurring_value: Some(3),
+            recurring_value: Some(1),
             duration_months: None,
             offer: None,
         },
@@ -1815,10 +1833,26 @@ async fn the_document_states_the_terms_of_its_coupons() {
             duration_months: None,
             offer: None,
         },
+        api::quotes::v1::QuoteCouponTerms {
+            code: "PARTNER".to_owned(),
+            description: None,
+            discount: Some(api::coupons::v1::CouponDiscount {
+                discount_type: Some(api::coupons::v1::coupon_discount::DiscountType::Fixed(
+                    api::coupons::v1::coupon_discount::FixedDiscount {
+                        amount: "100".to_owned(),
+                        currency: "EUR".to_owned(),
+                        amounts: vec![],
+                    },
+                )),
+            }),
+            recurring_value: None,
+            duration_months: None,
+            offer: None,
+        },
     ];
 
     let detailed = env.get(&created.id).await;
-    assert_eq!(detailed.coupons.len(), 2);
+    assert_eq!(detailed.coupons.len(), 3);
     assert_eq!(detailed.coupon_terms, expected);
 
     let token = env.portal_token(&created.id, SIGNER).await;
@@ -1850,8 +1884,12 @@ async fn the_document_states_the_terms_of_its_coupons() {
         .iter()
         .filter_map(|c| c["code"].as_str())
         .collect();
-    assert_eq!(codes, ["WELCOME20", "SETUP100"]);
-    assert_eq!(document["coupons"][0]["recurring_value"], 3);
+    assert_eq!(codes, ["WELCOME20", "SETUP100", "PARTNER"]);
+    assert_eq!(document["coupons"][0]["recurring_value"], 1);
+    assert_eq!(
+        document["coupons"][2]["discount"]["Fixed"]["currency"],
+        "EUR"
+    );
 }
 
 #[tokio::test]

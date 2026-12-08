@@ -1612,6 +1612,90 @@ async fn a_template_prices_each_currency_by_its_list_price() {
     );
 }
 
+/// A promotion is given in every currency the plan sells: credit in EUR, or a fixed discount with
+/// no amount in USD, would refuse a USD subscription on the template, so the template is refused.
+/// Rules: R-189
+#[tokio::test]
+async fn a_template_promotes_in_every_currency_the_plan_sells() {
+    use meteroid_domain::coupons::CouponDiscount;
+    use meteroid_domain::offers::{GrantCredit, GrantDefinition, GrantDiscount};
+    use meteroid_domain::subscription_phases::{PhasePromotion, PhaseTerms};
+    use meteroid_domain::trial_offers::PlanPhaseTemplate;
+
+    let env = test_env().await;
+    let (version, _) = plan(
+        &env,
+        vec![
+            rate("EUR", Monthly, dec!(20)),
+            rate("USD", Monthly, dec!(22)),
+        ],
+    )
+    .await;
+    let promoting = |definition| {
+        vec![PlanPhaseTemplate {
+            offset_months: 3,
+            label: Some("Launch".to_string()),
+            terms: PhaseTerms {
+                promotions: vec![PhasePromotion {
+                    definition,
+                    months: Some(1),
+                }],
+                ..PhaseTerms::default()
+            },
+        }]
+    };
+    let fixed = |fixed_amounts: &[(&str, Decimal)]| {
+        GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Fixed {
+                currency: "EUR".to_string(),
+                amount: dec!(5),
+            },
+            fixed_amounts: fixed_amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), *amount))
+                .collect(),
+            add_on_ids: vec![],
+        })
+    };
+
+    let credit = env
+        .services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            promoting(GrantDefinition::Credit(GrantCredit {
+                currency: "EUR".to_string(),
+                amount: dec!(25),
+                scope: Default::default(),
+            })),
+        )
+        .await;
+    assert!(
+        refused(
+            &credit.expect_err("credit in EUR on a plan sold in USD too"),
+            "Launch: a promotion gives credit in EUR, and a subscription may bill in USD"
+        ),
+        "credit is in one currency"
+    );
+
+    let no_dollars = env
+        .services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(fixed(&[])))
+        .await;
+    assert!(
+        refused(
+            &no_dollars.expect_err("no amount in USD"),
+            "no amount in USD"
+        ),
+        "a fixed discount needs an amount in each currency"
+    );
+
+    env.services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(fixed(&[("USD", dec!(6))])))
+        .await
+        .expect("an amount in each currency");
+}
+
 /// A minimum names one currency: on a plan sold in EUR and USD, a template's minimum of 100.00
 /// would bill 100 EUR and 100 USD alike, so it is refused; shares of the list price still save.
 /// Rules: R-154
