@@ -15,7 +15,6 @@ import {
   Hint,
   InputFormField,
   Spinner,
-  cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, formatDistanceToNow } from 'date-fns'
@@ -32,6 +31,7 @@ import {
   passkeysSupported,
 } from '@/features/auth/passkey'
 import { ROW_MENU } from '@/features/pricing/lines/editorStyles'
+import { RecoveryCodes } from '@/features/profile/RecoveryCodes'
 import {
   SettingsRow,
   SettingsRowGroup,
@@ -58,6 +58,8 @@ const addSchema = z.object({
 })
 
 const renameSchema = z.object({ name: nameField })
+
+const removeSchema = z.object({ password: z.string().min(1, 'Password is required.') })
 
 type Action =
   { kind: 'add' } | { kind: 'rename'; passkey: Passkey } | { kind: 'remove'; passkey: Passkey }
@@ -99,6 +101,12 @@ export const PasskeySettings = () => {
     mode: 'onSubmit',
   })
 
+  const removeMethods = useZodForm({
+    schema: removeSchema,
+    defaultValues: { password: '' },
+    mode: 'onSubmit',
+  })
+
   const startMut = useMutation(startPasskeyRegistration)
   const finishMut = useMutation(finishPasskeyRegistration)
   const renameMut = useMutation(renamePasskey, {
@@ -109,6 +117,7 @@ export const PasskeySettings = () => {
   })
   const deleteMut = useMutation(deletePasskey, {
     onSuccess: () => {
+      removeMethods.reset()
       setAction(null)
       void refresh()
       toast.success('Passkey removed.')
@@ -118,6 +127,7 @@ export const PasskeySettings = () => {
   const closeModal = () => {
     addMethods.reset()
     renameMethods.reset()
+    removeMethods.reset()
     setAction(null)
   }
 
@@ -148,6 +158,13 @@ export const PasskeySettings = () => {
     return renameMut
       .mutateAsync({ id: action.passkey.id, name: data.name })
       .catch(err => toast.error(err?.rawMessage ?? 'Could not rename the passkey.'))
+  })
+
+  const submitRemove = removeMethods.handleSubmit(data => {
+    if (action?.kind !== 'remove') return
+    return deleteMut
+      .mutateAsync({ id: action.passkey.id, password: data.password })
+      .catch(err => toast.error(err?.rawMessage ?? 'Could not remove the passkey.'))
   })
 
   const supported = passkeysSupported()
@@ -313,42 +330,49 @@ export const PasskeySettings = () => {
 
       <Dialog open={action?.kind === 'remove'} onOpenChange={open => !open && closeModal()}>
         <DialogContent size="sm">
-          <DialogHeader>
-            <DialogTitle>Remove passkey</DialogTitle>
-            <DialogDescription>
-              {action?.kind === 'remove' && (
-                <>
-                  <span className="font-medium text-foreground">{action.passkey.name}</span> will
-                  no longer sign you in. Also delete it from your device or password manager.
-                </>
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeModal}
-              disabled={deleteMut.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleteMut.isPending}
-              hasIcon={deleteMut.isPending}
-              onClick={() => {
-                if (action?.kind !== 'remove') return
-                deleteMut
-                  .mutateAsync({ id: action.passkey.id })
-                  .catch(err => toast.error(err?.rawMessage ?? 'Could not remove the passkey.'))
-              }}
-            >
-              {deleteMut.isPending && <Spinner />}
-              Remove passkey
-            </Button>
-          </DialogFooter>
+          <Form {...removeMethods}>
+            <form className="grid gap-4" onSubmit={submitRemove}>
+              <DialogHeader>
+                <DialogTitle>Remove passkey</DialogTitle>
+                <DialogDescription>
+                  {action?.kind === 'remove' && (
+                    <>
+                      <span className="font-medium text-foreground">{action.passkey.name}</span>{' '}
+                      will no longer sign you in. Also delete it from your device or password
+                      manager.
+                    </>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <InputFormField
+                name="password"
+                label="Password"
+                control={removeMethods.control}
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+              />
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeModal}
+                  disabled={deleteMut.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={deleteMut.isPending}
+                  hasIcon={deleteMut.isPending}
+                >
+                  {deleteMut.isPending && <Spinner />}
+                  Remove passkey
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
@@ -361,14 +385,7 @@ export const PasskeySettings = () => {
               can&apos;t show them again.
             </DialogDescription>
           </DialogHeader>
-          <pre
-            className={cn(
-              'rounded-lg border-[0.5px] border-foreground/13 bg-inset px-4 py-3',
-              'font-mono text-[13px] leading-7'
-            )}
-          >
-            {recoveryCodes.join('\n')}
-          </pre>
+          <RecoveryCodes codes={recoveryCodes} />
           <DialogFooter>
             <Button type="button" onClick={closeRecoveryCodes}>
               I&apos;ve saved them

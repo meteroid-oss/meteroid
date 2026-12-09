@@ -493,7 +493,11 @@ impl UsersService for UsersServiceComponents {
         let req = request.into_inner();
 
         self.store
-            .delete_passkey(actor, uuid::Uuid::from_proto(req.id)?)
+            .delete_passkey(
+                actor,
+                uuid::Uuid::from_proto(req.id)?,
+                SecretString::from(req.password),
+            )
             .await
             .map_err(Into::<UserApiError>::into)?;
 

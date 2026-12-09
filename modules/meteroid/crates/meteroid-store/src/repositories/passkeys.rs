@@ -1,9 +1,9 @@
 use crate::Store;
 use crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs;
 use crate::repositories::users::{
-    complete_mfa_login, decode_mfa_challenge, ensure_not_sso_enforced, generate_auth_jwt_token,
-    generate_recovery_codes, record_mfa_challenge_failed, sso_enforced_for, validate_domain,
-    verify_user_password,
+    complete_mfa_login, decode_mfa_challenge, ensure_mfa_kept, ensure_not_sso_enforced,
+    generate_auth_jwt_token, generate_recovery_codes, record_mfa_challenge_failed,
+    sso_enforced_for, validate_domain, verify_current_password,
 };
 use crate::store::Settings;
 use common_domain::ids::{BaseId, UserId};
@@ -55,7 +55,14 @@ pub trait PasskeyInterface {
 
     async fn rename_passkey(&self, user_id: UserId, id: Uuid, name: &str) -> StoreResult<Passkey>;
 
-    async fn delete_passkey(&self, user_id: UserId, id: Uuid) -> StoreResult<()>;
+    /// Removing a second factor asks for the password too, and an organization enforcing MFA
+    /// keeps its members from removing their last one.
+    async fn delete_passkey(
+        &self,
+        user_id: UserId,
+        id: Uuid,
+        password: SecretString,
+    ) -> StoreResult<()>;
 
     async fn start_passkey_login(&self) -> StoreResult<PasskeyCeremony>;
 
@@ -113,9 +120,7 @@ impl PasskeyInterface for Store {
                 "Set a password on your account before adding a passkey.".into()
             ));
         }
-        // InvalidArgument, not LoginError: the user is signed in, and Unauthenticated logs them out.
-        verify_user_password(&user, &password)
-            .map_err(|_| StoreError::InvalidArgument("invalid password".into()))?;
+        verify_current_password(&user, &password)?;
 
         let existing = UserPasskeyRow::list_by_user(&mut conn, user_id)
             .await
@@ -270,19 +275,37 @@ impl PasskeyInterface for Store {
             .ok_or_else(|| StoreError::InvalidArgument("passkey not found".into()).into())
     }
 
-    async fn delete_passkey(&self, user_id: UserId, id: Uuid) -> StoreResult<()> {
+    async fn delete_passkey(
+        &self,
+        user_id: UserId,
+        id: Uuid,
+        password: SecretString,
+    ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
-        let deleted = UserPasskeyRow::delete(&mut conn, user_id, id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .ok_or_else(|| StoreError::InvalidArgument("passkey not found".into()))?;
-        UserRow::clear_recovery_codes_without_mfa(&mut conn, user_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-
         let user = UserRow::find_by_id(&mut conn, user_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
+        verify_current_password(&user, &password)?;
+
+        let deleted = self
+            .transaction(|conn| {
+                async move {
+                    UserRow::lock_second_factors(conn, user_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let deleted = UserPasskeyRow::delete(conn, user_id, id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?
+                        .ok_or_else(|| StoreError::InvalidArgument("passkey not found".into()))?;
+                    ensure_mfa_kept(conn, user_id).await?;
+                    UserRow::clear_recovery_codes_without_mfa(conn, user_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    Ok(deleted)
+                }
+                .scope_boxed()
+            })
+            .await?;
         record_auth_event_for_user_orgs(
             self,
             user_id,

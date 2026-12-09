@@ -33,6 +33,7 @@ import {
   CopyIcon,
   MoreVerticalIcon,
   RefreshCwIcon,
+  ShieldCheckIcon,
   UserCogIcon,
   UserMinusIcon,
   XIcon,
@@ -306,6 +307,20 @@ export const UsersTab = () => {
     },
     ...(canManageMembers
       ? [
+          {
+            header: '2FA',
+            cell: ({ row }: { row: { original: UserWithRole } }) =>
+              row.original.mfaEnabled ? (
+                <Badge variant="success" size="sm" className="gap-1">
+                  <ShieldCheckIcon size={11} aria-hidden />
+                  Enabled
+                </Badge>
+              ) : (
+                <Badge variant="secondary" size="sm">
+                  Off
+                </Badge>
+              ),
+          } satisfies ColumnDef<UserWithRole>,
           {
             id: 'actions',
             cell: ({ row }: { row: { original: UserWithRole } }) => {
