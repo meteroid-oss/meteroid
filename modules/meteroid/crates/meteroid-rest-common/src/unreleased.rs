@@ -20,6 +20,9 @@ pub struct Unreleased {
     /// The webhook event types only these routes' feature emits, left out of the documents.
     pub webhook_events: &'static [&'static str],
     pub why: &'static str,
+    /// Served all the same to a token granted SQL (`DelegatedSqlAccess`: an MCP token), whose
+    /// server's spec holds these routes.
+    pub served_to_sql_grants: bool,
 }
 
 /// The routes held back from the API (decided at the API v2 release review, 2026-12-02).
@@ -32,41 +35,56 @@ pub const UNRELEASED: &[Unreleased] = &[
             "workflow_run.failed",
         ],
         why: "Workflows (Enterprise `workflows` module): not in the v2 release.",
+        served_to_sql_grants: false,
     },
     Unreleased {
         prefix: "/api/v2/workflow-runs",
         webhook_events: &[],
         why: "Workflows (Enterprise `workflows` module): not in the v2 release.",
+        served_to_sql_grants: false,
     },
     Unreleased {
         prefix: "/api/v2/cost-cards",
         webhook_events: &[],
         why: "Cost cards (Enterprise `intelligence` module): not in the v2 release.",
+        served_to_sql_grants: false,
     },
     Unreleased {
         prefix: "/api/v2/cost-categories",
         webhook_events: &[],
         why: "Cost cards (Enterprise `intelligence` module): not in the v2 release.",
+        served_to_sql_grants: false,
     },
     Unreleased {
         prefix: "/api/v2/unit-economics",
         webhook_events: &[],
         why: "Unit economics (Enterprise `intelligence` module): not in the v2 release.",
+        served_to_sql_grants: false,
     },
     Unreleased {
         prefix: "/api/v1/sql",
         webhook_events: &["sql.scheduled_run.completed"],
         why: "The SQL API (Enterprise `intelligence` module): added after 2.3.3, so never on v1 \
               (frozen at 2.3.3), and not in the v2 release.",
+        served_to_sql_grants: true,
     },
 ];
 
+fn holds(entry: &Unreleased, path: &str) -> bool {
+    path.strip_prefix(entry.prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// Whether `path` is a route held back.
 pub fn is_unreleased(path: &str) -> bool {
-    UNRELEASED.iter().any(|entry| {
-        path.strip_prefix(entry.prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
+    UNRELEASED.iter().any(|entry| holds(entry, path))
+}
+
+/// Whether the server refuses `path` to a request, granted SQL (`DelegatedSqlAccess`) or not.
+pub fn is_refused(path: &str, sql_granted: bool) -> bool {
+    UNRELEASED
+        .iter()
+        .any(|entry| holds(entry, path) && !(sql_granted && entry.served_to_sql_grants))
 }
 
 fn unreleased_webhook_events() -> impl Iterator<Item = &'static str> {
@@ -229,6 +247,14 @@ mod tests {
         assert!(!is_unreleased("/api/v2/events/ingest"));
         assert!(!is_unreleased("/api/v2/rate-cards"));
         assert!(!is_unreleased("/api/v2/sql"));
+    }
+
+    #[test]
+    fn a_sql_grant_reaches_the_sql_routes_only() {
+        assert!(is_refused("/api/v1/sql/query", false));
+        assert!(!is_refused("/api/v1/sql/query", true));
+        assert!(is_refused("/api/v2/workflows", true));
+        assert!(!is_refused("/api/v2/plans", false));
     }
 
     #[test]

@@ -363,7 +363,11 @@ async fn refuse_unreleased(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    if !serve && meteroid_rest_common::unreleased::is_unreleased(req.uri().path()) {
+    let sql_granted = req
+        .extensions()
+        .get::<meteroid_rest_common::delegated_auth::DelegatedSqlAccess>()
+        .is_some();
+    if !serve && meteroid_rest_common::unreleased::is_refused(req.uri().path(), sql_granted) {
         return handler_404(req.uri().clone()).await.into_response();
     }
     next.run(req).await
@@ -568,6 +572,7 @@ mod tests {
         Router::new()
             .route("/api/v2/workflows", get(|| async { "served" }))
             .route("/api/v2/plans", get(|| async { "served" }))
+            .route("/api/v1/sql/schema", get(|| async { "served" }))
             .fallback(handler_404)
             .layer(axum::middleware::from_fn_with_state(
                 ServeUnreleased(serve),
@@ -575,16 +580,40 @@ mod tests {
             ))
     }
 
-    async fn status(serve: bool, path: &str) -> StatusCode {
+    async fn call(serve: bool, path: &str, sql_granted: bool) -> StatusCode {
+        let mut request = http::Request::get(path)
+            .body(Body::empty())
+            .expect("request");
+        if sql_granted {
+            request
+                .extensions_mut()
+                .insert(meteroid_rest_common::delegated_auth::DelegatedSqlAccess);
+        }
         app(serve)
-            .oneshot(
-                http::Request::get(path)
-                    .body(Body::empty())
-                    .expect("request"),
-            )
+            .oneshot(request)
             .await
             .expect("response")
             .status()
+    }
+
+    async fn status(serve: bool, path: &str) -> StatusCode {
+        call(serve, path, false).await
+    }
+
+    #[tokio::test]
+    async fn a_token_granted_sql_reaches_the_sql_routes_held_back() {
+        assert_eq!(
+            status(false, "/api/v1/sql/schema").await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(false, "/api/v1/sql/schema", true).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            call(false, "/api/v2/workflows", true).await,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
