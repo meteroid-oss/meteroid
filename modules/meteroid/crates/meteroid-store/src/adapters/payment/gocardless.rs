@@ -36,7 +36,7 @@ use gocardless_client::client::GoCardlessClient;
 use gocardless_client::customer_bank_accounts::CustomerBankAccountApi;
 use gocardless_client::customers::{CreateCustomer, CustomerApi};
 use gocardless_client::error::GoCardlessError;
-use gocardless_client::mandates::MandateApi;
+use gocardless_client::mandates::{MandateApi, MandateStatus};
 use gocardless_client::payments::{CreatePayment, CreatePaymentLinks, PaymentApi, PaymentStatus};
 use gocardless_client::refunds::{
     CreateRefund, CreateRefundLinks, Refund as GcRefund, RefundApi, RefundStatus as GcRefundStatus,
@@ -525,6 +525,41 @@ impl MandateOps for GoCardlessConnector {
             .await
             .map_err(|e| map_gc_error(GcOp::PaymentMethod, e))?;
         owned_mandate_snapshot(mandate, external_customer_id)
+    }
+
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        _external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let token = self.access_token();
+        let client = self.client();
+        match client
+            .cancel_mandate(external_payment_method_id, &token)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(GoCardlessError::Api(req_err)) if req_err.http_status == 404 => Ok(()),
+            // GoCardless refuses to cancel a mandate that is no longer live: confirm it is dead.
+            Err(GoCardlessError::Api(req_err)) if (400..500).contains(&req_err.http_status) => {
+                let mandate = client
+                    .get_mandate(external_payment_method_id, &token)
+                    .await
+                    .map_err(|e| map_gc_error(GcOp::PaymentMethod, e))?;
+                if matches!(
+                    mandate.status,
+                    MandateStatus::Cancelled
+                        | MandateStatus::Failed
+                        | MandateStatus::Expired
+                        | MandateStatus::Consumed
+                ) {
+                    Ok(())
+                } else {
+                    Err(map_gc_error(GcOp::Mandate, GoCardlessError::Api(req_err)))
+                }
+            }
+            Err(e) => Err(map_gc_error(GcOp::Mandate, e)),
+        }
     }
 
     /// Reads a fulfilled Billing Request and builds a snapshot of the resulting

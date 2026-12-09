@@ -36,6 +36,9 @@ pub enum PortalSharedApiError {
     #[error("{0}")]
     #[code(FailedPrecondition)]
     PaymentUnavailable(String),
+    #[error("{0}")]
+    #[code(FailedPrecondition)]
+    FailedPrecondition(String),
 }
 
 impl From<Report<StoreError>> for PortalSharedApiError {
@@ -61,6 +64,7 @@ impl From<Report<StoreError>> for PortalSharedApiError {
         match err {
             StoreError::InvalidArgument(msg) => Self::InvalidArgument(msg.clone()),
             StoreError::ValueNotFound(msg) => Self::InvalidArgument(msg.clone()),
+            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(msg.clone()),
             StoreError::PaymentError(msg) => {
                 Self::PaymentFailed(crate::portal::customer_payment_message(msg))
             }

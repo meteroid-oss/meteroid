@@ -419,6 +419,40 @@ impl MandateOps for StripeConnector {
             capability: "mandate.complete (Stripe finalizes client-side via webhook)",
         }))
     }
+
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let secret_key = self.secret_key();
+        let client = Self::client();
+        match client
+            .detach_payment_method(external_payment_method_id, &secret_key)
+            .await
+        {
+            Ok(_) => Ok(()),
+            // Stripe refuses to detach a method attached to no customer: confirm it is gone.
+            Err(StripeError::Stripe(req_err)) if matches!(req_err.http_status, 400 | 404) => {
+                match client
+                    .get_payment_method(
+                        external_payment_method_id,
+                        external_customer_id,
+                        &secret_key,
+                    )
+                    .await
+                {
+                    Err(StripeError::Stripe(req_err)) if req_err.http_status == 404 => Ok(()),
+                    Err(e) => Err(map_stripe_error(e)),
+                    Ok(_) => Err(Report::new(ConnectorError::CustomerOp(format!(
+                        "stripe refused to detach {external_payment_method_id}: {}",
+                        req_err.message.unwrap_or_default()
+                    )))),
+                }
+            }
+            Err(e) => Err(map_stripe_error(e)),
+        }
+    }
 }
 
 #[async_trait]

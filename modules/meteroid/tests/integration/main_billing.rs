@@ -49,6 +49,7 @@ mod test_minimum_tax;
 mod test_minimum_true_up;
 mod test_one_off_invoice_tax;
 mod test_payment_method_fingerprint;
+mod test_payment_method_removal;
 mod test_payment_reminder_gates;
 mod test_payment_reminder_send;
 mod test_payment_reminders;

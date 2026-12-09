@@ -483,6 +483,22 @@ impl MandateOps for MollieConnector {
         Ok(snapshot_from_mandate(mandate, &HashMap::new(), None))
     }
 
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let api_key = self.api_key();
+        match Self::client()
+            .revoke_mandate(external_customer_id, external_payment_method_id, &api_key)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(MollieError::Mollie(req_err)) if matches!(req_err.status, 404 | 410) => Ok(()),
+            Err(e) => Err(map_mollie_error(MollieOp::PaymentMethod, e)),
+        }
+    }
+
     /// Incomplete payment → retryable ([`HostedSetupPending`]); dead payment → terminal.
     async fn complete_mandate_setup(
         &self,

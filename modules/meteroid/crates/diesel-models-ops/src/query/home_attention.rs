@@ -282,7 +282,10 @@ pub async fn subscriptions_ahead(
             WHERE tc.kind = 'online'
               AND ((m.payment_method_type = 'CARD'
                     AND tc.card_enabled
-                    AND cc.connector_id = tc.card_connector_id)
+                    AND cc.connector_id = tc.card_connector_id
+                    AND (m.card_exp_year IS NULL OR m.card_exp_month IS NULL
+                         OR (m.card_exp_year, m.card_exp_month)
+                            >= (EXTRACT(YEAR FROM $3::date)::int, EXTRACT(MONTH FROM $3::date)::int)))
                 OR (m.payment_method_type IN ('DIRECT_DEBIT_SEPA', 'DIRECT_DEBIT_ACH', 'DIRECT_DEBIT_BACS')
                     AND tc.direct_debit_enabled
                     AND cc.connector_id = tc.direct_debit_connector_id))

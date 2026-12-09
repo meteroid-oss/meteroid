@@ -59,6 +59,12 @@ pub trait MandateApi {
         id: &str,
         access_token: &SecretString,
     ) -> Result<Mandate, GoCardlessError>;
+
+    async fn cancel_mandate(
+        &self,
+        id: &str,
+        access_token: &SecretString,
+    ) -> Result<Mandate, GoCardlessError>;
 }
 
 #[async_trait::async_trait]
@@ -72,6 +78,23 @@ impl MandateApi for GoCardlessClient {
             .get(
                 &format!("/mandates/{id}"),
                 access_token,
+                RetryStrategy::default(),
+            )
+            .await?;
+        Ok(resp.mandates)
+    }
+
+    async fn cancel_mandate(
+        &self,
+        id: &str,
+        access_token: &SecretString,
+    ) -> Result<Mandate, GoCardlessError> {
+        let resp: MandateEnvelope = self
+            .post(
+                &format!("/mandates/{id}/actions/cancel"),
+                serde_json::json!({}),
+                access_token,
+                Some(&format!("cancel-{id}")),
                 RetryStrategy::default(),
             )
             .await?;

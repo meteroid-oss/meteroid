@@ -298,6 +298,14 @@ pub trait MandateOps: Send + Sync {
     async fn cancel_mandate_setup(&self, _intent_id: &str) -> Result<(), Report<ConnectorError>> {
         Ok(())
     }
+
+    /// Detach a card or cancel a mandate so the provider can never charge it again. Idempotent:
+    /// a method already detached, revoked or unknown to the provider is `Ok(())`.
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>>;
 }
 
 /// `Ok(ChargeOutcome::Failed)` is terminal (provider refused). `Err` is unknown

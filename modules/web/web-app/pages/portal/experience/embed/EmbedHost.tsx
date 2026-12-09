@@ -6,7 +6,10 @@ import { PortalTestModeBanner } from '@/components/PortalTestModeBanner'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
-import { setDefaultPaymentMethod } from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
+import {
+  removePaymentMethod,
+  setDefaultPaymentMethod,
+} from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
 import { getSubscriptionDetails } from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
 import { PendingEventType } from '@/rpc/portal/subscription/v1/subscription_pb'
 
@@ -612,6 +615,22 @@ const PaymentMethodsEmbed = ({
     }
   }
 
+  const removeMut = useMutation(removePaymentMethod)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
+  const handleRemove = async (id: string) => {
+    setConfirmingId(null)
+    setRemovingId(id)
+    try {
+      await removeMut.mutateAsync({ paymentMethodId: id })
+      refetch()
+    } catch (e) {
+      toast.error(customerError(e, 'Unable to remove the payment method'))
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
   const addButton = canAdd && (
     <PButton size="sm" onClick={() => setAddOpen(true)}>
       Add
@@ -676,7 +695,15 @@ const PaymentMethodsEmbed = ({
               </span>
               <span style={{ fontSize: 12, color: 'var(--mtp-text-3)' }}>{pmSubLabel(pm)}</span>
             </div>
-            <span style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
+            <span
+              style={{
+                marginLeft: 'auto',
+                flex: '0 0 auto',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
               {isDefault ? (
                 <Pill badge={{ label: 'Default', tone: 'ok' }} dot />
               ) : !canSetDefault ? null : (
@@ -687,6 +714,25 @@ const PaymentMethodsEmbed = ({
                   onClick={() => handleSetDefault(pm.id)}
                 >
                   Set default
+                </PButton>
+              )}
+              {!canSetDefault ? null : confirmingId === pm.id ? (
+                <>
+                  <PButton size="sm" variant="danger" onClick={() => handleRemove(pm.id)}>
+                    Confirm removal
+                  </PButton>
+                  <PButton size="sm" variant="ghost" onClick={() => setConfirmingId(null)}>
+                    Cancel
+                  </PButton>
+                </>
+              ) : (
+                <PButton
+                  size="sm"
+                  variant="ghost"
+                  loading={removingId === pm.id}
+                  onClick={() => setConfirmingId(pm.id)}
+                >
+                  Remove
                 </PButton>
               )}
             </span>

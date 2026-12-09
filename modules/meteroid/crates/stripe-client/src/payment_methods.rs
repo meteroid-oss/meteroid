@@ -73,6 +73,12 @@ pub trait PaymentMethodsApi {
         customer_id: &str,
         secret_key: &SecretString,
     ) -> Result<PaymentMethod, StripeError>;
+
+    async fn detach_payment_method(
+        &self,
+        id: &str,
+        secret_key: &SecretString,
+    ) -> Result<PaymentMethod, StripeError>;
 }
 
 #[async_trait::async_trait]
@@ -86,6 +92,21 @@ impl PaymentMethodsApi for StripeClient {
         self.get(
             &format!("/customers/{customer_id}/payment_methods/{id}"),
             secret_key,
+            RetryStrategy::default(),
+        )
+        .await
+    }
+
+    async fn detach_payment_method(
+        &self,
+        id: &str,
+        secret_key: &SecretString,
+    ) -> Result<PaymentMethod, StripeError> {
+        self.post_form(
+            &format!("/payment_methods/{id}/detach"),
+            std::collections::HashMap::<String, String>::new(),
+            secret_key,
+            format!("detach-{id}"),
             RetryStrategy::default(),
         )
         .await

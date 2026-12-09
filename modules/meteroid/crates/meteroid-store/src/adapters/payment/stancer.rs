@@ -360,6 +360,40 @@ impl MandateOps for StancerConnector {
         owned_card_snapshot(card, external_customer_id)
     }
 
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        _external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let secret_key = self.secret_key();
+        let client = Self::client();
+        match client
+            .delete_card(external_payment_method_id, &secret_key)
+            .await
+        {
+            Ok(()) => Ok(()),
+            // Undocumented for a card unknown or already deleted: confirm it is gone.
+            Err(StancerError::Stancer(req_err))
+                if (400..500).contains(&req_err.http_status)
+                    && !matches!(req_err.http_status, 401 | 403 | 429) =>
+            {
+                match client
+                    .get_card(external_payment_method_id, &secret_key)
+                    .await
+                {
+                    Ok(card) if card.deleted => Ok(()),
+                    Err(StancerError::Stancer(e)) if matches!(e.http_status, 404 | 410) => Ok(()),
+                    Ok(_) => Err(map_stancer_error(
+                        StancerOp::PaymentMethod,
+                        StancerError::Stancer(req_err),
+                    )),
+                    Err(e) => Err(map_stancer_error(StancerOp::PaymentMethod, e)),
+                }
+            }
+            Err(e) => Err(map_stancer_error(StancerOp::PaymentMethod, e)),
+        }
+    }
+
     /// Server-side completion driven by the return-URL redirect. The intent's
     /// `.card` is the authoritative "done" signal (`status` is NOT keyed on —
     /// its terminal value for a 0-amount flow is unobserved). `.card` absent +

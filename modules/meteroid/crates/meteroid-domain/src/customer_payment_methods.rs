@@ -57,6 +57,19 @@ impl CustomerPaymentMethod {
     }
 }
 
+/// A card is valid through the last day of its expiry month. Unknown expiry counts as valid.
+pub fn card_expired(
+    exp_month: Option<i32>,
+    exp_year: Option<i32>,
+    today: chrono::NaiveDate,
+) -> bool {
+    use chrono::Datelike;
+    match (exp_year, exp_month) {
+        (Some(year), Some(month)) => (year, month) < (today.year(), today.month() as i32),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Debug, o2o)]
 #[owned_into(CustomerPaymentMethodRowNew)]
 pub struct CustomerPaymentMethodNew {
@@ -128,5 +141,21 @@ pub fn card_label(brand: Option<&str>, last4: Option<&str>) -> String {
     match last4 {
         Some(last4) => format!("{brand} •••• {last4}"),
         None => brand,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card_expired;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn a_card_is_valid_through_its_expiry_month() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        assert!(!card_expired(Some(12), Some(2026), today));
+        assert!(card_expired(Some(11), Some(2026), today));
+        assert!(card_expired(Some(12), Some(2025), today));
+        assert!(!card_expired(Some(1), Some(2027), today));
+        assert!(!card_expired(None, Some(2020), today));
     }
 }

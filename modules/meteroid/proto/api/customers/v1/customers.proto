@@ -143,6 +143,15 @@ message DeleteCustomerConnectionRequest {
 
 message DeleteCustomerConnectionResponse {}
 
+// Detaches the method at its provider and archives it. A subscription it paid falls back to the
+// customer's other methods, or to dunning when none is left.
+message RemoveCustomerPaymentMethodRequest {
+  string customer_id = 1;
+  string payment_method_id = 2;
+}
+
+message RemoveCustomerPaymentMethodResponse {}
+
 // Assign (or, with an empty owner, unassign) the account owner for one or more
 // customers. Bulk shape mirrors the sync RPCs so a worklist can assign
 // a page or a whole filter. Requires `customers:manage`.
@@ -238,6 +247,7 @@ service CustomersService {
   rpc RefreshVatValidation(RefreshVatValidationRequest) returns (RefreshVatValidationResponse) {}
   rpc UpsertCustomerConnection(UpsertCustomerConnectionRequest) returns (UpsertCustomerConnectionResponse) {}
   rpc DeleteCustomerConnection(DeleteCustomerConnectionRequest) returns (DeleteCustomerConnectionResponse) {}
+  rpc RemoveCustomerPaymentMethod(RemoveCustomerPaymentMethodRequest) returns (RemoveCustomerPaymentMethodResponse) {}
   // Assign / unassign the account owner for one or more customers.
   rpc AssignCustomerOwner(AssignCustomerOwnerRequest) returns (AssignCustomerOwnerResponse) {}
   rpc GetCustomerHierarchy(GetCustomerHierarchyRequest) returns (GetCustomerHierarchyResponse) {}

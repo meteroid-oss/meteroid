@@ -1,6 +1,6 @@
 //! `/api/v2/customers/{id_or_external_id}/payment-methods`: the instruments a customer saved
-//! with a payment provider (a card, a direct debit mandate), read only. They are added through
-//! checkout or the portal, never written here; a top-up or an automatic top-up names one by id.
+//! with a payment provider (a card, a direct debit mandate). They are added through checkout or
+//! the portal, and only removed here; a top-up or an automatic top-up names one by id.
 use crate::AppState;
 use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
@@ -11,6 +11,7 @@ use axum::Json;
 use axum::extract::State;
 use common_domain::ids::{BaseId, CustomerPaymentMethodId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use http::StatusCode;
 use meteroid_domain::customer_payment_methods::CustomerPaymentMethod;
 use meteroid_domain::enums::PaymentMethodTypeEnum;
 use meteroid_rest_common::datetime::ApiDateTime;
@@ -108,7 +109,7 @@ pub fn to_api(
 /// List a customer's payment methods
 ///
 /// The instruments the customer saved and has not removed, newest first unless `order=asc`,
-/// paged by cursor. Read only: a customer adds one through checkout or the portal.
+/// paged by cursor. A customer adds one through checkout or the portal.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -184,4 +185,42 @@ pub async fn get_payment_method(
         return Err(not_found());
     }
     Ok(Json(to_api(method, customer.current_payment_method_id)))
+}
+
+/// Remove a customer's payment method
+///
+/// Detaches it at the payment provider, which can no longer charge it. When it was the default,
+/// the customer's newest usable method becomes the default. A subscription it paid falls back to
+/// the customer's other methods, or to dunning when none is left. Removing it again is a no-op.
+#[utoipa::path(
+    delete,
+    tag = "Customers",
+    path = "/api/v2/customers/{id_or_external_id}/payment-methods/{id}",
+    operation_id = "remove_payment_method",
+    params(
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
+        ("id" = String, Path, description = "Payment method id"),
+    ),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn remove_payment_method(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path((id_or_external_id, id)): Path<(String, String)>,
+) -> Result<StatusCode, Problem> {
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
+    let id: CustomerPaymentMethodId = ids::plain_id(&id, "payment method")?;
+    state
+        .store
+        .remove_payment_method(auth.as_actor(), auth.tenant_id, customer.id, id, false)
+        .await
+        .map_err(|error| match Problem::from(error) {
+            problem if problem.status == 404 => Problem::not_found(format!("payment method {id}")),
+            problem => problem,
+        })?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -69,11 +69,16 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The writes a `payment_methods` token adds to the read methods: saving a card and making it the
-/// default. Fails closed like the read allowlist.
+/// The writes a `payment_methods` token adds to the read methods: saving, removing and choosing
+/// the default card. Fails closed like the read allowlist.
 const PAYMENT_METHOD_METHODS: &[(&str, &[&str])] = &[(
     "meteroid.portal.shared.v1.PortalSharedService",
-    &["SetupIntent", "AddPaymentMethod", "SetDefaultPaymentMethod"],
+    &[
+        "SetupIntent",
+        "AddPaymentMethod",
+        "SetDefaultPaymentMethod",
+        "RemovePaymentMethod",
+    ],
 )];
 
 /// Read methods EE modules serve, so absent from the core protos.
@@ -372,6 +377,7 @@ mod tests {
             (SHARED, "SetupIntent"),
             (SHARED, "AddPaymentMethod"),
             (SHARED, "SetDefaultPaymentMethod"),
+            (SHARED, "RemovePaymentMethod"),
             (SUBSCRIPTION, "GetSubscriptionDetails"),
             (
                 "meteroid.portal.customer.v1.PortalCustomerService",

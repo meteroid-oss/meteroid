@@ -23,7 +23,8 @@ use uuid::Uuid;
 const SEED_LOCK_SALT: i64 = 0x5052_5345_4544_0000; // "PRSEED"
 
 /// The `WITH member, f` CTE behind audience evaluation; the caller appends its projection and
-/// the compiled predicate (`$1` = tenant, `$2` = invoice ids, predicate binds from `$3`).
+/// the compiled predicate (`$1` = tenant, `$2` = invoice ids, predicate binds from `$3`, then
+/// the billing date for `{today}`).
 pub const AUDIENCE_FACTS_SQL: &str = include_str!("../../sql/payment_reminders/audience_facts.sql");
 
 #[derive(Debug, QueryableByName)]

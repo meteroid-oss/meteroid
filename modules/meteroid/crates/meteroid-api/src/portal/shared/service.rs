@@ -498,4 +498,47 @@ impl PortalSharedService for PortalSharedServiceComponents {
             customer: Some(customer_proto),
         }))
     }
+
+    #[tracing::instrument(skip_all)]
+    async fn remove_payment_method(
+        &self,
+        request: Request<RemovePaymentMethodRequest>,
+    ) -> Result<Response<RemovePaymentMethodResponse>, Status> {
+        let tenant = request.tenant()?;
+        let portal_resource = request.portal_resource()?;
+        let customer_id = self.resolve_customer(portal_resource.clone()).await?;
+        self.ensure_portal_action(
+            &portal_resource,
+            customer_id,
+            AccountAction::ManagePaymentMethods,
+        )
+        .await?;
+
+        let payment_method_id =
+            CustomerPaymentMethodId::from_proto(request.into_inner().payment_method_id)?;
+
+        self.store
+            .remove_payment_method(
+                Actor::Customer { id: customer_id },
+                tenant,
+                customer_id,
+                payment_method_id,
+                true,
+            )
+            .await
+            .map_err(Into::<PortalSharedApiError>::into)?;
+
+        let customer = self
+            .store
+            .find_customer_by_id(customer_id, tenant)
+            .await
+            .map_err(Into::<PortalSharedApiError>::into)?;
+        let customer_proto = ServerCustomerWrapper::try_from(customer)
+            .map(|v| v.0)
+            .map_err(Into::<PortalSharedApiError>::into)?;
+
+        Ok(Response::new(RemovePaymentMethodResponse {
+            customer: Some(customer_proto),
+        }))
+    }
 }

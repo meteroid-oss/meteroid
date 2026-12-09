@@ -7,7 +7,8 @@ use crate::customers::mapping::customer::{
 use crate::customers::mapping::summary as summary_mapping;
 use common_domain::ids::{
     AliasOr, BaseId, ConnectedAccountId, ConnectorId, CustomerConnectionId, CustomerId,
-    InvoicingEntityId, OrganizationId, ProductFamilyId, ProductId, TenantId, UserId,
+    CustomerPaymentMethodId, InvoicingEntityId, OrganizationId, ProductFamilyId, ProductId,
+    TenantId, UserId,
 };
 use common_domain::rbac::{Permission, RolePermissions};
 use common_grpc::middleware::server::auth::RequestExt;
@@ -29,7 +30,8 @@ use meteroid_grpc::meteroid::api::customers::v1::{
     GetCustomerSummaryResponse, ListCustomerCountriesRequest, ListCustomerCountriesResponse,
     ListCustomerRequest, ListCustomerResponse, ListCustomersByIdsRequest,
     ListCustomersByIdsResponse, RefreshVatValidationRequest, RefreshVatValidationResponse,
-    SyncToHubspotRequest, SyncToHubspotResponse, SyncToPennylaneRequest, SyncToPennylaneResponse,
+    RemoveCustomerPaymentMethodRequest, RemoveCustomerPaymentMethodResponse, SyncToHubspotRequest,
+    SyncToHubspotResponse, SyncToPennylaneRequest, SyncToPennylaneResponse,
     UnarchiveCustomerRequest, UnarchiveCustomerResponse, UpdateCustomerRequest,
     UpdateCustomerResponse, UpsertCustomerConnectionRequest, UpsertCustomerConnectionResponse,
     customers_service_server::CustomersService,
@@ -811,6 +813,25 @@ impl CustomersService for CustomerServiceComponents {
             .map_err(Into::<CustomerApiError>::into)?;
 
         Ok(Response::new(DeleteCustomerConnectionResponse {}))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn remove_customer_payment_method(
+        &self,
+        request: Request<RemoveCustomerPaymentMethodRequest>,
+    ) -> Result<Response<RemoveCustomerPaymentMethodResponse>, Status> {
+        let actor = request.actor_typed()?;
+        let tenant_id = request.tenant()?;
+        let req = request.into_inner();
+        let customer_id = CustomerId::from_proto(&req.customer_id)?;
+        let payment_method_id = CustomerPaymentMethodId::from_proto(&req.payment_method_id)?;
+
+        self.store
+            .remove_payment_method(actor, tenant_id, customer_id, payment_method_id, false)
+            .await
+            .map_err(Into::<CustomerApiError>::into)?;
+
+        Ok(Response::new(RemoveCustomerPaymentMethodResponse {}))
     }
 
     #[tracing::instrument(skip_all)]

@@ -5747,7 +5747,7 @@
           "Customers"
         ],
         "summary": "List a customer's payment methods",
-        "description": "The instruments the customer saved and has not removed, newest first unless `order=asc`,\npaged by cursor. Read only: a customer adds one through checkout or the portal.",
+        "description": "The instruments the customer saved and has not removed, newest first unless `order=asc`,\npaged by cursor. A customer adds one through checkout or the portal.",
         "operationId": "list_payment_methods",
         "parameters": [
           {
@@ -5926,6 +5926,67 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found, or removed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "delete": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Remove a customer's payment method",
+        "description": "Detaches it at the payment provider, which can no longer charge it. When it was the default,\nthe customer's newest usable method becomes the default. A subscription it paid falls back to\nthe customer's other methods, or to dunning when none is left. Removing it again is a no-op.",
+        "operationId": "remove_payment_method",
+        "parameters": [
+          {
+            "name": "id_or_external_id",
+            "in": "path",
+            "description": "Customer id, or its external id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Payment method id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/NoContent",
+            "description": "Removed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
