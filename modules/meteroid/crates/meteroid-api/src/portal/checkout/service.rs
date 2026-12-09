@@ -612,6 +612,21 @@ impl PortalCheckoutServiceComponents {
                     .await
                     .map_err(Into::<PortalCheckoutApiError>::into)?;
 
+                let quote = self
+                    .services
+                    .compute_plan_change_checkout_quote(
+                        subscription_id,
+                        tenant,
+                        target,
+                        &component_params,
+                        change_date,
+                        coupon_code.as_deref().or(session.coupon_code.as_deref()),
+                        Some(session.id),
+                    )
+                    .await
+                    .map_err(Into::<PortalCheckoutApiError>::into)?;
+                let invoice_content = quote.invoice;
+
                 let ctx = PlanChangeCheckoutContext {
                     current_plan_name: sub_details.subscription.plan_name.clone(),
                     new_plan_name: target_plan.plan.name.clone(),
@@ -619,19 +634,8 @@ impl PortalCheckoutServiceComponents {
                     net_amount_cents: preview.proration.as_ref().map(|p| p.net_amount_cents),
                     credits_total_cents: preview.proration.as_ref().map(|p| p.credits_total_cents),
                     charges_total_cents: preview.proration.as_ref().map(|p| p.charges_total_cents),
+                    accepts_coupon_codes: quote.takes_coupon_codes,
                 };
-
-                let invoice_content = self
-                    .services
-                    .compute_plan_change_checkout_invoice_with(
-                        subscription_id,
-                        tenant,
-                        target,
-                        &component_params,
-                        change_date,
-                    )
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
 
                 return Ok(CheckoutInvoiceComputation {
                     subscription_details: sub_details,

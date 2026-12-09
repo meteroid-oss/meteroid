@@ -1186,9 +1186,12 @@ impl Services {
                             // Paid as quoted: billing starting on the change only when the
                             // checkout recorded it so (an older release's checkout never did).
                             let quoted_start = session.billing_start_date.is_some();
+                            let coupon_ids = services
+                                .paid_checkout_coupon_ids_tx(conn, event.tenant_id, &session)
+                                .await?;
                             let applied = {
-                                let (actor, event, make_billing_mode, component_params) =
-                                    (&actor, &event, &make_billing_mode, &component_params);
+                                let (actor, event, make_billing_mode, component_params, coupon_ids) =
+                                    (&actor, &event, &make_billing_mode, &component_params, &coupon_ids);
                                 services.store
                                     .transaction_with(conn, |conn| {
                                         async move {
@@ -1221,6 +1224,17 @@ impl Services {
                                                     today,
                                                 )
                                                 .await?;
+                                                crate::services::offers::running::redeem_on_plan_change_tx(
+                                                    services,
+                                                    conn,
+                                                    actor,
+                                                    event.tenant_id,
+                                                    subscription_id,
+                                                    coupon_ids,
+                                                    crate::services::offers::codes::CodeUse::Settlement,
+                                                    today,
+                                                )
+                                                .await?;
                                                 services.bill_subscription_tx(
                                                     conn,
                                                     actor,
@@ -1230,6 +1244,11 @@ impl Services {
                                                 )
                                                 .await?;
                                                 return Ok::<_, Report<StoreError>>(None);
+                                            }
+                                            if !coupon_ids.is_empty() {
+                                                log::error!(
+                                                    "Plan-change checkout {checkout_session_id} of subscription {subscription_id} was priced with coupons {coupon_ids:?}, which a change billing within its period does not take: applied without them",
+                                                );
                                             }
                                             let (invoice, _) = services
                                                 .apply_and_invoice_plan_change_tx(

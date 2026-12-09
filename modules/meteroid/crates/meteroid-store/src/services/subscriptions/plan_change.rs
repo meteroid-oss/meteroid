@@ -1099,63 +1099,64 @@ impl Services {
             let mut outcome = PlanChangeOutcome::default();
             // What the change bills and gives back: its rows laid over the facts at its date; a
             // change starting billing bills the new plan's first invoice.
-            let (charged, credited, incoming, outgoing, due, renewal_overlay) =
-                if prepared.starts_billing() {
-                    let first = self
-                        .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    let charged = (
-                        first.subtotal,
-                        0,
-                        pack_charges(&first.invoice_lines, prepared.precision),
-                        Default::default(),
-                        DueNow::from(&first),
-                        None,
-                    );
-                    if in_full {
-                        outcome.invoice = Some(first);
-                    }
-                    charged
-                } else {
-                    let mut overlay = self
-                        .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    // The old packs' fees go on the notes, as the checkout's quote credits them.
-                    let outgoing = self
-                        .estimate_outgoing_packs_tx(conn, &prepared, effective_date)
-                        .await?;
-                    let documents = self
-                        .preview_change_documents(
-                            conn,
-                            &prepared.subscription_details,
-                            &overlay,
-                            Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
-                            outgoing.fee_credits(),
-                        )
-                        .await?;
-                    let incoming = documents
-                        .adjustment
-                        .as_ref()
-                        .map_or_else(Vec::new, |invoice| {
-                            pack_charges(&invoice.invoice_lines, prepared.precision)
-                        });
-                    if in_full {
-                        outcome.invoice = documents.adjustment.clone();
-                        outcome.credit_note = documents.credit_note.clone();
-                    }
-                    let due = DueNow::from(&documents.quote());
-                    // The renewal reads what the change's adjustment bills as issued, as it will
-                    // once the adjustment is written: over the same rows, so the charges match.
-                    overlay.billed = documents.billed;
-                    (
-                        documents.charged,
-                        documents.credited,
-                        incoming,
-                        outgoing,
-                        due,
-                        Some(overlay),
+            let (charged, credited, incoming, outgoing, due, renewal_overlay) = if prepared
+                .starts_billing()
+            {
+                let first = self
+                    .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date, &[])
+                    .await?;
+                let charged = (
+                    first.subtotal,
+                    0,
+                    pack_charges(&first.invoice_lines, prepared.precision),
+                    Default::default(),
+                    DueNow::from(&first),
+                    None,
+                );
+                if in_full {
+                    outcome.invoice = Some(first);
+                }
+                charged
+            } else {
+                let mut overlay = self
+                    .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
+                    .await?;
+                // The old packs' fees go on the notes, as the checkout's quote credits them.
+                let outgoing = self
+                    .estimate_outgoing_packs_tx(conn, &prepared, effective_date)
+                    .await?;
+                let documents = self
+                    .preview_change_documents(
+                        conn,
+                        &prepared.subscription_details,
+                        &overlay,
+                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                        outgoing.fee_credits(),
                     )
-                };
+                    .await?;
+                let incoming = documents
+                    .adjustment
+                    .as_ref()
+                    .map_or_else(Vec::new, |invoice| {
+                        pack_charges(&invoice.invoice_lines, prepared.precision)
+                    });
+                if in_full {
+                    outcome.invoice = documents.adjustment.clone();
+                    outcome.credit_note = documents.credit_note.clone();
+                }
+                let due = DueNow::from(&documents.quote());
+                // The renewal reads what the change's adjustment bills as issued, as it will
+                // once the adjustment is written: over the same rows, so the charges match.
+                overlay.billed = documents.billed;
+                (
+                    documents.charged,
+                    documents.credited,
+                    incoming,
+                    outgoing,
+                    due,
+                    Some(overlay),
+                )
+            };
             if in_full {
                 if rewrites_period {
                     outcome.invoice = None;

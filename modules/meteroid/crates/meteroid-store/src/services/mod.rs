@@ -89,7 +89,7 @@ pub use credit::unit_wallets::{CreditSaleQuote, UnitPriceSource, UnitSale};
 pub use credit::wallet_purchase::{ReplayedTopUp, TopUpWalletReceipt};
 pub use credit_paid_features::{CreditPaidFeature, CreditPayer};
 pub use customer_emails::PaymentMethodRequest;
-pub use edge::CheckoutPaymentOutcome;
+pub use edge::{CheckoutPaymentOutcome, PlanChangeCheckoutQuote};
 pub use invoices::{
     InvoiceBillingMode, InvoiceDelivery, IssueAt, ManualInvoice, ManualInvoiceCustomer,
     ManualInvoiceLine,

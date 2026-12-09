@@ -5,6 +5,7 @@ use crate::services::checkout_completion::{
     CheckoutCharge, CheckoutChargeSent, InvoiceCheckoutCharge, PaymentCoupons, charge_needed,
 };
 use crate::services::clients::usage::WindowedUsageData;
+use crate::services::offers::codes::{CodeAsk, CodeUse};
 use crate::services::payment::process_payment::{InvoiceChargeResult, payment_in_flight};
 use crate::services::subscriptions::payment_resolution::ResolvedPaymentMethods;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_tx};
@@ -699,6 +700,13 @@ pub struct PendingTransactionRef {
     pub id: common_domain::ids::PaymentTransactionId,
     pub tenant_id: TenantId,
     pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// What a plan change checkout charges, and whether its change takes promotion codes.
+#[derive(Debug, Clone)]
+pub struct PlanChangeCheckoutQuote {
+    pub invoice: ComputedInvoiceContent,
+    pub takes_coupon_codes: bool,
 }
 
 impl ServicesEdge {
@@ -2692,6 +2700,32 @@ impl ServicesEdge {
         component_params: &[meteroid_domain::subscription_components::ComponentParameterization],
         change_date: NaiveDate,
     ) -> StoreResult<ComputedInvoiceContent> {
+        self.compute_plan_change_checkout_quote(
+            subscription_id,
+            tenant_id,
+            target,
+            component_params,
+            change_date,
+            None,
+            None,
+        )
+        .await
+        .map(|quote| quote.invoice)
+    }
+
+    /// What a plan change checkout charges with the promotion code typed, when its change takes
+    /// codes (it starts billing); `session`, the checkout asking.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn compute_plan_change_checkout_quote(
+        &self,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: impl Into<PlanTarget>,
+        component_params: &[meteroid_domain::subscription_components::ComponentParameterization],
+        change_date: NaiveDate,
+        coupon_code: Option<&str>,
+        session: Option<CheckoutSessionId>,
+    ) -> StoreResult<PlanChangeCheckoutQuote> {
         let target: PlanTarget = target.into();
         let new_plan_version_id = target.version;
         let mut conn = self.get_conn().await?;
@@ -2708,6 +2742,23 @@ impl ServicesEdge {
             )
             .await?;
         prepared.ensure_immediate_allowed()?;
+        let asks: Vec<CodeAsk<'_>> = coupon_code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .map(CodeAsk::Code)
+            .into_iter()
+            .collect();
+        let coupons = self
+            .services
+            .plan_change_coupons_tx(
+                &mut conn,
+                &prepared,
+                new_plan_version_id,
+                &asks,
+                session,
+                false,
+            )
+            .await?;
         // The old packs' settlement reads metering: each pass records what it was not served,
         // read between passes, outside its transaction.
         let mut passes = crate::services::served_usage::UsagePasses::default();
@@ -2716,13 +2767,22 @@ impl ServicesEdge {
             let quoted = self
                 .services
                 .reading_usage(usage.clone())
-                .plan_change_quote(&mut conn, &prepared, new_plan_version_id, change_date)
+                .plan_change_quote(
+                    &mut conn,
+                    &prepared,
+                    new_plan_version_id,
+                    change_date,
+                    &coupons,
+                )
                 .await;
             if passes
                 .served(self.services.usage_client.as_ref(), &usage)
                 .await?
             {
-                return quoted;
+                return quoted.map(|invoice| PlanChangeCheckoutQuote {
+                    invoice,
+                    takes_coupon_codes: prepared.starts_billing(),
+                });
             }
         }
     }
@@ -4216,6 +4276,7 @@ impl ServicesEdge {
                                 payment_method_id.ok_or_else(payment_method_required)?,
                                 total_amount_confirmation,
                                 currency_confirmation,
+                                coupon_code,
                                 plan_change_usage.clone().unwrap_or_default(),
                                 charge,
                             )
@@ -5307,6 +5368,7 @@ impl ServicesEdge {
         payment_method_id: CustomerPaymentMethodId,
         total_amount_confirmation: u64,
         currency_confirmation: String,
+        coupon_code: Option<String>,
         usage: crate::services::served_usage::UsageReads,
         charge: &CheckoutCharge,
     ) -> Result<CheckoutCompletionResult, StoreErrorReport> {
@@ -5354,14 +5416,53 @@ impl ServicesEdge {
             )));
         }
 
+        let effective_coupon_code = coupon_code.or(session.coupon_code.clone());
+        let coupon_ids = self
+            .services
+            .resolve_coupon_ids_for_checkout_tx(
+                conn,
+                tenant_id,
+                &session,
+                effective_coupon_code.clone(),
+            )
+            .await?;
+        let coupon_asks: Vec<CodeAsk<'_>> = coupon_ids.iter().copied().map(CodeAsk::Id).collect();
+        let coupons = self
+            .services
+            .plan_change_coupons_tx(
+                conn,
+                &prepared,
+                new_plan_version_id,
+                &coupon_asks,
+                Some(checkout_session_id),
+                true,
+            )
+            .await?;
+        let coupon_use = CodeUse::Checkout {
+            session: Some(checkout_session_id),
+            subscription: Some(subscription_id),
+        };
+
         // Billing starting on the change (a free trial ended, a plan billing nothing left): the new
         // plan's first invoice, priced from the facts with the change's rows laid over them;
         // charged, then the plan change is executed and the invoice created.
         if starts_billing {
             let invoice_content = self
                 .services
-                .plan_change_quote(conn, &prepared, new_plan_version_id, change_date)
+                .plan_change_quote(conn, &prepared, new_plan_version_id, change_date, &coupons)
                 .await?;
+            // A payment settling later applies the change from the session: it keeps the coupons.
+            if !coupon_ids.is_empty() {
+                CheckoutSessionRow::set_payment_coupons(
+                    conn,
+                    tenant_id,
+                    checkout_session_id,
+                    effective_coupon_code,
+                    coupon_ids.iter().copied().map(Some).collect(),
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+            }
 
             let charge_amount = invoice_content.amount_due;
 
@@ -5388,6 +5489,17 @@ impl ServicesEdge {
                         change_date,
                     )
                     .await?;
+                crate::services::offers::running::redeem_on_plan_change_tx(
+                    &self.services,
+                    conn,
+                    &actor,
+                    tenant_id,
+                    subscription_id,
+                    &coupon_ids,
+                    coupon_use,
+                    change_date,
+                )
+                .await?;
                 // Nothing to charge: its opening invoice is issued now, as a direct change does.
                 self.services
                     .bill_subscription_tx(
@@ -5494,12 +5606,13 @@ impl ServicesEdge {
                 })
             } else {
                 // Execute plan change (billing from its day, a trial it ends Active)
+                let actor = Actor::Customer {
+                    id: session.customer_id,
+                };
                 self.services
                     .execute_plan_change_tx(
                         conn,
-                        &Actor::Customer {
-                            id: session.customer_id,
-                        },
+                        &actor,
                         &prepared,
                         subscription_id,
                         tenant_id,
@@ -5507,6 +5620,17 @@ impl ServicesEdge {
                         change_date,
                     )
                     .await?;
+                crate::services::offers::running::redeem_on_plan_change_tx(
+                    &self.services,
+                    conn,
+                    &actor,
+                    tenant_id,
+                    subscription_id,
+                    &coupon_ids,
+                    coupon_use,
+                    change_date,
+                )
+                .await?;
 
                 // Create first invoice from real pipeline, linked to payment
                 let subscription = self
@@ -5589,7 +5713,7 @@ impl ServicesEdge {
             };
             let served = self.services.served_only(usage);
             let quote = served
-                .plan_change_quote(conn, &prepared, new_plan_version_id, change_date)
+                .plan_change_quote(conn, &prepared, new_plan_version_id, change_date, &coupons)
                 .await?;
             let amount_due = quote.amount_due;
             if (amount_due - total_amount_confirmation as i64).abs() > 1 {

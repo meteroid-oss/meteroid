@@ -7,18 +7,19 @@ use crate::services::offers::codes::{CodeAsk, CodeContext, CodeRefusal, CodeUse}
 use crate::services::subscriptions::currency::{
     SubscriptionCurrency, asked_cadences, plan_options_of,
 };
+use crate::services::subscriptions::plan_change::PreparedPlanChange;
 use crate::services::subscriptions::utils::billing_period_of;
 use crate::store::PgConn;
 use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{
-    AddOnId, AppliedCouponId, BaseId, CheckoutSessionId, CouponId, SubscriptionAddOnId,
-    SubscriptionId, SubscriptionPriceComponentId, TenantId,
+    AddOnId, AppliedCouponId, BaseId, CheckoutSessionId, CouponId, PlanVersionId,
+    SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::invoicing_entities::InvoicingEntityProvidersRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::coupons::CouponShape;
-use meteroid_domain::errors::StoreError;
+use meteroid_domain::errors::{NotApplicable, OfferRefusal, StoreError};
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 use meteroid_domain::plan_minimums::{CreateMinimumScope, MinimumScope};
 use meteroid_domain::subscription_add_ons::SubscriptionAddOn;
@@ -1079,6 +1080,86 @@ impl Services {
         }
 
         Ok(result)
+    }
+
+    /// The coupons `asks` give a plan change starting billing, checked on the plan moved to and
+    /// dated from the change's day as `redeem_on_plan_change_tx` writes them. A change billing
+    /// within its period takes none.
+    pub(crate) async fn plan_change_coupons_tx(
+        &self,
+        conn: &mut PgConn,
+        prepared: &PreparedPlanChange,
+        new_plan_version_id: PlanVersionId,
+        asks: &[CodeAsk<'_>],
+        session: Option<CheckoutSessionId>,
+        lock: bool,
+    ) -> StoreResult<Vec<AppliedCouponDetailed>> {
+        if asks.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !prepared.starts_billing() {
+            return Err(OfferRefusal::NotApplicable(NotApplicable::Plan).report(
+                "Promotion codes can only be used when upgrading from a free plan or trial",
+            ));
+        }
+        let mut subscription = prepared.subscription_details.subscription.clone();
+        subscription.plan_id =
+            diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
+                conn,
+                &[new_plan_version_id],
+            )
+            .await?
+            .remove(&new_plan_version_id)
+            .ok_or_else(|| {
+                Report::new(StoreError::ValueNotFound(format!(
+                    "plan version {new_plan_version_id}"
+                )))
+            })?;
+        subscription.plan_version_id = new_plan_version_id;
+        let add_on_ids: Vec<AddOnId> = prepared
+            .subscription_details
+            .add_ons
+            .iter()
+            .filter(|a| {
+                !prepared
+                    .ending_add_ons
+                    .iter()
+                    .any(|ending| ending.id == a.id)
+            })
+            .map(|a| a.add_on_id)
+            .collect();
+        let ctx = CodeContext {
+            tenant_id: subscription.tenant_id,
+            customer: Some(subscription.customer_id),
+            plan: Some((subscription.plan_id, new_plan_version_id)),
+            add_on_ids: &add_on_ids,
+            currency: Some(subscription.currency.as_str()),
+            at: common_clock::now(),
+            use_: CodeUse::Checkout {
+                session,
+                subscription: Some(subscription.id),
+            },
+        };
+        let change_date = prepared.change_date();
+        crate::services::offers::codes::check_or_refuse_tx(conn, &ctx, asks, lock)
+            .await?
+            .into_iter()
+            .map(|checked| {
+                if checked.coupon.shape() == CouponShape::Offer {
+                    return Err(
+                        OfferRefusal::NotApplicable(NotApplicable::Plan).report(format!(
+                            "Coupon code '{}' cannot be used on a plan change",
+                            checked.coupon.code
+                        )),
+                    );
+                }
+                let mut applied =
+                    Self::create_preview_applied_coupon(checked.coupon, &subscription, change_date);
+                applied.applied_coupon.discounts_from =
+                    (!applied.coupon.is_credit()).then_some(change_date);
+                Ok(applied)
+            })
+            .collect()
     }
 
     /// What each code would write on `subscription`, checked as `use_` checks it (R-181), nothing

@@ -1410,3 +1410,212 @@ async fn leaving_a_provisional_free_subscription_bills_in_the_currency_it_is_fix
     );
     assert_eq!(lines(&invoice), vec![(total, on(1, 15), on(2, 15))]);
 }
+
+/// The coupons applied to `sub_id`, by their coupon, with the day their discounts start.
+async fn applied_coupons_of(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+) -> Vec<(common_domain::ids::CouponId, Option<NaiveDate>)> {
+    diesel_models::applied_coupons::AppliedCouponDetailedRow::list_by_subscription_id(
+        &mut env.conn().await,
+        &sub_id,
+    )
+    .await
+    .expect("applied coupons")
+    .into_iter()
+    .map(|row| {
+        (
+            row.applied_coupon.coupon_id,
+            row.applied_coupon.discounts_from,
+        )
+    })
+    .collect()
+}
+
+/// A promotion code typed at the checkout leaving a free plan is checked on the plan moved to,
+/// discounts the opening invoice as quoted (3900 at 20% off, 3120) and stays on the subscription.
+#[rstest]
+#[tokio::test]
+async fn leaving_a_free_plan_at_checkout_takes_a_promotion_code(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    let coupon = env
+        .create_plan_restricted_coupon("STARTER20", 20, vec![PLAN_STARTER_ID])
+        .await;
+    let free = free_plan(&env, "Free", true).await;
+    let sub_id = on_free_plan_until_march_10(&env, free, true).await;
+    let customer = env.get_subscription(sub_id).await.customer_id;
+
+    let session = env
+        .services()
+        .create_plan_change_checkout_session(
+            TENANT_ID,
+            sub_id,
+            PLAN_VERSION_STARTER_ID,
+            customer,
+            None,
+            day(3, 10),
+        )
+        .await
+        .expect("a plan-change checkout");
+    let quote = env
+        .services()
+        .compute_plan_change_checkout_quote(
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_STARTER_ID,
+            &[],
+            day(3, 10),
+            Some("STARTER20"),
+            Some(session.id),
+        )
+        .await
+        .expect("the checkout's quote");
+    assert!(quote.takes_coupon_codes);
+    assert_eq!(
+        (quote.invoice.subtotal, quote.invoice.total),
+        (STARTER_MONTH, 3_120)
+    );
+    assert_eq!(quote.invoice.applied_coupons.len(), 1);
+
+    let completed = env
+        .services()
+        .complete_checkout(
+            TENANT_ID,
+            session.id,
+            CUST_UBER_PAYMENT_METHOD_ID,
+            3_120,
+            "EUR".to_string(),
+            Some("STARTER20".to_string()),
+        )
+        .await
+        .expect("the checkout paid");
+    assert!(
+        matches!(&completed, CheckoutCompletionResult::Completed { subscription_id, .. } if *subscription_id == sub_id),
+        "{completed:?}"
+    );
+    run(&env).await;
+
+    assert_eq!(
+        applied_coupons_of(&env, sub_id).await,
+        vec![(coupon, Some(day(3, 10)))]
+    );
+    let opening = env.get_invoices(sub_id).await.remove(0);
+    assert_eq!((opening.subtotal, opening.total), (STARTER_MONTH, 3_120));
+}
+
+/// The code a checkout settling later was priced with is redeemed when its payment settles.
+#[rstest]
+#[tokio::test]
+async fn a_promotion_code_at_a_checkout_settling_later_applies_with_the_change(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_domain::connectors::MockChargeBehavior;
+    let env = test_env.await;
+    env.seed_payments().await;
+    let coupon = env.create_percentage_coupon("LATER20", 20).await;
+    let free = free_plan(&env, "Free", true).await;
+    let sub_id = on_free_plan_until_march_10(&env, free, true).await;
+    let customer = env.get_subscription(sub_id).await.customer_id;
+
+    let session = env
+        .services()
+        .create_plan_change_checkout_session(
+            TENANT_ID,
+            sub_id,
+            PLAN_VERSION_STARTER_ID,
+            customer,
+            None,
+            day(3, 10),
+        )
+        .await
+        .expect("a plan-change checkout");
+    env.set_mock_charge_behavior(MockChargeBehavior::Pending)
+        .await;
+    let CheckoutCompletionResult::AwaitingPayment {
+        transaction: pending,
+        ..
+    } = env
+        .services()
+        .complete_checkout(
+            TENANT_ID,
+            session.id,
+            CUST_UBER_PAYMENT_METHOD_ID,
+            3_120,
+            "EUR".to_string(),
+            Some("LATER20".to_string()),
+        )
+        .await
+        .expect("the checkout")
+    else {
+        panic!("the payment is pending")
+    };
+    assert!(applied_coupons_of(&env, sub_id).await.is_empty());
+
+    env.set_mock_charge_behavior(MockChargeBehavior::Succeeded)
+        .await;
+    env.deliver_mock_webhook(succeeded_payload(&env, pending.id, 3_120).await.as_bytes())
+        .await;
+    run(&env).await;
+
+    let sub = env.get_subscription(sub_id).await;
+    assert_eq!(
+        (sub.plan_version_id, sub.billing_start_date),
+        (PLAN_VERSION_STARTER_ID, Some(day(3, 10)))
+    );
+    assert_eq!(
+        applied_coupons_of(&env, sub_id).await,
+        vec![(coupon, Some(day(3, 10)))]
+    );
+    let opening = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.billing_period_start == day(3, 10))
+        .expect("the opening invoice");
+    assert_eq!((opening.subtotal, opening.total), (STARTER_MONTH, 3_120));
+    assert_eq!(
+        opening.payment_status,
+        meteroid_domain::InvoicePaymentStatus::Paid
+    );
+}
+
+/// A change billing within its period, from a paid plan, takes no promotion code.
+#[rstest]
+#[tokio::test]
+async fn a_paid_plans_upgrade_takes_no_promotion_code(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.create_percentage_coupon("PRO20", 20).await;
+    env.set_now(at(3, 10, 12));
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(3, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    run(&env).await;
+
+    let quote = |code: Option<&'static str>| {
+        let services = env.services();
+        async move {
+            services
+                .compute_plan_change_checkout_quote(
+                    sub_id,
+                    TENANT_ID,
+                    PLAN_VERSION_PRO_ID,
+                    &[],
+                    day(3, 10),
+                    code,
+                    None,
+                )
+                .await
+        }
+    };
+    assert!(!quote(None).await.expect("the quote").takes_coupon_codes);
+    let refused = quote(Some("PRO20")).await.expect_err("refused");
+    assert!(
+        refused.to_string().contains("upgrading from a free plan"),
+        "{refused:?}"
+    );
+}

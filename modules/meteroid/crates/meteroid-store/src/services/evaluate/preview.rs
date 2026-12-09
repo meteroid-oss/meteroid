@@ -449,13 +449,15 @@ impl Services {
     }
 
     /// What paying for an immediate plan change settles: the first invoice of the new plan when
-    /// it starts billing, else its adjustment, after what its notes return to the balance.
+    /// it starts billing, with the checkout's `coupons`, else its adjustment, after what its notes
+    /// return to the balance.
     pub(in crate::services) async fn plan_change_quote(
         &self,
         conn: &mut PgConn,
         prepared: &PreparedPlanChange,
         new_plan_version_id: PlanVersionId,
         change_date: NaiveDate,
+        coupons: &[meteroid_domain::AppliedCouponDetailed],
     ) -> StoreResult<ComputedInvoiceContent> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -465,6 +467,7 @@ impl Services {
             if prepared.starts_billing() {
                 let mut after =
                     details_after(conn, &prepared.subscription_details, &overlay).await?;
+                after.applied_coupons.extend(coupons.iter().cloned());
                 billing_from_change(&mut after, change_date);
                 after.subscription.current_period_start = change_date;
                 after.subscription.cycle_index = Some(0);
