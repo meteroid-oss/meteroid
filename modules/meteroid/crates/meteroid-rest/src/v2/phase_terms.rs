@@ -43,7 +43,7 @@ use meteroid_store::repositories::prices::PriceInterface;
 use meteroid_store::repositories::{CatalogCodesInterface, PlansInterface};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use utoipa::ToSchema;
 
 /// The longest a phase's promotion lasts, in months.
@@ -278,6 +278,13 @@ pub struct PhaseCreditInput {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// `customer` when left out.
     #[serde(default)]
     pub scope: Option<CreditScope>,
@@ -336,6 +343,13 @@ pub struct PhaseCredit {
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub months: Option<u32>,
@@ -1163,9 +1177,13 @@ async fn promotions_in(
                     discount_in(reader, tenant_id, &p.discount, &add_ons, &path).await?,
                 )
             }
-            PhasePromotionInput::Credit(p) => {
-                GrantDefinition::Credit(credit_in(p.amount, &p.currency, p.scope, &path)?)
-            }
+            PhasePromotionInput::Credit(p) => GrantDefinition::Credit(credit_in(
+                p.amount,
+                &p.currency,
+                &p.amounts,
+                p.scope,
+                &path,
+            )?),
             PhasePromotionInput::Entitlement(p) => GrantDefinition::Entitlement(
                 entitlement_in(
                     reader,
@@ -1220,11 +1238,15 @@ fn promotion_in_currency(
             }
             _ => Ok(()),
         },
-        GrantDefinition::Credit(credit) if !same(&credit.currency) => Err(Problem::field(
-            format!("{path}/currency"),
-            "invalid",
-            format!("A credit is in the subscription's currency, {currency}"),
-        )),
+        GrantDefinition::Credit(credit)
+            if !same(&credit.currency) && !credit.amounts.keys().any(|c| same(c)) =>
+        {
+            Err(Problem::field(
+                format!("{path}/currency"),
+                "invalid",
+                format!("A credit has an amount in the subscription's currency, {currency}"),
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -1678,6 +1700,11 @@ fn promotion_out(names: &GrantNames, promotion: &domain::PhasePromotion) -> Opti
         GrantDefinition::Credit(c) => PhasePromotion::Credit(PhaseCredit {
             amount: c.amount.normalize(),
             currency: c.currency.clone(),
+            amounts: c
+                .amounts
+                .iter()
+                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+                .collect(),
             scope: c.scope.into(),
             months,
         }),
@@ -1746,6 +1773,7 @@ mod tests {
             currency: currency.to_string(),
             amount: Decimal::TEN,
             scope: CouponCreditScope::Customer,
+            amounts: Default::default(),
         })
     }
 

@@ -100,7 +100,7 @@ const refineOtherAmounts = (
   data: { discountType: string; currency?: string; otherAmounts?: { currency: string }[] },
   ctx: z.RefinementCtx
 ) => {
-  if (data.discountType !== 'fixed') return
+  if (data.discountType !== 'fixed' && data.discountType !== 'credit') return
   const currencies = [data.currency, ...(data.otherAmounts ?? []).map(row => row.currency)]
   currencies.forEach((currency, index) => {
     if (index > 0 && currencies.indexOf(currency) !== index) {
@@ -130,6 +130,7 @@ const baseCreditDiscount = z.object({
   ),
   // The credit pays only the subscription the code is redeemed on, and ends with it.
   creditSubscriptionOnly: z.boolean().optional(),
+  otherAmounts: z.array(fixedAmountRow).optional(),
 })
 
 const refineCreditDiscount = (

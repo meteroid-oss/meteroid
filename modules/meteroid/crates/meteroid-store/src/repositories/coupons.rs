@@ -569,8 +569,11 @@ impl CouponInterface for Store {
                     }
                 }
                 let discount = new_discount.as_ref().or(current.discount.as_ref());
-                // Amounts in other currencies belong to a fixed discount only.
-                if !matches!(discount, Some(CouponDiscount::Fixed { .. }))
+                // Amounts in other currencies belong to a fixed discount or credit only.
+                if !matches!(
+                    discount,
+                    Some(CouponDiscount::Fixed { .. } | CouponDiscount::Credit { .. })
+                )
                     && coupon.fixed_amounts.is_none()
                     && !current.fixed_amounts.is_empty()
                 {
@@ -584,7 +587,7 @@ impl CouponInterface for Store {
                     Some(discount) => validate_fixed_amounts(discount, fixed_amounts)?,
                     None if !fixed_amounts.is_empty() => {
                         return Err(Report::new(StoreError::InvalidArgument(
-                            "only a fixed discount has amounts in other currencies".to_owned(),
+                            "only a fixed discount or credit has amounts in other currencies".to_owned(),
                         )));
                     }
                     None => {}
@@ -910,7 +913,7 @@ impl Store {
             }
             None if !terms.fixed_amounts.is_empty() => {
                 return Err(Report::new(StoreError::InvalidArgument(
-                    "only a fixed discount has amounts in other currencies".to_owned(),
+                    "only a fixed discount or credit has amounts in other currencies".to_owned(),
                 )));
             }
             None => {}

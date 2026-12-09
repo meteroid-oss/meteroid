@@ -148,6 +148,10 @@ describe('grant ↔ proto', () => {
     window: { anchor: 'start', duration: 'days', count: 30 },
     currency: 'USD',
     amount: ' 50.00 ',
+    otherAmounts: [
+      { currency: 'EUR', amount: ' 46 ' },
+      { currency: '', amount: '' },
+    ],
     scope: 'subscription',
   }
   const discount: GrantForm = {
@@ -183,10 +187,15 @@ describe('grant ↔ proto', () => {
     atEnd: 'convert',
   }
 
-  it('sends a credit trimmed, with its scope', () => {
+  it('sends a credit trimmed, with its scope and other currencies', () => {
     expect(grantToProto(credit).definition).toEqual({
       case: 'credit',
-      value: { currency: 'USD', amount: '50.00', scope: GrantCredit_Scope.SUBSCRIPTION },
+      value: {
+        currency: 'USD',
+        amount: '50.00',
+        amounts: [{ currency: 'EUR', amount: '46' }],
+        scope: GrantCredit_Scope.SUBSCRIPTION,
+      },
     })
   })
 
@@ -212,6 +221,7 @@ describe('grant ↔ proto', () => {
     expect(grantFromProto(asStored(credit, Grant_Kind.CREDIT))).toEqual({
       ...credit,
       amount: '50.00',
+      otherAmounts: [{ currency: 'EUR', amount: '46' }],
     })
     expect(grantFromProto(asStored(addOn, Grant_Kind.ADD_ON))).toEqual(addOn)
     const readFeature = grantFromProto(asStored(feature, Grant_Kind.ENTITLEMENT))

@@ -60,11 +60,8 @@ pub mod coupons {
                 }
             });
         let mut coupon_discount = value.discount.as_ref().map(discount::to_server);
-        if let Some(server::coupon_discount::DiscountType::Fixed(fixed)) = coupon_discount
-            .as_mut()
-            .and_then(|discount| discount.discount_type.as_mut())
-        {
-            fixed.amounts = value
+        let amounts = || {
+            value
                 .fixed_amounts
                 .iter()
                 .map(
@@ -73,7 +70,17 @@ pub mod coupons {
                         amount: amount.as_proto(),
                     },
                 )
-                .collect();
+                .collect()
+        };
+        match coupon_discount
+            .as_mut()
+            .and_then(|discount| discount.discount_type.as_mut())
+        {
+            Some(server::coupon_discount::DiscountType::Fixed(fixed)) => fixed.amounts = amounts(),
+            Some(server::coupon_discount::DiscountType::Credit(credit)) => {
+                credit.amounts = amounts();
+            }
+            _ => {}
         }
         server::Coupon {
             id: value.id.as_proto(),
@@ -245,27 +252,33 @@ pub mod coupons {
                                 }
                             }
                             .into(),
+                            amounts: vec![],
                         },
                     )),
                 },
             }
         }
 
-        /// A fixed discount's amounts in currencies other than its own; one repeating its own
-        /// amount is dropped.
+        /// A fixed discount's or credit's amounts in currencies other than its own; one repeating
+        /// its own amount is dropped.
         pub fn fixed_amounts_to_domain(
             value: Option<&server::CouponDiscount>,
         ) -> Result<std::collections::BTreeMap<String, Decimal>, Status> {
             let mut amounts = std::collections::BTreeMap::new();
-            let Some(server::coupon_discount::DiscountType::Fixed(fixed)) =
-                value.and_then(|x| x.discount_type.as_ref())
-            else {
-                return Ok(amounts);
-            };
-            let own = Decimal::from_proto_ref(&fixed.amount)?;
-            for entry in &fixed.amounts {
+            let (own_currency, own_amount, entries) =
+                match value.and_then(|x| x.discount_type.as_ref()) {
+                    Some(server::coupon_discount::DiscountType::Fixed(fixed)) => {
+                        (&fixed.currency, &fixed.amount, &fixed.amounts)
+                    }
+                    Some(server::coupon_discount::DiscountType::Credit(credit)) => {
+                        (&credit.currency, &credit.amount, &credit.amounts)
+                    }
+                    _ => return Ok(amounts),
+                };
+            let own = Decimal::from_proto_ref(own_amount)?;
+            for entry in entries {
                 let amount = Decimal::from_proto_ref(&entry.amount)?;
-                if entry.currency == fixed.currency && amount == own {
+                if entry.currency == *own_currency && amount == own {
                     continue;
                 }
                 if amounts.insert(entry.currency.clone(), amount).is_some() {

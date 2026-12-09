@@ -42,7 +42,7 @@ pub struct Coupon {
     pub eligibility: Option<Eligibility>,
     /// Not redeemable before.
     pub valid_from: Option<NaiveDateTime>,
-    /// A fixed discount in currencies other than its own, by ISO 4217 code.
+    /// A fixed discount or credit in currencies other than its own, by ISO 4217 code.
     pub fixed_amounts: BTreeMap<String, Decimal>,
     /// The offer the code gives (ADR 0019): its own wrapper, or the catalog offer of a code
     /// without a discount; `None` for a grant's definition, or one not wrapped yet.
@@ -310,27 +310,49 @@ impl Coupon {
         self.valid_from.is_none_or(|from| from <= now)
     }
 
-    /// The amount a fixed discount takes off in `currency`, if it has one there.
-    pub fn fixed_amount_in(&self, currency: &str) -> Option<Decimal> {
+    /// The amount a fixed discount takes off, or credit funds, in `currency`, if it has one there.
+    pub fn amount_in(&self, currency: &str) -> Option<Decimal> {
         match &self.discount {
-            Some(CouponDiscount::Fixed {
-                currency: own,
-                amount,
-            }) if own == currency => Some(*amount),
-            Some(CouponDiscount::Fixed { .. }) => self.fixed_amounts.get(currency).copied(),
+            Some(
+                CouponDiscount::Fixed {
+                    currency: own,
+                    amount,
+                }
+                | CouponDiscount::Credit {
+                    currency: own,
+                    amount,
+                    ..
+                },
+            ) if own == currency => Some(*amount),
+            Some(CouponDiscount::Fixed { .. } | CouponDiscount::Credit { .. }) => {
+                self.fixed_amounts.get(currency).copied()
+            }
             _ => None,
         }
     }
 
-    /// The discount as a subscription in `currency` gets it: a fixed one in its amount there.
-    /// One with no amount there is left as it is, in a currency no invoice of it bills in.
+    /// The discount as a subscription in `currency` gets it: a fixed one or credit in its amount
+    /// there. One with no amount there is left as it is, in a currency no invoice of it bills in.
     /// `None` for a code giving an offer.
     pub fn discount_in(&self, currency: &str) -> Option<CouponDiscount> {
         let discount = self.discount.as_ref()?;
-        Some(match (discount, self.fixed_amount_in(currency)) {
+        Some(match (discount, self.amount_in(currency)) {
             (CouponDiscount::Fixed { .. }, Some(amount)) => CouponDiscount::Fixed {
                 currency: currency.to_owned(),
                 amount,
+            },
+            (
+                CouponDiscount::Credit {
+                    expires_in_days,
+                    scope,
+                    ..
+                },
+                Some(amount),
+            ) => CouponDiscount::Credit {
+                currency: currency.to_owned(),
+                amount,
+                expires_in_days: *expires_in_days,
+                scope: *scope,
             },
             (discount, _) => discount.clone(),
         })
@@ -421,13 +443,13 @@ impl Coupon {
         }
 
         if matches!(self.discount, Some(CouponDiscount::Fixed { .. })) {
-            if self.fixed_amount_in(subscription_currency).is_none() {
+            if self.amount_in(subscription_currency).is_none() {
                 return Err(CouponValidationError::NoAmountIn(
                     subscription_currency.to_string(),
                 ));
             }
         } else if let Some(coupon_currency) = self.currency()
-            && coupon_currency != subscription_currency
+            && self.amount_in(subscription_currency).is_none()
         {
             return Err(CouponValidationError::CurrencyMismatch {
                 coupon_currency: coupon_currency.to_string(),
@@ -741,8 +763,12 @@ pub fn validate_fixed_amounts(
     if amounts.is_empty() {
         return Ok(());
     }
-    let CouponDiscount::Fixed { currency: own, .. } = discount else {
-        return invalid("only a fixed discount has amounts in other currencies".to_owned());
+    let (CouponDiscount::Fixed { currency: own, .. }
+    | CouponDiscount::Credit { currency: own, .. }) = discount
+    else {
+        return invalid(
+            "only a fixed discount or credit has amounts in other currencies".to_owned(),
+        );
     };
     for (currency, amount) in amounts {
         let Some(precision) = crate::constants::Currencies::resolve_currency_precision(currency)
@@ -753,7 +779,7 @@ pub fn validate_fixed_amounts(
             return invalid(format!("{currency} must be an uppercase ISO 4217 code"));
         }
         if currency == own {
-            return invalid(format!("the discount is already in {currency}"));
+            return invalid(format!("it is already in {currency}"));
         }
         if *amount <= Decimal::ZERO {
             return invalid(format!("the amount in {currency} must be positive"));
@@ -981,7 +1007,7 @@ mod tests {
             currency: "USD".to_owned(),
             amount: Decimal::from(10),
         });
-        assert_eq!(edited.fixed_amount_in("EUR"), None);
+        assert_eq!(edited.amount_in("EUR"), None);
         let redeemed = edited.as_redeemed(
             Some(("EUR".to_owned(), Decimal::from(9))),
             None,
@@ -1009,6 +1035,33 @@ mod tests {
     }
 
     /// A row without a discount is a code giving its offer: no discount in any currency.
+    #[test]
+    fn credit_is_funded_in_its_amount_in_the_subscription_s_currency() {
+        let mut credit = coupon(CouponDiscount::Credit {
+            currency: "USD".to_owned(),
+            amount: Decimal::from(27),
+            expires_in_days: Some(30),
+            scope: CouponCreditScope::Subscription,
+        });
+        credit
+            .fixed_amounts
+            .insert("EUR".to_owned(), Decimal::from(25));
+        assert_eq!(
+            credit.discount_in("EUR"),
+            Some(CouponDiscount::Credit {
+                currency: "EUR".to_owned(),
+                amount: Decimal::from(25),
+                expires_in_days: Some(30),
+                scope: CouponCreditScope::Subscription,
+            })
+        );
+        assert_eq!(credit.amount_in("GBP"), None);
+        assert!(
+            validate_fixed_amounts(credit.discount.as_ref().unwrap(), &credit.fixed_amounts)
+                .is_ok()
+        );
+    }
+
     #[test]
     fn a_coupon_row_without_discount_decodes_as_an_offer_coupon() {
         let now = common_clock::now().naive_utc();

@@ -1020,23 +1020,28 @@ impl PortalCheckoutServiceComponents {
                 .applied_coupons
                 .iter()
                 .filter(|applied| applied.applied_coupon.is_active)
-                .filter_map(|applied| match &applied.coupon.discount {
-                    Some(
-                        discount @ CouponDiscount::Credit {
-                            currency,
-                            expires_in_days,
-                            ..
-                        },
-                    ) => discount
-                        .credit_minor()
-                        .map(|amount| PromotionalCreditCoupon {
-                            coupon_code: applied.coupon.display_label().to_string(),
-                            coupon_name: applied.coupon.description.clone(),
-                            amount: amount.to_non_negative_u64(),
-                            currency: currency.clone(),
-                            expires_in_days: *expires_in_days,
-                        }),
-                    _ => None,
+                .filter_map(|applied| {
+                    match &applied
+                        .coupon
+                        .discount_in(&subscription_details.subscription.currency)
+                    {
+                        Some(
+                            discount @ CouponDiscount::Credit {
+                                currency,
+                                expires_in_days,
+                                ..
+                            },
+                        ) => discount
+                            .credit_minor()
+                            .map(|amount| PromotionalCreditCoupon {
+                                coupon_code: applied.coupon.display_label().to_string(),
+                                coupon_name: applied.coupon.description.clone(),
+                                amount: amount.to_non_negative_u64(),
+                                currency: currency.clone(),
+                                expires_in_days: *expires_in_days,
+                            }),
+                        _ => None,
+                    }
                 })
                 .collect()
         } else {

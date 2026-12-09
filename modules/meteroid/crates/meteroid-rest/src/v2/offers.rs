@@ -294,9 +294,16 @@ pub struct OfferCreditGrant {
     #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
-    /// ISO 4217. A subscription in another currency is not given it when the offer is its plan's
-    /// asked by default, and refused it when the offer is named or given by a code.
+    /// ISO 4217. A subscription in a currency with no amount is not given it when the offer is
+    /// its plan's asked by default, and refused it when the offer is named or given by a code.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
 }
 
@@ -369,6 +376,13 @@ pub struct OfferCreditGrantInput {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// `customer` when left out.
     #[serde(default)]
     pub scope: Option<CreditScope>,
@@ -486,22 +500,7 @@ pub fn discount_value_in(
                     "The amount is positive",
                 ));
             }
-            let mut amounts = BTreeMap::new();
-            for (code, amount) in &discount.amounts {
-                let pointer = format!("{at}/amounts_decimal/{code}");
-                let code = currency_in(code, &pointer)?;
-                if code == own {
-                    return Err(Problem::field(
-                        pointer,
-                        "invalid",
-                        format!("The discount is already in {own}: `amount_decimal`"),
-                    ));
-                }
-                if *amount <= Decimal::ZERO {
-                    return Err(Problem::field(pointer, "invalid", "The amount is positive"));
-                }
-                amounts.insert(code, *amount);
-            }
+            let amounts = other_amounts_in(&own, &discount.amounts, at)?;
             Ok((
                 CouponDiscount::Fixed {
                     currency: own,
@@ -511,6 +510,31 @@ pub fn discount_value_in(
             ))
         }
     }
+}
+
+/// `amounts` by currency besides `own`, each positive.
+pub fn other_amounts_in(
+    own: &str,
+    amounts: &BTreeMap<String, Decimal>,
+    at: &str,
+) -> Result<BTreeMap<String, Decimal>, Problem> {
+    let mut checked = BTreeMap::new();
+    for (code, amount) in amounts {
+        let pointer = format!("{at}/amounts_decimal/{code}");
+        let code = currency_in(code, &pointer)?;
+        if code == own {
+            return Err(Problem::field(
+                pointer,
+                "invalid",
+                format!("It is already in {own}: `amount_decimal`"),
+            ));
+        }
+        if *amount <= Decimal::ZERO {
+            return Err(Problem::field(pointer, "invalid", "The amount is positive"));
+        }
+        checked.insert(code, *amount);
+    }
+    Ok(checked)
 }
 
 /// A discount as v2 reads it, its amounts in other currencies beside a fixed one.
@@ -566,10 +590,12 @@ pub async fn discount_in(
     })
 }
 
-/// Promotional credit of `amount` in `currency`, for `scope` (the customer's by default).
+/// Promotional credit of `amount` in `currency` and `amounts` in others, for `scope` (the
+/// customer's by default).
 pub fn credit_in(
     amount: Decimal,
     currency: &str,
+    amounts: &BTreeMap<String, Decimal>,
     scope: Option<CreditScope>,
     at: &str,
 ) -> Result<domain::GrantCredit, Problem> {
@@ -580,8 +606,10 @@ pub fn credit_in(
             "The amount is positive",
         ));
     }
+    let currency = currency_in(currency, &format!("{at}/currency"))?;
     Ok(domain::GrantCredit {
-        currency: currency_in(currency, &format!("{at}/currency"))?,
+        amounts: other_amounts_in(&currency, amounts, at)?,
+        currency,
         amount,
         scope: scope.unwrap_or_default().into(),
     })
@@ -675,6 +703,7 @@ async fn grant_in(
             domain::GrantDefinition::Credit(credit_in(
                 grant.amount,
                 &grant.currency,
+                &grant.amounts,
                 grant.scope,
                 at,
             )?),
@@ -848,6 +877,13 @@ pub struct SubscriptionCreditGrant {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
     pub status: SubscriptionGrantStatus,
     pub dates: GrantDates,
@@ -1056,6 +1092,7 @@ impl GrantNames {
                 window,
                 amount: credit.amount.normalize(),
                 currency: credit.currency.clone(),
+                amounts: normalized(&credit.amounts),
                 scope: credit.scope.into(),
             }),
             domain::GrantDefinition::Entitlement(entitlement) => {
@@ -1162,6 +1199,7 @@ impl GrantNames {
                     window,
                     amount: credit.amount.normalize(),
                     currency: credit.currency.clone(),
+                    amounts: normalized(&credit.amounts),
                     scope: credit.scope.into(),
                     status,
                     dates,
@@ -1247,6 +1285,13 @@ pub async fn subscriptions_grants(
             )
         })
         .collect())
+}
+
+fn normalized(amounts: &BTreeMap<String, Decimal>) -> BTreeMap<String, Decimal> {
+    amounts
+        .iter()
+        .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+        .collect()
 }
 
 #[cfg(test)]

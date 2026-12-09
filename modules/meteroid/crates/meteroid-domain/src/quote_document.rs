@@ -1131,6 +1131,7 @@ mod tests {
                 currency: "USD".to_string(),
                 amount: dec!(25),
                 scope: CouponCreditScope::Customer,
+                amounts: Default::default(),
             }),
         );
         let offer = QuoteDocumentOffer::of(

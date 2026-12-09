@@ -204,13 +204,33 @@ pub fn credit_to_proto(credit: &GrantCredit) -> proto::GrantCredit {
             CouponCreditScope::Customer => Scope::Customer,
             CouponCreditScope::Subscription => Scope::Subscription,
         } as i32,
+        amounts: credit
+            .amounts
+            .iter()
+            .map(|(currency, amount)| currency_amount(currency, amount))
+            .collect(),
     }
 }
 
 pub fn credit_from_proto(credit: proto::GrantCredit) -> Result<GrantCredit, Status> {
     use proto::grant_credit::Scope;
+    let own = Decimal::from_proto_ref(&credit.amount)?;
+    let mut amounts = BTreeMap::new();
+    for entry in &credit.amounts {
+        let amount = Decimal::from_proto_ref(&entry.amount)?;
+        if entry.currency == credit.currency && amount == own {
+            continue;
+        }
+        if amounts.insert(entry.currency.clone(), amount).is_some() {
+            return Err(Status::invalid_argument(format!(
+                "{} is given more than one amount",
+                entry.currency
+            )));
+        }
+    }
     Ok(GrantCredit {
-        amount: Decimal::from_proto_ref(&credit.amount)?,
+        amount: own,
+        amounts,
         scope: match Scope::try_from(credit.scope)
             .map_err(|_| Status::invalid_argument("unknown credit scope"))?
         {

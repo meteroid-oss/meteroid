@@ -9,7 +9,7 @@ import type {
   CouponCharges,
   CouponChargesSchema,
   CouponDiscountSchema,
-  CouponDiscount_FixedDiscount,
+  CouponDiscount_CurrencyAmount,
 } from '@/rpc/api/coupons/v1/models_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
@@ -18,13 +18,17 @@ export interface AmountRow {
   amount: string
 }
 
+/** The same discount or credit in currencies other than `currency`. */
+const amountsOf = (currency: string, others: AmountRow[] = []) =>
+  others
+    .map(r => ({ currency: r.currency, amount: r.amount.trim() }))
+    .filter(r => r.currency && r.currency !== currency)
+
 /** The fixed discount: the main amount, and the same discount in other currencies. */
 export const fixedDiscountOf = (amount: string, currency: string, others: AmountRow[] = []) => ({
   amount,
   currency,
-  amounts: others
-    .map(r => ({ currency: r.currency, amount: r.amount.trim() }))
-    .filter(r => r.currency && r.currency !== currency),
+  amounts: amountsOf(currency, others),
 })
 
 export type DiscountFormValues =
@@ -36,6 +40,7 @@ export type DiscountFormValues =
       currency: string
       creditExpiresInDays?: number
       creditSubscriptionOnly?: boolean
+      otherAmounts?: AmountRow[]
     }
 
 /** The discount a coupon's form gives, as the create and edit requests send it. */
@@ -57,6 +62,7 @@ export const couponDiscountOf = (
           value: {
             amount: form.creditAmount,
             currency: form.currency,
+            amounts: amountsOf(form.currency, form.otherAmounts),
             expiresInDays: form.creditExpiresInDays,
             scope: form.creditSubscriptionOnly
               ? CouponDiscount_CreditScope.SUBSCRIPTION
@@ -136,10 +142,11 @@ export const chargesSummary = (form: ChargesFormValues): string => {
   return ''
 }
 
-/** A fixed discount's amounts in currencies other than its main one. */
-export const otherAmountsOf = (
-  fixed: Pick<CouponDiscount_FixedDiscount, 'currency' | 'amounts'>
-): AmountRow[] =>
+/** A fixed discount's or credit's amounts in currencies other than its main one. */
+export const otherAmountsOf = (fixed: {
+  currency: string
+  amounts: CouponDiscount_CurrencyAmount[]
+}): AmountRow[] =>
   fixed.amounts
     .filter(a => a.currency !== fixed.currency)
     .map(a => ({ currency: a.currency, amount: a.amount }))

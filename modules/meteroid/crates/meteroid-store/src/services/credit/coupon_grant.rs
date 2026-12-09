@@ -151,6 +151,14 @@ pub(crate) async fn mint_coupon_credit_tx(
 
     let mut redemptions = Vec::with_capacity(credited.len());
     for (applied_coupon, coupon) in credited {
+        if !coupon.is_credit() {
+            continue;
+        }
+        let subscription = subscriptions
+            .get(&applied_coupon.subscription_id)
+            .ok_or_else(|| precondition("the subscription of a redeemed coupon was not found"))?;
+        let subscription_currency = &subscription.currency;
+        let resolved = coupon.discount_in(subscription_currency);
         let Some(
             discount @ CouponDiscount::Credit {
                 currency,
@@ -158,17 +166,13 @@ pub(crate) async fn mint_coupon_credit_tx(
                 scope,
                 ..
             },
-        ) = &coupon.discount
+        ) = &resolved
         else {
             continue;
         };
-        let subscription = subscriptions
-            .get(&applied_coupon.subscription_id)
-            .ok_or_else(|| precondition("the subscription of a redeemed coupon was not found"))?;
-        let subscription_currency = &subscription.currency;
         if subscription_currency != currency {
             return Err(invalid(format!(
-                "coupon {} grants {currency} credit, but the subscription is billed in {subscription_currency}",
+                "coupon {} grants credit with no amount in {subscription_currency}, the subscription's currency",
                 coupon.code
             )));
         }
@@ -409,14 +413,11 @@ async fn redeem_coupon_credit_code_tx(
         .pop()
         .and_then(Result::ok)
         .ok_or_else(not_redeemable)?;
-    let Some(CouponDiscount::Credit {
-        currency, scope, ..
-    }) = coupon.discount.clone()
-    else {
+    let Some(CouponDiscount::Credit { scope, .. }) = coupon.discount.clone() else {
         return Err(not_redeemable());
     };
 
-    subscriptions.retain(|subscription| subscription.currency == currency);
+    subscriptions.retain(|subscription| coupon.amount_in(&subscription.currency).is_some());
     let scoped = !coupon.plan_ids.is_empty() || !coupon.add_on_ids.is_empty();
     let mut plans = HashMap::new();
     let mut add_ons: HashMap<SubscriptionId, Vec<common_domain::ids::AddOnId>> = HashMap::new();
@@ -532,7 +533,7 @@ async fn redeem_coupon_credit_code_tx(
     Ok(CouponCreditRedemption {
         applied_coupon_id,
         amount_minor: grant.amount,
-        currency,
+        currency: subscription.currency,
         expires_at: grant.expires_at,
     })
 }

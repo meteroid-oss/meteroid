@@ -700,8 +700,8 @@ async fn check_one_tx(
     Ok(None)
 }
 
-/// Why the coupon cannot be redeemed in `currency`, if it cannot: a fixed discount with no amount
-/// there, credit in another; for a code giving an offer, one of its grants (R-189).
+/// Why the coupon cannot be redeemed in `currency`, if it cannot: a fixed discount or credit with
+/// no amount there; for a code giving an offer, one of its grants (R-189).
 fn unpayable_in(
     coupon: &Coupon,
     offer: &Offer,
@@ -710,7 +710,7 @@ fn unpayable_in(
 ) -> Option<(NotApplicable, String)> {
     let code = coupon.code.as_str();
     match &coupon.discount {
-        Some(CouponDiscount::Fixed { .. }) if coupon.fixed_amount_in(currency).is_none() => {
+        Some(CouponDiscount::Fixed { .. }) if coupon.amount_in(currency).is_none() => {
             Some((
                 NotApplicable::NoAmountIn,
                 match wording {
@@ -722,21 +722,24 @@ fn unpayable_in(
                 },
             ))
         }
-        Some(CouponDiscount::Credit { currency: own, .. }) if own != currency => Some((
+        Some(CouponDiscount::Credit { currency: own, .. })
+            if coupon.amount_in(currency).is_none() =>
+        {
+            Some((
             NotApplicable::Currency,
             CouponValidationError::CurrencyMismatch {
                 coupon_currency: own.clone(),
                 expected: currency.to_owned(),
             }
             .to_error_message(code),
-        )),
+            ))
+        }
         Some(_) => None,
         None => offer.grants.iter().find_map(|grant| {
             super::resolve::not_givable_in(grant, currency).map(|reason| {
                 let message = match (&grant.definition, reason) {
-                    (GrantDefinition::Credit(credit), _) => format!(
-                        "Coupon '{code}' gives {} credit, but the subscription is billed in {currency}",
-                        credit.currency
+                    (GrantDefinition::Credit(_), _) => format!(
+                        "Coupon '{code}' gives credit with no amount in {currency}, the subscription's currency"
                     ),
                     _ => format!(
                         "Coupon '{code}' gives a fixed discount with no amount in {currency}"

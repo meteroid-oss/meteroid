@@ -148,6 +148,7 @@ describe('the discount sent', () => {
         value: {
           amount: '50',
           currency: 'EUR',
+          amounts: [],
           expiresInDays: undefined,
           scope: CouponDiscount_CreditScope.CUSTOMER,
         },

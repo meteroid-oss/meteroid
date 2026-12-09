@@ -240,6 +240,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         currency: kind.value.currency,
         creditExpiresInDays: kind.value.expiresInDays,
         creditSubscriptionOnly: kind.value.scope === CouponDiscount_CreditScope.SUBSCRIPTION,
+        otherAmounts: otherAmountsOf(kind.value),
         planIds: coupon.planIds ?? [],
       })
       return
@@ -285,10 +286,12 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   const kind = coupon.discount?.discountType
   const fixed = kind?.case === 'fixed' ? kind.value : undefined
   const credit = kind?.case === 'credit' ? kind.value : undefined
+  const amountsOf = fixed ?? credit
+  const otherAmounts = amountsOf ? otherAmountsOf(amountsOf) : []
   const termsSet = hasCouponTerms({
     validFrom: parseCouponDate(coupon.validFrom),
     expiresAt: parseCouponDate(coupon.expiresAt),
-    otherAmounts: fixed ? otherAmountsOf(fixed) : [],
+    otherAmounts,
     creditExpiresInDays: credit?.expiresInDays,
     creditSubscriptionOnly: credit?.scope === CouponDiscount_CreditScope.SUBSCRIPTION,
     addOnCount: coupon.addOnIds.length,
@@ -482,7 +485,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             eligibility={eligibility}
             onEligibilityChange={setEligibility}
             defaultOpen={termsSet}
-            redeemedAmounts={redeemed ? (fixed ? otherAmountsOf(fixed).length : 0) : undefined}
+            redeemedAmounts={redeemed ? otherAmounts.length : undefined}
           />
         </form>
       </Form>

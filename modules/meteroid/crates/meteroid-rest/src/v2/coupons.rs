@@ -63,6 +63,14 @@ pub struct CreditDiscount {
     #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
+    /// The same credit in other currencies.
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// Days the credit stays spendable, 1 to 3660; none: it never expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(minimum = 1, maximum = 3660)]
@@ -443,6 +451,11 @@ fn discount_to_api(coupon: &DomainCoupon) -> Option<Discount> {
         } => Discount::Credit(CreditDiscount {
             currency: currency.clone(),
             amount: amount.normalize(),
+            amounts: coupon
+                .fixed_amounts
+                .iter()
+                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+                .collect(),
             expires_in_days: *expires_in_days,
             scope: (*scope).into(),
         }),
@@ -775,8 +788,10 @@ fn discount_to_domain(
         Discount::Percentage(p) => discount_value_in(&DiscountValue::Percentage(p.clone()), path),
         Discount::Fixed(f) => discount_value_in(&DiscountValue::Fixed(f.clone()), path),
         Discount::Credit(c) => {
+            let own = currency(&c.currency, &format!("{path}/currency"))?;
+            let amounts = crate::v2::offers::other_amounts_in(&own, &c.amounts, path)?;
             let discount = CouponDiscount::Credit {
-                currency: currency(&c.currency, &format!("{path}/currency"))?,
+                currency: own,
                 amount: c.amount,
                 expires_in_days: c.expires_in_days,
                 scope: c.scope.into(),
@@ -784,7 +799,7 @@ fn discount_to_domain(
             discount.validate().map_err(|error| {
                 Problem::field(path, "invalid", crate::v2::problem::store_message(&error))
             })?;
-            Ok((discount, BTreeMap::new()))
+            Ok((discount, amounts))
         }
     }
 }

@@ -1012,9 +1012,8 @@ fn promotions_givable_in(phases: &[PlanPhaseTemplate], currencies: &[String]) ->
                 };
                 let at = phase_name(phase);
                 return Err(invalid(match (&promotion.definition, reason) {
-                    (GrantDefinition::Credit(credit), NotApplicable::Currency) => format!(
-                        "{at}: a promotion gives credit in {}, and a subscription may bill in {currency}",
-                        credit.currency
+                    (GrantDefinition::Credit(_), NotApplicable::Currency) => format!(
+                        "{at}: a promotion gives credit with no amount in {currency}, a currency a subscription may bill in"
                     ),
                     _ => format!(
                         "{at}: a promotion gives a fixed discount with no amount in {currency}, a currency a subscription may bill in"

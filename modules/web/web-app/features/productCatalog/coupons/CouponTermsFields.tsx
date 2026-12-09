@@ -76,8 +76,8 @@ export interface CouponTermsFormFields {
 type FieldsControl = { control: Control<CouponTermsFormFields> }
 
 /**
- * The same fixed discount in other currencies: a subscription in none of them can't redeem it.
- * `locked`: the first rows, a redeemed coupon's, are kept as they are.
+ * The same fixed discount or credit in other currencies: a subscription in none of them can't
+ * redeem it. `locked`: the first rows, a redeemed coupon's, are kept as they are.
  */
 export const OtherAmountsField = ({ control, locked = 0 }: FieldsControl & { locked?: number }) => {
   const { fields, append, remove } = useFieldArray({ control, name: 'otherAmounts' })
@@ -571,7 +571,7 @@ export const MoreConditions = ({
       expiresAt,
       redemptionLimit: creating ? redemptionLimit : undefined,
       reusable: creating && !credit ? reusable : undefined,
-      otherAmounts: kind === 'fixed' ? otherAmounts : undefined,
+      otherAmounts: kind === 'fixed' || credit ? otherAmounts : undefined,
       creditExpiresInDays: credit ? creditExpiresInDays : undefined,
       creditSubscriptionOnly: credit ? creditSubscriptionOnly : undefined,
       addOnCount: kind === 'offer' ? undefined : addOnIds?.length,
@@ -622,7 +622,9 @@ export const MoreConditions = ({
           description="The same customer can use it on several subscriptions."
         />
       )}
-      {kind === 'fixed' && <OtherAmountsField control={control} locked={redeemedAmounts} />}
+      {(kind === 'fixed' || credit) && (
+        <OtherAmountsField control={control} locked={redeemedAmounts} />
+      )}
       {credit && (
         <fieldset disabled={redeemedAmounts !== undefined} className="contents">
           <InputFormField

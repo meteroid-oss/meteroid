@@ -314,6 +314,20 @@ pub struct GrantCredit {
     pub currency: String,
     pub amount: Decimal,
     pub scope: CouponCreditScope,
+    /// The same credit in other currencies, by ISO 4217 code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub amounts: BTreeMap<String, Decimal>,
+}
+
+impl GrantCredit {
+    /// The credit funded on a subscription in `currency`, if it has an amount there.
+    pub fn amount_in(&self, currency: &str) -> Option<Decimal> {
+        if self.currency == currency {
+            Some(self.amount)
+        } else {
+            self.amounts.get(currency).copied()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -436,6 +450,7 @@ pub fn grant_of_row(
                     currency: currency.clone(),
                     amount: *amount,
                     scope: *scope,
+                    amounts: coupon.fixed_amounts.clone(),
                 }),
                 discount => GrantDefinition::Discount(GrantDiscount {
                     discount: discount.clone(),

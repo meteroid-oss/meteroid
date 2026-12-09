@@ -95,6 +95,9 @@ message CouponDiscount {
     // Unset: the credit never expires.
     optional uint32 expires_in_days = 3;
     CreditScope scope = 4;
+    // The same credit in other currencies; a subscription in a currency with no amount here (nor
+    // `currency`) cannot redeem the coupon.
+    repeated CurrencyAmount amounts = 5;
   }
   enum CreditScope {
     // Read as CUSTOMER.

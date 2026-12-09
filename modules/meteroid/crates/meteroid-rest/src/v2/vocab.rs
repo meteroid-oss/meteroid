@@ -138,7 +138,7 @@ pub struct FixedDiscount {
     pub amounts: BTreeMap<String, Decimal>,
 }
 
-fn other_amounts() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+pub(crate) fn other_amounts() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
     crate::v2::charges::decimal_map(
         "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no \
          amount is not given it.",

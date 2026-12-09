@@ -67,6 +67,7 @@ async fn offer_code(f: &Fixture, code: &str) -> (OfferId, CouponId) {
                         currency: "EUR".to_owned(),
                         amount: dec!(25),
                         scope: Default::default(),
+                        amounts: Default::default(),
                     }),
                 }],
                 eligibility: TrialEligibility::None,

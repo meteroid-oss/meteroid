@@ -585,6 +585,7 @@ async fn a_backfill_gives_no_start_offer() {
                         currency: "EUR".to_string(),
                         amount: dec!(25),
                         scope: Default::default(),
+                        amounts: Default::default(),
                     }),
                 }]),
                 eligibility: None,

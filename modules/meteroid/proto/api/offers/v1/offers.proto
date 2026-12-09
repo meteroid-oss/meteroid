@@ -93,6 +93,9 @@ message GrantCredit {
   string currency = 1;
   string amount = 2;
   Scope scope = 3;
+  // The same credit in other currencies; a subscription in a currency with no amount here (nor
+  // `currency`) is not given it.
+  repeated CurrencyAmount amounts = 4;
 }
 
 message GrantEntitlement {

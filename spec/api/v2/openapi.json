@@ -33266,6 +33266,14 @@
             "description": "Positive, in the major unit of `currency`.",
             "example": "25"
           },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
+          },
           "currency": {
             "type": "string",
             "description": "The currency of the subscriptions that may redeem it.",
@@ -41118,9 +41126,17 @@
             "description": "In the major unit of `currency`.",
             "example": "25"
           },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
+          },
           "currency": {
             "type": "string",
-            "description": "ISO 4217. A subscription in another currency is not given it when the offer is its plan's\nasked by default, and refused it when the offer is named or given by a code.",
+            "description": "ISO 4217. A subscription in a currency with no amount is not given it when the offer is\nits plan's asked by default, and refused it when the offer is named or given by a code.",
             "pattern": "^[A-Z]{3}$"
           },
           "id": {
@@ -41156,6 +41172,14 @@
             "format": "decimal",
             "description": "Positive, in the major unit of `currency`.",
             "example": "25"
+          },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
           },
           "currency": {
             "type": "string",
@@ -42590,6 +42614,14 @@
             "description": "In the major unit of `currency`, as a decimal string.",
             "example": "25"
           },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
+          },
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$"
@@ -42625,6 +42657,14 @@
             "format": "decimal",
             "description": "Positive, in the major unit of `currency`, as a decimal string.",
             "example": "25"
+          },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
           },
           "currency": {
             "type": "string",
@@ -48237,6 +48277,14 @@
             "format": "decimal",
             "description": "In the major unit of `currency`.",
             "example": "25"
+          },
+          "amounts_decimal": {
+            "type": "object",
+            "description": "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no amount is not given it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "decimal"
+            }
           },
           "applied_at": {
             "type": "string",

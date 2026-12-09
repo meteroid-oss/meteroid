@@ -183,7 +183,7 @@ pub(crate) fn definition_not_givable_in(
 ) -> Option<NotApplicable> {
     use meteroid_domain::coupons::CouponDiscount;
     match definition {
-        GrantDefinition::Credit(credit) if credit.currency != currency => {
+        GrantDefinition::Credit(credit) if credit.amount_in(currency).is_none() => {
             Some(NotApplicable::Currency)
         }
         GrantDefinition::Discount(discount) => match &discount.discount {
@@ -209,9 +209,8 @@ fn ungivable<'a>(
 
 fn not_givable_message(offer: &str, grant: &OfferGrant, currency: &str) -> String {
     match &grant.definition {
-        GrantDefinition::Credit(credit) => format!(
-            "the offer {offer} gives credit in {}, not in {currency}, the subscription's currency",
-            credit.currency
+        GrantDefinition::Credit(_) => format!(
+            "the offer {offer} gives credit with no amount in {currency}, the subscription's currency"
         ),
         _ => format!(
             "the offer {offer} gives a fixed discount with no amount in {currency}, the subscription's currency"
@@ -337,6 +336,7 @@ mod tests {
             currency: "EUR".to_string(),
             amount: Decimal::from(25),
             scope: Default::default(),
+            amounts: Default::default(),
         }));
         assert_eq!(not_givable_in(&credit, "EUR"), None);
         assert_eq!(

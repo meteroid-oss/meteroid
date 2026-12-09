@@ -73,6 +73,7 @@ fn credit(amount: Decimal, days: u32) -> OfferGrantNew {
             currency: "EUR".to_string(),
             amount,
             scope: Default::default(),
+            amounts: Default::default(),
         }),
     }
 }
@@ -1419,6 +1420,7 @@ async fn a_credit_grant_in_another_currency_is_left_out_by_default_and_refused_w
             currency: "USD".to_string(),
             amount: dec!(25),
             scope: Default::default(),
+            amounts: Default::default(),
         }),
     };
     let offer = start_offer(
@@ -1468,6 +1470,57 @@ async fn a_credit_grant_in_another_currency_is_left_out_by_default_and_refused_w
         refusal(named),
         Some(OfferRefusal::NotApplicable(NotApplicable::Currency))
     );
+}
+
+/// Starter's start offer gives 25.00 of credit in USD and 23.00 in EUR; Starter bills in EUR: the
+/// subscription is given the credit, funded in EUR at 23.00.
+/// Rules: R-189
+#[rstest]
+#[tokio::test]
+async fn a_credit_grant_with_an_amount_in_the_subscription_s_currency_funds_it(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    start_offer(
+        &env,
+        PLAN_STARTER_ID,
+        None,
+        vec![OfferGrantNew {
+            window: GrantWindow {
+                anchor: GrantAnchor::Start,
+                duration: GrantDuration::Days(90),
+            },
+            definition: GrantDefinition::Credit(GrantCredit {
+                currency: "USD".to_string(),
+                amount: dec!(25),
+                scope: Default::default(),
+                amounts: [("EUR".to_string(), dec!(23))].into(),
+            }),
+        }],
+    )
+    .await;
+
+    create(&env, starter())
+        .await
+        .expect("the plan's offer, its credit in EUR");
+    env.run_until(day(1, 2)).await;
+    let funded: Vec<(String, i64)> = env
+        .store()
+        .customer_credit_wallets(TENANT_ID, CUST_UBER_ID)
+        .await
+        .expect("wallets")
+        .into_iter()
+        .flat_map(|wallet| {
+            let currency = wallet.currency.clone();
+            wallet
+                .grants
+                .into_iter()
+                .filter(|grant| grant.source == CreditGrantSource::Coupon)
+                .map(move |grant| (currency.clone(), grant.amount_minor))
+        })
+        .collect();
+    assert_eq!(funded, vec![("EUR".to_string(), 2300)]);
 }
 
 /// A discount coupon redeemed since codes are applications writes the rows it wrote before, on a

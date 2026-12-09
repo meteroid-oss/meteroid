@@ -447,6 +447,85 @@ async fn a_credit_coupon_is_validated_on_save(#[future] test_env: TestEnv) {
     ));
 }
 
+/// A promo code giving 27.00 of credit in USD and 25.00 in EUR, redeemed on a subscription billed in
+/// EUR, funds 25.00 there; one with no amount in EUR is refused.
+/// Rules: R-189
+#[rstest]
+#[tokio::test]
+async fn a_promo_code_funds_its_amount_in_the_subscription_s_currency(#[future] test_env: TestEnv) {
+    use meteroid_domain::coupons::CouponOptions;
+    use meteroid_store::repositories::coupons::CouponInterface;
+
+    let env = test_env.await;
+    let dollars = |code: &str, amounts: &[(&str, rust_decimal::Decimal)]| {
+        let coupon = CouponNew {
+            terms: CouponDiscount::Credit {
+                currency: "USD".to_owned(),
+                amount: dec!(27),
+                expires_in_days: Some(30),
+                scope: Default::default(),
+            }
+            .into(),
+            ..credit_coupon(code, "USD", None)
+        };
+        let options = CouponOptions {
+            fixed_amounts: amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), *amount))
+                .collect(),
+            ..CouponOptions::default()
+        };
+        (coupon, options)
+    };
+    let (both, options) = dollars("BOTH", &[("EUR", dec!(25))]);
+    let both = env
+        .store()
+        .create_coupon_with_terms(common_domain::actor::Actor::System, both, options)
+        .await
+        .expect("credit in USD and EUR")
+        .id;
+    let (usd_only, options) = dollars("USDONLY", &[]);
+    let usd_only = env
+        .store()
+        .create_coupon_with_terms(common_domain::actor::Actor::System, usd_only, options)
+        .await
+        .expect("credit in USD")
+        .id;
+
+    let refused = env
+        .services()
+        .insert_subscription(
+            common_domain::actor::Actor::User { id: USER_ID },
+            subscription()
+                .plan_version(PLAN_VERSION_STARTER_ID)
+                .on_start()
+                .no_trial()
+                .coupon(usd_only)
+                .request(),
+            TENANT_ID,
+        )
+        .await;
+    assert!(refused.is_err(), "no amount in EUR");
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .on_start()
+        .no_trial()
+        .coupon(both)
+        .create(env.services())
+        .await;
+    let granted = coupon_grants(&env, CUST_UBER_ID).await;
+    assert_eq!(
+        granted.iter().map(|g| g.amount_minor).collect::<Vec<_>>(),
+        vec![2_500]
+    );
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .invoice_at(0)
+        .has_promotional_credits(2500);
+}
+
 async fn coupon_grants(env: &TestEnv, customer_id: CustomerId) -> Vec<CreditGrant> {
     grants(env, customer_id, CreditGrantSource::Coupon).await
 }

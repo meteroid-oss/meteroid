@@ -75,6 +75,7 @@ fn credit(amount: Decimal, days: u32) -> OfferGrantNew {
             currency: "EUR".to_string(),
             amount,
             scope: Default::default(),
+            amounts: Default::default(),
         }),
     }
 }

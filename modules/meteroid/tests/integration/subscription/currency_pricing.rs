@@ -1612,8 +1612,8 @@ async fn a_template_prices_each_currency_by_its_list_price() {
     );
 }
 
-/// A promotion is given in every currency the plan sells: credit in EUR, or a fixed discount with
-/// no amount in USD, would refuse a USD subscription on the template, so the template is refused.
+/// A promotion is given in every currency the plan sells: credit or a fixed discount with no amount
+/// in USD would refuse a USD subscription on the template, so the template is refused.
 /// Rules: R-189
 #[tokio::test]
 async fn a_template_promotes_in_every_currency_the_plan_sells() {
@@ -1658,25 +1658,32 @@ async fn a_template_promotes_in_every_currency_the_plan_sells() {
         })
     };
 
-    let credit = env
+    let credit = |amounts: &[(&str, Decimal)]| {
+        GrantDefinition::Credit(GrantCredit {
+            currency: "EUR".to_string(),
+            amount: dec!(25),
+            scope: Default::default(),
+            amounts: amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), *amount))
+                .collect(),
+        })
+    };
+    let euros_only = env
         .services()
-        .set_plan_version_phases(
-            TENANT_ID,
-            version,
-            promoting(GrantDefinition::Credit(GrantCredit {
-                currency: "EUR".to_string(),
-                amount: dec!(25),
-                scope: Default::default(),
-            })),
-        )
+        .set_plan_version_phases(TENANT_ID, version, promoting(credit(&[])))
         .await;
     assert!(
         refused(
-            &credit.expect_err("credit in EUR on a plan sold in USD too"),
-            "Launch: a promotion gives credit in EUR, and a subscription may bill in USD"
+            &euros_only.expect_err("credit in EUR only on a plan sold in USD too"),
+            "Launch: a promotion gives credit with no amount in USD"
         ),
-        "credit is in one currency"
+        "credit needs an amount in each currency"
     );
+    env.services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(credit(&[("USD", dec!(27))])))
+        .await
+        .expect("credit with an amount in each currency");
 
     let no_dollars = env
         .services()

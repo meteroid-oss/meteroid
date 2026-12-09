@@ -1605,6 +1605,7 @@ async fn create_offers(
                 currency: currency.to_string(),
                 amount,
                 scope: Default::default(),
+                amounts: Default::default(),
             }),
         });
         services

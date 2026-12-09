@@ -51,6 +51,8 @@ export type CreditGrantForm = GrantBase & {
   kind: 'credit'
   currency: string
   amount: string
+  /** The same credit in other currencies. */
+  otherAmounts?: AmountRow[]
   scope: 'customer' | 'subscription'
 }
 export type EntitlementGrantForm = GrantBase & {
@@ -258,9 +260,7 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
                     case: 'fixed',
                     value: { currency: d.currency, amount: d.amount.trim() },
                   },
-                  fixedAmounts: d.otherAmounts
-                    .map(row => ({ currency: row.currency, amount: row.amount.trim() }))
-                    .filter(row => row.currency && row.amount && row.currency !== d.currency),
+                  fixedAmounts: otherAmountsToProto(d.currency, d.otherAmounts),
                   addOnIds: grant.addOnIds,
                 },
         },
@@ -274,6 +274,7 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
           value: {
             currency: grant.currency,
             amount: grant.amount.trim(),
+            amounts: otherAmountsToProto(grant.currency, grant.otherAmounts ?? []),
             scope:
               grant.scope === 'subscription'
                 ? GrantCredit_Scope.SUBSCRIPTION
@@ -304,6 +305,11 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
   }
 }
 
+const otherAmountsToProto = (currency: string, rows: AmountRow[]) =>
+  rows
+    .map(row => ({ currency: row.currency, amount: row.amount.trim() }))
+    .filter(row => row.currency && row.amount && row.currency !== currency)
+
 /** A stored grant as the editor holds it; one without a definition is left out. */
 export const grantFromProto = (grant: Grant): GrantForm | undefined => {
   const base = { key: grant.id || newGrantKey(), window: windowFromProto(grant.window) }
@@ -331,6 +337,7 @@ export const grantFromProto = (grant: Grant): GrantForm | undefined => {
         kind: 'credit',
         currency: def.value.currency,
         amount: def.value.amount,
+        otherAmounts: def.value.amounts.map(a => ({ currency: a.currency, amount: a.amount })),
         scope: def.value.scope === GrantCredit_Scope.SUBSCRIPTION ? 'subscription' : 'customer',
       }
     case 'entitlement':
