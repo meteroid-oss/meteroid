@@ -486,8 +486,10 @@ pub mod subscriptions {
         }
     }
 
+    /// `checkout_url` is the hosted checkout of a subscription awaiting one (`pending_checkout_url`).
     pub(crate) fn details_domain_to_proto(
         details: domain::SubscriptionDetails,
+        checkout_url: Option<String>,
     ) -> Result<proto2::SubscriptionDetails, Status> {
         let sub = details.subscription;
         let status = map_subscription_status(sub.status) as i32;
@@ -516,7 +518,7 @@ pub mod subscriptions {
                 activated_at: sub.activated_at.as_proto(),
                 mrr_cents: sub.mrr_cents,
                 status,
-                checkout_url: details.checkout_url,
+                checkout_url,
                 connection_metadata: sub.conn_meta.as_ref().map(connection_metadata_to_server),
                 purchase_order: sub.purchase_order,
                 auto_advance_invoices: sub.auto_advance_invoices,

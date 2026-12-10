@@ -55,8 +55,10 @@ pub fn domain_to_rest(s: domain::Subscription) -> Result<Subscription, RestApiEr
     })
 }
 
+/// `checkout_url` is the hosted checkout of a subscription awaiting one (`pending_checkout_url`).
 pub fn domain_to_rest_details(
     s: domain::SubscriptionDetails,
+    checkout_url: Option<String>,
 ) -> Result<SubscriptionDetails, RestApiError> {
     let components = s.price_components.into_iter().map(|c| c.into()).collect();
 
@@ -110,7 +112,7 @@ pub fn domain_to_rest_details(
         components,
         add_ons,
         applied_coupons,
-        checkout_url: s.checkout_url,
+        checkout_url,
         entitlements: s
             .entitlements
             .into_iter()

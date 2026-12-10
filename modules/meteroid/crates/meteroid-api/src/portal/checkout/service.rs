@@ -37,6 +37,7 @@ use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMetho
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
+use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::purchase_links::PurchaseLinksInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::services::invoice_lines::discount::calculate_next_invoice_coupons_discount;
@@ -941,9 +942,15 @@ impl PortalCheckoutServiceComponents {
             None
         };
 
+        let checkout_url = self
+            .store
+            .pending_checkout_url(&subscription_details.subscription)
+            .await
+            .map_err(Into::<PortalCheckoutApiError>::into)?;
         let mut subscription_proto =
             crate::subscriptions::mapping::subscriptions::details_domain_to_proto(
                 subscription_details.clone(),
+                checkout_url,
             )?;
         self.name_credit_units(tenant, &mut subscription_proto)
             .await?;

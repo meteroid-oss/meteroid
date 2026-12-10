@@ -94,6 +94,13 @@ pub trait PortalTokensInterface {
         delegated: bool,
     ) -> StoreResult<String>;
 
+    /// The hosted checkout page of a subscription awaiting its checkout, through a token reused
+    /// while it stays valid. None when the subscription awaits no checkout or has no session.
+    async fn pending_checkout_url(
+        &self,
+        subscription: &meteroid_domain::Subscription,
+    ) -> StoreResult<Option<String>>;
+
     /// Reuses a live token with the same scopes and delegation that has 90-100% of `ttl` left, so frequent
     /// callers don't mint a row each time and never get more lifetime than they asked for.
     /// Callers validate `client` against the tenant's types first (`resolve_resource_input`).
@@ -410,6 +417,33 @@ impl PortalTokensInterface for Store {
             .map_err(Into::<Report<StoreError>>::into)?;
         self.checkout_portal_token_tx(&mut conn, &session, delegated)
             .await
+    }
+
+    async fn pending_checkout_url(
+        &self,
+        subscription: &meteroid_domain::Subscription,
+    ) -> StoreResult<Option<String>> {
+        if !subscription.pending_checkout {
+            return Ok(None);
+        }
+        let mut conn = self.get_conn().await?;
+        let Some(session) = CheckoutSessionRow::get_by_subscription(
+            &mut conn,
+            subscription.tenant_id,
+            subscription.id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        else {
+            return Ok(None);
+        };
+        let token = self
+            .checkout_portal_token_tx(&mut conn, &session, false)
+            .await?;
+        Ok(Some(format!(
+            "{}/checkout?token={}",
+            self.settings.public_url, token
+        )))
     }
 
     async fn customer_portal_token(

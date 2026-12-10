@@ -24,6 +24,7 @@ use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::{
     CancellationEffectiveAt, SubscriptionInterfaceAuto,
 };
@@ -172,8 +173,8 @@ pub async fn subscription_details(
                 "subscription_details: failed to fetch subscription {subscription_id}: {e}"
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let res = details_to_rest(&app_state, res).await?;
     let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let warnings = app_state
         .store
@@ -367,8 +368,8 @@ pub async fn create_subscription(
                 created.id
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let res = details_to_rest(&app_state, res).await?;
     let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let res = SubscriptionDetails {
         warnings: created.warnings,
@@ -533,8 +534,8 @@ pub async fn update_subscription(
                 "update_subscription: failed to fetch updated subscription {subscription_id}: {e}"
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let details = details_to_rest(&app_state, details).await?;
     let details = details_with_filter(&app_state, &authorized_state, details).await?;
     let warnings = app_state
         .store
@@ -545,6 +546,19 @@ pub async fn update_subscription(
     Ok(Json(SubscriptionUpdateResponse {
         subscription: with_warnings(details, warnings),
     }))
+}
+
+/// The subscription as the API answers it, with its hosted checkout when it awaits one.
+async fn details_to_rest(
+    app_state: &AppState,
+    details: meteroid_domain::SubscriptionDetails,
+) -> Result<SubscriptionDetails, RestApiError> {
+    let checkout_url = app_state
+        .store
+        .pending_checkout_url(&details.subscription)
+        .await
+        .map_err(RestApiError::from)?;
+    domain_to_rest_details(details, checkout_url)
 }
 
 async fn subscription_with_filter(

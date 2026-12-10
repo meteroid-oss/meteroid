@@ -603,7 +603,6 @@ pub struct SubscriptionDetails {
     /// Scoped by `usage_scopes`, as are metrics loaded later for the subscription.
     pub metrics: Vec<BillableMetric>,
     pub usage_scopes: SubscriptionUsageScopes,
-    pub checkout_url: Option<String>,
     pub trial_config: Option<TrialConfig>,
     pub pending_events: Vec<PendingScheduledEvent>,
     pub entitlements: Vec<Entitlement>,

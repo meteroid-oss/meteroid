@@ -573,7 +573,13 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .plan_change_offer_currency(&subscription.subscription)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
-        let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        let checkout_url = self
+            .store
+            .pending_checkout_url(&subscription.subscription)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
+        let mut subscription =
+            mapping::subscriptions::details_domain_to_proto(subscription, checkout_url)?;
         subscription.plan_change_currency = plan_change_currency;
         for event in &mut subscription.pending_events {
             if let Some((_, amounts)) = moves.iter().find(|(id, _)| id.as_proto() == event.id) {

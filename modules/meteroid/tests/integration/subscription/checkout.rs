@@ -811,3 +811,60 @@ async fn a_coupon_entered_at_a_late_checkout_discounts_from_the_start(#[future] 
         ]
     );
 }
+
+/// A subscription awaiting its checkout links its hosted checkout through one token, handed out
+/// again while valid; a subscription awaiting none has no link.
+#[rstest]
+#[tokio::test]
+async fn test_pending_checkout_url_reuses_its_token(#[future] test_env: TestEnv) {
+    use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
+    use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    let pending = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .on_checkout()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    let started = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, pending)
+        .await
+        .expect("details of the pending subscription");
+    let first = env
+        .store()
+        .pending_checkout_url(&details.subscription)
+        .await
+        .expect("checkout url")
+        .expect("a pending checkout has a link");
+    assert!(first.contains("/checkout?token="), "{first}");
+    let again = env
+        .store()
+        .pending_checkout_url(&details.subscription)
+        .await
+        .expect("checkout url");
+    assert_eq!(again, Some(first));
+
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, started)
+        .await
+        .expect("details of the started subscription");
+    assert_eq!(
+        env.store()
+            .pending_checkout_url(&details.subscription)
+            .await
+            .expect("checkout url"),
+        None
+    );
+}
