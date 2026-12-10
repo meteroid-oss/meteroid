@@ -40,28 +40,6 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_changes::ProrationResult;
 use meteroid_domain::{Customer, Invoice, InvoiceStatusEnum, LineItem, Subscription};
 
-/// What reconcile owes back beyond what a charge's lines have left (R-085): settled by the notes
-/// that took it first, counted so support sees why a refund is below proration.
-static RECONCILE_SHORT: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
-    std::sync::LazyLock::new(|| {
-        common_logging::GLOBAL_METER
-            .u64_counter("billing_reconcile_short_minor")
-            .with_description(
-                "What reconcile owes back beyond what a charge's lines have left, in minor units",
-            )
-            .build()
-    });
-
-pub(in crate::services) fn record_short(tenant: TenantId, change: &'static str, amount: i64) {
-    RECONCILE_SHORT.add(
-        u64::try_from(amount).unwrap_or(0),
-        &[
-            common_logging::KeyValue::new("tenant", tenant.to_string()),
-            common_logging::KeyValue::new("change", change),
-        ],
-    );
-}
-
 /// When a change's adjustment invoice is finalized (R-166).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::services) enum AdjustmentIssue {
@@ -830,7 +808,7 @@ async fn evaluated(
             key.fee
         );
         if overlay.is_none() {
-            record_short(tenant_id, change.label, *amount);
+            super::reconcile_metrics::record_short(tenant_id, change.label, *amount);
         }
     }
     Ok(Some(Evaluated {
