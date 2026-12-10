@@ -1,21 +1,22 @@
 use common_grpc::GrpcServiceMethod;
 use common_grpc::middleware::common::auth::API_KEY_HEADER;
 
-use cached::proc_macro::cached;
 use common_grpc::middleware::client::LayeredClientService;
 use common_grpc::middleware::server::auth::api_token_validator::{
     ApiTokenSecretDigest, ApiTokenValidator,
 };
 use futures::TryFutureExt;
 use futures::future::BoxFuture;
-use hyper::{HeaderMap, Request, Response, StatusCode};
-use std::sync::Arc;
+use hyper::{HeaderMap, Request, Response};
+use quick_cache::sync::Cache;
+use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll};
-use tonic::Status;
+use std::time::{Duration, Instant};
 use tonic::body::Body;
+use tonic::{Code, Status};
 use tower::{BoxError, Service};
 use tower_layer::Layer;
-use tracing::{error, log};
+use tracing::{error, log, warn};
 
 use common_grpc::middleware::common::filters::Filter;
 
@@ -147,29 +148,94 @@ where
             inner.call(request).await.map_err(Into::into)
         };
 
+        // The status keeps its code, so clients can retry an Unavailable instead of dropping
+        // events on what would otherwise read as a 401.
         let future = future.or_else(|e: BoxError| async move {
-            log::warn!("Error in metering auth middleware: {e}");
-            let response = Response::builder()
-                .status(StatusCode::UNAUTHORIZED)
-                .body(Body::empty())
-                .unwrap();
-            Ok(response)
+            let status = Status::from_error(e);
+            log::warn!("Error in metering auth middleware: {status}");
+            Ok(status.into_http())
         });
 
         Box::pin(future)
     }
 }
 
+const FRESH_FOR: Duration = Duration::from_secs(15);
+const SERVE_STALE_FOR: Duration = Duration::from_secs(10 * 60);
+
+static API_KEY_CACHE: LazyLock<ApiKeyCache> =
+    LazyLock::new(|| ApiKeyCache::new(FRESH_FOR, SERVE_STALE_FOR));
+
 // The key must include the presented secret: keying on the token id alone lets anyone
 // quoting a known id reuse the entry a legitimate request populated, skipping validate_hash.
-#[cached(
-    result = true,
-    size = 50_000,
-    time = 120, // 2 min
-    key = "(Uuid, ApiTokenSecretDigest)",
-    convert = r#"{ (*api_key_id, validator.secret_digest()) }"#
-)]
-async fn validate_api_token_by_id_cached(
+type CacheKey = (Uuid, ApiTokenSecretDigest);
+
+#[derive(Clone)]
+struct CachedKey {
+    resolved: ResolvedApiKey,
+    fetched_at: Instant,
+}
+
+/// A key is resolved again once older than `fresh_for`. While the API cannot answer (a restart),
+/// its last answer is served for up to `serve_stale_for`, so ingestion outlives the outage.
+struct ApiKeyCache {
+    entries: Cache<CacheKey, CachedKey>,
+    fresh_for: Duration,
+    serve_stale_for: Duration,
+}
+
+impl ApiKeyCache {
+    fn new(fresh_for: Duration, serve_stale_for: Duration) -> Self {
+        Self {
+            entries: Cache::new(50_000),
+            fresh_for,
+            serve_stale_for,
+        }
+    }
+
+    async fn resolve(
+        &self,
+        internal_client: &InternalServiceClient<LayeredClientService>,
+        validator: &ApiTokenValidator,
+        api_key_id: &Uuid,
+    ) -> Result<ResolvedApiKey, Status> {
+        let key = (*api_key_id, validator.secret_digest());
+        let cached = self.entries.get(&key);
+        if let Some(cached) = &cached
+            && cached.fetched_at.elapsed() < self.fresh_for
+        {
+            return Ok(cached.resolved.clone());
+        }
+
+        match resolve_api_key(internal_client, validator, api_key_id).await {
+            Ok(resolved) => {
+                let fetched_at = Instant::now();
+                self.entries.insert(
+                    key,
+                    CachedKey {
+                        resolved: resolved.clone(),
+                        fetched_at,
+                    },
+                );
+                Ok(resolved)
+            }
+            Err(status) if status.code() == Code::Unavailable => match cached {
+                Some(cached) if cached.fetched_at.elapsed() < self.serve_stale_for => {
+                    warn!("Serving a stale api key resolution: {status}");
+                    Ok(cached.resolved)
+                }
+                _ => Err(status),
+            },
+            Err(status) => {
+                self.entries.remove(&key);
+                Err(status)
+            }
+        }
+    }
+}
+
+/// `Unauthenticated` when the key is not valid, `Unavailable` when it could not be checked.
+async fn resolve_api_key(
     internal_client: &InternalServiceClient<LayeredClientService>,
     validator: &ApiTokenValidator,
     api_key_id: &Uuid,
@@ -180,20 +246,23 @@ async fn validate_api_token_by_id_cached(
             api_key_id: api_key_id.to_string(),
         })
         .await
-        .map_err(|err| {
-            error!("Failed to resolve api key: {:?}", err);
-            Status::permission_denied("Failed to resolve api key")
-                .set_source(Arc::new(err))
-                .clone()
+        .map_err(|err| match err.code() {
+            Code::NotFound | Code::InvalidArgument => Status::unauthenticated("Invalid API key"),
+            _ => {
+                error!("Failed to resolve api key: {:?}", err);
+                Status::unavailable("The API key could not be verified, retry later")
+                    .set_source(Arc::new(err))
+                    .clone()
+            }
         })?;
 
     let inner = res.into_inner();
 
     validator
         .validate_hash(&inner.hash)
-        .map_err(|_e| Status::permission_denied("Unauthorized. Invalid hash"))?;
+        .map_err(|_e| Status::unauthenticated("Unauthorized. Invalid hash"))?;
 
-    // Fire-and-forget usage stamp; debounced by this fn's cache TTL.
+    // Fire-and-forget usage stamp; debounced by the cache's freshness window.
     {
         let mut client = internal_client.clone();
         let api_key_id = api_key_id.to_string();
@@ -232,20 +301,28 @@ pub async fn validate_api_key(
     header_map: &HeaderMap,
     internal_client: &InternalServiceClient<LayeredClientService>,
 ) -> Result<(AuthenticatedState, TenantIngestSettings), Status> {
+    validate_api_key_in(&API_KEY_CACHE, header_map, internal_client).await
+}
+
+async fn validate_api_key_in(
+    cache: &ApiKeyCache,
+    header_map: &HeaderMap,
+    internal_client: &InternalServiceClient<LayeredClientService>,
+) -> Result<(AuthenticatedState, TenantIngestSettings), Status> {
     let api_key = header_map
         .get(API_KEY_HEADER)
         .ok_or(Status::unauthenticated("Missing API key"))?
         .to_str()
-        .map_err(|_| Status::permission_denied("Invalid API key"))?;
+        .map_err(|_| Status::unauthenticated("Invalid API key"))?;
 
     let validator = ApiTokenValidator::parse_api_key(api_key)
-        .map_err(|_| Status::permission_denied("Invalid API key format."))?;
+        .map_err(|_| Status::unauthenticated("Invalid API key format."))?;
 
     let id = ApiTokenId::from_const(validator.extract_identifier().map_err(|_| {
-        Status::permission_denied("Invalid API key format. Failed to extract identifier")
+        Status::unauthenticated("Invalid API key format. Failed to extract identifier")
     })?);
 
-    let resolved = validate_api_token_by_id_cached(internal_client, &validator, &id).await?;
+    let resolved = cache.resolve(internal_client, &validator, &id).await?;
 
     if resolved
         .expires_at_unix
@@ -285,6 +362,7 @@ mod tests {
         ListBillableMetricsResponse, ReportApiKeyUsageRequest, ReportApiKeyUsageResponse,
         ResolveApiKeyResponse, ResolveCustomerAliasesRequest, ResolveCustomerAliasesResponse,
     };
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tonic::transport::Endpoint;
     use tonic::transport::server::TcpIncoming;
@@ -295,6 +373,7 @@ mod tests {
     struct MockInternal {
         hash: String,
         resolve_calls: Arc<AtomicUsize>,
+        fail_with: Arc<Mutex<Option<Code>>>,
         ingest_denied: bool,
         expires_at_unix: Option<i64>,
     }
@@ -313,6 +392,9 @@ mod tests {
             _: tonic::Request<ResolveApiKeyRequest>,
         ) -> Result<tonic::Response<ResolveApiKeyResponse>, Status> {
             self.resolve_calls.fetch_add(1, Ordering::SeqCst);
+            if let Some(code) = *self.fail_with.lock().unwrap() {
+                return Err(Status::new(code, "mock failure"));
+            }
             Ok(tonic::Response::new(ResolveApiKeyResponse {
                 tenant_id: Uuid::from_u128(1).to_string(),
                 organization_id: Uuid::from_u128(2).to_string(),
@@ -373,27 +455,39 @@ mod tests {
         headers
     }
 
-    async fn spawn_internal_service() -> (
-        InternalServiceClient<LayeredClientService>,
-        Arc<AtomicUsize>,
-    ) {
+    struct Mock {
+        client: InternalServiceClient<LayeredClientService>,
+        resolve_calls: Arc<AtomicUsize>,
+        fail_with: Arc<Mutex<Option<Code>>>,
+    }
+
+    impl Mock {
+        fn resolve_calls(&self) -> usize {
+            self.resolve_calls.load(Ordering::SeqCst)
+        }
+
+        fn fail_with(&self, code: Code) {
+            *self.fail_with.lock().unwrap() = Some(code);
+        }
+    }
+
+    async fn spawn_internal_service() -> Mock {
         spawn_internal_service_with(false, None).await
     }
 
     async fn spawn_internal_service_with(
         ingest_denied: bool,
         expires_at_unix: Option<i64>,
-    ) -> (
-        InternalServiceClient<LayeredClientService>,
-        Arc<AtomicUsize>,
-    ) {
+    ) -> Mock {
         let resolve_calls = Arc::new(AtomicUsize::new(0));
+        let fail_with = Arc::new(Mutex::new(None));
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = incoming.local_addr().unwrap();
 
         let service = InternalServiceServer::new(MockInternal {
             hash: argon2_hash(SECRET),
             resolve_calls: resolve_calls.clone(),
+            fail_with: fail_with.clone(),
             ingest_denied,
             expires_at_unix,
         });
@@ -406,18 +500,32 @@ mod tests {
                 .unwrap();
         });
 
-        let channel = Endpoint::from_shared(format!("http://{addr}"))
+        Mock {
+            client: client_to(&format!("http://{addr}")),
+            resolve_calls,
+            fail_with,
+        }
+    }
+
+    fn client_to(url: &str) -> InternalServiceClient<LayeredClientService> {
+        let channel = Endpoint::from_shared(url.to_string())
             .unwrap()
             .connect_lazy();
 
-        let client = InternalServiceClient::new(build_layered_client_service(
+        InternalServiceClient::new(build_layered_client_service(
             channel,
             &InternalAuthConfig {
                 hmac_secret: "secret".to_string().into(),
             },
-        ));
+        ))
+    }
 
-        (client, resolve_calls)
+    /// An internal client whose API is down: nothing listens on its port.
+    fn unreachable_client() -> InternalServiceClient<LayeredClientService> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        client_to(&format!("http://{addr}"))
     }
 
     /// Regression: the validation cache used to be keyed on the token id alone, so once a
@@ -425,21 +533,21 @@ mod tests {
     /// secret ever reaching argon2.
     #[tokio::test]
     async fn cached_token_id_does_not_authenticate_a_forged_secret() {
-        let (client, resolve_calls) = spawn_internal_service().await;
+        let mock = spawn_internal_service().await;
         let (valid_key, forged_key) = key_pair();
 
-        validate_api_key(&headers(&valid_key), &client)
+        validate_api_key(&headers(&valid_key), &mock.client)
             .await
             .expect("valid key should authenticate and warm the cache");
 
-        let forged = validate_api_key(&headers(&forged_key), &client).await;
+        let forged = validate_api_key(&headers(&forged_key), &mock.client).await;
 
         assert!(
             forged.is_err(),
             "a forged secret must not reuse the cache entry of a known token id"
         );
         assert_eq!(
-            resolve_calls.load(Ordering::SeqCst),
+            mock.resolve_calls(),
             2,
             "the forged secret must miss the cache and be argon2-verified"
         );
@@ -447,13 +555,13 @@ mod tests {
 
     #[tokio::test]
     async fn repeated_valid_requests_are_served_from_the_cache() {
-        let (client, resolve_calls) = spawn_internal_service().await;
+        let mock = spawn_internal_service().await;
         let (valid_key, _) = key_pair();
 
-        let first = validate_api_key(&headers(&valid_key), &client)
+        let first = validate_api_key(&headers(&valid_key), &mock.client)
             .await
             .unwrap();
-        let second = validate_api_key(&headers(&valid_key), &client)
+        let second = validate_api_key(&headers(&valid_key), &mock.client)
             .await
             .unwrap();
 
@@ -472,7 +580,7 @@ mod tests {
             _ => panic!("expected api key authentication"),
         }
         assert_eq!(
-            resolve_calls.load(Ordering::SeqCst),
+            mock.resolve_calls(),
             1,
             "the second valid request must not hit the internal service again"
         );
@@ -480,22 +588,22 @@ mod tests {
 
     #[tokio::test]
     async fn a_forged_secret_never_populates_a_usable_entry() {
-        let (client, resolve_calls) = spawn_internal_service().await;
+        let mock = spawn_internal_service().await;
         let (_, forged_key) = key_pair();
 
         assert!(
-            validate_api_key(&headers(&forged_key), &client)
+            validate_api_key(&headers(&forged_key), &mock.client)
                 .await
                 .is_err()
         );
         assert!(
-            validate_api_key(&headers(&forged_key), &client)
+            validate_api_key(&headers(&forged_key), &mock.client)
                 .await
                 .is_err()
         );
 
         assert_eq!(
-            resolve_calls.load(Ordering::SeqCst),
+            mock.resolve_calls(),
             2,
             "failed validations must not be cached"
         );
@@ -503,10 +611,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_key_without_usage_write_cannot_ingest() {
-        let (client, _) = spawn_internal_service_with(true, None).await;
+        let mock = spawn_internal_service_with(true, None).await;
         let (valid_key, _) = key_pair();
 
-        let err = validate_api_key(&headers(&valid_key), &client)
+        let err = validate_api_key(&headers(&valid_key), &mock.client)
             .await
             .err()
             .expect("denied");
@@ -516,13 +624,132 @@ mod tests {
     #[tokio::test]
     async fn an_expired_key_cannot_ingest() {
         let expired = chrono::Utc::now().timestamp() - 1;
-        let (client, _) = spawn_internal_service_with(false, Some(expired)).await;
+        let mock = spawn_internal_service_with(false, Some(expired)).await;
         let (valid_key, _) = key_pair();
 
-        let err = validate_api_key(&headers(&valid_key), &client)
+        let err = validate_api_key(&headers(&valid_key), &mock.client)
             .await
             .err()
             .expect("expired");
         assert_eq!(err.code(), tonic::Code::Unauthenticated);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_api_is_retryable_not_unauthenticated() {
+        let (valid_key, _) = key_pair();
+
+        let err = validate_api_key(&headers(&valid_key), &unreachable_client())
+            .await
+            .err()
+            .expect("the key cannot be verified");
+        assert_eq!(err.code(), Code::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_key_is_unauthenticated() {
+        let mock = spawn_internal_service().await;
+        mock.fail_with(Code::NotFound);
+        let (valid_key, _) = key_pair();
+
+        let err = validate_api_key(&headers(&valid_key), &mock.client)
+            .await
+            .err()
+            .expect("unknown");
+        assert_eq!(err.code(), Code::Unauthenticated);
+    }
+
+    #[tokio::test]
+    async fn an_api_error_is_retryable() {
+        let mock = spawn_internal_service().await;
+        mock.fail_with(Code::Internal);
+        let (valid_key, _) = key_pair();
+
+        let err = validate_api_key(&headers(&valid_key), &mock.client)
+            .await
+            .err()
+            .expect("the key cannot be verified");
+        assert_eq!(err.code(), Code::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn an_expired_entry_is_served_while_the_api_is_down() {
+        let cache = ApiKeyCache::new(Duration::ZERO, SERVE_STALE_FOR);
+        let mock = spawn_internal_service().await;
+        let (valid_key, _) = key_pair();
+
+        validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .expect("warms the cache");
+        mock.fail_with(Code::Internal);
+
+        validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .expect("the last answer is served while the API cannot answer");
+        assert_eq!(
+            mock.resolve_calls(),
+            2,
+            "an expired entry is resolved again"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_entry_past_the_stale_window_is_not_served() {
+        let cache = ApiKeyCache::new(Duration::ZERO, Duration::ZERO);
+        let mock = spawn_internal_service().await;
+        let (valid_key, _) = key_pair();
+
+        validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .unwrap();
+        mock.fail_with(Code::Internal);
+
+        let err = validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .err()
+            .expect("too old to serve");
+        assert_eq!(err.code(), Code::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn a_revoked_key_is_dropped_from_the_cache() {
+        let cache = ApiKeyCache::new(Duration::ZERO, SERVE_STALE_FOR);
+        let mock = spawn_internal_service().await;
+        let (valid_key, _) = key_pair();
+
+        validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .unwrap();
+        mock.fail_with(Code::NotFound);
+        assert!(
+            validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+                .await
+                .is_err()
+        );
+
+        mock.fail_with(Code::Internal);
+        let err = validate_api_key_in(&cache, &headers(&valid_key), &mock.client)
+            .await
+            .err()
+            .expect("a revoked key is not served stale");
+        assert_eq!(err.code(), Code::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn the_middleware_answers_the_grpc_status() {
+        let inner = tower::service_fn(|_: Request<Body>| async {
+            Ok::<_, BoxError>(Response::new(Body::empty()))
+        });
+        let mut middleware = ExternalApiAuthLayer::new(unreachable_client()).layer(inner);
+        let (valid_key, _) = key_pair();
+
+        let mut request = Request::new(Body::empty());
+        *request.headers_mut() = headers(&valid_key);
+        let response = middleware.call(request).await.unwrap();
+
+        assert_eq!(
+            response.headers().get("grpc-status").unwrap(),
+            &(Code::Unavailable as i32).to_string(),
+            "an outage must not read as a 401 the client will not retry"
+        );
     }
 }
