@@ -6,6 +6,7 @@ use crate::pgmq::PgmqResult;
 use crate::pgmq::outbox::decode_each;
 use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::actor::Actor;
+use common_domain::email::is_test_address;
 use common_domain::ids::{BaseId, CustomerId, EntityActivityId, InvoiceId, QuoteId, TenantId};
 use error_stack::{Report, ResultExt};
 use itertools::Itertools;
@@ -18,9 +19,7 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::pgmq::{
     EmailSendAttempts, PgmqMessage, PgmqMessageNew, PgmqQueue, SendEmailRequest,
 };
-use meteroid_mailer::model::{
-    Email, EmailAttachment, EmailAttachmentType, EmailRecipient, is_test_address,
-};
+use meteroid_mailer::model::{Email, EmailAttachment, EmailAttachmentType, EmailRecipient};
 use meteroid_mailer::render::{Body, Cta, Subject, render};
 use meteroid_mailer::service::MailerService;
 use meteroid_store::hooks::QuoteDocuments;

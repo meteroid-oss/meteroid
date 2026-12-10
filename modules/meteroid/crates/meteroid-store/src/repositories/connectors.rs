@@ -6,7 +6,7 @@ use crate::adapters::payment::{
     initialize_payment_connector, provider_capabilities, requires_webhook_secret,
 };
 use crate::repositories::TenantInterface;
-use crate::repositories::oauth::OauthInterface;
+use crate::repositories::oauth::{OauthConnection, OauthInterface};
 use common_domain::ids::{BaseId, ConnectorId, InvoicingEntityId, TenantId};
 use diesel_models::connector_sync_issues::ConnectorSyncIssueRow;
 use diesel_models::connectors::{ConnectorRow, ConnectorRowNew, ConnectorRowPatch};
@@ -26,9 +26,9 @@ use meteroid_domain::enums::{
     PaymentProvider, TenantEnvironmentEnum,
 };
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::oauth::{OauthConnected, OauthConnection, OauthVerifierData};
+use meteroid_domain::oauth::{OauthConnected, OauthVerifierData};
 use meteroid_domain::pgmq::{HubspotSyncRequestEvent, PgmqMessageNew, PgmqQueue};
-use meteroid_oauth::model::OauthProvider;
+use meteroid_oauth::model::{OAuthTokens, OauthProvider};
 use scoped_futures::ScopedFutureExt;
 use secrecy::{ExposeSecret, SecretString};
 
@@ -1046,7 +1046,7 @@ impl ConnectorsInterface for Store {
                     )
                     .await?;
 
-                let sensitive = PennylaneSensitiveData::try_from(tokens)?;
+                let sensitive = pennylane_sensitive_data(tokens)?;
 
                 let access_token = ConnectorAccessToken {
                     connector_id: connector.id,
@@ -1462,6 +1462,19 @@ impl Store {
             );
         }
     }
+}
+
+/// Pennylane's stored credentials from the tokens its OAuth flow returned.
+fn pennylane_sensitive_data(tokens: OAuthTokens) -> StoreResult<PennylaneSensitiveData> {
+    Ok(PennylaneSensitiveData {
+        access_token: tokens.access_token,
+        refresh_token: tokens
+            .refresh_token
+            .ok_or_else(|| StoreError::OauthError("missing refresh_token".into()))?,
+        expires_at: tokens
+            .expires_in
+            .map(|duration| common_clock::now() + duration),
+    })
 }
 
 fn connector_activity(activity_type: ActivityType, connector: &Connector) -> Activity {

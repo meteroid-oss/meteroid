@@ -6,6 +6,8 @@
 //! [`VatNumberExternalValidationResult::ServiceUnavailable`] — callers fail open.
 
 use crate::model::{VatNumberExternalValidationResult, ViesCheckData, ViesValidation};
+pub use meteroid_tax_core::vies::is_vies_eligible;
+use meteroid_tax_core::vies::{VatNumberParts, split_vat_number};
 use std::time::{Duration, Instant};
 
 const VIES_BASE_URL: &str = "https://ec.europa.eu/taxation_customs/vies/rest-api/ms";
@@ -17,13 +19,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// / GLOBAL_MAX_CONCURRENT_REQ), so all requests are serialized through a
 /// process-wide gate and paced to at most one every `MIN_REQUEST_INTERVAL`.
 const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(500);
-
-/// Member-state codes covered by VIES (EU-27, Greece as `EL`, plus Northern
-/// Ireland `XI`). Notably excludes `GB`, `CH`, `NO`, which are not part of VIES.
-const VIES_COUNTRIES: &[&str] = &[
-    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT",
-    "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK", "XI",
-];
 
 /// Body of a qualified check (`POST /check-vat-number`). Field names must stay
 /// camelCase to match the VIES contract.
@@ -139,40 +134,39 @@ pub async fn validate(vat_number: &str) -> ViesValidation {
 /// back to an unqualified check when no usable requester is available, or when
 /// VIES rejects the requester's identity (the target check is unaffected by it).
 pub async fn validate_with_requester(vat_number: &str, requester: Option<&str>) -> ViesValidation {
-    let Some((country, number)) = split_vat_number(vat_number) else {
+    let Some(target) = split_vat_number(vat_number) else {
         return VatNumberExternalValidationResult::ServiceUnavailable.into();
     };
 
-    if !VIES_COUNTRIES.contains(&country) {
+    if !target.in_vies() {
         return VatNumberExternalValidationResult::ServiceUnavailable.into();
     }
 
     let requester = requester
         .and_then(split_vat_number)
-        .filter(|(req_country, _)| VIES_COUNTRIES.contains(req_country));
+        .filter(VatNumberParts::in_vies);
 
-    if let Some((req_country, req_number)) = requester
-        && let Some(validation) = check_qualified(country, number, req_country, req_number).await
+    if let Some(requester) = requester
+        && let Some(validation) = check_qualified(target, requester).await
     {
         return validation;
     }
 
-    check_unqualified(country, number).await
+    check_unqualified(target.country, target.number).await
 }
 
 /// Qualified check via `POST /check-vat-number`. Returns `None` when VIES could
 /// not authenticate the requester, signalling the caller to retry unqualified.
 async fn check_qualified(
-    country: &str,
-    number: &str,
-    req_country: &str,
-    req_number: &str,
+    target: VatNumberParts<'_>,
+    requester: VatNumberParts<'_>,
 ) -> Option<ViesValidation> {
+    let country = target.country;
     let request = CheckVatRequest {
         country_code: country,
-        vat_number: number,
-        requester_member_state_code: req_country,
-        requester_number: req_number,
+        vat_number: target.number,
+        requester_member_state_code: requester.country,
+        requester_number: requester.number,
     };
 
     let _slot = throttle().await;
@@ -298,38 +292,9 @@ fn interpret(body: ViesResponse) -> ViesValidation {
     }
 }
 
-/// Whether a VAT number belongs to a country VIES can verify (EU-27 + `XI`).
-/// Used to decide whether external validation is worth attempting at all.
-pub fn is_vies_eligible(vat_number: &str) -> bool {
-    match split_vat_number(vat_number) {
-        Some((country, _)) => VIES_COUNTRIES.contains(&country),
-        None => false,
-    }
-}
-
-/// Splits a full VAT number into its 2-letter country prefix and the remainder.
-fn split_vat_number(vat_number: &str) -> Option<(&str, &str)> {
-    let trimmed = vat_number.trim();
-    if trimmed.len() < 3 || !trimmed.is_char_boundary(2) {
-        return None;
-    }
-    Some(trimmed.split_at(2))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_split_vat_number() {
-        assert_eq!(
-            split_vat_number("FR12345678901"),
-            Some(("FR", "12345678901"))
-        );
-        assert_eq!(split_vat_number(" DE123456789 "), Some(("DE", "123456789")));
-        assert_eq!(split_vat_number("FR"), None);
-        assert_eq!(split_vat_number(""), None);
-    }
 
     #[tokio::test]
     async fn test_non_vies_country_fails_open() {

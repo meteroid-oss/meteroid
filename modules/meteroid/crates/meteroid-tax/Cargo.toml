@@ -8,7 +8,7 @@ license.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-billing-core = { workspace = true }
+meteroid-tax-core = { workspace = true }
 http-client-tracing = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 serde = { workspace = true, features = ["derive"] }
@@ -24,7 +24,6 @@ rust_decimal = { workspace = true }
 rust_decimal_macros = { workspace = true }
 error-stack = { workspace = true }
 lazy_static =  { workspace = true }
-lazy-regex = { workspace = true }
 log = { workspace = true }
 world-tax = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }

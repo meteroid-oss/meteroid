@@ -473,7 +473,7 @@ impl LineItem {
         if reduced_quoted <= 0 {
             return quoted;
         }
-        meteroid_tax::round_to_minor(
+        meteroid_tax_core::round_to_minor(
             Decimal::from(reduced_net) * Decimal::from(quoted) / Decimal::from(reduced_quoted),
         )
     }
@@ -500,7 +500,7 @@ impl LineItem {
         if source_reduction == 0 || source_promotional == 0 {
             return 0;
         }
-        let discount = meteroid_tax::round_to_minor(
+        let discount = meteroid_tax_core::round_to_minor(
             Decimal::from(reduction) * Decimal::from(source_reduction - source_promotional)
                 / Decimal::from(source_reduction),
         );

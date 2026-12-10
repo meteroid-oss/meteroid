@@ -22,9 +22,9 @@ pub struct TaxRate {
     pub rules: Vec<TaxRateRule>,
 }
 
-impl From<TaxRate> for meteroid_tax::TaxRate {
+impl From<TaxRate> for meteroid_tax_core::TaxRate {
     fn from(tax: TaxRate) -> Self {
-        meteroid_tax::TaxRate {
+        meteroid_tax_core::TaxRate {
             // The accounting/reporting code is the breakdown reference (W1).
             reference: tax.tax_code,
             name: tax.name,
@@ -47,7 +47,7 @@ pub struct TaxRateNew {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, o2o)]
-#[owned_into(meteroid_tax::TaxRateRule)]
+#[owned_into(meteroid_tax_core::TaxRateRule)]
 pub struct TaxRateRule {
     pub country: Option<CountryCode>,
     pub region: Option<String>,

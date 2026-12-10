@@ -1,0 +1,15 @@
+[package]
+name = "meteroid-tax-core"
+version = "0.1.0"
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+billing-core = { workspace = true }
+common-domain = { workspace = true }
+lazy-regex = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+world-tax = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }

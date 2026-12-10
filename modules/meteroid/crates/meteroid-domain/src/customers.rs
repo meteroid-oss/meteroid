@@ -50,12 +50,12 @@ pub enum CustomerTaxStatus {
     ReverseCharge,
 }
 
-impl From<CustomerTaxStatus> for meteroid_tax::CustomerTaxStatus {
+impl From<CustomerTaxStatus> for meteroid_tax_core::CustomerTaxStatus {
     fn from(val: CustomerTaxStatus) -> Self {
         match val {
-            CustomerTaxStatus::Taxable => meteroid_tax::CustomerTaxStatus::Taxable,
-            CustomerTaxStatus::Exempt => meteroid_tax::CustomerTaxStatus::Exempt,
-            CustomerTaxStatus::ReverseCharge => meteroid_tax::CustomerTaxStatus::ReverseCharge,
+            CustomerTaxStatus::Taxable => meteroid_tax_core::CustomerTaxStatus::Taxable,
+            CustomerTaxStatus::Exempt => meteroid_tax_core::CustomerTaxStatus::Exempt,
+            CustomerTaxStatus::ReverseCharge => meteroid_tax_core::CustomerTaxStatus::ReverseCharge,
         }
     }
 }
@@ -124,7 +124,7 @@ pub struct Customer {
     pub vat_number_checked_at: Option<NaiveDateTime>,
     /// Evidence returned by VIES with the last definitive answer.
     #[from(~.and_then(|v| serde_json::from_value(v).ok()))]
-    pub vat_number_vies_check: Option<meteroid_tax::ViesCheckData>,
+    pub vat_number_vies_check: Option<meteroid_tax_core::ViesCheckData>,
     /// User-defined property values, keyed by definition `key`. Validated on write against the
     /// tenant's custom property definitions for `CUSTOMER`.
     pub custom_properties: serde_json::Value,
@@ -252,7 +252,7 @@ impl CustomerNew {
     pub fn is_valid_vat_number_format(&self) -> bool {
         match self.vat_number {
             Some(ref vat_number) => {
-                meteroid_tax::validation::validate_vat_number_format(vat_number)
+                meteroid_tax_core::validation::validate_vat_number_format(vat_number)
             }
             None => false,
         }
@@ -405,7 +405,7 @@ pub fn initial_vies_status(
     format_valid: bool,
 ) -> Option<diesel_models::enums::CustomerVatValidationStatusEnum> {
     match vat_number {
-        Some(vat) if format_valid && meteroid_tax::vies::is_vies_eligible(vat) => {
+        Some(vat) if format_valid && meteroid_tax_core::vies::is_vies_eligible(vat) => {
             Some(diesel_models::enums::CustomerVatValidationStatusEnum::Pending)
         }
         _ => None,
@@ -529,9 +529,9 @@ pub struct CustomerPatch {
 impl CustomerPatch {
     pub fn is_valid_vat_number_format(&self) -> Option<bool> {
         match self.vat_number.as_ref() {
-            Some(Some(vat_number)) => Some(meteroid_tax::validation::validate_vat_number_format(
-                vat_number,
-            )),
+            Some(Some(vat_number)) => Some(
+                meteroid_tax_core::validation::validate_vat_number_format(vat_number),
+            ),
             Some(None) => Some(false),
             None => None,
         }
@@ -551,9 +551,9 @@ pub struct Address {
 
 json_value_serde!(Address);
 
-impl From<Address> for meteroid_tax::Address {
+impl From<Address> for meteroid_tax_core::Address {
     fn from(val: Address) -> Self {
-        meteroid_tax::Address {
+        meteroid_tax_core::Address {
             line1: val.line1,
             city: val.city,
             country: val.country,
@@ -610,7 +610,7 @@ impl CustomerUpdate {
     pub fn is_valid_vat_number_format(&self) -> bool {
         match self.vat_number {
             Some(ref vat_number) => {
-                meteroid_tax::validation::validate_vat_number_format(vat_number)
+                meteroid_tax_core::validation::validate_vat_number_format(vat_number)
             }
             None => false,
         }

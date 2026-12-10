@@ -1,4 +1,5 @@
 use crate::Store;
+use crate::repositories::oauth::OauthConnection;
 use crate::repositories::oauth::OauthInterface;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::repositories::sso::SsoInterface;
@@ -23,7 +24,7 @@ use jsonwebtoken::{DecodingKey, Validation};
 use meteroid_domain::Organization;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::oauth::{OauthConnection, OauthVerifierData};
+use meteroid_domain::oauth::OauthVerifierData;
 use meteroid_domain::portal_tokens::{hash_portal_token, is_portal_token};
 use meteroid_domain::users::{
     InitRegistrationResponse, LoginUserRequest, LoginUserResponse, Me, MfaActivated,

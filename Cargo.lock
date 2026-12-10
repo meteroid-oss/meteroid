@@ -2668,9 +2668,9 @@ dependencies = [
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der 0.8.3",
  "digest 0.11.3",
@@ -2783,9 +2783,9 @@ dependencies = [
 
 [[package]]
 name = "email-encoding"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+checksum = "3a39e1f97267413d1585683852a5abb1dd99046e53ad175512f193565a1edc2b"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -4970,9 +4970,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lettre"
-version = "0.11.24"
+version = "0.11.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
+checksum = "35263186e88019728d6587ceb8f70b0ce8fd1b9eb53de5b0707fbf9aecff237e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5557,10 +5557,8 @@ dependencies = [
  "hmac 0.13.0",
  "jsonwebtoken",
  "log",
- "meteroid-mailer",
  "meteroid-money",
- "meteroid-oauth",
- "meteroid-tax",
+ "meteroid-tax-core",
  "nanoid",
  "o2o",
  "paste",
@@ -6031,15 +6029,14 @@ name = "meteroid-tax"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "billing-core",
  "chrono",
  "common-domain",
  "error-stack",
  "http-client-tracing",
- "lazy-regex",
  "lazy_static",
  "log",
  "meteroid-money",
+ "meteroid-tax-core",
  "ordermap",
  "reqwest 0.13.5",
  "rust_decimal",
@@ -6048,6 +6045,19 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "workspace-hack",
+ "world-tax",
+]
+
+[[package]]
+name = "meteroid-tax-core"
+version = "0.1.0"
+dependencies = [
+ "billing-core",
+ "common-domain",
+ "lazy-regex",
+ "rust_decimal",
+ "serde",
  "workspace-hack",
  "world-tax",
 ]
@@ -6964,9 +6974,9 @@ dependencies = [
 
 [[package]]
 name = "p521"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
 dependencies = [
  "base16ct",
  "ecdsa",

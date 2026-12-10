@@ -23,7 +23,9 @@ use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_units::Denomination;
 use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind, EmailSettings};
+use meteroid_domain::customer_emails::{PreviousPaymentMethod, TrialEndedOutcome};
 use meteroid_domain::entity_activity::EntityType;
+use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::enums::TenantEnvironmentEnum;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
@@ -33,8 +35,9 @@ use meteroid_domain::{CreditNote, Customer, Invoice, InvoicingEntity};
 use meteroid_mailer::copy::{self, Vars};
 use meteroid_mailer::l10n::email_l10n;
 use meteroid_mailer::render::{
-    Body, BrandCtx, Cta, EmailCreditUnit, EntityFooterCtx, FooterCtx, InvoiceSummary, LayoutCtx,
-    Subject, WalletActions, format_currency,
+    BillingInterval, Body, BrandCtx, Cta, EmailCreditUnit, EntityFooterCtx, FooterCtx,
+    InvoiceSummary, LayoutCtx, PreviousMethod, Subject, TrialEndedOutcome as EmailTrialOutcome,
+    WalletActions, format_currency,
 };
 use meteroid_mailer::service::SenderCtx;
 use uuid::Uuid;
@@ -190,6 +193,34 @@ pub enum BuildOutcome {
     Render(Box<EmailRenderInput>),
     Skip(SkipReason, EmailTarget),
     Defer(DeferReason, EmailTarget),
+}
+
+/// How an email names a subscription's billing period.
+fn email_interval(period: BillingPeriodEnum) -> BillingInterval {
+    match period {
+        BillingPeriodEnum::Monthly => BillingInterval::Month,
+        BillingPeriodEnum::Quarterly => BillingInterval::Quarter,
+        BillingPeriodEnum::Semiannual => BillingInterval::HalfYear,
+        BillingPeriodEnum::Annual => BillingInterval::Year,
+    }
+}
+
+/// How a trial-ended email words what happened at the trial's end.
+fn email_trial_outcome(outcome: TrialEndedOutcome) -> EmailTrialOutcome {
+    match outcome {
+        TrialEndedOutcome::Cancelled => EmailTrialOutcome::Cancelled,
+        TrialEndedOutcome::Switched => EmailTrialOutcome::Switched,
+        TrialEndedOutcome::AwaitingPayment => EmailTrialOutcome::AwaitingPayment,
+    }
+}
+
+/// How a payment-method request names the way the customer paid before.
+fn email_previous_method(method: PreviousPaymentMethod) -> PreviousMethod {
+    match method {
+        PreviousPaymentMethod::Card => PreviousMethod::Card,
+        PreviousPaymentMethod::PayPal => PreviousMethod::PayPal,
+        PreviousPaymentMethod::Invoice => PreviousMethod::Invoice,
+    }
 }
 
 fn is_payable(invoice: &Invoice) -> bool {
@@ -1223,7 +1254,7 @@ impl Services {
                 update_by: *update_by,
                 moves_on: *moves_on,
                 merchant_of_record: *merchant_of_record,
-                previous_method: (*previous_method).into(),
+                previous_method: email_previous_method(*previous_method),
                 stop_url: stop_url.clone(),
                 cta: Cta::new(
                     self.payment_method_link(tenant_id, customer_id, *update_by, build)

@@ -1,5 +1,4 @@
 use crate::InvoicingEntity;
-use crate::enums::BillingPeriodEnum;
 use crate::errors::{StoreError, StoreErrorReport};
 use crate::payment_reminders::{Audience, SendWindow};
 use chrono::NaiveDateTime;
@@ -154,7 +153,7 @@ impl EmailDelivery {
     pub fn reaches(&self, recipients: &[String]) -> Vec<String> {
         let sendable: Vec<String> = recipients
             .iter()
-            .filter(|r| !meteroid_mailer::model::is_test_address(r))
+            .filter(|r| !common_domain::email::is_test_address(r))
             .cloned()
             .collect();
         self.deliverable(&sendable)
@@ -512,16 +511,6 @@ pub enum TrialEndedOutcome {
     AwaitingPayment,
 }
 
-impl From<TrialEndedOutcome> for meteroid_mailer::render::TrialEndedOutcome {
-    fn from(outcome: TrialEndedOutcome) -> Self {
-        match outcome {
-            TrialEndedOutcome::Cancelled => Self::Cancelled,
-            TrialEndedOutcome::Switched => Self::Switched,
-            TrialEndedOutcome::AwaitingPayment => Self::AwaitingPayment,
-        }
-    }
-}
-
 /// One later step of a price change: the date it bills from and the monthly amount then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceStep {
@@ -537,16 +526,6 @@ pub enum PreviousPaymentMethod {
     Card,
     PayPal,
     Invoice,
-}
-
-impl From<PreviousPaymentMethod> for meteroid_mailer::render::PreviousMethod {
-    fn from(method: PreviousPaymentMethod) -> Self {
-        match method {
-            PreviousPaymentMethod::Card => Self::Card,
-            PreviousPaymentMethod::PayPal => Self::PayPal,
-            PreviousPaymentMethod::Invoice => Self::Invoice,
-        }
-    }
 }
 
 impl EmailContext {
@@ -600,17 +579,6 @@ impl EmailContext {
             Self::PriceChangeNotice { customer_id, .. }
             | Self::FeatureRequestResolved { customer_id, .. } => Some(*customer_id),
             _ => None,
-        }
-    }
-}
-
-impl From<BillingPeriodEnum> for meteroid_mailer::render::BillingInterval {
-    fn from(period: BillingPeriodEnum) -> Self {
-        match period {
-            BillingPeriodEnum::Monthly => Self::Month,
-            BillingPeriodEnum::Quarterly => Self::Quarter,
-            BillingPeriodEnum::Semiannual => Self::HalfYear,
-            BillingPeriodEnum::Annual => Self::Year,
         }
     }
 }

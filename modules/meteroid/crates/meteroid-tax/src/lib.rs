@@ -1,12 +1,14 @@
-mod model;
+//! Tax engines: the built-in one, which resolves rates from `world-tax`, and VIES verification.
+//! The types and pure helpers they share live in `meteroid-tax-core`.
 
-pub use model::*;
-pub mod apply;
+use meteroid_tax_core::model;
+
+pub use meteroid_tax_core::model::*;
+pub use meteroid_tax_core::{apply, validation};
 mod shared;
 pub use apply::{
     LineToTax, TaxToApply, apply_taxes, effective_rate, largest_remainder, round_to_minor,
 };
-pub mod validation;
 pub mod vies;
 
 #[cfg(test)]

@@ -2,13 +2,12 @@ use crate::enums::{
     ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum, ConnectorWebhookRouteEnum,
     PaymentMethodTypeEnum, PaymentProvider,
 };
-use crate::errors::{StoreError, StoreErrorReport};
+use crate::errors::StoreError;
 use crate::{StoreResult, json_value_ser, json_value_serde};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{BaseId, ConnectorId, InvoicingEntityId, TenantId};
 use diesel_models::connectors::{ConnectorRow, ConnectorRowNew};
 use error_stack::{Report, ResultExt};
-use meteroid_oauth::model::OAuthTokens;
 use o2o::o2o;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -906,22 +905,6 @@ impl ProviderSensitiveData {
                 )
             })?;
         Ok(sensitive)
-    }
-}
-
-impl TryFrom<OAuthTokens> for PennylaneSensitiveData {
-    type Error = StoreErrorReport;
-
-    fn try_from(value: OAuthTokens) -> Result<Self, Self::Error> {
-        Ok(PennylaneSensitiveData {
-            access_token: value.access_token,
-            refresh_token: value
-                .refresh_token
-                .ok_or_else(|| StoreError::OauthError("missing refresh_token".into()))?,
-            expires_at: value
-                .expires_in
-                .map(|duration| common_clock::now() + duration),
-        })
     }
 }
 

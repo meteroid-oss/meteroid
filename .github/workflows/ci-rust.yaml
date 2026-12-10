@@ -200,6 +200,8 @@ jobs:
         run: |
           cargo hakari generate --diff
           cargo hakari manage-deps --dry-run
+      - name: Pure crates reach no network client
+        run: ./.github/scripts/check-pure-crates.sh
 
   clippy:
     name: Clippy
