@@ -386,63 +386,60 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
           </>
         )}
 
-        {/* Only a plan change starting billing takes codes */}
-        {!hasCoupons &&
-          (!isPlanChange || planChangeContext?.acceptsCouponCodes) &&
-          !isAddonPurchase && (
-            <div className="mt-2">
-              {!showCouponInput ? (
-                <Button
-                  variant="link"
-                  size="sm"
-                  onClick={() => setShowCouponInput(true)}
-                  className="text-blue-600 text-xs font-medium p-0 h-auto"
-                >
-                  Add promotion code
-                </Button>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      value={couponCode}
-                      onChange={e => onCouponCodeChange(e.target.value)}
-                      placeholder="Enter code"
-                      className="flex-1 h-8 text-xs"
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && couponCode.trim()) {
-                          onApplyCoupon()
-                        }
-                      }}
-                    />
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={onApplyCoupon}
-                      disabled={!couponCode.trim() || isApplyingCoupon}
-                      className="text-xs"
-                    >
-                      {isApplyingCoupon ? 'Applying...' : 'Apply'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setShowCouponInput(false)
-                        onCouponCodeChange('')
-                      }}
-                      className="text-muted-foreground text-xs"
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                  {couponError && <p className="text-destructive text-xs">{couponError}</p>}
-                  {isCouponValid && !couponError && (
-                    <p className="text-green-600 text-xs">Valid coupon</p>
-                  )}
+        {!hasCoupons && (!isPlanChange || planChangeContext?.acceptsCouponCodes) && (
+          <div className="mt-2">
+            {!showCouponInput ? (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => setShowCouponInput(true)}
+                className="text-blue-600 text-xs font-medium p-0 h-auto"
+              >
+                Add promotion code
+              </Button>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={couponCode}
+                    onChange={e => onCouponCodeChange(e.target.value)}
+                    placeholder="Enter code"
+                    className="flex-1 h-8 text-xs"
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && couponCode.trim()) {
+                        onApplyCoupon()
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={onApplyCoupon}
+                    disabled={!couponCode.trim() || isApplyingCoupon}
+                    className="text-xs"
+                  >
+                    {isApplyingCoupon ? 'Applying...' : 'Apply'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShowCouponInput(false)
+                      onCouponCodeChange('')
+                    }}
+                    className="text-muted-foreground text-xs"
+                  >
+                    Cancel
+                  </Button>
                 </div>
-              )}
-            </div>
-          )}
+                {couponError && <p className="text-destructive text-xs">{couponError}</p>}
+                {isCouponValid && !couponError && (
+                  <p className="text-green-600 text-xs">Valid coupon</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Show applied coupon with remove option */}
         {hasCoupons && (

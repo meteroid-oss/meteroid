@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::services::invoices::AdjustmentCoupons;
 use billing_core::charge::ChargeKey;
 use billing_core::evaluate::{Charge, DocumentSlot, evaluate};
 use billing_core::pricer::UsageReads;
@@ -292,6 +293,7 @@ impl Services {
         overlay: &Overlay,
         change: Change,
         also: Vec<(InvoiceId, CreditLineItem)>,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<ChangeDocuments> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -305,7 +307,7 @@ impl Services {
                 Some(self.usage_client.as_ref()),
             )
             .await?;
-            self.preview_documents(conn, details, change.on, documents, also)
+            self.preview_documents(conn, details, change.on, documents, also, coupons)
                 .await
         })
         .await
@@ -321,6 +323,7 @@ impl Services {
         on: NaiveDate,
         documents: super::change::ChangeDocuments,
         also: Vec<(InvoiceId, CreditLineItem)>,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<ChangeDocuments> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -347,6 +350,7 @@ impl Services {
                         &details.customer,
                         on,
                         &documents.bills,
+                        coupons,
                     )
                     .await?
                     .computed,
@@ -448,8 +452,8 @@ impl Services {
         Ok(overlay)
     }
 
-    /// What paying for an immediate plan change settles: the first invoice of the new plan when
-    /// it starts billing, with the checkout's `coupons`, else its adjustment, after what its notes
+    /// What paying for an immediate plan change settles, with the checkout's `coupons`: the first
+    /// invoice of the new plan when it starts billing, else its adjustment, after what its notes
     /// return to the balance.
     pub(in crate::services) async fn plan_change_quote(
         &self,
@@ -488,6 +492,15 @@ impl Services {
             let packs = self
                 .outgoing_pack_credits_tx(conn, prepared, change_date)
                 .await?;
+            let plan = match coupons.is_empty() {
+                true => None,
+                false => diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
+                    conn,
+                    &[new_plan_version_id],
+                )
+                .await?
+                .remove(&new_plan_version_id),
+            };
             Ok(self
                 .preview_change_documents(
                     conn,
@@ -495,6 +508,11 @@ impl Services {
                     &overlay,
                     Change::of_rows(change_date, GiveBack::Unused, "plan change"),
                     packs,
+                    AdjustmentCoupons {
+                        coupons,
+                        plan,
+                        add_ons: &[],
+                    },
                 )
                 .await?
                 .quote())
@@ -502,8 +520,8 @@ impl Services {
         .await
     }
 
-    /// What buying `add_ons` on `on` bills, as the purchase's completion prices it; and the
-    /// add-ons as the purchase stores them.
+    /// What buying `add_ons` on `on` bills with the code typed, as the purchase's completion
+    /// prices it; and the add-ons as the purchase stores them.
     pub(in crate::services) async fn add_on_purchase_quote(
         &self,
         conn: &mut PgConn,
@@ -511,6 +529,8 @@ impl Services {
         subscription_id: SubscriptionId,
         add_ons: &[CreateSubscriptionAddOn],
         on: NaiveDate,
+        coupon_code: Option<&str>,
+        session: Option<common_domain::ids::CheckoutSessionId>,
     ) -> StoreResult<(ComputedInvoiceContent, Vec<SubscriptionAddOn>)> {
         let rows = crate::repositories::subscription_add_ons::checkout_add_on_rows(
             conn,
@@ -528,8 +548,26 @@ impl Services {
             on,
         )
         .await?;
+        let asks: Vec<crate::services::offers::codes::CodeAsk<'_>> = coupon_code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .map(crate::services::offers::codes::CodeAsk::Code)
+            .into_iter()
+            .collect();
+        let coupons = self
+            .add_on_purchase_coupons_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                &rows,
+                &asks,
+                session,
+                false,
+                on,
+            )
+            .await?;
         let quote = self
-            .compute_addon_purchase_invoice(conn, tenant_id, subscription_id, &rows, on)
+            .compute_addon_purchase_invoice(conn, tenant_id, subscription_id, &rows, on, &coupons)
             .await?
             .invoice_content;
         Ok((quote, bought))
@@ -679,7 +717,14 @@ impl Services {
             );
             let documents = bought.map(|bought| bought.documents).unwrap_or_default();
             let previewed = self
-                .preview_documents(&mut conn, &details, today, documents, Vec::new())
+                .preview_documents(
+                    &mut conn,
+                    &details,
+                    today,
+                    documents,
+                    Vec::new(),
+                    Default::default(),
+                )
                 .await?;
             (prorated, previewed.adjustment)
         } else {

@@ -913,6 +913,7 @@ impl Services {
                 overlay,
                 crate::services::evaluate::change::Change::of_ending(on, at),
                 beyond_fees,
+                Default::default(),
             )
             .await?;
         Ok(documents.credit_note)

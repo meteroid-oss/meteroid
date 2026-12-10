@@ -2781,7 +2781,7 @@ impl ServicesEdge {
             {
                 return quoted.map(|invoice| PlanChangeCheckoutQuote {
                     invoice,
-                    takes_coupon_codes: prepared.starts_billing(),
+                    takes_coupon_codes: true,
                 });
             }
         }
@@ -2799,9 +2799,42 @@ impl ServicesEdge {
         ComputedInvoiceContent,
         Vec<meteroid_domain::subscription_add_ons::SubscriptionAddOn>,
     )> {
+        self.compute_addon_purchase_checkout_quote(
+            tenant_id,
+            subscription_id,
+            add_ons,
+            change_date,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// `compute_addon_purchase_checkout_invoice` with the promotion code typed; `session`, the
+    /// checkout asking.
+    pub async fn compute_addon_purchase_checkout_quote(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        add_ons: &[meteroid_domain::subscription_add_ons::CreateSubscriptionAddOn],
+        change_date: NaiveDate,
+        coupon_code: Option<&str>,
+        session: Option<CheckoutSessionId>,
+    ) -> StoreResult<(
+        ComputedInvoiceContent,
+        Vec<meteroid_domain::subscription_add_ons::SubscriptionAddOn>,
+    )> {
         let mut conn = self.get_conn().await?;
         self.services
-            .add_on_purchase_quote(&mut conn, tenant_id, subscription_id, add_ons, change_date)
+            .add_on_purchase_quote(
+                &mut conn,
+                tenant_id,
+                subscription_id,
+                add_ons,
+                change_date,
+                coupon_code,
+                session,
+            )
             .await
     }
 
@@ -4291,6 +4324,7 @@ impl ServicesEdge {
                                 payment_method_id.ok_or_else(payment_method_required)?,
                                 total_amount_confirmation,
                                 currency_confirmation,
+                                coupon_code,
                                 charge,
                             )
                             .await
@@ -5146,6 +5180,7 @@ impl ServicesEdge {
         payment_method_id: CustomerPaymentMethodId,
         total_amount_confirmation: u64,
         currency_confirmation: String,
+        coupon_code: Option<String>,
         charge: &CheckoutCharge,
     ) -> Result<CheckoutCompletionResult, StoreErrorReport> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
@@ -5173,6 +5208,38 @@ impl ServicesEdge {
                 addon_effective_from,
             )
             .await?;
+            let effective_coupon_code = coupon_code.or(session.coupon_code.clone());
+            let coupon_ids = self
+                .services
+                .resolve_coupon_ids_for_checkout_tx(
+                    conn,
+                    tenant_id,
+                    &session,
+                    effective_coupon_code.clone(),
+                )
+                .await?;
+            let coupon_asks: Vec<CodeAsk<'_>> =
+                coupon_ids.iter().copied().map(CodeAsk::Id).collect();
+            let coupons = self
+                .services
+                .add_on_purchase_coupons_tx(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    &rows,
+                    &coupon_asks,
+                    Some(checkout_session_id),
+                    true,
+                    addon_effective_from,
+                )
+                .await?;
+            let coupon_use = CodeUse::Checkout {
+                session: Some(checkout_session_id),
+                subscription: Some(subscription_id),
+            };
+            let actor = Actor::Customer {
+                id: session.customer_id,
+            };
             let result = self
                 .services
                 .compute_addon_purchase_invoice(
@@ -5181,8 +5248,21 @@ impl ServicesEdge {
                     subscription_id,
                     &rows,
                     addon_effective_from,
+                    &coupons,
                 )
                 .await?;
+            // A payment settling later records the purchase from the session: it keeps the coupons.
+            if !coupon_ids.is_empty() {
+                CheckoutSessionRow::set_payment_coupons(
+                    conn,
+                    tenant_id,
+                    checkout_session_id,
+                    effective_coupon_code,
+                    coupon_ids.iter().copied().map(Some).collect(),
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+            }
 
             let currency = result.subscription.currency.clone();
             if currency != currency_confirmation {
@@ -5209,13 +5289,16 @@ impl ServicesEdge {
             if charge_amount <= 0 {
                 let draft = self
                     .services
-                    .record_addon_purchase_tx(
+                    .record_checkout_add_on_purchase_tx(
                         conn,
+                        &actor,
                         tenant_id,
                         subscription_id,
                         &rows,
                         addon_effective_from,
-                        result,
+                        Some(result),
+                        &coupon_ids,
+                        coupon_use,
                     )
                     .await?;
                 if let Some(invoice) = draft {
@@ -5262,13 +5345,16 @@ impl ServicesEdge {
             if payment_settled {
                 let draft = self
                     .services
-                    .record_addon_purchase_tx(
+                    .record_checkout_add_on_purchase_tx(
                         conn,
+                        &actor,
                         tenant_id,
                         subscription_id,
                         &rows,
                         addon_effective_from,
-                        result,
+                        Some(result),
+                        &coupon_ids,
+                        coupon_use,
                     )
                     .await?;
 
@@ -5446,23 +5532,24 @@ impl ServicesEdge {
         // Billing starting on the change (a free trial ended, a plan billing nothing left): the new
         // plan's first invoice, priced from the facts with the change's rows laid over them;
         // charged, then the plan change is executed and the invoice created.
+        // A payment settling later applies the change from the session: it keeps the coupons.
+        if !coupon_ids.is_empty() {
+            CheckoutSessionRow::set_payment_coupons(
+                conn,
+                tenant_id,
+                checkout_session_id,
+                effective_coupon_code,
+                coupon_ids.iter().copied().map(Some).collect(),
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        }
+
         if starts_billing {
             let invoice_content = self
                 .services
                 .plan_change_quote(conn, &prepared, new_plan_version_id, change_date, &coupons)
                 .await?;
-            // A payment settling later applies the change from the session: it keeps the coupons.
-            if !coupon_ids.is_empty() {
-                CheckoutSessionRow::set_payment_coupons(
-                    conn,
-                    tenant_id,
-                    checkout_session_id,
-                    effective_coupon_code,
-                    coupon_ids.iter().copied().map(Some).collect(),
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-            }
 
             let charge_amount = invoice_content.amount_due;
 
@@ -5496,6 +5583,7 @@ impl ServicesEdge {
                     tenant_id,
                     subscription_id,
                     &coupon_ids,
+                    &[],
                     coupon_use,
                     change_date,
                 )
@@ -5627,6 +5715,7 @@ impl ServicesEdge {
                     tenant_id,
                     subscription_id,
                     &coupon_ids,
+                    &[],
                     coupon_use,
                     change_date,
                 )
@@ -5732,6 +5821,7 @@ impl ServicesEdge {
                         new_plan_version_id,
                         change_date,
                         crate::services::evaluate::change::AdjustmentIssue::Checkout,
+                        Some((&coupon_ids, coupon_use)),
                     )
                     .await?;
                 if let Some(invoice) = invoice {
@@ -5799,6 +5889,7 @@ impl ServicesEdge {
                     new_plan_version_id,
                     change_date,
                     crate::services::evaluate::change::AdjustmentIssue::Checkout,
+                    Some((&coupon_ids, coupon_use)),
                 )
                 .await?
                 .0

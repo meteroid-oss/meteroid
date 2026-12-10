@@ -140,14 +140,17 @@ impl ServicesEdge {
                     ))
                 })?;
                 let invoice = self
-                    .compute_plan_change_checkout_invoice_with(
+                    .compute_plan_change_checkout_quote(
                         subscription_id,
                         tenant_id,
                         session.plan_target()?,
                         &session.component_params(),
                         change_date,
+                        session.coupon_code.as_deref(),
+                        Some(session.id),
                     )
-                    .await?;
+                    .await?
+                    .invoice;
                 let subscription = self
                     .store
                     .get_subscription(tenant_id, subscription_id)
@@ -163,11 +166,13 @@ impl ServicesEdge {
                 })?;
                 // Priced on the day it completes, as its completion prices it.
                 let (invoice, _) = self
-                    .compute_addon_purchase_checkout_invoice(
+                    .compute_addon_purchase_checkout_quote(
                         tenant_id,
                         subscription_id,
                         &add_ons.add_ons,
                         common_clock::now().date_naive(),
+                        session.coupon_code.as_deref(),
+                        Some(session.id),
                     )
                     .await?;
                 let subscription = self

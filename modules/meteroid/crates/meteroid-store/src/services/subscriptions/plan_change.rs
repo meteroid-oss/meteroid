@@ -11,8 +11,8 @@ use crate::services::subscriptions::timeline_rewrite;
 use crate::store::PgConn;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use common_domain::ids::{
-    AddOnId, BaseId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId, SubscriptionId,
-    SubscriptionPriceComponentId, TenantId,
+    AddOnId, BaseId, CouponId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId,
+    SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::plan_component_prices::PlanComponentPriceRow;
 use diesel_models::plan_version_add_ons::PlanVersionAddOnRow;
@@ -1132,6 +1132,7 @@ impl Services {
                         &overlay,
                         Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
                         outgoing.fee_credits(),
+                        Default::default(),
                     )
                     .await?;
                 let incoming = documents
@@ -1680,6 +1681,7 @@ impl Services {
                         new_plan_version_id,
                         change_date,
                         crate::services::evaluate::change::AdjustmentIssue::AsSubscription,
+                        None,
                     )
                     .await?;
                 let adjustment_invoice_id = adjustment.map(|invoice| invoice.id);
@@ -1740,6 +1742,7 @@ impl Services {
         new_plan_version_id: PlanVersionId,
         change_date: NaiveDate,
         issue: crate::services::evaluate::change::AdjustmentIssue,
+        codes: Option<(&[CouponId], crate::services::offers::codes::CodeUse<'_>)>,
     ) -> StoreResult<(Option<meteroid_domain::Invoice>, Vec<CreditNoteId>)> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -1755,9 +1758,34 @@ impl Services {
                     change_date,
                 )
                 .await?;
+            let checkout_coupons = match codes {
+                Some((coupon_ids, use_)) if !coupon_ids.is_empty() => {
+                    crate::services::offers::running::redeem_on_plan_change_tx(
+                        self,
+                        conn,
+                        actor,
+                        subscription.tenant_id,
+                        subscription.id,
+                        coupon_ids,
+                        &[],
+                        use_,
+                        change_date,
+                    )
+                    .await?;
+                    applied_coupons_of(conn, subscription.id, coupon_ids).await?
+                }
+                _ => Vec::new(),
+            };
             if prepared.starts_billing() {
                 return Ok((None, notes));
             }
+            let target_plan =
+                diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
+                    conn,
+                    &[new_plan_version_id],
+                )
+                .await?
+                .remove(&new_plan_version_id);
             let bills = self
                 .plan_change_bills(conn, subscription, change_date)
                 .await?;
@@ -1770,6 +1798,11 @@ impl Services {
                     change_date,
                     &bills,
                     issue,
+                    crate::services::invoices::AdjustmentCoupons {
+                        coupons: &checkout_coupons,
+                        plan: target_plan,
+                        add_ons: &[],
+                    },
                 )
                 .await?;
             Ok((invoice, notes))
@@ -4123,4 +4156,21 @@ pub(crate) async fn listed_fees_tx(
         .map(|pva| pva.add_on_id)
         .collect();
     Ok((listed, add_ons, chosen))
+}
+
+/// The coupons of `coupon_ids` applied to `subscription_id`, as its invoices read them.
+pub(crate) async fn applied_coupons_of(
+    conn: &mut PgConn,
+    subscription_id: SubscriptionId,
+    coupon_ids: &[CouponId],
+) -> StoreResult<Vec<meteroid_domain::AppliedCouponDetailed>> {
+    diesel_models::applied_coupons::AppliedCouponDetailedRow::list_by_subscription_id(
+        conn,
+        &subscription_id,
+    )
+    .await?
+    .into_iter()
+    .filter(|row| coupon_ids.contains(&row.applied_coupon.coupon_id))
+    .map(TryInto::try_into)
+    .collect()
 }

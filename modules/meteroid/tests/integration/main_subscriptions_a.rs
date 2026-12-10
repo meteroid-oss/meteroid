@@ -54,6 +54,7 @@ mod subscription {
     mod previews_from_facts;
     mod priced_at_nothing;
     mod promo_credit;
+    mod promotion_code_on_change;
     mod quote_offers;
     mod quote_value;
     mod rate_card_prices;

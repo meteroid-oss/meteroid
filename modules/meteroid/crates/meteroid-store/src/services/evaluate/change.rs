@@ -2,6 +2,7 @@
 //! reconciled against what the documents billed (R-080). Owed goes on an adjustment invoice, owed
 //! back on notes, latest lines first or by unused time past an ending (R-077, R-078).
 
+use crate::services::invoices::AdjustmentCoupons;
 use std::collections::{BTreeSet, HashMap};
 
 use billing_core::charge::{ChargeKey, ChargeKind, Fee};
@@ -1410,6 +1411,7 @@ impl Services {
         customer: &Customer,
         on: NaiveDate,
         bills: &[LineItem],
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<AdjustmentInvoiceContent> {
         self.compute_adjustment_invoice_content(
             conn,
@@ -1418,6 +1420,7 @@ impl Services {
             customer,
             &adjustment_dated(subscription, on),
             bills,
+            coupons,
         )
         .await
     }
@@ -1434,6 +1437,7 @@ impl Services {
         on: NaiveDate,
         bills: &[LineItem],
         issue: AdjustmentIssue,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<Option<Invoice>> {
         if bills.is_empty() {
             return Ok(None);
@@ -1468,6 +1472,7 @@ impl Services {
                 customer,
                 &adjustment_dated(subscription, on),
                 bills,
+                coupons,
             )
             .await?;
         let finalized = match issue {
@@ -1595,6 +1600,7 @@ impl Services {
                     change.on,
                     &documents.bills,
                     AdjustmentIssue::AsSubscription,
+                    Default::default(),
                 )
                 .await?;
             Ok((

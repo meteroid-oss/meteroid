@@ -369,8 +369,9 @@ pub(in crate::services) async fn apply_now_tx(
     Ok(application.id)
 }
 
-/// The coupons a plan-change checkout was priced with, redeemed on the subscription its change
-/// just moved, discounts from the change's day; those redeemed there already are left as they are.
+/// The coupons a plan-change or add-on checkout was priced with, redeemed on the subscription it
+/// changes (`bought`: the add-ons it buys, not written yet), discounts from the change's day;
+/// those redeemed there already are left as they are.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::services) async fn redeem_on_plan_change_tx(
     services: &Services,
@@ -379,6 +380,7 @@ pub(in crate::services) async fn redeem_on_plan_change_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     coupon_ids: &[CouponId],
+    bought: &[AddOnId],
     use_: CodeUse<'_>,
     discounts_from: NaiveDate,
 ) -> StoreResult<()> {
@@ -399,7 +401,12 @@ pub(in crate::services) async fn redeem_on_plan_change_tx(
         .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
         .await?;
     let subscription = &details.subscription;
-    let add_on_ids: Vec<AddOnId> = details.add_ons.iter().map(|a| a.add_on_id).collect();
+    let add_on_ids: Vec<AddOnId> = details
+        .add_ons
+        .iter()
+        .map(|a| a.add_on_id)
+        .chain(bought.iter().copied())
+        .collect();
     let now = common_clock::now();
     let context = CodeContext {
         tenant_id,

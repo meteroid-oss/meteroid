@@ -1231,6 +1231,7 @@ impl Services {
                                                     event.tenant_id,
                                                     subscription_id,
                                                     coupon_ids,
+                                                    &[],
                                                     crate::services::offers::codes::CodeUse::Settlement,
                                                     today,
                                                 )
@@ -1245,11 +1246,6 @@ impl Services {
                                                 .await?;
                                                 return Ok::<_, Report<StoreError>>(None);
                                             }
-                                            if !coupon_ids.is_empty() {
-                                                log::error!(
-                                                    "Plan-change checkout {checkout_session_id} of subscription {subscription_id} was priced with coupons {coupon_ids:?}, which a change billing within its period does not take: applied without them",
-                                                );
-                                            }
                                             let (invoice, _) = services
                                                 .apply_and_invoice_plan_change_tx(
                                                     conn,
@@ -1258,6 +1254,10 @@ impl Services {
                                                     new_plan_version_id,
                                                     today,
                                                     crate::services::evaluate::change::AdjustmentIssue::Checkout,
+                                                    Some((
+                                                        coupon_ids.as_slice(),
+                                                        crate::services::offers::codes::CodeUse::Settlement,
+                                                    )),
                                                 )
                                                 .await?;
                                             Ok(Some(invoice.map(|invoice| invoice.id)))
@@ -1349,23 +1349,22 @@ impl Services {
                                     addon_effective_from,
                                 )
                                 .await?;
-                            let result = services
-                                .compute_addon_purchase_invoice(
-                                    conn,
-                                    event.tenant_id,
-                                    subscription_id,
-                                    &rows,
-                                    addon_effective_from,
-                                )
+                            let coupon_ids = services
+                                .paid_checkout_coupon_ids_tx(conn, event.tenant_id, &session)
                                 .await?;
                             let draft = services
-                                .record_addon_purchase_tx(
+                                .record_checkout_add_on_purchase_tx(
                                     conn,
+                                    &Actor::Customer {
+                                        id: session.customer_id,
+                                    },
                                     event.tenant_id,
                                     subscription_id,
                                     &rows,
                                     addon_effective_from,
-                                    result,
+                                    None,
+                                    &coupon_ids,
+                                    crate::services::offers::codes::CodeUse::Settlement,
                                 )
                                 .await?;
 

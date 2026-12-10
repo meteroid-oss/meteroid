@@ -1,3 +1,4 @@
+use crate::repositories::SubscriptionInterface;
 use crate::repositories::add_ons::AddOnInterface;
 use crate::repositories::customers::CustomersInterface;
 use crate::repositories::plans::PlansInterface;
@@ -1082,9 +1083,9 @@ impl Services {
         Ok(result)
     }
 
-    /// The coupons `asks` give a plan change starting billing, checked on the plan moved to and
-    /// dated from the change's day as `redeem_on_plan_change_tx` writes them. A change billing
-    /// within its period takes none.
+    /// The coupons `asks` give a plan change, checked on the plan moved to and dated from the
+    /// change's day as `redeem_on_plan_change_tx` writes them: its first invoice when it starts
+    /// billing, else its own adjustment, takes them (R-089).
     pub(crate) async fn plan_change_coupons_tx(
         &self,
         conn: &mut PgConn,
@@ -1096,11 +1097,6 @@ impl Services {
     ) -> StoreResult<Vec<AppliedCouponDetailed>> {
         if asks.is_empty() {
             return Ok(Vec::new());
-        }
-        if !prepared.starts_billing() {
-            return Err(OfferRefusal::NotApplicable(NotApplicable::Plan).report(
-                "Promotion codes can only be used when upgrading from a free plan or trial",
-            ));
         }
         let mut subscription = prepared.subscription_details.subscription.clone();
         subscription.plan_id =
@@ -1128,11 +1124,76 @@ impl Services {
             })
             .map(|a| a.add_on_id)
             .collect();
+        let change_date = prepared.change_date();
+        Self::checkout_change_coupons_tx(
+            conn,
+            &subscription,
+            &add_on_ids,
+            asks,
+            session,
+            lock,
+            change_date,
+        )
+        .await
+    }
+
+    /// The coupons `asks` give a checkout bought add-ons with (`rows`), checked on the
+    /// subscription and dated from `on` as `redeem_on_plan_change_tx` writes them: the
+    /// purchase's own invoice takes them (R-089).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn add_on_purchase_coupons_tx(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        rows: &[diesel_models::subscription_add_ons::SubscriptionAddOnRowNew],
+        asks: &[CodeAsk<'_>],
+        session: Option<CheckoutSessionId>,
+        lock: bool,
+        on: NaiveDate,
+    ) -> StoreResult<Vec<AppliedCouponDetailed>> {
+        if asks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let details = self
+            .store
+            .get_subscription_details_minimal_with_conn(conn, tenant_id, subscription_id)
+            .await?;
+        let add_on_ids: Vec<AddOnId> = details
+            .add_ons
+            .iter()
+            .map(|a| a.add_on_id)
+            .chain(rows.iter().map(|row| row.add_on_id))
+            .collect();
+        Self::checkout_change_coupons_tx(
+            conn,
+            &details.subscription,
+            &add_on_ids,
+            asks,
+            session,
+            lock,
+            on,
+        )
+        .await
+    }
+
+    /// `asks` checked as a checkout changing `subscription` (its plan and `add_on_ids` as the
+    /// change leaves them) checks them, each priced as the redemption on `on` writes it. A code
+    /// giving an offer is refused: its grants are written only at creation.
+    async fn checkout_change_coupons_tx(
+        conn: &mut PgConn,
+        subscription: &Subscription,
+        add_on_ids: &[AddOnId],
+        asks: &[CodeAsk<'_>],
+        session: Option<CheckoutSessionId>,
+        lock: bool,
+        on: NaiveDate,
+    ) -> StoreResult<Vec<AppliedCouponDetailed>> {
         let ctx = CodeContext {
             tenant_id: subscription.tenant_id,
             customer: Some(subscription.customer_id),
-            plan: Some((subscription.plan_id, new_plan_version_id)),
-            add_on_ids: &add_on_ids,
+            plan: Some((subscription.plan_id, subscription.plan_version_id)),
+            add_on_ids,
             currency: Some(subscription.currency.as_str()),
             at: common_clock::now(),
             use_: CodeUse::Checkout {
@@ -1140,7 +1201,6 @@ impl Services {
                 subscription: Some(subscription.id),
             },
         };
-        let change_date = prepared.change_date();
         crate::services::offers::codes::check_or_refuse_tx(conn, &ctx, asks, lock)
             .await?
             .into_iter()
@@ -1148,15 +1208,14 @@ impl Services {
                 if checked.coupon.shape() == CouponShape::Offer {
                     return Err(
                         OfferRefusal::NotApplicable(NotApplicable::Plan).report(format!(
-                            "Coupon code '{}' cannot be used on a plan change",
+                            "Coupon code '{}' cannot be used on a plan change or an add-on purchase",
                             checked.coupon.code
                         )),
                     );
                 }
-                let mut applied =
-                    Self::create_preview_applied_coupon(checked.coupon, &subscription, change_date);
+                let mut applied = Self::create_preview_applied_coupon(checked.coupon, subscription, on);
                 applied.applied_coupon.discounts_from =
-                    (!applied.coupon.is_credit()).then_some(change_date);
+                    (!applied.coupon.is_credit()).then_some(on);
                 Ok(applied)
             })
             .collect()

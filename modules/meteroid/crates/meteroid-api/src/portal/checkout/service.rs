@@ -675,11 +675,13 @@ impl PortalCheckoutServiceComponents {
 
                 let (invoice_content, bought) = self
                     .services
-                    .compute_addon_purchase_checkout_invoice(
+                    .compute_addon_purchase_checkout_quote(
                         tenant,
                         subscription_id,
                         &create_add_ons.add_ons,
                         change_date,
+                        coupon_code.as_deref().or(session.coupon_code.as_deref()),
+                        Some(session.id),
                     )
                     .await
                     .map_err(Into::<PortalCheckoutApiError>::into)?;

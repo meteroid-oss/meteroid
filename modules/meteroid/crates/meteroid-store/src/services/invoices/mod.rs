@@ -11,8 +11,8 @@ pub(crate) mod upcoming;
 mod update;
 
 pub use bill::InvoiceBillingMode;
-pub(crate) use draft::AdjustmentInvoiceContent;
 pub(crate) use draft::PeriodBilling;
+pub(crate) use draft::{AdjustmentCoupons, AdjustmentInvoiceContent};
 pub(crate) use finalize::release_applied_coupons;
 pub use finalize::{InvoiceDelivery, IssueAt};
 pub use manual::{ManualInvoice, ManualInvoiceCustomer, ManualInvoiceLine};
