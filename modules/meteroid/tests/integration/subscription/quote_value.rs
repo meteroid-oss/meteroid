@@ -3,6 +3,7 @@
 
 use common_domain::actor::Actor;
 use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 

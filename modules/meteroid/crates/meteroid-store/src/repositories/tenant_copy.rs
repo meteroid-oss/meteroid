@@ -259,10 +259,6 @@ const INVOICING: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["invoicing_entity_id"],
-        ..table("email_kind_audience", OF_TENANT)
-    },
-    CopiedTable {
-        mapped: &["invoicing_entity_id"],
         ..table("payment_reminder_sequence", OF_TENANT)
     },
     CopiedTable {

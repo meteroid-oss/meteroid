@@ -1,23 +1,19 @@
-//! Usage (ADR-0013 §14): what a customer or a subscription used over a period by metric, its
-//! cost over time and its raw events, a customer's usage no subscription bills, and the tenant's
-//! usage summary — each on the store service v1 reads it with (`fetch_usage_summary` through
-//! v1's `fetch_usage_for_metrics`, the current period's running total through v1's cache,
-//! `usage_costs`, `list_metric_events_with_cost`, `unattributed_usage`).
+//! Usage (ADR-0013 §14): what a customer or a subscription used over a period by metric, a
+//! customer's usage no subscription bills, and the tenant's usage summary — each on the store
+//! service v1 reads it with (`fetch_usage_summary` through v1's `fetch_usage_for_metrics`, the
+//! current period through v1's cache, `unattributed_usage`).
 //!
 //! Under the resource it is about: `/customers/{id_or_external_id}/usage…`,
 //! `/subscriptions/{id_or_external_id}/usage…`, and `/usage/summary` for the tenant. Metrics are
 //! named by code, quantities are decimal strings, costs are integers in minor units next to
-//! their currency or credit unit; an event's cost, a share of a minor unit, is a decimal string
-//! in the major unit.
+//! their currency or credit unit.
 use crate::AppState;
 use crate::usage::model::UsageResponse;
+use crate::usage::model::{UsageCost as V1Cost, UsageCostUnit};
 use crate::usage::router::{current_period_usage, fetch_usage_for_metrics};
-use crate::usage_costs::model::{UsageCost as V1Cost, UsageCostUnit, decode_cursor, encode_cursor};
 use crate::v2::documents::filter_not_found;
-use crate::v2::events::event_properties;
-use crate::v2::extract::{Body, Path, Query};
+use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::PageQuery;
 use crate::v2::problem::Problem;
 use crate::v2::refs::{CreditUnitRef, MetricRef, ReferenceIds, Refs, SubscriptionRef};
 use axum::Extension;
@@ -27,10 +23,6 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use common_domain::ids::{CreditUnitId, OrganizationId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::constants::Currencies;
-use meteroid_domain::usage_costs::{
-    CostGranularity, CostUnit, EstimatedEvent, MetricRef as MetricNamed, UsageCost as DomainCost,
-    UsageOwner,
-};
 use meteroid_domain::{BillableMetric, UsagePeriod, unattributed_default_range};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -44,8 +36,6 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-/// The longest range a cost or an event read covers, as the store bounds it.
-const MAX_COST_RANGE_DAYS: i64 = 93;
 /// The longest range a plain usage read covers (a customer's, a subscription's, the tenant's,
 /// the unattributed): a year and a day, as the unattributed read was bounded already.
 const MAX_USAGE_RANGE_DAYS: i64 = 366;
@@ -126,163 +116,6 @@ pub struct Usage {
     pub projected_totals: Option<Vec<UsageAmount>>,
 }
 
-/// How long a cost bucket is: an hour, a day or a calendar month, cut at UTC boundaries.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Granularity {
-    Hour,
-    Day,
-    Month,
-}
-
-impl From<Granularity> for CostGranularity {
-    fn from(granularity: Granularity) -> Self {
-        match granularity {
-            Granularity::Hour => CostGranularity::Hour,
-            Granularity::Day => CostGranularity::Day,
-            Granularity::Month => CostGranularity::Month,
-        }
-    }
-}
-
-impl From<CostGranularity> for Granularity {
-    fn from(granularity: CostGranularity) -> Self {
-        match granularity {
-            CostGranularity::Hour => Granularity::Hour,
-            CostGranularity::Day => Granularity::Day,
-            CostGranularity::Month => Granularity::Month,
-        }
-    }
-}
-
-/// A bucket of usage and what it costs, priced as its invoice line prices it.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct CostBucket {
-    /// When the bucket starts; it lasts the read's `granularity`.
-    pub start: ApiDateTime,
-    /// The value of `group_by`; absent when not grouped, or for usage without the property.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-    /// The bucket's usage, aggregated as the metric aggregates.
-    #[schema(value_type = String, format = "decimal")]
-    pub quantity: Decimal,
-    /// Rounded to the minor unit, so a period's buckets add up to what it invoices. Absent when
-    /// the aggregation cannot be priced per bucket.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cost: Option<UsageAmount>,
-    /// False when the price depends on the whole period's usage (tiers, volume, packages,
-    /// levels): the cost is then what the bucket adds to the period's price so far.
-    pub exact: bool,
-}
-
-/// A metric's usage and cost per bucket over `[from, to)`, cut at UTC boundaries, within the
-/// billing periods pricing it.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct UsageCosts {
-    /// The metric.
-    pub metric: MetricRef,
-    /// How long each bucket is.
-    pub granularity: Granularity,
-    /// The start, inclusive.
-    pub from: ApiDateTime,
-    /// The end, exclusive.
-    pub to: ApiDateTime,
-    /// The buckets, oldest first.
-    pub buckets: Vec<CostBucket>,
-}
-
-/// An event's cost at the price in force, unrounded: a decimal string in the currency's (or the
-/// credit unit's) major unit.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct EventCost {
-    /// In the major unit of `currency` or `credit_unit`.
-    #[serde(rename = "amount_decimal")]
-    #[schema(value_type = String, format = "decimal")]
-    pub amount: Decimal,
-    /// ISO 4217, for a cost in money; absent beside `credit_unit`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub currency: Option<String>,
-    /// The credit unit, for usage priced in credit.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credit_unit: Option<CreditUnitRef>,
-}
-
-/// An event to price without ingesting it.
-#[derive(Deserialize, ToSchema, Debug, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct EstimateUsage {
-    /// The event code (`api_calls`): every metric of this code the subscription bills prices it.
-    pub code: String,
-    /// RFC 3339, within the subscription's current period; now when left out.
-    #[schema(example = "2026-01-15T10:30:00Z", format = DateTime)]
-    #[serde(default)]
-    pub timestamp: Option<String>,
-    /// As ingested: what metrics filter, group and aggregate by.
-    #[schema(
-        value_type = HashMap<String, crate::v2::events::EventPropertyValue>,
-        example = json!({"region": "us-east-1", "tokens": 1200})
-    )]
-    #[serde(default)]
-    pub properties: HashMap<String, serde_json::Value>,
-}
-
-/// What one metric would bill for the event.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct MetricFeeEstimate {
-    /// The metric.
-    pub metric: MetricRef,
-    /// The metric's name.
-    pub name: String,
-    /// The billed units the event adds (0 without the property it sums, as metering counts it);
-    /// absent when the metric does not add events up (max, latest, mean, unique count).
-    #[schema(value_type = Option<String>, format = "decimal")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quantity: Option<Decimal>,
-    /// What it adds to the next invoice, by currency or credit unit, before discounts and credits;
-    /// absent with `quantity`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fees: Option<Vec<EventCost>>,
-}
-
-/// What an event would add to the subscription's next invoice, were it ingested now.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct UsageEstimate {
-    /// The time the event is priced at.
-    pub timestamp: ApiDateTime,
-    /// When the usage it adds to was read.
-    pub computed_at: ApiDateTime,
-    /// The metrics that would bill it; empty when none would: filtered out, outside the
-    /// subscription's scope, or nothing invoiced (a subscription cancelled or paused). Empty means
-    /// "not billed", not "free".
-    pub metrics: Vec<MetricFeeEstimate>,
-    /// The metrics' fees added up, per currency or credit unit.
-    pub totals: Vec<EventCost>,
-    /// False when a metric's fee could not be estimated: `totals` then leaves it out.
-    pub complete: bool,
-}
-
-/// A usage event a metric read, as metering keeps it.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct UsageEvent {
-    /// The id the event was ingested with.
-    pub id: String,
-    /// When it happened: the `timestamp` it was ingested with.
-    pub timestamp: ApiDateTime,
-    /// Its properties, each value as text.
-    pub properties: BTreeMap<String, String>,
-    /// The billed units it adds; absent when the aggregation cannot be split per event, or the
-    /// event does not count.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, format = "decimal")]
-    pub quantity: Option<Decimal>,
-    /// Per-unit prices and rates by dimension only: absent for prices depending on the whole
-    /// period's usage, and for a metric whose unit conversion rounds.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cost: Option<EventCost>,
-}
-
-crate::v2_list!(UsageEventList, UsageEvent);
-
 /// A stretch of a metric's usage no subscription bills.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct UnattributedMetricUsage {
@@ -341,36 +174,6 @@ pub struct SubscriptionUsageQuery {
 
 #[derive(Deserialize, IntoParams, Debug, Clone)]
 #[into_params(parameter_in = Query)]
-pub struct UsageCostQuery {
-    /// The metric, by code (or id).
-    pub metric: String,
-    /// How long each bucket is.
-    pub granularity: Granularity,
-    /// The start, inclusive: a date or an RFC 3339 date-time.
-    pub from: String,
-    /// The end, exclusive; at most 93 days after `from`.
-    pub to: String,
-    /// An event property to split the usage by.
-    pub group_by: Option<String>,
-}
-
-#[derive(Deserialize, IntoParams, Debug, Clone)]
-#[into_params(parameter_in = Query)]
-pub struct UsageEventQuery {
-    /// The metric, by code (or id).
-    pub metric: String,
-    /// The start, inclusive: a date or an RFC 3339 date-time.
-    pub from: String,
-    /// The end, exclusive; at most 93 days after `from`.
-    pub to: String,
-    /// How many events, 1 to 100; 20 by default.
-    pub limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    pub after: Option<String>,
-}
-
-#[derive(Deserialize, IntoParams, Debug, Clone)]
-#[into_params(parameter_in = Query)]
 pub struct UnattributedQuery {
     /// The start, inclusive; the first day of the current month (UTC) when left out.
     pub from: Option<String>,
@@ -382,7 +185,7 @@ pub struct UnattributedQuery {
 // ── Reading ─────────────────────────────────────────────────────────
 
 /// A moment a query names: a date is its midnight UTC.
-fn moment(raw: &str, parameter: &str) -> Result<NaiveDateTime, Problem> {
+pub fn moment(raw: &str, parameter: &str) -> Result<NaiveDateTime, Problem> {
     let raw = raw.trim();
     if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
         return Ok(date.and_time(NaiveTime::MIN));
@@ -399,7 +202,7 @@ fn moment(raw: &str, parameter: &str) -> Result<NaiveDateTime, Problem> {
 }
 
 /// `[from, to)`, `to` after `from`.
-fn range(from: &str, to: &str) -> Result<(NaiveDateTime, NaiveDateTime), Problem> {
+pub fn range(from: &str, to: &str) -> Result<(NaiveDateTime, NaiveDateTime), Problem> {
     let (from, to) = (moment(from, "from")?, moment(to, "to")?);
     if to <= from {
         return Err(Problem::field("to", "invalid", "`to` is after `from`"));
@@ -408,7 +211,7 @@ fn range(from: &str, to: &str) -> Result<(NaiveDateTime, NaiveDateTime), Problem
 }
 
 /// Refuses at `to` a range `to` does not end after `from`, or longer than `days`.
-fn bounded(from: NaiveDateTime, to: NaiveDateTime, days: i64) -> Result<(), Problem> {
+pub fn bounded(from: NaiveDateTime, to: NaiveDateTime, days: i64) -> Result<(), Problem> {
     if to <= from {
         return Err(Problem::field("to", "invalid", "`to` is after `from`"));
     }
@@ -429,13 +232,6 @@ fn usage_range(from: &str, to: &str) -> Result<(NaiveDateTime, NaiveDateTime), P
     Ok((from, to))
 }
 
-/// A range a cost or event read covers: 93 days at most.
-fn cost_range(from: &str, to: &str) -> Result<(NaiveDateTime, NaiveDateTime), Problem> {
-    let (from, to) = range(from, to)?;
-    bounded(from, to, MAX_COST_RANGE_DAYS)?;
-    Ok((from, to))
-}
-
 /// The metric a `metric` parameter names, refused at it when none.
 async fn named_metric(
     state: &AppState,
@@ -447,35 +243,24 @@ async fn named_metric(
         .map_err(filter_not_found("metric", raw))
 }
 
-/// The cost reads are gated by the organization's plan, and rate limited.
-async fn open_costs(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
-    if !crate::usage_costs::router::usage_costs_open(state, auth).await {
-        return Err(Problem::feature_not_available(
-            "Usage costs are not enabled for this organization",
-        ));
-    }
-    crate::rate_limit::rate_limit_usage_costs(state, auth).await?;
-    Ok(())
-}
-
 /// The minor-unit exponents of the currencies and credit units a response names.
-struct Denominations<'a> {
-    state: &'a AppState,
+pub struct Denominations<'a> {
+    store: &'a meteroid_store::Store,
     tenant_id: TenantId,
     credit_units: HashMap<String, (u8, CreditUnitId)>,
 }
 
 impl<'a> Denominations<'a> {
-    fn new(state: &'a AppState, tenant_id: TenantId) -> Self {
+    pub fn new(store: &'a meteroid_store::Store, tenant_id: TenantId) -> Self {
         Denominations {
-            state,
+            store,
             tenant_id,
             credit_units: HashMap::new(),
         }
     }
 
     /// `amount`, in the major unit of `code`, as an integer of its minor units.
-    async fn minor(
+    pub async fn minor(
         &mut self,
         amount: Decimal,
         code: &str,
@@ -486,7 +271,6 @@ impl<'a> Denominations<'a> {
                 Some(found) => *found,
                 None => {
                     let unit = self
-                        .state
                         .store
                         .find_credit_unit_by_code(self.tenant_id, code)
                         .await?;
@@ -528,15 +312,6 @@ impl<'a> Denominations<'a> {
         .await
     }
 
-    async fn of_domain(&mut self, cost: &DomainCost) -> Result<UsageAmount, Problem> {
-        self.minor(
-            cost.amount,
-            &cost.currency,
-            cost.unit == CostUnit::CreditUnit,
-        )
-        .await
-    }
-
     async fn all(&mut self, costs: &[V1Cost]) -> Result<Vec<UsageAmount>, Problem> {
         let mut out = Vec::with_capacity(costs.len());
         for cost in costs {
@@ -558,7 +333,7 @@ async fn render(
     from: ApiDateTime,
     to: ApiDateTime,
 ) -> Result<Usage, Problem> {
-    let mut denominations = Denominations::new(state, tenant_id);
+    let mut denominations = Denominations::new(&state.store, tenant_id);
     let ids = ReferenceIds {
         metrics: reading
             .usage
@@ -646,6 +421,7 @@ async fn usage_over(
         computed_at: None,
         totals: None,
         projected_totals: None,
+        unpriced: false,
     };
     render(state, tenant_id, &reading, from.into(), to.into()).await
 }
@@ -662,149 +438,12 @@ async fn metrics_read(
     }
 }
 
-async fn costs(
-    state: &AppState,
-    auth: &AuthorizedAsTenant,
-    owner: UsageOwner,
-    query: UsageCostQuery,
-) -> Result<UsageCosts, Problem> {
-    let (from, to) = cost_range(&query.from, &query.to)?;
-    // Checked first, so a store refusal not found is the customer's or subscription's.
-    let metric = named_metric(state, auth.tenant_id, &query.metric).await?;
-    let group_by = query
-        .group_by
-        .as_deref()
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-        .map(str::to_owned);
-    if group_by.as_deref().is_some_and(|key| key.len() > 128) {
-        return Err(Problem::field(
-            "group_by",
-            "invalid",
-            "A property name, 128 bytes at most",
-        ));
-    }
-    let rows = state
-        .services
-        .usage_costs(
-            auth.tenant_id,
-            owner,
-            MetricNamed::Id(metric.id),
-            group_by,
-            query.granularity.into(),
-            from,
-            to,
-        )
-        .await
-        .map_err(|error| Problem::at("metric", error))?;
-    let mut denominations = Denominations::new(state, auth.tenant_id);
-    let mut buckets = Vec::with_capacity(rows.len());
-    for row in rows {
-        let cost = match &row.cost {
-            Some(cost) => Some(denominations.of_domain(cost).await?),
-            None => None,
-        };
-        buckets.push(CostBucket {
-            start: row.bucket_start.into(),
-            group: row.group,
-            quantity: row.quantity.normalize(),
-            cost,
-            exact: row.exact,
-        });
-    }
-    Ok(UsageCosts {
-        metric: MetricRef {
-            id: metric.id,
-            code: metric.catalog_code,
-        },
-        granularity: query.granularity,
-        from: from.into(),
-        to: to.into(),
-        buckets,
-    })
-}
-
-async fn events(
-    state: &AppState,
-    auth: &AuthorizedAsTenant,
-    owner: UsageOwner,
-    query: UsageEventQuery,
-) -> Result<UsageEventList, Problem> {
-    let (from, to) = cost_range(&query.from, &query.to)?;
-    let metric = named_metric(state, auth.tenant_id, &query.metric).await?;
-    let paging = PageQuery {
-        limit: query.limit,
-        after: None,
-    };
-    let limit = paging.limit()?;
-    let after = query
-        .after
-        .as_deref()
-        .map(str::trim)
-        .filter(|after| !after.is_empty())
-        .map(|raw| {
-            decode_cursor(raw)
-                .ok_or_else(|| Problem::field("after", "invalid", "Not a cursor of this list"))
-        })
-        .transpose()?;
-    let page = state
-        .services
-        .list_metric_events_with_cost(
-            auth.tenant_id,
-            owner,
-            MetricNamed::Id(metric.id),
-            from,
-            to,
-            after,
-            u32::try_from(limit).unwrap_or(u32::MAX),
-        )
-        .await
-        .map_err(|error| Problem::at("metric", error))?;
-    let next_cursor = page.next.as_ref().map(encode_cursor);
-    let ids = ReferenceIds {
-        credit_unit_codes: page
-            .events
-            .iter()
-            .filter_map(|item| item.cost.as_ref())
-            .filter(|cost| cost.unit == CostUnit::CreditUnit)
-            .map(|cost| cost.currency.clone())
-            .collect(),
-        ..ReferenceIds::default()
-    };
-    let refs = Refs::load(&state.store, auth.tenant_id, &ids).await?;
-    Ok(UsageEventList {
-        has_more: next_cursor.is_some(),
-        next_cursor,
-        data: page
-            .events
-            .into_iter()
-            .map(|item| UsageEvent {
-                id: item.event.id,
-                timestamp: item.event.timestamp.into(),
-                properties: item.event.properties.into_iter().collect(),
-                quantity: item.quantity.map(|quantity| quantity.normalize()),
-                cost: item.cost.map(|cost| {
-                    let credit = cost.unit == CostUnit::CreditUnit;
-                    EventCost {
-                        amount: cost.amount.normalize(),
-                        currency: (!credit).then(|| cost.currency.clone()),
-                        credit_unit: credit
-                            .then(|| refs.credit_unit_coded(&cost.currency))
-                            .flatten(),
-                    }
-                }),
-            })
-            .collect(),
-    })
-}
-
 // ── Customers ───────────────────────────────────────────────────────
 
 /// Get a customer's usage
 ///
 /// Its usage of each live metric (or of `metric`) over `[from, to)`, across its subscriptions,
-/// split by the metric's dimensions; 366 days at most. Counts towards the usage cost reads' rate
-/// limit.
+/// split by the metric's dimensions; 366 days at most. Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -841,76 +480,6 @@ pub async fn get_customer_usage(
             to,
         )
         .await?,
-    ))
-}
-
-/// Get a customer's usage costs
-///
-/// One metric's usage and cost per hour, day or month, split by an event property when asked,
-/// summed across the subscriptions billing it. Per-unit prices and rates by dimension cost
-/// exactly; a price depending on the whole period's usage gives what each bucket adds to it
-/// (`exact: false`). At most 93 days.
-#[utoipa::path(
-    get,
-    tag = "Customers",
-    path = "/api/v2/customers/{id_or_external_id}/usage/costs",
-    params(
-        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
-        UsageCostQuery,
-    ),
-    responses(
-        (status = 200, description = "Usage and cost per bucket", body = UsageCosts),
-        (status = 403, description = "Usage costs are not enabled for this organization", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A parameter is refused", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn get_customer_usage_costs(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-    Query(query): Query<UsageCostQuery>,
-) -> Result<Json<UsageCosts>, Problem> {
-    open_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(
-        costs(&state, &auth, UsageOwner::Customer(customer.id), query).await?,
-    ))
-}
-
-/// List a customer's usage events
-///
-/// One metric's events, oldest first, paged by cursor, each with the units it adds and its cost
-/// at the price in force. At most 93 days.
-#[utoipa::path(
-    get,
-    tag = "Customers",
-    path = "/api/v2/customers/{id_or_external_id}/usage/events",
-    params(
-        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
-        UsageEventQuery,
-    ),
-    responses(
-        (status = 200, description = "A page of events", body = UsageEventList),
-        (status = 403, description = "Usage costs are not enabled for this organization", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A parameter is refused", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn list_customer_usage_events(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-    Query(query): Query<UsageEventQuery>,
-) -> Result<Json<UsageEventList>, Problem> {
-    open_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(
-        events(&state, &auth, UsageOwner::Customer(customer.id), query).await?,
     ))
 }
 
@@ -1011,7 +580,7 @@ pub async fn get_unattributed_usage(
         (status = 200, description = "The subscription's usage by metric", body = Usage),
         (status = 404, description = "The subscription is not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A parameter is refused", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many usage reads", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1054,21 +623,17 @@ pub(crate) async fn subscription_usage(
             .subscription_usage
             .try_get_with(
                 (tenant_id, subscription_id),
-                current_period_usage(state, tenant_id, subscription_id),
+                current_period_usage(state, organization_id, tenant_id, subscription_id),
             )
             .await
             .map_err(|error| Problem::from((*error).clone()))?;
-        if current.computed_at.is_none() {
+        if current.unpriced {
             state
                 .subscription_usage
                 .invalidate(&(tenant_id, subscription_id))
                 .await;
         }
-        let mut reading = current.only_metric(metric);
-        if !crate::usage_costs::router::usage_costs_open_of(state, organization_id, tenant_id).await
-        {
-            reading = reading.without_costs();
-        }
+        let reading = current.only_metric(metric);
         let (from, to) = (instant(reading.period_start), instant(reading.period_end));
         return render(state, tenant_id, &reading, from, to).await;
     }
@@ -1109,234 +674,12 @@ pub(crate) async fn subscription_usage(
     .await
 }
 
-/// Estimate an event's fee
-///
-/// What the event would add to the subscription's next invoice if ingested now, given this
-/// period's usage; nothing is written. With tiers, volumes or packages, it is what the period's
-/// price gains with the event. Before discounts, credits and tax. Counts towards the usage reads'
-/// rate limit.
-#[utoipa::path(
-    post,
-    tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/usage/estimate",
-    params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
-    request_body(content = EstimateUsage, example = json!(crate::v2::examples::request("estimate_subscription_usage"))),
-    responses(
-        (status = 200, description = "What the event would bill", body = UsageEstimate),
-        (status = 403, description = "Usage costs are not enabled for the organization", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "The subscription is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The event is refused: no metric the subscription bills reads its code, or it falls outside the current period", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn estimate_subscription_usage(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-    Body(request): Body<EstimateUsage>,
-) -> Result<Json<UsageEstimate>, Problem> {
-    open_costs(&state, &auth).await?;
-    let tenant_id = auth.tenant_id;
-    let subscription_id = ids::subscription_id(&state, tenant_id, &id_or_external_id).await?;
-    let code = request.code.trim().to_owned();
-    if code.is_empty() {
-        return Err(Problem::field(
-            "/code",
-            "required",
-            "The event code is required",
-        ));
-    }
-    let properties = event_properties(request.properties, "/properties")
-        .map_err(|error| Problem::field(error.path, &error.code, error.message))?;
-    let details = state
-        .store
-        .get_subscription_details(tenant_id, subscription_id)
-        .await?;
-    let billed_code = details.metrics.iter().any(|metric| metric.code == code);
-    let timestamp = match request.timestamp.as_deref() {
-        Some(raw) => moment(raw, "/timestamp")?,
-        None => common_clock::now().naive_utc(),
-    };
-    let period_start = details
-        .subscription
-        .current_period_start
-        .and_time(NaiveTime::MIN);
-    let period_end = details
-        .subscription
-        .current_period_end
-        .map(|end| end.and_time(NaiveTime::MIN));
-    if timestamp < period_start || period_end.is_some_and(|end| timestamp >= end) {
-        return Err(Problem::field(
-            "/timestamp",
-            "invalid",
-            "The event falls outside the subscription's current period",
-        ));
-    }
-
-    let estimate = state
-        .services
-        .estimate_event(
-            &details,
-            EstimatedEvent {
-                code,
-                timestamp,
-                properties,
-            },
-        )
-        .await?;
-    // A metric a plan change removed still bills the next invoice, so only an empty answer is refused.
-    if estimate.metrics.is_empty() && !billed_code {
-        return Err(Problem::field(
-            "/code",
-            "invalid",
-            "No metric the subscription bills reads this event code",
-        ));
-    }
-    let ids = ReferenceIds {
-        metrics: estimate.metrics.iter().map(|m| m.metric.id).collect(),
-        credit_unit_codes: estimate
-            .metrics
-            .iter()
-            .flat_map(|m| m.fees.iter().flatten())
-            .filter(|fee| fee.unit == CostUnit::CreditUnit)
-            .map(|fee| fee.currency.clone())
-            .collect(),
-        ..ReferenceIds::default()
-    };
-    let refs = Refs::load(&state.store, tenant_id, &ids).await?;
-    let event_cost = |cost: &DomainCost| {
-        let credit = cost.unit == CostUnit::CreditUnit;
-        EventCost {
-            amount: cost.amount.normalize(),
-            currency: (!credit).then(|| cost.currency.clone()),
-            credit_unit: credit
-                .then(|| refs.credit_unit_coded(&cost.currency))
-                .flatten(),
-        }
-    };
-    let mut totals: Vec<DomainCost> = Vec::new();
-    for fee in estimate
-        .metrics
-        .iter()
-        .flat_map(|m| m.fees.iter().flatten())
-    {
-        match totals
-            .iter_mut()
-            .find(|total| total.currency == fee.currency && total.unit == fee.unit)
-        {
-            Some(total) => total.amount += fee.amount,
-            None => totals.push(fee.clone()),
-        }
-    }
-    Ok(Json(UsageEstimate {
-        timestamp: timestamp.into(),
-        computed_at: estimate.computed_at.into(),
-        complete: estimate.metrics.iter().all(|m| m.fees.is_some()),
-        metrics: estimate
-            .metrics
-            .iter()
-            .map(|m| MetricFeeEstimate {
-                metric: refs.metric(m.metric.id),
-                name: m.metric.name.clone(),
-                quantity: m.quantity.map(|quantity| quantity.normalize()),
-                fees: m
-                    .fees
-                    .as_ref()
-                    .map(|fees| fees.iter().map(event_cost).collect()),
-            })
-            .collect(),
-        totals: totals.iter().map(event_cost).collect(),
-    }))
-}
-
-/// Get a subscription's usage costs
-///
-/// As a customer's, counting only the events the subscription bills (for a subscription for a
-/// resource, those attributed to it) and only its own billing periods. At most 93 days.
-#[utoipa::path(
-    get,
-    tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/usage/costs",
-    params(
-        ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        UsageCostQuery,
-    ),
-    responses(
-        (status = 200, description = "Usage and cost per bucket", body = UsageCosts),
-        (status = 403, description = "Usage costs are not enabled for this organization", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "The subscription is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A parameter is refused, or a metric the subscription does not bill", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn get_subscription_usage_costs(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-    Query(query): Query<UsageCostQuery>,
-) -> Result<Json<UsageCosts>, Problem> {
-    open_costs(&state, &auth).await?;
-    let subscription_id = ids::subscription_id(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(
-        costs(
-            &state,
-            &auth,
-            UsageOwner::Subscription(subscription_id),
-            query,
-        )
-        .await?,
-    ))
-}
-
-/// List a subscription's usage events
-///
-/// The events of one metric the subscription bills, oldest first, paged by cursor: with a usage
-/// filter, the customer's events matching it; without, those no other subscription's filter
-/// claims. At most 93 days.
-#[utoipa::path(
-    get,
-    tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/usage/events",
-    params(
-        ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        UsageEventQuery,
-    ),
-    responses(
-        (status = 200, description = "A page of events", body = UsageEventList),
-        (status = 403, description = "Usage costs are not enabled for this organization", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "The subscription is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A parameter is refused, or a metric the subscription does not bill", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many usage cost reads", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn list_subscription_usage_events(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_external_id): Path<String>,
-    Query(query): Query<UsageEventQuery>,
-) -> Result<Json<UsageEventList>, Problem> {
-    open_costs(&state, &auth).await?;
-    let subscription_id = ids::subscription_id(&state, auth.tenant_id, &id_or_external_id).await?;
-    Ok(Json(
-        events(
-            &state,
-            &auth,
-            UsageOwner::Subscription(subscription_id),
-            query,
-        )
-        .await?,
-    ))
-}
-
 // ── Tenant ──────────────────────────────────────────────────────────
 
 /// Get the usage summary
 ///
 /// The tenant's usage of each live metric (or of `metric`) over `[from, to)`, all customers
-/// together; 366 days at most. Counts towards the usage cost reads' rate limit.
+/// together; 366 days at most. Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Usage",
@@ -1365,13 +708,8 @@ pub async fn get_usage_summary(
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_customer_usage))
-        .routes(routes!(get_customer_usage_costs))
-        .routes(routes!(list_customer_usage_events))
         .routes(routes!(get_unattributed_usage))
         .routes(routes!(get_subscription_usage))
-        .routes(routes!(get_subscription_usage_costs))
-        .routes(routes!(list_subscription_usage_events))
-        .routes(routes!(estimate_subscription_usage))
         .routes(routes!(get_usage_summary))
 }
 
@@ -1402,7 +740,6 @@ mod tests {
             range("2026-12-02", "2026-12-01").unwrap_err().errors[0].path,
             "to"
         );
-        assert!(cost_range("2026-01-01", "2026-06-01").is_err());
         assert!(usage_range("2026-01-01", "2027-01-01").is_ok());
         assert_eq!(
             usage_range("2025-01-01", "2027-01-01").unwrap_err().errors[0].path,

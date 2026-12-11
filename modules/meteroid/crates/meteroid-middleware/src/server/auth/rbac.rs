@@ -134,7 +134,6 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
 
         // ---- billing operations, split per sub-area ----
         "SubscriptionsService"
-        | "SubscriptionPhasesService"
         | "RolloutsService"
         | "SubscriptionTrialsService"
         | "RetentionService" => rw(method, SubscriptionsRead, SubscriptionsManage),
@@ -202,33 +201,6 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "PurchaseLinksService" => rw(method, CatalogRead, CatalogManage),
 
         "PortalAccountService" => rw(method, PoliciesRead, PoliciesManage),
-        "SelfServeJourneyService" => match method {
-            // Starting customers on the sign-up plan subscribes them.
-            "StartSignupPlanBackfill" => RouteAuth::Requires(SubscriptionsManage),
-            // What customers may do in the portal is a policy; one customer's, the customer's.
-            // Picked from on plans, subscriptions and quotes, not only in settings.
-            "ListPortalPolicies" => {
-                RouteAuth::RequiresAny(&[PoliciesRead, CatalogRead, SubscriptionsRead, QuotesRead])
-            }
-            "CreatePortalPolicy" | "UpdatePortalPolicy" | "DeletePortalPolicy" => {
-                RouteAuth::Requires(PoliciesManage)
-            }
-            // Which policy a plan, subscription or quote follows is part of selling it.
-            "ListPlanPortalPolicies" => RouteAuth::Requires(CatalogRead),
-            "SetPlanPortalPolicy" => RouteAuth::Requires(CatalogManage),
-            "GetSubscriptionPortal" => RouteAuth::Requires(SubscriptionsRead),
-            "SaveSubscriptionPortal" => RouteAuth::Requires(SubscriptionsManage),
-            "GetQuotePortal" => RouteAuth::Requires(QuotesRead),
-            "SaveQuotePortal" => RouteAuth::Requires(QuotesManage),
-            "GetCustomerPortalOverride" => RouteAuth::Requires(CustomersRead),
-            "SaveCustomerPortalOverride" => RouteAuth::Requires(CustomersManage),
-            // Read by the customer creation form.
-            "ListSignupPlans" | "ListSignupPlanBackfillCustomers" => {
-                RouteAuth::Requires(CustomersRead)
-            }
-            _ => rw(method, CatalogRead, CatalogManage),
-        },
-
         // Who a rule picks: read with the customers, changed by those who manage them.
         "SegmentsService" => rw(method, CustomersRead, CustomersManage),
 
@@ -761,11 +733,6 @@ mod tests {
             ),
             ("TenantsService", "UpdateTenant", SettingsManage),
             (
-                "CustomerEmailsService",
-                "UpdateEmailSettings",
-                SettingsManage,
-            ),
-            (
                 "NotificationChannelsService",
                 "ListNotificationChannels",
                 SettingsRead,
@@ -1057,42 +1024,13 @@ mod tests {
     }
 
     #[test]
-    fn starting_customers_on_the_signup_plan_subscribes_them() {
-        let service = "meteroid.api.selfserve.v1.SelfServeJourneyService";
-        assert_eq!(
-            method_auth(&gm(service, "StartSignupPlanBackfill")),
-            Some(RouteAuth::Requires(SubscriptionsManage))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "PreviewSignupPlanBackfill")),
-            Some(RouteAuth::Requires(CatalogRead))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "ListSignupPlans")),
-            Some(RouteAuth::Requires(CustomersRead))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "ListSignupPlanBackfillCustomers")),
-            Some(RouteAuth::Requires(CustomersRead))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "UpdatePortalPolicy")),
-            Some(RouteAuth::Requires(PoliciesManage))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "SaveSubscriptionPortal")),
-            Some(RouteAuth::Requires(SubscriptionsManage))
-        );
+    fn portal_account_settings_are_a_policy() {
         assert_eq!(
             method_auth(&gm(
                 "meteroid.api.selfserve.v1.PortalAccountService",
                 "SavePortalAccount"
             )),
             Some(RouteAuth::Requires(PoliciesManage))
-        );
-        assert_eq!(
-            method_auth(&gm(service, "SaveCustomerPortalOverride")),
-            Some(RouteAuth::Requires(CustomersManage))
         );
     }
 
@@ -1318,16 +1256,9 @@ mod tests {
 
         for (method, permission) in [
             ("GetEmailSettings", SettingsRead),
-            ("ListEmailVariables", SettingsRead),
             ("PreviewEmail", SettingsRead),
-            ("UpdateEmailSettings", SettingsManage),
-            ("SetEmailKindEnabled", SettingsManage),
             ("GetPaymentRemindersEnabled", PoliciesRead),
             ("SetPaymentRemindersEnabled", PoliciesManage),
-            ("SetEmailKindAudience", SettingsManage),
-            ("ClearEmailKindAudience", SettingsManage),
-            ("PreviewEmailKindAudience", SettingsRead),
-            ("SendTestEmail", SettingsManage),
             ("ListSentEmails", InvoicesRead),
             ("ListSkippedEmails", InvoicesRead),
             ("GetSentEmail", InvoicesRead),
@@ -1348,10 +1279,6 @@ mod tests {
         assert!(enforce(&gm(SVC, "PreviewInvoiceEmail"), &invoices_read).is_ok());
         assert!(enforce(&gm(SVC, "GetSentEmail"), &invoices_read).is_ok());
         assert!(enforce(&gm(SVC, "GetEmailSettings"), &invoices_read).is_err());
-        // "Send to" rules are entity settings: a settings reader previews, only a manager writes.
-        assert!(enforce(&gm(SVC, "PreviewEmailKindAudience"), &settings_read).is_ok());
-        assert!(enforce(&gm(SVC, "SetEmailKindAudience"), &settings_read).is_err());
-        assert!(enforce(&gm(SVC, "ClearEmailKindAudience"), &settings_read).is_err());
         // Recovering a delivery-unknown email is sending an invoice, like a resend.
         let sender = RolePermissions::Set(vec![InvoicesSend]);
         assert!(enforce(&gm(SVC, "ResendUnknownEmail"), &sender).is_ok());

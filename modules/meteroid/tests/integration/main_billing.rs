@@ -23,7 +23,6 @@ mod test_credit_promotional;
 mod test_credit_promotional_tax;
 mod test_credit_tax_documents;
 mod test_credit_unit_sales;
-mod test_credit_units;
 mod test_credit_unrecovered;
 mod test_credit_usage_schema;
 mod test_customer_credit;

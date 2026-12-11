@@ -12,12 +12,8 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
-  Select,
-  SelectContent,
   SelectFormField,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
   SidePanel,
   SidePanelBody,
   SidePanelCancel,
@@ -36,11 +32,8 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { AdvancedSection, useHasFieldErrors } from '@/components/form'
-import {
-  ProductScopeField,
-  applicableProductIds,
-  defaultProductScope,
-} from '@/features/credit/ProductScopeField'
+import { Slot } from '@/edition'
+import { applicableProductIds, defaultProductScope } from '@/features/credit/ProductScopeField'
 import {
   DEFAULT_PRIORITY,
   Values,
@@ -66,7 +59,6 @@ import { useLiveSubscriptions } from '@/features/credit/useLiveSubscriptions'
 import { useResourceChips } from '@/features/resources/hooks'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useDebounceValue } from '@/hooks/useDebounce'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { formatCurrency, formatCurrencyNoRounding } from '@/lib/utils/numbers'
@@ -172,7 +164,6 @@ export const AddCreditDialog = ({
   const mode = type === 'paid' ? collection : 'grant'
   const amountInput = useWatch({ control: methods.control, name: 'amount' })
   const subscriptionId = useWatch({ control: methods.control, name: 'subscriptionId' })
-  const scopedCredit = useEntitlement(entitlementCodes.SCOPED_CREDIT)
   // Money credit for one subscription pays only what that subscription bills.
   const scopedSubscription = useQuery(
     getSubscriptionDetails,
@@ -574,38 +565,21 @@ export const AddCreditDialog = ({
                     defaultOpen={hasAdvancedGrantValues}
                     forceOpen={advancedGrantError}
                   >
-                    {scopedCredit && subscriptions.length > 0 && (
-                      <SubscriptionField
-                        control={methods.control}
-                        subscriptions={subscriptions.map(s => ({
-                          ...s,
-                          scopeLabel: s.resourceId ? chips.get(s.resourceId) : undefined,
-                        }))}
-                      />
-                    )}
-                    {/* Credit in a credit unit pays the usage priced in it, for every product. */}
-                    {scopedCredit && !creditUnit && (
-                      <>
-                        <ChoiceField
-                          name="appliesTo"
-                          label="Pays"
-                          control={methods.control}
-                          options={[
-                            { value: 'ALL', label: 'All charges', hint: 'Fees and usage alike' },
-                            { value: 'USAGE', label: 'Usage only', hint: 'Not subscription fees' },
-                          ]}
-                        />
-                        <ProductScopeField
-                          control={methods.control}
-                          allowedProductIds={subscriptionProductIds}
-                          allowedHint={
-                            subscriptionProductIds
-                              ? `Only the products ${scopedDetails?.subscription?.planName ?? 'this subscription'} bills.`
-                              : undefined
-                          }
-                        />
-                      </>
-                    )}
+                    <Slot
+                      name="addCredit.scopeFields"
+                      control={methods.control}
+                      creditUnit={!!creditUnit}
+                      subscriptions={subscriptions.map(s => ({
+                        ...s,
+                        scopeLabel: s.resourceId ? chips.get(s.resourceId) : undefined,
+                      }))}
+                      allowedProductIds={subscriptionProductIds}
+                      allowedHint={
+                        subscriptionProductIds
+                          ? `Only the products ${scopedDetails?.subscription?.planName ?? 'this subscription'} bills.`
+                          : undefined
+                      }
+                    />
                     <InputFormField
                       control={methods.control}
                       name="priority"
@@ -702,8 +676,6 @@ type ChoiceOption = { value: string; label: string; hint: string; disabled?: boo
 
 type Operation = 'grant' | 'charge' | 'invoice'
 
-const ANY_SUBSCRIPTION = '__any__'
-
 const ADVANCED_GRANT_FIELDS = [
   'subscriptionId',
   'appliesTo',
@@ -711,50 +683,6 @@ const ADVANCED_GRANT_FIELDS = [
   'priority',
   'reference',
 ] as const
-
-const SubscriptionField = ({
-  control,
-  subscriptions,
-}: {
-  control: Control<Values>
-  subscriptions: { id: string; planName: string; startDate: string; scopeLabel?: string }[]
-}) => (
-  <FormField
-    control={control}
-    name="subscriptionId"
-    render={({ field }) => (
-      <FormItem className="space-y-2">
-        <FormLabel>Can be used for</FormLabel>
-        <Select
-          value={field.value ?? ANY_SUBSCRIPTION}
-          onValueChange={value => field.onChange(value === ANY_SUBSCRIPTION ? null : value)}
-        >
-          <FormControl>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-          </FormControl>
-          <SelectContent>
-            <SelectItem value={ANY_SUBSCRIPTION}>
-              All of this customer&apos;s subscriptions
-            </SelectItem>
-            {subscriptions.map(subscription => (
-              <SelectItem key={subscription.id} value={subscription.id}>
-                {subscription.planName}
-                {subscription.scopeLabel ? ` (${subscription.scopeLabel})` : ''} only
-                {subscriptions.filter(other => other.planName === subscription.planName).length > 1
-                  ? ` · from ${subscription.startDate}`
-                  : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">Credit for one subscription ends with it.</p>
-        <FormMessage />
-      </FormItem>
-    )}
-  />
-)
 
 /** The sale's money: the server's quote once in, the pre-tax estimate meanwhile. */
 const SaleSummary = ({
@@ -801,7 +729,7 @@ const ChoiceField = ({
   control,
   options,
 }: {
-  name: 'type' | 'collection' | 'appliesTo'
+  name: 'type' | 'collection'
   label: string
   control: Control<Values>
   options: ChoiceOption[]

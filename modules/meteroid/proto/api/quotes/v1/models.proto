@@ -9,7 +9,7 @@ import "api/invoicingentities/v1/models.proto";
 import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 import "api/plans/v1/models.proto";
-import "api/subscriptionphases/v1/subscriptionphases.proto";
+import "api/subscriptionphases/v1/models.proto";
 
 enum QuoteSignatureLevel {
   // Typed or drawn signature, with the signer's IP address and browser.

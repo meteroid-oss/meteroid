@@ -6,7 +6,6 @@ use common_domain::ids::{CreditUnitId, CustomerId, InvoiceId, SubscriptionId, Wa
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_models::run::RunQueryDsl;
 use meteroid_domain::errors::StoreError;
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::services::{InvoiceDelivery, SellCustomerCredit};
 use rust_decimal_macros::dec;
@@ -237,10 +236,14 @@ async fn s18_a_changed_price_refuses_the_old_quote() {
         .await
         .expect("a quote")
         .quote;
-    h.store()
-        .set_credit_unit_price(h.tenant, credits_unit(&h).await, "USD", dec!(0.012))
-        .await
-        .expect("a new list price");
+    crate::helpers::credit_units::set_price(
+        h.store(),
+        h.tenant,
+        credits_unit(&h).await,
+        "USD",
+        dec!(0.012),
+    )
+    .await;
     let refused = h
         .services()
         .create_top_up_checkout(

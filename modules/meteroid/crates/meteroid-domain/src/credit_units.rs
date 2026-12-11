@@ -3,47 +3,17 @@
 use crate::StoreResult;
 use crate::errors::StoreError;
 use chrono::{DateTime, Utc};
-use common_domain::ids::{BaseId, CreditUnitId, CreditUnitPriceId, ProductId, TenantId};
-use diesel_models::credit_units::{
-    CreditUnitPriceRow, CreditUnitRow, CreditUnitRowNew, CreditUnitRowPatch,
-};
+use common_domain::ids::{CreditUnitId, CreditUnitPriceId, ProductId, TenantId};
+use diesel_models::credit_units::{CreditUnitPriceRow, CreditUnitRow};
 use error_stack::Report;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 
 pub const CREDIT_UNIT_MAX_PRECISION: u8 = 6;
-pub const CREDIT_UNIT_NAME_MAX_LEN: usize = 64;
-pub const CREDIT_UNIT_SYMBOL_MAX_LEN: usize = 8;
 
 fn invalid(message: impl Into<String>) -> Report<StoreError> {
     Report::new(StoreError::InvalidArgument(message.into()))
-}
-
-/// Trims and checks against the same bounds as the `name`/`plural_name` CHECKs.
-fn validate_label(value: &str, field: &str, max_len: usize) -> StoreResult<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.len() > max_len {
-        return Err(invalid(format!(
-            "{field} must be 1 to {max_len} characters"
-        )));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Trims; an empty symbol normalizes to `None` (the DB stores NULL, never `''`).
-fn validate_symbol(value: Option<&str>) -> StoreResult<Option<String>> {
-    match value.map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(symbol) => {
-            if symbol.len() > CREDIT_UNIT_SYMBOL_MAX_LEN {
-                return Err(invalid(format!(
-                    "symbol must be at most {CREDIT_UNIT_SYMBOL_MAX_LEN} characters"
-                )));
-            }
-            Ok(Some(symbol.to_owned()))
-        }
-    }
 }
 
 /// `^[A-Z][A-Z0-9_]{3,63}$`: four characters or more, so a unit code is never an ISO 4217 code
@@ -198,125 +168,6 @@ impl TryFrom<CreditUnitRow> for CreditUnit {
     }
 }
 
-/// A credit unit to create. Code and precision become immutable once stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreditUnitNew {
-    pub id: CreditUnitId,
-    pub tenant_id: TenantId,
-    pub code: CreditUnitCode,
-    pub name: String,
-    pub plural_name: String,
-    pub symbol: Option<String>,
-    pub precision: u8,
-}
-
-impl CreditUnitNew {
-    pub fn new(
-        tenant_id: TenantId,
-        code: impl AsRef<str>,
-        name: impl AsRef<str>,
-        plural_name: impl AsRef<str>,
-        symbol: Option<&str>,
-        precision: u8,
-    ) -> StoreResult<Self> {
-        if precision > CREDIT_UNIT_MAX_PRECISION {
-            return Err(invalid(format!(
-                "credit unit precision must be 0 to {CREDIT_UNIT_MAX_PRECISION}"
-            )));
-        }
-        Ok(Self {
-            id: CreditUnitId::new(),
-            tenant_id,
-            code: CreditUnitCode::new(code)?,
-            name: validate_label(name.as_ref(), "name", CREDIT_UNIT_NAME_MAX_LEN)?,
-            plural_name: validate_label(
-                plural_name.as_ref(),
-                "plural_name",
-                CREDIT_UNIT_NAME_MAX_LEN,
-            )?,
-            symbol: validate_symbol(symbol)?,
-            precision,
-        })
-    }
-}
-
-impl From<CreditUnitNew> for CreditUnitRowNew {
-    fn from(value: CreditUnitNew) -> Self {
-        Self {
-            id: value.id,
-            tenant_id: value.tenant_id,
-            code: value.code.into_inner(),
-            name: value.name,
-            plural_name: value.plural_name,
-            symbol: value.symbol,
-            precision: i16::from(value.precision),
-        }
-    }
-}
-
-/// Partial update: a `None` field is left unchanged. `archived` toggles `archived_at`; code and
-/// precision have no field here, they are immutable.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreditUnitPatch {
-    pub tenant_id: TenantId,
-    pub id: CreditUnitId,
-    pub name: Option<String>,
-    pub plural_name: Option<String>,
-    pub symbol: Option<Option<String>>,
-    pub archived: Option<bool>,
-    /// `Some(None)` clears the product, which stops the unit from being sold.
-    pub product_id: Option<Option<ProductId>>,
-}
-
-impl CreditUnitPatch {
-    pub fn new(
-        tenant_id: TenantId,
-        id: CreditUnitId,
-        name: Option<String>,
-        plural_name: Option<String>,
-        symbol: Option<Option<String>>,
-        archived: Option<bool>,
-    ) -> StoreResult<Self> {
-        let name = name
-            .map(|v| validate_label(&v, "name", CREDIT_UNIT_NAME_MAX_LEN))
-            .transpose()?;
-        let plural_name = plural_name
-            .map(|v| validate_label(&v, "plural_name", CREDIT_UNIT_NAME_MAX_LEN))
-            .transpose()?;
-        let symbol = symbol.map(|v| validate_symbol(v.as_deref())).transpose()?;
-        Ok(Self {
-            tenant_id,
-            id,
-            name,
-            plural_name,
-            symbol,
-            archived,
-            product_id: None,
-        })
-    }
-
-    pub fn with_product_id(self, product_id: Option<ProductId>) -> Self {
-        Self {
-            product_id: Some(product_id),
-            ..self
-        }
-    }
-}
-
-impl From<&CreditUnitPatch> for CreditUnitRowPatch {
-    fn from(patch: &CreditUnitPatch) -> Self {
-        Self {
-            name: patch.name.clone(),
-            plural_name: patch.plural_name.clone(),
-            symbol: patch.symbol.clone(),
-            archived_at: patch
-                .archived
-                .map(|archived| archived.then(common_clock::now)),
-            product_id: patch.product_id,
-        }
-    }
-}
-
 /// The rate credits used beyond the balance are billed at, where that usage is invoiced past
 /// zero: the customer's agreed price, else the price's own rate, else the unit's list price in the
 /// invoice currency. Usage whose access is denied at zero keeps the price's rate.
@@ -423,19 +274,6 @@ pub fn validate_credit_unit_price(unit_price: Decimal) -> StoreResult<Decimal> {
     Ok(unit_price)
 }
 
-/// A selling price as it is kept: in a supported currency (trimmed, upper-cased), the price
-/// checked by `validate_credit_unit_price`.
-pub fn credit_unit_price_in(currency: &str, unit_price: Decimal) -> StoreResult<(String, Decimal)> {
-    let unit_price = validate_credit_unit_price(unit_price)?;
-    let currency = currency.trim().to_ascii_uppercase();
-    if currency.len() != 3
-        || crate::constants::Currencies::resolve_currency_precision(&currency).is_none()
-    {
-        return Err(invalid(format!("unsupported currency {currency}")));
-    }
-    Ok((currency, unit_price))
-}
-
 /// A credit unit frozen where it is used (a pack's fee and line, a grant's funding), so a later
 /// rename never changes what was sold. Code and precision are immutable anyway.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,55 +342,10 @@ impl Denomination {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::ids::BaseId;
 
     fn tenant() -> TenantId {
         TenantId::new()
-    }
-
-    #[test]
-    fn a_new_unit_validates_code_name_and_precision() {
-        assert!(CreditUnitNew::new(tenant(), "CREDITS", "Credit", "Credits", Some("C"), 2).is_ok());
-        // code too short (an ISO clash is structurally impossible: codes are 4-64 chars)
-        assert!(CreditUnitNew::new(tenant(), "USD", "Credit", "Credits", None, 2).is_err());
-        let namespaced = format!("ACME_{}", "X".repeat(59));
-        assert!(CreditUnitNew::new(tenant(), &namespaced, "Credit", "Credits", None, 2).is_ok());
-        let overlong = format!("{namespaced}Y");
-        assert!(CreditUnitNew::new(tenant(), &overlong, "Credit", "Credits", None, 2).is_err());
-        // precision above the max
-        assert!(CreditUnitNew::new(tenant(), "CREDITS", "Credit", "Credits", None, 7).is_err());
-        // blank name
-        assert!(CreditUnitNew::new(tenant(), "CREDITS", "  ", "Credits", None, 2).is_err());
-    }
-
-    #[test]
-    fn a_blank_symbol_normalizes_to_none_but_an_overlong_one_is_refused() {
-        let unit =
-            CreditUnitNew::new(tenant(), "CREDITS", "Credit", "Credits", Some("  "), 2).unwrap();
-        assert_eq!(unit.symbol, None);
-        assert!(
-            CreditUnitNew::new(
-                tenant(),
-                "CREDITS",
-                "Credit",
-                "Credits",
-                Some("TOOLONGSYM"),
-                2
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn a_patch_validates_present_fields_and_leaves_absent_ones_as_none() {
-        let id = CreditUnitId::new();
-        let patch = CreditUnitPatch::new(tenant(), id, None, None, None, Some(true)).unwrap();
-        assert!(patch.name.is_none() && patch.plural_name.is_none() && patch.symbol.is_none());
-        let row_patch = CreditUnitRowPatch::from(&patch);
-        assert!(row_patch.archived_at.flatten().is_some());
-
-        assert!(
-            CreditUnitPatch::new(tenant(), id, Some("  ".to_owned()), None, None, None).is_err()
-        );
     }
 
     #[test]

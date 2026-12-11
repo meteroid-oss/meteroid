@@ -22,9 +22,9 @@ import {
 } from '@/rpc/api/customeremails/v1/models_pb'
 import { parseAndFormatDateTime } from '@/utils/date'
 
-import { EMAIL_KIND_META, emailKindLabel } from './EmailKindsView'
 import { EmailPreviewDialog } from './EmailPreviewDialog'
-import { localeLabel } from './EmailPreviewPanel'
+import { EMAIL_KIND_META, emailKindLabel } from './kinds'
+import { localeLabel } from './locales'
 import { skipReason } from './skipReasons'
 
 const PAGE_SIZE = 20

@@ -7,7 +7,6 @@ import {
   PortalRoundness,
   PortalThemeConfig,
   PortalThemeMode,
-  resolvePoweredBy,
   resolveTheme,
 } from './theme'
 
@@ -63,7 +62,7 @@ export const PortalThemeProvider = ({
       roundness: forceRoundness ?? resolved.roundness,
       accent: forceAccent ?? resolved.accent,
       colors: resolved.colors,
-      branding: { ...branding, showPoweredBy: resolvePoweredBy(branding) },
+      branding,
     }
   }, [branding, forceTheme, forceRoundness, forceAccent, search])
 

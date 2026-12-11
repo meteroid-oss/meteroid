@@ -105,7 +105,7 @@ impl PinnedPrices {
             .extend(other.0.iter().map(|(key, price)| (key.clone(), *price)));
     }
 
-    pub(crate) fn unit_price(
+    pub fn unit_price(
         &self,
         metric_id: BillableMetricId,
         sub_component_id: Option<SubscriptionPriceComponentId>,
@@ -254,7 +254,7 @@ pub(crate) fn unrounded_units(factor: Option<i32>, units: Decimal) -> Decimal {
 }
 
 /// Whether the metric's conversion rounds, which makes its price a step function of the usage.
-pub(crate) fn rounds_converted_units(metric: &BillableMetric) -> bool {
+pub fn rounds_converted_units(metric: &BillableMetric) -> bool {
     metric
         .unit_conversion_factor
         .is_some_and(|factor| factor != 0)
@@ -266,7 +266,7 @@ pub(crate) fn rounds_converted_units(metric: &BillableMetric) -> bool {
 
 /// What `quantity` units of usage carrying `dimensions` cost at the rate its key resolves to on
 /// `card.on`, unrounded; none when no key rates it.
-pub(crate) fn rated_weight(
+pub fn rated_weight(
     card: &pricing::CardRates,
     dimensions: &HashMap<String, String>,
     quantity: Decimal,

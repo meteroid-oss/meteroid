@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { Slot, hasSlot } from '@/edition'
+import { Slot, hasSlot, slotItems } from '@/edition'
 import { scopeOptionsWithPending } from '@/features/billing/minimumCommitment'
 import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
 import { draftsToSpecs } from '@/features/entitlements/rows/grantDraft'
@@ -110,11 +110,10 @@ import {
   updateQuote,
 } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 import { CreateQuoteRequestSchema, UpdateQuoteRequestSchema } from '@/rpc/api/quotes/v1/quotes_pb'
-import { getPlanVersionTerm } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
 import { toMajor } from '@/utils/numbers'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
-import type { PhaseFigure } from '@/edition/types'
+import type { PhaseFigure, PlanTermSource } from '@/edition/types'
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { EditorCrumb } from '@/features/quotes/editor/QuoteEditorHeader'
@@ -130,6 +129,8 @@ import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { QuoteDraft } from '@/rpc/api/quotes/v1/models_pb'
 import type { ReactNode } from 'react'
+
+const noDefaultTerm: PlanTermSource['useDefaultTerm'] = () => undefined
 
 /** The editor working on a template: no deal fields, no drafts, saved by the template's page. */
 export interface QuoteTemplateEditing {
@@ -285,10 +286,10 @@ export const CreateQuote = ({
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   const contractEntitled = useEntitlement('contract_terms')
   const [customerId, planVersionId] = methods.watch(['customer_id', 'plan_version_id'])
-  const planTermMonths = useQuery(
-    getPlanVersionTerm,
-    planVersionId && hasSlot('quoteCreate.term') ? { planVersionId } : skipToken
-  ).data?.term?.termMonths
+  const useDefaultTerm = slotItems('plans.defaultTerm')[0]?.useDefaultTerm ?? noDefaultTerm
+  const planTermMonths = useDefaultTerm(
+    hasSlot('quoteCreate.term') ? planVersionId : undefined
+  )?.termMonths
 
   // Component customizations reference the plan's components, so they don't survive a plan change.
   const [pricingPlanVersionId, setPricingPlanVersionId] = useState(planVersionId)

@@ -10,6 +10,7 @@ use meteroid_domain::subscription_phases::{
 };
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 

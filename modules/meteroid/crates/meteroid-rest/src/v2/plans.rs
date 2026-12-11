@@ -284,12 +284,11 @@ pub struct PlanVersion {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub credit_rules: Vec<CreditRule>,
     /// Its phase template: the price schedule a subscription to it follows from its billing
-    /// start, unless its creation states its own phases. Absent when none. Written with
-    /// `PUT /plans/{id_or_code}/draft/phases`.
+    /// start, unless its creation states its own phases. Absent when none. Read only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phases: Vec<PlanPhase>,
     /// The contract term a subscription to it signs, unless its creation states its own. Absent
-    /// when none. Written with `PUT /plans/{id_or_code}/draft/term`.
+    /// when none. Read only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<QuoteTerm>,
 }
@@ -458,13 +457,13 @@ pub struct VersionInput {
     #[serde(default)]
     #[schema(read_only, value_type = Option<Vec<CreditRule>>)]
     pub credit_rules: Option<serde_json::Value>,
-    /// Taken and ignored, so a version read is written back as is: written with
-    /// `PUT …/draft/phases`, and kept from the version the draft replaces.
+    /// Taken and ignored, so a version read is written back as is: kept from the version the
+    /// draft replaces.
     #[serde(default)]
     #[schema(read_only, value_type = Option<Vec<PlanPhase>>)]
     pub phases: Option<serde_json::Value>,
-    /// Taken and ignored, so a version read is written back as is: written with
-    /// `PUT …/draft/term`, and kept from the version the draft replaces.
+    /// Taken and ignored, so a version read is written back as is: kept from the version the
+    /// draft replaces.
     #[serde(default)]
     #[schema(read_only, value_type = Option<QuoteTerm>)]
     pub term: Option<serde_json::Value>,
@@ -1105,7 +1104,7 @@ async fn start_offer_change(
     })
 }
 
-pub(crate) async fn render_plan(
+pub async fn render_plan(
     state: &impl Reader,
     tenant_id: TenantId,
     fp: &FullPlan,
@@ -1203,7 +1202,7 @@ async fn sold_for_of(
 
 /// What is known of a plan written when v2 cannot read it back (the write is made all the same: a
 /// write committed never answers an error).
-fn known(fp: &FullPlan) -> serde_json::Value {
+pub fn known(fp: &FullPlan) -> serde_json::Value {
     serde_json::json!({
         "id": fp.plan.id.to_string(),
         "code": fp.plan.code,
@@ -2376,15 +2375,15 @@ pub async fn unarchive_plan(
 }
 
 /// The plan's draft, `409 no_draft` without one.
-async fn draft_plan(
-    state: &AppState,
+pub async fn draft_plan(
+    state: &impl Reader,
     tenant_id: TenantId,
     plan_id: PlanId,
 ) -> Result<FullPlan, Problem> {
     match full_plan(state, tenant_id, plan_id, Some("draft")).await {
         Ok(draft) => Ok(draft),
         Err(problem) if problem.status == 404 => {
-            state.store.get_plan_overview(plan_id, tenant_id).await?;
+            state.store().get_plan_overview(plan_id, tenant_id).await?;
             Err(Problem::conflict(
                 ProblemCode::NoDraft,
                 "The plan has no draft: write one with PUT /api/v2/plans/{id_or_code}/draft",
@@ -2392,225 +2391,6 @@ async fn draft_plan(
         }
         Err(problem) => Err(problem),
     }
-}
-
-/// `403 feature_not_available` unless the tenant's plan includes `gate`, `refused` naming it.
-async fn ensure_gate(
-    state: &AppState,
-    auth: &AuthorizedAsTenant,
-    gate: meteroid_app::features::FeatureCode,
-    refused: &str,
-) -> Result<(), Problem> {
-    if state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(gate)
-    {
-        Ok(())
-    } else {
-        Err(Problem::feature_not_available(refused))
-    }
-}
-
-/// Set the draft's phase template
-///
-/// The phases a subscription to the version follows from its billing start, unless its creation
-/// states its own (`phases` on `POST /subscriptions`): replaced whole, `[]` removes them. Each
-/// phase starts `offset_months` after the billing start, a whole number of every period its
-/// charges bill on; it names the version's charges by product code or id (`plan_charge`), or
-/// those of the plan it or an earlier phase switches to. A seat floor the phase at offset 0 sets
-/// is restated by each later phase. Subscriptions already created keep their phases; the draft
-/// written again with `PUT …/draft` keeps the template. A plan sold in several currencies takes no
-/// amount (a price, a minimum, an add-on's price): set those on each subscription. Phases, and a
-/// phase minimum, are features of the organization's plan (`403`).
-#[utoipa::path(
-    put,
-    tag = "Plans",
-    path = "/api/v2/plans/{id_or_code}/draft/phases",
-    operation_id = "set_plan_draft_phases",
-    params(("id_or_code" = String, Path, description = "Plan id or code")),
-    request_body(content = PlanPhasesInput, example = json!({
-        "phases": [
-            {
-                "offset_months": 0,
-                "label": "Launch",
-                "charges": [{"plan_charge": "platform", "price": "39"}]
-            },
-            {"offset_months": 3, "label": "List price"}
-        ]
-    })),
-    responses(
-        (status = 200, description = "The plan with its draft", body = Plan),
-        (status = 403, description = "Phases, or minimum commitments, are not in your plan", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The plan has no draft (`no_draft`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A phase is refused, at its pointer", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn put_draft_phases(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_code): Path<String>,
-    Body(body): Body<PlanPhasesInput>,
-) -> Result<Response, Problem> {
-    let tenant_id = auth.tenant_id;
-    let plan_id = ids::plan_id(&state, tenant_id, &id_or_code).await?;
-    let draft = draft_plan(&state, tenant_id, plan_id).await?;
-    let purchase = crate::v2::subscriptions::create::Purchase {
-        fp: draft.clone(),
-        option: draft.version.options.first().cloned(),
-        currency: draft.version.currency.clone(),
-        components: None,
-        add_ons: Vec::new(),
-        coupons: Vec::new(),
-        coupon_codes: Vec::new(),
-    };
-    let phases =
-        crate::v2::subscriptions::create::phases_in(&state, tenant_id, &body.phases, &purchase)
-            .await?;
-    if !phases.is_empty() {
-        ensure_gate(
-            &state,
-            &auth,
-            meteroid_app::features::gates::MULTIPLE_PHASES,
-            crate::v2::subscriptions::create::PHASES_NOT_IN_PLAN,
-        )
-        .await?;
-    }
-    let stored = state
-        .services
-        .list_plan_version_phases(tenant_id, draft.version.id)
-        .await?;
-    let asked: Vec<_> = phases.iter().map(|phase| &phase.terms).collect();
-    let kept: Vec<_> = stored.iter().map(|phase| &phase.terms).collect();
-    meteroid_app::features::ensure_phase_minimums_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        tenant_id,
-        &asked,
-        &kept,
-    )
-    .await
-    .map_err(Problem::gated)?;
-    state
-        .services
-        .set_plan_version_phases(tenant_id, draft.version.id, phases)
-        .await?;
-    Ok(committed_write(
-        StatusCode::OK,
-        render_plan(&state, tenant_id, &draft, true).await,
-        || known(&draft),
-    ))
-}
-
-/// Set the draft's default term
-///
-/// The contract term a subscription to the version signs, unless its creation states its own
-/// (`term` on `POST /subscriptions`): its length and renewal a whole number of every period the
-/// version's charges bill on, its notice shorter than the term. The draft written again with
-/// `PUT …/draft` keeps it. Needs contract terms; a lock-in or an early-termination fee, full
-/// contract terms (`403`).
-#[utoipa::path(
-    put,
-    tag = "Plans",
-    path = "/api/v2/plans/{id_or_code}/draft/term",
-    operation_id = "set_plan_draft_term",
-    params(("id_or_code" = String, Path, description = "Plan id or code")),
-    request_body(content = QuoteTerm, example = json!({
-        "term_months": 12,
-        "auto_renew": true,
-        "notice_days": 30,
-        "cancellation": {"type": "with_fee", "fee": {"type": "percent_of_remaining", "percent": "50"}}
-    })),
-    responses(
-        (status = 200, description = "The plan with its draft", body = Plan),
-        (status = 403, description = "Contract terms, or lock-ins and early-termination fees, are not in your plan", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The plan has no draft (`no_draft`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The term does not fit the version's charges, or a field is refused", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn put_draft_term(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_code): Path<String>,
-    Body(body): Body<QuoteTerm>,
-) -> Result<Response, Problem> {
-    let tenant_id = auth.tenant_id;
-    let plan_id = ids::plan_id(&state, tenant_id, &id_or_code).await?;
-    let draft = draft_plan(&state, tenant_id, plan_id).await?;
-    let term = body.to_domain("")?;
-    let stored = state
-        .services
-        .get_plan_version_term(tenant_id, draft.version.id)
-        .await?;
-    if stored.as_ref() != Some(&term) {
-        ensure_gate(
-            &state,
-            &auth,
-            meteroid_app::features::gates::CONTRACT_TERMS,
-            "Contract terms are not included in your plan",
-        )
-        .await?;
-        if !term.cancellation.is_anytime()
-            && Some(term.cancellation) != stored.map(|stored| stored.cancellation)
-        {
-            ensure_gate(
-                &state,
-                &auth,
-                meteroid_app::features::gates::ENFORCED_TERMS,
-                "Lock-ins and early-termination fees are not included in your plan",
-            )
-            .await?;
-        }
-    }
-    state
-        .services
-        .set_plan_version_term(tenant_id, draft.version.id, Some(term))
-        .await?;
-    Ok(committed_write(
-        StatusCode::OK,
-        render_plan(&state, tenant_id, &draft, true).await,
-        || known(&draft),
-    ))
-}
-
-/// Remove the draft's default term
-///
-/// Subscriptions to the version then run until cancelled, unless their creation states a term.
-#[utoipa::path(
-    delete,
-    tag = "Plans",
-    path = "/api/v2/plans/{id_or_code}/draft/term",
-    operation_id = "remove_plan_draft_term",
-    params(("id_or_code" = String, Path, description = "Plan id or code")),
-    responses(
-        (status = 200, description = "The plan with its draft", body = Plan),
-        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The plan has no draft (`no_draft`)", body = Problem, content_type = "application/problem+json"),
-    ),
-    security(("bearer_auth" = []))
-)]
-pub async fn delete_draft_term(
-    Extension(auth): Extension<AuthorizedAsTenant>,
-    State(state): State<AppState>,
-    Path(id_or_code): Path<String>,
-) -> Result<Response, Problem> {
-    let tenant_id = auth.tenant_id;
-    let plan_id = ids::plan_id(&state, tenant_id, &id_or_code).await?;
-    let draft = draft_plan(&state, tenant_id, plan_id).await?;
-    state
-        .services
-        .set_plan_version_term(tenant_id, draft.version.id, None)
-        .await?;
-    Ok(committed_write(
-        StatusCode::OK,
-        render_plan(&state, tenant_id, &draft, true).await,
-        || known(&draft),
-    ))
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -2621,8 +2401,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(unarchive_plan))
         .routes(routes!(put_draft, delete_draft))
         .routes(routes!(publish_draft))
-        .routes(routes!(put_draft_phases))
-        .routes(routes!(put_draft_term, delete_draft_term))
         .routes(routes!(list_versions))
         .routes(routes!(
             crate::v2::plan_entitlements::list_plan_entitlements,

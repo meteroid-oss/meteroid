@@ -585,7 +585,7 @@ async fn checkout_promo_codes_draw_on_the_customer_code_budget() {
 }
 
 #[tokio::test]
-async fn test_usage_cost_reads_share_a_per_minute_quota() {
+async fn test_usage_reads_share_a_per_minute_quota() {
     helpers::init::logging();
 
     let postgres_connection_string =
@@ -626,7 +626,7 @@ async fn test_usage_cost_reads_share_a_per_minute_quota() {
     .api_tokens
     .clone()
     .create_api_token(tonic::Request::new(CreateApiTokenRequest {
-        name: "usage-costs-quota".to_string(),
+        name: "usage-quota".to_string(),
         ..Default::default()
     }))
     .await
@@ -647,7 +647,7 @@ async fn test_usage_cost_reads_share_a_per_minute_quota() {
         assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
     }
     let status = get(format!(
-        "{base}/api/v1/usage/customer/{}/costs?metric=bandwidth&granularity=DAY&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z",
+        "{base}/api/v1/usage/customer/{}?start_date=2026-01-01&end_date=2026-01-02",
         CUST_UBER_ID.as_base62()
     ))
     .await;

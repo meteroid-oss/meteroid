@@ -11,6 +11,7 @@ use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_changes::PlanTarget;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -672,8 +673,8 @@ async fn a_checkout_add_on_not_priced_in_the_provisional_currency_is_refused() {
 /// Rules: R-212
 #[tokio::test]
 async fn the_portal_target_currency_is_the_stores_choice() {
-    use super::currency_portal::{plan, rate};
     use crate::data::plans::option_id;
+    use crate::helpers::ladder::{plan, rate};
     use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
     use diesel_models::prices::PriceRowNew;
     use meteroid_domain::plan_options::PlanOptionRef;

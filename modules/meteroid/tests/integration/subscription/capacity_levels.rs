@@ -3,25 +3,23 @@
 //! at the period's end. A level not in the subscription's cell, or a price of another product, is
 //! refused. Volume plans: €199 for €50K managed revenue, €479 for €125K, €899 for €250K, 0.5% of
 //! the revenue above the level.
+use meteroid_testkit::schedules::ScheduleFixtures;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveTime};
 use rstest::rstest;
 use rust_decimal::Decimal;
-use tonic::Code;
 use uuid::uuid;
 
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
 use crate::harness::{TestEnv, subscription, test_env, test_env_with_usage};
-use crate::helpers::portal::plan_policy;
 use common_domain::actor::Actor;
 use common_domain::ids::*;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_domain::enums::InvoiceType;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
 use meteroid_domain::price_components::PriceEntry;
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_amendment::{
@@ -32,14 +30,10 @@ use meteroid_domain::{
     ComponentOverride, ComponentParameterization, ComponentParameters,
     CreateSubscriptionComponents, UsagePeriod,
 };
-use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, UsageData,
 };
-use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
-
-use super::portal_plan_change::{client, rank, request};
 
 const PLAN_VOLUME_ID: PlanId = PlanId::from_const(uuid!("019438e0-1a01-7000-8000-0000000001a1"));
 const PLAN_VERSION_VOLUME_ID: PlanVersionId =
@@ -507,166 +501,6 @@ async fn only_a_level_of_the_cell_or_a_price_of_the_product_is_accepted(
         refused_with(&refused, "not a price of this component's product"),
         "{refused:?}"
     );
-}
-
-fn adjustable_levels(response: &portal::ListAdjustableComponentsResponse) -> Vec<(u64, bool)> {
-    response
-        .components
-        .iter()
-        .find(|c| c.component_id == COMP_LEVELS_ID.to_string())
-        .expect("the usage-levels charge")
-        .levels
-        .iter()
-        .map(|l| (l.included, l.current))
-        .collect()
-}
-
-async fn sales_led(env: &TestEnv, sales_led: bool) {
-    use meteroid_domain::pricing_pages::PlanPricingPage;
-    use meteroid_store::repositories::PricingPagesInterface;
-    env.store()
-        .update_plan_pricing_page(
-            TENANT_ID,
-            PlanPricingPage {
-                plan_id: PLAN_VOLUME_ID,
-                tagline: None,
-                popular: false,
-                cta_label: None,
-                highlights: vec![],
-                sales_led,
-                hide_price: false,
-                unlisted: false,
-                contact_url: Some("https://acme.test/contact".to_string()),
-                product_order: vec![],
-                hidden_product_ids: vec![],
-                custom_prices: vec![],
-            },
-        )
-        .await
-        .expect("how the plan is sold");
-}
-
-async fn change_level(
-    env: &TestEnv,
-    sub_id: SubscriptionId,
-    price: PriceId,
-) -> Result<portal::ChangeLevelResponse, tonic::Status> {
-    client(env)
-        .change_level(request(
-            env,
-            portal::ChangeLevelRequest {
-                subscription_id: sub_id.to_string(),
-                component_id: COMP_LEVELS_ID.to_string(),
-                price_id: price.to_string(),
-            },
-        ))
-        .await
-        .map(tonic::Response::into_inner)
-}
-
-/// In the portal a customer moves up at once and down at the period's end, as their portal
-/// policy lets them: a lower level is a downgrade, and a sales-led plan's levels are the team's.
-/// Rules: R-135, X5
-#[rstest]
-#[tokio::test]
-async fn the_portal_changes_level_where_self_serve_allows_it(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    seed_volume_plans(&env).await;
-    rank(&env, PLAN_VOLUME_ID, Some(1)).await;
-    let today = chrono::Utc::now().date_naive();
-    // Today: the portal changes a level within the current period.
-    let sub_id = on_level(&env, CUST_UBER_ID, today, 125_000).await;
-
-    let listed = client(&env)
-        .list_adjustable_components(request(
-            &env,
-            portal::ListAdjustableComponentsRequest {
-                subscription_id: sub_id.to_string(),
-            },
-        ))
-        .await
-        .expect("adjustable components")
-        .into_inner();
-    assert!(listed.can_self_serve && listed.level_downgrade);
-    assert_eq!(
-        adjustable_levels(&listed),
-        vec![(50_000, false), (125_000, true), (250_000, false)]
-    );
-
-    let preview = client(&env)
-        .preview_level_change(request(
-            &env,
-            portal::PreviewLevelChangeRequest {
-                subscription_id: sub_id.to_string(),
-                component_id: COMP_LEVELS_ID.to_string(),
-                price_id: PRICE_250K_ID.to_string(),
-            },
-        ))
-        .await
-        .expect("preview the move up")
-        .into_inner()
-        .preview
-        .expect("a preview");
-    assert!(preview.immediate);
-    assert_eq!(
-        preview.change_direction,
-        portal::ChangeDirection::Upgrade as i32
-    );
-
-    let moved = change_level(&env, sub_id, PRICE_250K_ID)
-        .await
-        .expect("a move up applies now");
-    assert_eq!(
-        moved.status,
-        portal::AdjustmentStatus::AdjustmentCompleted as i32
-    );
-    assert_eq!(levels_row(&env, sub_id).await.price_id, Some(PRICE_250K_ID));
-
-    // Down is the team's when the plan's policy keeps downgrades for them.
-    plan_policy(
-        env.store(),
-        TENANT_ID,
-        PLAN_VOLUME_ID,
-        "Downgrades by the team",
-        &[(PortalAction::Downgrade, PortalAccess::AskTeam)],
-    )
-    .await;
-    let refused = change_level(&env, sub_id, PRICE_125K_ID)
-        .await
-        .expect_err("no self-serve downgrade");
-    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
-    assert_eq!(
-        refused.message(),
-        "Please contact us to downgrade your plan."
-    );
-    env.store()
-        .set_plan_portal_policy(TENANT_ID, PLAN_VOLUME_ID, None)
-        .await
-        .expect("the plan follows how it is sold again");
-
-    // A sales-led plan follows the Sales-led policy: levels are changed by the team.
-    sales_led(&env, true).await;
-    let refused = change_level(&env, sub_id, PRICE_125K_ID)
-        .await
-        .expect_err("a sales-led plan");
-    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
-    assert_eq!(refused.message(), "Please contact us to change your level.");
-    sales_led(&env, false).await;
-
-    let scheduled = change_level(&env, sub_id, PRICE_125K_ID)
-        .await
-        .expect("a move down is scheduled");
-    assert_eq!(
-        scheduled.status,
-        portal::AdjustmentStatus::AdjustmentScheduled as i32
-    );
-    assert!(scheduled.scheduled_event_id.is_some());
-    assert_eq!(levels_row(&env, sub_id).await.price_id, Some(PRICE_250K_ID));
-
-    let refused = change_level(&env, sub_id, PRICE_50K_ID)
-        .await
-        .expect_err("a change waiting blocks another");
-    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
 }
 
 /// A change from Scale to Volume written ahead by main names no option: once it applies, the

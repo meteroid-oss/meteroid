@@ -23,6 +23,7 @@ use meteroid_domain::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents,
 };
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -82,6 +83,63 @@ async fn a_ramp_bills_each_phase_from_its_renewal(#[future] test_env: TestEnv) {
     env.run_until(day(6, 2)).await;
     assert_eq!(documents(&env, starter.sub_id).await, RAMP_TO_JUNE);
     assert!(pending_phase_changes(&env, starter.sub_id).await.is_empty());
+}
+
+/// A ramp and a renewing term stored on an install that cannot write either still bill each
+/// phase and renew past the term's end.
+/// Rules: R-146, R-152
+#[rstest]
+#[tokio::test]
+async fn a_stored_ramp_and_term_bill_and_renew_where_schedules_are_not_written(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_app::schedule_writes::{ScheduleAsk, core_schedule_writes};
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let ask = ScheduleAsk {
+        phases: true,
+        term: true,
+        enforced: false,
+    };
+    assert!(
+        core_schedule_writes()
+            .ensure_schedule(ORGANIZATION_ID, TENANT_ID, ask)
+            .await
+            .is_err()
+    );
+    env.services()
+        .set_subscription_term(
+            Actor::System,
+            TENANT_ID,
+            starter.sub_id,
+            meteroid_domain::subscription_phases::SubscriptionTermInput {
+                term_end: day(6, 1),
+                auto_renew: true,
+                renewal_months: 2,
+                uplift_percent: None,
+                notice_days: 0,
+                cancellation: None,
+            },
+        )
+        .await
+        .expect("a stored term");
+    set_phases(&env, starter.sub_id, ramp(&starter))
+        .await
+        .expect("stored phases");
+
+    env.run_until(day(7, 2)).await;
+    assert_eq!(documents(&env, starter.sub_id).await[..12], RAMP_TO_JUNE);
+    assert_eq!(
+        env.get_subscription(starter.sub_id).await.status,
+        diesel_models::enums::SubscriptionStatusEnum::Active
+    );
+    assert!(
+        documents(&env, starter.sub_id)
+            .await
+            .contains(&"Recurring 2024-07-01: Platform Fee 2024-07-01..2024-08-01 3509".to_owned()),
+        "renewed past June"
+    );
 }
 
 /// Setting the same phases again writes nothing new; changing the last rewrites it alone.
@@ -2049,116 +2107,13 @@ async fn a_projection_bills_a_change_inside_the_period_once(#[future] test_env: 
     );
 }
 
-fn term_input(term_end: NaiveDate) -> meteroid_domain::subscription_phases::SubscriptionTermInput {
-    meteroid_domain::subscription_phases::SubscriptionTermInput {
-        term_end,
-        auto_renew: false,
-        renewal_months: 2,
-        uplift_percent: None,
-        notice_days: 0,
-        cancellation: None,
-    }
-}
-
-/// A term and a ramp set in one batch bill as if set one after the other.
-/// Rules: R-156, R-152, R-146
-#[rstest]
-#[tokio::test]
-async fn a_batch_of_timeline_edits_applies_in_order(#[future] test_env: TestEnv) {
-    use meteroid_domain::subscription_phases::TimelineOp;
-    let env = test_env.await;
-    env.set_now(at(1, 15, 12));
-    let starter = starter_from_jan_1(&env).await;
-    env.services()
-        .apply_subscription_timeline(
-            Actor::System,
-            TENANT_ID,
-            starter.sub_id,
-            vec![
-                TimelineOp::SetTerm(term_input(day(7, 1))),
-                TimelineOp::SetPhases(ramp(&starter)),
-            ],
-        )
-        .await
-        .expect("the batch applied");
-    assert_eq!(pending_phase_changes(&env, starter.sub_id).await.len(), 2);
-    env.run_until(day(7, 2)).await;
-    assert_eq!(documents(&env, starter.sub_id).await, RAMP_TO_JUNE);
-    assert_eq!(
-        env.get_subscription(starter.sub_id).await.status,
-        diesel_models::enums::SubscriptionStatusEnum::Completed
-    );
-}
-
-/// A batch whose later edit is refused leaves nothing of the earlier ones.
-/// Rules: R-156
-#[rstest]
-#[tokio::test]
-async fn a_refused_edit_rolls_its_whole_batch_back(#[future] test_env: TestEnv) {
-    use meteroid_domain::subscription_phases::{DatedDiscountInput, TimelineOp};
-    let env = test_env.await;
-    env.set_now(at(1, 15, 12));
-    let starter = starter_from_jan_1(&env).await;
-    let apply = |ops: Vec<TimelineOp>| {
-        env.services()
-            .apply_subscription_timeline(Actor::System, TENANT_ID, starter.sub_id, ops)
-    };
-
-    let past_term = apply(vec![
-        TimelineOp::SetTerm(term_input(day(5, 1))),
-        TimelineOp::SetPhases(vec![phase(
-            day(6, 1),
-            "late",
-            PhaseTerms {
-                components: vec![platform_at(&starter, dec!(31.90))],
-                ..PhaseTerms::default()
-            },
-        )]),
-    ])
-    .await;
-    assert!(format!("{:?}", past_term.expect_err("past the term")).contains("term ends"));
-
-    let phased_discount = apply(vec![
-        TimelineOp::SetPhases(ramp(&starter)),
-        TimelineOp::AddDiscount(DatedDiscountInput {
-            component: starter.platform,
-            percent: dec!(20),
-            start_date: day(6, 1),
-            until: day(7, 1),
-            prorated: false,
-            label: None,
-            reason: None,
-        }),
-    ])
-    .await;
-    assert!(
-        format!("{:?}", phased_discount.expect_err("phased"))
-            .contains("before the discount starts")
-    );
-
-    assert!(
-        env.services()
-            .get_subscription_term(TENANT_ID, starter.sub_id)
-            .await
-            .expect("term")
-            .is_none()
-    );
-    assert!(pending_phase_changes(&env, starter.sub_id).await.is_empty());
-    assert!(
-        set_phases(&env, starter.sub_id, vec![])
-            .await
-            .expect("no phases")
-            .is_empty()
-    );
-}
-
 /// A phase moving to the plan's annual option bills its annual price from the renewal it starts
 /// on, and the subscription holds that option once it applied.
 /// Rules: R-150
 #[rstest]
 #[tokio::test]
 async fn a_phase_switches_to_another_option_of_its_plan(#[future] test_env: TestEnv) {
-    use super::currency_portal::{plan, rate};
+    use crate::helpers::ladder::{plan, rate};
     use common_domain::ids::{BaseId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     let env = test_env.await;

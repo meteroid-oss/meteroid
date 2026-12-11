@@ -1,14 +1,11 @@
-//! The level a usage-levels charge starts on, or lands on at a portal plan change (R-135): the
-//! one picked, of its cell only; else the lowest for a new subscription, and for a plan change the
-//! one held when the new plan sells it, else the next one up. Volume: €199 for €50K managed
-//! revenue, €479 for €125K, €899 for €250K; Growth: €899 for €250K, €1,499 for €1M.
+//! The level a usage-levels charge starts on (R-135): the one picked, of its cell only, else the
+//! lowest. Volume: €199 for €50K managed revenue, €479 for €125K, €899 for €250K.
 use rstest::rstest;
 use rust_decimal::Decimal;
-use tonic::Code;
 
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
-use crate::harness::{TestEnv, subscription, test_env};
+use crate::harness::{TestEnv, test_env};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
@@ -22,12 +19,9 @@ use meteroid_domain::{
     ComponentParameterization, ComponentParameters, CreateCheckoutSession,
     CreateSubscriptionComponents, SubscriptionFee,
 };
-use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
 use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
-
-use super::portal_plan_change::{client, rank, request};
 
 /// A plan of `name` selling the managed-revenue charge at `levels` (units, monthly rate).
 struct LevelsPlan {
@@ -81,7 +75,6 @@ async fn levels_plan(
 }
 
 const VOLUME: &[(u64, i64)] = &[(50_000, 199), (125_000, 479), (250_000, 899)];
-const GROWTH: &[(u64, i64)] = &[(250_000, 899), (1_000_000, 1_499)];
 
 /// The units each usage-levels charge of the subscription includes now.
 async fn included(env: &TestEnv, sub_id: SubscriptionId) -> Vec<u64> {
@@ -296,178 +289,5 @@ async fn a_checkout_bills_the_level_asked_else_the_lowest(#[future] test_env: Te
     assert!(
         format!("{refused:?}").contains("60000 is not a level of Managed revenue"),
         "{refused:?}"
-    );
-}
-
-fn plan_change_levels(response: &portal::PreviewPlanChangeResponse) -> Vec<(u64, bool)> {
-    let [charge] = response.levels.as_slice() else {
-        panic!("one usage-levels charge to choose: {:?}", response.levels);
-    };
-    charge
-        .levels
-        .iter()
-        .map(|l| (l.included, l.current))
-        .collect()
-}
-
-async fn preview(
-    env: &TestEnv,
-    sub_id: SubscriptionId,
-    growth: &LevelsPlan,
-    levels: Vec<portal::LevelChoice>,
-) -> Result<portal::PreviewPlanChangeResponse, tonic::Status> {
-    client(env)
-        .preview_plan_change(request(
-            env,
-            portal::PreviewPlanChangeRequest {
-                subscription_id: sub_id.to_string(),
-                new_plan_version_id: growth.version.to_string(),
-                option: None,
-                levels,
-            },
-        ))
-        .await
-        .map(tonic::Response::into_inner)
-}
-
-async fn confirm(
-    env: &TestEnv,
-    sub_id: SubscriptionId,
-    growth: &LevelsPlan,
-    levels: Vec<portal::LevelChoice>,
-) -> Result<portal::ConfirmPlanChangeResponse, tonic::Status> {
-    client(env)
-        .confirm_plan_change(request(
-            env,
-            portal::ConfirmPlanChangeRequest {
-                subscription_id: sub_id.to_string(),
-                new_plan_version_id: growth.version.to_string(),
-                option: None,
-                levels,
-            },
-        ))
-        .await
-        .map(tonic::Response::into_inner)
-}
-
-async fn on_volume(
-    env: &TestEnv,
-    volume: &LevelsPlan,
-    included: u64,
-    external_payment: bool,
-) -> SubscriptionId {
-    let mut create = subscription()
-        .customer(CUST_UBER_ID)
-        .plan_version(volume.version)
-        .start_date(chrono::Utc::now().date_naive())
-        .on_start()
-        .no_trial();
-    if external_payment {
-        create = create.external_payment();
-    }
-    let mut create = create.request();
-    create.price_components = Some(at_level(volume.component, included));
-    env.services()
-        .insert_subscription(Actor::User { id: USER_ID }, create, TENANT_ID)
-        .await
-        .expect("a Volume subscription")
-        .id
-}
-
-/// From €125K on Volume to Growth, which has no €125K level: the change lands on the next level
-/// up unless the customer picks another of Growth's, where it was refused as ambiguous. A paid
-/// change keeps the level picked on its checkout.
-/// Rules: R-135
-#[rstest]
-#[tokio::test]
-async fn a_portal_plan_change_lands_on_the_level_picked_else_the_next_up(
-    #[future] test_env: TestEnv,
-) {
-    let env = test_env.await;
-    let volume = levels_plan(&env, "Volume", VOLUME, None).await;
-    let growth = levels_plan(&env, "Growth", GROWTH, None).await;
-    rank(&env, volume.plan, Some(1)).await;
-    rank(&env, growth.plan, Some(2)).await;
-    let sub_id = on_volume(&env, &volume, 125_000, true).await;
-
-    let landed = preview(&env, sub_id, &growth, vec![])
-        .await
-        .expect("a change without a pick");
-    assert_eq!(
-        plan_change_levels(&landed),
-        vec![(250_000, true), (1_000_000, false)]
-    );
-    assert_eq!(landed.levels[0].held, Some(125_000));
-    assert_eq!(landed.levels[0].component_id, growth.component.to_string());
-
-    let pick = |included: u64| {
-        vec![portal::LevelChoice {
-            component_id: growth.component.to_string(),
-            included,
-        }]
-    };
-    let picked = preview(&env, sub_id, &growth, pick(1_000_000))
-        .await
-        .expect("a change at the level picked");
-    assert_eq!(
-        plan_change_levels(&picked),
-        vec![(250_000, false), (1_000_000, true)]
-    );
-
-    let refused = preview(&env, sub_id, &growth, pick(125_000))
-        .await
-        .expect_err("Growth has no €125K level");
-    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
-
-    let applied = confirm(&env, sub_id, &growth, pick(1_000_000))
-        .await
-        .expect("an upgrade, applied at once without online payment");
-    assert_eq!(
-        applied.status,
-        portal::PlanChangeStatus::PlanChangeCompleted as i32
-    );
-    assert_eq!(included(&env, sub_id).await, vec![1_000_000]);
-
-    // Paid online: the checkout the change waits on keeps the level picked.
-    env.seed_mock_payment_provider(false).await;
-    let paid = on_volume(&env, &volume, 125_000, false).await;
-    let checkout = confirm(&env, paid, &growth, pick(1_000_000))
-        .await
-        .expect("an upgrade through checkout");
-    assert_eq!(
-        checkout.status,
-        portal::PlanChangeStatus::PlanChangeCheckoutRequired as i32
-    );
-    let session = env
-        .store()
-        .list_checkout_sessions(TENANT_ID, Some(CUST_UBER_ID), None)
-        .await
-        .expect("checkouts")
-        .into_iter()
-        .find(|s| s.subscription_id == Some(paid) && s.checkout_type == CheckoutType::PlanChange)
-        .expect("the plan change checkout");
-    assert_eq!(
-        committed(&session.component_params()),
-        vec![Some(1_000_000)]
-    );
-    let today = chrono::Utc::now().date_naive();
-    env.services()
-        .compute_plan_change_checkout_invoice_with(
-            paid,
-            TENANT_ID,
-            growth.version,
-            &session.component_params(),
-            today,
-        )
-        .await
-        .expect("its page prices the level picked");
-    let ambiguous = env
-        .services()
-        .compute_plan_change_checkout_invoice(paid, TENANT_ID, growth.version, today)
-        .await
-        .expect_err("without the level, Growth has two to land on");
-    assert!(
-        format!("{ambiguous:?}").contains("Multiple prices match"),
-        "{ambiguous:?}"
     );
 }

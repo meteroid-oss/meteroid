@@ -1,6 +1,7 @@
 //! A quote's stored payment schedule (R-197), no longer authored through the API until its
 //! redesign: kept by the quote's updates, never carried by a duplicate, valued by the preview.
 
+use meteroid_testkit::schedules::ScheduleFixtures;
 use std::sync::Arc;
 
 use chrono::NaiveDate;

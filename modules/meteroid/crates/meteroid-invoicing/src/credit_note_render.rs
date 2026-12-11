@@ -313,7 +313,6 @@ typst_dict_struct! {
         pub show_tax_info: bool,
         pub show_legal_info: bool,
         pub show_footer_custom_info: bool,
-        pub whitelabel: bool,
         pub test_mode: bool,
     }
 }
@@ -650,7 +649,6 @@ impl TryFrom<&CreditNote> for TypstCreditNoteContent {
                 .flags
                 .show_footer_custom_info
                 .unwrap_or(true),
-            whitelabel: credit_note.metadata.flags.whitelabel.unwrap_or(false),
             test_mode: credit_note.metadata.flags.test_mode,
         })
     }

@@ -150,7 +150,7 @@ pub struct CustomerCreateRequest {
     #[schema(deprecated)]
     pub invoicing_language: Option<String>,
     /// Subscribes the customer to the sign-up plan of `signup_product_family_id`, or of the only
-    /// product line that has one. Needs the customer portal's self-service.
+    /// product line that has one, where sign-up plans are available.
     #[serde(default)]
     pub subscribe_to_signup_plan: bool,
     #[serde(default, with = "string_serde_opt")]

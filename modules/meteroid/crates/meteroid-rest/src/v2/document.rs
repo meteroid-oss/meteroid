@@ -3274,7 +3274,7 @@ mod tests {
     #[test]
     fn no_problem_text_names_an_internal_gate() {
         let published = serde_json::to_string(&published()).expect("a document");
-        let gate = meteroid_app::features::gates::MULTIPLE_PHASES.as_str();
+        let gate = meteroid_app::features::gates::INVOICE_CONSOLIDATION.as_str();
         assert!(!published.contains(gate), "the document names `{gate}`");
     }
 

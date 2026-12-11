@@ -575,7 +575,6 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                       directDebitConnectionId={paymentAvailability.directDebitConnectionId}
                       directDebitCapabilities={directDebitCapabilities}
                       themeConfig={themeConfig}
-                      showPoweredBy={initialCheckoutData.showPoweredBy}
                     />
                   )}
 

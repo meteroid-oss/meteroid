@@ -143,9 +143,14 @@ pub async fn set_phases(
     sub_id: SubscriptionId,
     phases: Vec<SubscriptionPhaseInput>,
 ) -> meteroid_domain::StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
-    env.services()
-        .set_subscription_phases(Actor::System, TENANT_ID, sub_id, phases)
-        .await
+    meteroid_seeder::schedules::write_subscription_phases(
+        env.services(),
+        Actor::System,
+        TENANT_ID,
+        sub_id,
+        phases,
+    )
+    .await
 }
 
 /// An annual plan seeded beside Starter: one Platform Fee of 290.00 a year on Starter's product.

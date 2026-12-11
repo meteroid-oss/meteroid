@@ -1,6 +1,6 @@
 //! The validity scan (ADR 0011 §3.10): a row reaching `valid_from` or `valid_until` changes a value
 //! without a write, and monitors hold their compiled limit. The customers such a row reaches are
-//! marked for the credit recompute, which the EE module recompiles and OSS drains.
+//! marked for the credit recompute.
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel::QueryableByName;

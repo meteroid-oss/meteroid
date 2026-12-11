@@ -310,27 +310,6 @@ pub enum AudienceSubject {
     Customer(CustomerId),
 }
 
-/// Counts behind the "Send to" live preview; invoices are 0 for customer-level kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct EmailKindAudiencePreview {
-    pub scanned_invoices: usize,
-    pub scanned_customers: usize,
-    pub matched_invoices: usize,
-    pub matched_customers: usize,
-    pub receiving_invoices: usize,
-    pub receiving_customers: usize,
-}
-
-/// `None` = leave untouched; `Some(None)` = clear.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EmailSettingsPatch {
-    pub sender_name: Option<Option<String>>,
-    pub reply_to: Option<Option<String>>,
-    pub bcc: Option<Vec<String>>,
-    pub timezone: Option<Option<String>>,
-    pub reminder_send_hour: Option<u8>,
-}
-
 /// What a `sent_email` row needs to re-render itself; also the payload of the send job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

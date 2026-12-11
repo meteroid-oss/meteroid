@@ -4,6 +4,8 @@
 pub mod activity;
 pub mod billing_period;
 pub mod connectors;
+pub mod creditunits;
+pub mod customeremails;
 pub mod customers;
 pub mod customproperties;
 pub mod entitlements;
@@ -15,6 +17,8 @@ pub mod invoices;
 pub mod invoicingentities;
 pub mod organizations;
 pub mod portal_policy;
+pub mod portal_pricing;
+pub mod portal_subscription;
 pub mod price_inputs;
 pub mod prices;
 pub mod ratecards;

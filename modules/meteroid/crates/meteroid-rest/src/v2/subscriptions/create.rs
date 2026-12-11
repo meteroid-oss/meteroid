@@ -14,6 +14,7 @@ use super::resolve::{
     plan_stored, published_version, repath, sale, seats, within_seat_bounds,
 };
 use crate::AppState;
+use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::customers::resources::stored_resource_id;
 use crate::v2::entitlements::model::{EntitlementInput, granted_feature, spec_of};
@@ -28,10 +29,7 @@ use axum::response::{IntoResponse, Response};
 use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::{
-    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed,
-    ensure_phase_minimums_allowed, gates, minimum_commitments_open,
-};
+use meteroid_app::features::{ensure_phase_minimums_allowed, minimum_commitments_open};
 use meteroid_domain::entitlement_fold::Tier;
 use meteroid_domain::entitlements::EntitlementSpec;
 use meteroid_domain::enums::BillingPeriodEnum;
@@ -200,23 +198,31 @@ pub async fn create_subscription(
     .map_err(|message| Problem::field("/start_date", "invalid", message))?;
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
-    // `[]` asks no phases, which needs no feature.
-    if body
-        .phases
-        .as_ref()
-        .is_some_and(|phases| !phases.is_empty())
-    {
-        phases_allowed(&state, &auth).await?;
-    }
     let term = match &body.term {
         None => CreationTerm::Plan,
         Some(None) => CreationTerm::None,
-        Some(Some(term)) => {
-            let term = term.to_domain("/term")?;
-            terms_allowed(&state, &auth, &term).await?;
-            CreationTerm::Own(term)
-        }
+        Some(Some(term)) => CreationTerm::Own(term.to_domain("/term")?),
     };
+    // `[]` asks no phases.
+    let own_term = match &term {
+        CreationTerm::Own(term) => Some(term),
+        _ => None,
+    };
+    state
+        .schedule_writes
+        .ensure_schedule(
+            auth.organization_id,
+            auth.tenant_id,
+            meteroid_app::schedule_writes::ScheduleAsk {
+                phases: body
+                    .phases
+                    .as_ref()
+                    .is_some_and(|phases| !phases.is_empty()),
+                ..meteroid_app::schedule_writes::ScheduleAsk::of_term(own_term)
+            },
+        )
+        .await
+        .map_err(Problem::gated)?;
     let (minimum_override, drop_minimum) = minimum_in(&state, &auth, body.minimum.as_ref()).await?;
     let portal = portal_assignment(&state, &auth, body.portal.as_ref()).await?;
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
@@ -581,7 +587,7 @@ impl AddOnPurchase {
 /// A purchase resolved before anything is written: the published version bought, the option
 /// it is sold in (its currency checked), how its charges differ from the plan's (none when they do not),
 /// its add-ons and coupons.
-pub(crate) struct Purchase {
+pub struct Purchase {
     pub fp: FullPlan,
     pub option: Option<PlanOption>,
     pub currency: String,
@@ -870,14 +876,11 @@ pub(crate) async fn resolve_purchase(
             .as_ref()
             .is_some_and(FeeStructure::is_credit)
     });
-    ensure_credit_pricing_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        introduces_credit,
-    )
-    .await
-    .map_err(Problem::gated)?;
+    state
+        .credit_policy
+        .ensure_credit_pricing(auth.organization_id, auth.tenant_id, introduces_credit)
+        .await
+        .map_err(Problem::gated)?;
 
     let add_on_ids: Vec<AddOnId> = add_ons.iter().map(|(add_on, ..)| add_on.id).collect();
     let mut coupons: Vec<CouponId> = Vec::with_capacity(asked.coupons.len());
@@ -1044,8 +1047,7 @@ pub(crate) fn bought_period(cells: &[meteroid_domain::PriceComponent]) -> Billin
         .unwrap_or(BillingPeriodEnum::Monthly)
 }
 
-/// The portal choice a creation sends, its policy checked to be the tenant's; it needs the
-/// portal self-service feature.
+/// The portal choice a creation sends, its policy checked to be the tenant's.
 async fn portal_assignment(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -1054,16 +1056,11 @@ async fn portal_assignment(
     let Some(input) = input else {
         return Ok(None);
     };
-    ensure_change_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        gates::PORTAL_SELF_SERVICE,
-        true,
-        PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-    )
-    .await
-    .map_err(Problem::gated)?;
+    state
+        .portal_self_service
+        .ensure_restrictions(auth.organization_id, auth.tenant_id, true)
+        .await
+        .map_err(Problem::gated)?;
     let assignment = input.assignment();
     state
         .store
@@ -1081,44 +1078,6 @@ async fn portal_assignment(
             }
         })?;
     Ok(Some(assignment))
-}
-
-/// A creation's own phases need the `multiple_phases` feature.
-async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
-    if state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(gates::MULTIPLE_PHASES)
-    {
-        Ok(())
-    } else {
-        Err(Problem::feature_not_available(PHASES_NOT_IN_PLAN))
-    }
-}
-
-/// A creation's own term needs contract terms; a lock-in or an early-termination fee, full
-/// contract terms.
-async fn terms_allowed(
-    state: &AppState,
-    auth: &AuthorizedAsTenant,
-    term: &meteroid_domain::subscription_phases::QuoteTerm,
-) -> Result<(), Problem> {
-    let resolved = state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await;
-    if !resolved.is_enabled(gates::CONTRACT_TERMS) {
-        return Err(Problem::feature_not_available(
-            "Contract terms are not available for your plan",
-        ));
-    }
-    if !term.cancellation.is_anytime() && !resolved.is_enabled(gates::ENFORCED_TERMS) {
-        return Err(Problem::feature_not_available(
-            "Lock-ins and early-termination fees are not available for your plan",
-        ));
-    }
-    Ok(())
 }
 
 /// The minimum a creation asks: the plan's (`None, false`), none (`None, true`), or its own,
@@ -1177,13 +1136,13 @@ async fn minimum_in(
 
 /// The phases a creation states at `/phases`, in place of its plan version's. Plan charges are
 /// the version's bought, or of the plan the phase or an earlier one switches to.
-pub(crate) async fn phases_in(
-    state: &AppState,
+pub async fn phases_in(
+    state: &impl Reader,
     tenant_id: TenantId,
     asked: &[CreatePhase],
     purchase: &Purchase,
 ) -> Result<Vec<PlanPhaseTemplate>, Problem> {
-    let quantities = state.store.list_managed_quantities(tenant_id).await?;
+    let quantities = state.store().list_managed_quantities(tenant_id).await?;
     let currency = purchase.currency.as_str();
     let bought = PlanCharges {
         fp: purchase.fp.clone(),
@@ -1242,8 +1201,6 @@ pub(crate) async fn phases_in(
     }
     Ok(phases)
 }
-
-pub(crate) const PHASES_NOT_IN_PLAN: &str = "Your plan does not include subscription phases";
 
 /// Why the insert failed: a duplicate is the external id taken by a create racing this one when
 /// another subscription now holds it, else the store's error.

@@ -10,7 +10,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use chrono::NaiveDate;
-use common_domain::ids::{AliasOr, BillableMetricId, CustomerId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    AliasOr, BillableMetricId, CustomerId, OrganizationId, SubscriptionId, TenantId,
+};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain::usage_costs::MetricProjection;
@@ -86,6 +88,7 @@ pub async fn get_customer_usage(
         computed_at: None,
         totals: None,
         projected_totals: None,
+        unpriced: false,
     }))
 }
 
@@ -167,7 +170,7 @@ pub async fn get_unattributed_usage(
 /// If start_date/end_date are omitted, defaults to the current billing period, and the response
 /// then carries the running total (beta): what each metric's usage adds so far to the next invoice,
 /// and what they add up to, before discounts and credits. That reading is shared for up to 30
-/// seconds (see `computed_at`). Counts towards the usage cost reads' rate limit.
+/// seconds (see `computed_at`). Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Usage",
@@ -180,7 +183,7 @@ pub async fn get_unattributed_usage(
         (status = 200, description = "Subscription usage data", body = UsageResponse),
         (status = 401, description = "Unauthorized", body = RestErrorResponse),
         (status = 404, description = "Subscription not found", body = RestErrorResponse),
-        (status = 429, description = "Too many usage cost reads", body = RestErrorResponse),
+        (status = 429, description = "Too many usage reads", body = RestErrorResponse),
         (status = 500, description = "Internal error", body = RestErrorResponse),
         (status = 503, description = "Temporarily unavailable; retry shortly", body = RestErrorResponse),
     ),
@@ -202,24 +205,22 @@ pub async fn get_subscription_usage(
             .subscription_usage
             .try_get_with(
                 (tenant_id, subscription_id),
-                current_period_usage(&app_state, tenant_id, subscription_id),
+                current_period_usage(
+                    &app_state,
+                    authorized_state.organization_id,
+                    tenant_id,
+                    subscription_id,
+                ),
             )
             .await
             .map_err(|e| (*e).clone())?;
-        if current.computed_at.is_none() {
+        if current.unpriced {
             app_state
                 .subscription_usage
                 .invalidate(&(tenant_id, subscription_id))
                 .await;
         }
-        let usage = current.only_metric(query.metric_id);
-        return Ok(Json(
-            if crate::usage_costs::router::usage_costs_open(&app_state, &authorized_state).await {
-                usage
-            } else {
-                usage.without_costs()
-            },
-        ));
+        return Ok(Json(current.only_metric(query.metric_id)));
     }
 
     let details = app_state
@@ -273,6 +274,7 @@ pub async fn get_subscription_usage(
         computed_at: None,
         totals: None,
         projected_totals: None,
+        unpriced: false,
     }))
 }
 
@@ -327,6 +329,7 @@ pub async fn get_usage_summary(
         computed_at: None,
         totals: None,
         projected_totals: None,
+        unpriced: false,
     }))
 }
 
@@ -429,6 +432,7 @@ pub(crate) async fn fetch_usage_for_metrics(
 /// too, through the same cache.
 pub(crate) async fn current_period_usage(
     app_state: &AppState,
+    organization_id: OrganizationId,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> Result<std::sync::Arc<UsageResponse>, RestApiError> {
@@ -451,13 +455,14 @@ pub(crate) async fn current_period_usage(
 
     // Usage is still served when pricing it fails; the reading then carries no costs.
     let running = app_state
-        .services
-        .subscription_running_total(&details)
+        .usage_costs
+        .running_total(&app_state.services, organization_id, &details)
         .await
         .inspect_err(|e| {
             log::warn!("Running total of subscription {subscription_id} not computed: {e:?}")
-        })
-        .ok();
+        });
+    let unpriced = running.is_err();
+    let running = running.ok().flatten();
 
     // Metrics a plan change removed are still billed by the next invoice, so listed too.
     let mut metrics = details.metrics.clone();
@@ -483,6 +488,7 @@ pub(crate) async fn current_period_usage(
             computed_at: None,
             totals: None,
             projected_totals: None,
+            unpriced,
         }));
     };
     for metric in &mut usage {
@@ -521,5 +527,6 @@ pub(crate) async fn current_period_usage(
         computed_at: Some(running.computed_at.into()),
         totals: Some(totals),
         projected_totals,
+        unpriced: false,
     }))
 }

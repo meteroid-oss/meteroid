@@ -13,7 +13,6 @@ use common_domain::ids::{CreditUnitId, PlanId, PlanVersionId, ProductId, TenantI
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_app::features::minimum_commitments_open;
 use meteroid_domain::trials::{TRIAL_IS_FREE, TrialTerms};
 use meteroid_domain::{
@@ -183,15 +182,16 @@ pub async fn create_plan(
         .iter()
         .map(|c| mapping::rest_to_domain_component(c, &payload.currency))
         .collect::<Result<Vec<_>, _>>()?;
-    ensure_credit_pricing_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        authorized_state.tenant_id,
-        components
-            .iter()
-            .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
-    )
-    .await?;
+    app_state
+        .credit_policy
+        .ensure_credit_pricing(
+            authorized_state.organization_id,
+            authorized_state.tenant_id,
+            components
+                .iter()
+                .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
+        )
+        .await?;
 
     let billing = payload.billing.unwrap_or(BillingConfig {
         net_terms: 0,
@@ -370,15 +370,16 @@ pub async fn replace_plan(
         .iter()
         .map(|c| mapping::rest_to_domain_component(c, &payload.currency))
         .collect::<Result<Vec<_>, _>>()?;
-    ensure_credit_pricing_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        authorized_state.tenant_id,
-        components
-            .iter()
-            .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
-    )
-    .await?;
+    app_state
+        .credit_policy
+        .ensure_credit_pricing(
+            authorized_state.organization_id,
+            authorized_state.tenant_id,
+            components
+                .iter()
+                .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
+        )
+        .await?;
 
     let billing = payload.billing.unwrap_or(BillingConfig {
         net_terms: 0,

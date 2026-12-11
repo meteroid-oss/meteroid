@@ -1,6 +1,5 @@
 use common_domain::ids::{BillableMetricId, ProductFamilyId, ProductId, TaxCategoryId};
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_domain as domain;
 use meteroid_domain::prices::FeeStructure;
 use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
@@ -54,13 +53,13 @@ impl ProductsService for ProductServiceComponents {
         // fee_type and fee_structure are not kept: the charges using the product own them. A
         // credit structure is still refused where credit pricing is not enabled.
         let req = request.into_inner();
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            declares_credit(req.fee_structure.as_ref()),
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                declares_credit(req.fee_structure.as_ref()),
+            )
+            .await?;
 
         let res = self
             .store
@@ -107,13 +106,9 @@ impl ProductsService for ProductServiceComponents {
                 .await?
                 .iter()
                 .any(FeeStructure::is_credit);
-            ensure_credit_pricing_allowed(
-                self.feature_resolver.as_ref(),
-                organization_id,
-                tenant_id,
-                !sells_credit,
-            )
-            .await?;
+            self.credit_policy
+                .ensure_credit_pricing(organization_id, tenant_id, !sells_credit)
+                .await?;
         }
 
         let res = self

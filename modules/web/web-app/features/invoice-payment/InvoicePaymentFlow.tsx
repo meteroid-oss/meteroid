@@ -402,7 +402,6 @@ const InvoicePaymentFlow: React.FC<Props> = ({
                   preAttemptFailedTxIds={preAttemptFailedTxIds}
                   onHostedInvoicePayment={handleHostedInvoicePayment}
                   themeConfig={themeConfig}
-                  showPoweredBy={invoicePaymentData.showPoweredBy}
                 />
               )}
 

@@ -65,8 +65,6 @@ export interface PaymentPanelProps {
   preAttemptFailedTxIds?: string[]
   /** Resolved theme of the surrounding checkout pane, so Stripe Elements match. */
   themeConfig: PortalThemeConfig
-  /** Off when the merchant's plan includes white-label. */
-  showPoweredBy: boolean
   /**
    * Called after a new payment method is confirmed and attached (Stripe setup),
    * so the parent can refetch its payment-method list. Optional.

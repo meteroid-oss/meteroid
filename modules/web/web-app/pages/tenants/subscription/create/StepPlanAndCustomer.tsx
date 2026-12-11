@@ -58,8 +58,7 @@ import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersSe
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
-import { getPlanVersionTerm } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
-import { QuoteTermSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import { QuoteTermSchema } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import { BillingConfiguration, billingStartOf, useSaleCharges } from './BillingConfiguration'
@@ -71,11 +70,13 @@ import { pickStartOffer, startOfferIssue, trialEndOf } from './trial'
 import { useCreatePreview } from './useCreatePreview'
 
 import type { TrialSource } from './trial'
-import type { StartTargets } from '@/edition/types'
+import type { PlanTermSource, StartTargets } from '@/edition/types'
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { Dispatch, SetStateAction } from 'react'
+
+const noDefaultTerm: PlanTermSource['useDefaultTerm'] = () => undefined
 
 const DEAL_FORM = 'subscription-deal'
 
@@ -556,10 +557,8 @@ export const StepPlanAndCustomer = () => {
   // changed; its renewal and cancellation in Terms, under the pricing.
   const termsOffered = !isFreePlan && hasSlot('subscriptionCreate.term')
   const contractEntitled = useEntitlement('contract_terms')
-  const planTerm = useQuery(
-    getPlanVersionTerm,
-    termsOffered && planVersionId ? { planVersionId } : skipToken
-  ).data?.term
+  const useDefaultTerm = slotItems('plans.defaultTerm')[0]?.useDefaultTerm ?? noDefaultTerm
+  const planTerm = useDefaultTerm(termsOffered ? planVersionId : undefined)
   const term = state.term === undefined ? planTerm : state.term.term
   const step = commitmentStep(saleComponents)
   const chooseCommitment = (months: number | undefined) =>

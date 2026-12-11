@@ -5022,7 +5022,7 @@
       },
       "SpendLimitReached": {
         "type": "object",
-        "description": "A spend limit whose usage charges reached its amount (Enterprise edition).",
+        "description": "A spend limit whose usage charges reached its amount.",
         "required": [
           "id",
           "currency",

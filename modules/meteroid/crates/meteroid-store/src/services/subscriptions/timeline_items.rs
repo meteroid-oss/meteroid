@@ -14,7 +14,6 @@ use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscription_phases::SubscriptionTimelineItemRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
-use scoped_futures::ScopedFutureExt;
 
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::Services;
@@ -66,103 +65,6 @@ impl Services {
     ) -> StoreResult<Vec<DatedDiscount>> {
         let mut conn = self.store.get_conn().await?;
         list_discounts_tx(&mut conn, tenant_id, subscription_id).await
-    }
-
-    pub(in crate::services) async fn add_dated_discount(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: DatedDiscountInput,
-    ) -> StoreResult<DatedDiscount> {
-        self.store
-            .transaction(|conn| {
-                let actor = &actor;
-                let input = &input;
-                async move {
-                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
-                        .await?;
-                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let discount =
-                        write_discount_tx(self, conn, actor, tenant_id, subscription_id, input)
-                            .await?;
-                    self.derive_state_tx(
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                    )
-                    .await?;
-                    Ok(discount)
-                }
-                .scope_boxed()
-            })
-            .await
-    }
-
-    pub(in crate::services) async fn add_timeline_item(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: TimelineItemInput,
-    ) -> StoreResult<TimelineItem> {
-        self.store
-            .transaction(|conn| {
-                let actor = &actor;
-                let input = &input;
-                async move {
-                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
-                        .await?;
-                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let item =
-                        write_item_tx(self, conn, actor, tenant_id, subscription_id, input).await?;
-                    self.derive_state_tx(
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                    )
-                    .await?;
-                    Ok(item)
-                }
-                .scope_boxed()
-            })
-            .await
-    }
-
-    /// Withdraws what of the item is still to come, newest first: once started, its add-on stays
-    /// on the subscription with no end, and a discount is kept to its end.
-    pub(in crate::services) async fn remove_timeline_item(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        item_id: uuid::Uuid,
-    ) -> StoreResult<()> {
-        self.store
-            .transaction(|conn| {
-                let actor = &actor;
-                async move {
-                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
-                        .await?;
-                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    remove_item_tx(self, conn, actor, tenant_id, subscription_id, item_id).await?;
-                    self.derive_state_tx(
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                    )
-                    .await?;
-                    Ok(())
-                }
-                .scope_boxed()
-            })
-            .await
     }
 }
 

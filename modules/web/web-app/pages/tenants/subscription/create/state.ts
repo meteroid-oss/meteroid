@@ -15,10 +15,7 @@ import type { StartOfferMode, TrialEnd, TrialMode } from '@/pages/tenants/subscr
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
 import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
-import type {
-  PlanPhaseTemplateSchema,
-  QuoteTerm,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type { PlanPhaseTemplateSchema, QuoteTerm } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export type PaymentMethodsConfigType = 'online' | 'bankTransfer' | 'external'

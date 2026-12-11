@@ -19,7 +19,6 @@ use common_domain::ids::{AliasOr, BaseId, CustomerId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
@@ -311,18 +310,19 @@ pub async fn create_subscription(
     )
     .await
     .map_err(RestApiError::InvalidInput)?;
-    ensure_credit_pricing_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        authorized_state.tenant_id,
-        create.price_components.as_ref().is_some_and(|components| {
-            components
-                .extra_components
-                .iter()
-                .any(|e| e.product_ref.creates_credit_product())
-        }),
-    )
-    .await?;
+    app_state
+        .credit_policy
+        .ensure_credit_pricing(
+            authorized_state.organization_id,
+            authorized_state.tenant_id,
+            create.price_components.as_ref().is_some_and(|components| {
+                components
+                    .extra_components
+                    .iter()
+                    .any(|e| e.product_ref.creates_credit_product())
+            }),
+        )
+        .await?;
     if let Some(filter) = usage_filter.as_ref() {
         create.subscription.resource_id = Some(
             usage_filter::create_filter_resource(

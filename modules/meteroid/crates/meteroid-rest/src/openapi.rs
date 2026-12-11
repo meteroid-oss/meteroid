@@ -355,8 +355,7 @@ fn write_if_changed(path: &str, contents: &str) {
     ),
     tags(
         (name = "Webhook Endpoints", description = "Manage outbound webhook endpoints and inspect their deliveries"),
-        (name = "Credits", description = "Prepaid credit: a customer's wallets, credit grants, ledger and top-ups. Promotional credit applies before tax like a discount; paid credit applies after tax like a payment."),
-        (name = "Credit units", description = "Custom denominations, such as \"credits\", that usage can be priced in and credit granted or sold in, instead of money.")
+        (name = "Credits", description = "Prepaid credit: a customer's wallets, credit grants, ledger and top-ups. Promotional credit applies before tax like a discount; paid credit applies after tax like a payment.")
     )
 )]
 pub struct ApiDoc;
@@ -440,8 +439,8 @@ impl Modify for ClientSecurityAddon {
 }
 
 /// Tags of routes published as beta, with their tag description: their shape may still change,
-/// so each operation says so and carries `x-beta: true` for SDK generators. Their webhooks stay
-/// out of the spec (`WebhookOutEventGroupEnum::is_beta`).
+/// so each operation says so and carries `x-beta: true` for SDK generators. A module's own tag is
+/// beta when its description starts with `BETA_TAG_PREFIX`.
 const BETA_TAGS: &[(&str, &str)] = &[
     (
         "Checks",
@@ -451,11 +450,9 @@ const BETA_TAGS: &[(&str, &str)] = &[
         "Rate cards",
         "Beta: may change before general availability. The rates of a metric's usage by its dimensions (model, token type), a rate per currency for each key, that usage prices name with a multiplier.",
     ),
-    (
-        "Usage costs",
-        "Beta: may change before general availability. A customer's or a subscription's usage events and usage over time, with what they cost.",
-    ),
 ];
+
+pub const BETA_TAG_PREFIX: &str = "Beta:";
 
 const BETA_NOTICE: &str = "Beta: the request and response shapes of this endpoint may change before general availability.";
 
@@ -463,9 +460,25 @@ fn is_beta_tag(name: &str) -> bool {
     BETA_TAGS.iter().any(|(beta, _)| *beta == name)
 }
 
+fn beta_tags<'a>(described: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> Vec<String> {
+    described
+        .filter(|(name, description)| {
+            is_beta_tag(name) || description.is_some_and(|d| d.starts_with(BETA_TAG_PREFIX))
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 /// Says in each beta operation's description, and in its tag's, that its shape may change. Runs
 /// after `apply_sorted_tags`, which lists the tags the operations use.
 pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
+    let beta_tags = beta_tags(
+        openapi
+            .tags
+            .iter()
+            .flatten()
+            .map(|tag| (tag.name.as_str(), tag.description.as_deref())),
+    );
     for item in openapi.paths.paths.values_mut() {
         for op in [
             item.get.as_mut(),
@@ -483,7 +496,7 @@ pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
             let beta = op
                 .tags
                 .as_ref()
-                .is_some_and(|tags| tags.iter().any(|tag| is_beta_tag(tag)));
+                .is_some_and(|tags| tags.iter().any(|tag| beta_tags.contains(tag)));
             if beta
                 && !op
                     .description
@@ -509,10 +522,21 @@ pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
 
 /// Marks every beta operation, and its tag, with the `x-beta: true` extension.
 fn mark_beta_operations(root: &mut serde_json::Map<String, serde_json::Value>) {
+    let beta_tags = beta_tags(
+        root.get("tags")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|tag| {
+                let name = tag.get("name")?.as_str()?;
+                Some((name, tag.get("description").and_then(|d| d.as_str())))
+            }),
+    );
+    let beta_tag = |name: &str| beta_tags.iter().any(|tag| tag == name);
     let is_beta = |op: &serde_json::Map<String, serde_json::Value>| {
         op.get("tags")
             .and_then(|tags| tags.as_array())
-            .is_some_and(|tags| tags.iter().filter_map(|t| t.as_str()).any(is_beta_tag))
+            .is_some_and(|tags| tags.iter().filter_map(|t| t.as_str()).any(beta_tag))
     };
     if let Some(paths) = root.get_mut("paths").and_then(|p| p.as_object_mut()) {
         for item in paths.values_mut().filter_map(|item| item.as_object_mut()) {
@@ -528,7 +552,7 @@ fn mark_beta_operations(root: &mut serde_json::Map<String, serde_json::Value>) {
             if tag
                 .get("name")
                 .and_then(|n| n.as_str())
-                .is_some_and(is_beta_tag)
+                .is_some_and(beta_tag)
             {
                 tag.insert("x-beta".to_owned(), serde_json::Value::Bool(true));
             }
@@ -2389,13 +2413,6 @@ mod tests {
             ),
             ("/api/v1/customers/{id_or_alias}/credit-ledger", &["get"]),
             ("/api/v1/customers/{id_or_alias}/top-ups", &["post"]),
-            ("/api/v1/credit-units", &["get", "post"]),
-            ("/api/v1/credit-units/{id}", &["get", "patch"]),
-            ("/api/v1/credit-units/{id}/prices", &["get"]),
-            (
-                "/api/v1/credit-units/{id}/prices/{currency}",
-                &["put", "delete"],
-            ),
         ] {
             for method in methods {
                 assert!(
@@ -2430,17 +2447,6 @@ mod tests {
         ] {
             assert!(paths.get(path).is_none(), "{path} is API v2's");
         }
-        for (path, method) in [
-            ("/api/v1/usage/customer/{customer_id}/costs", "get"),
-            ("/api/v1/usage/customer/{customer_id}/events", "get"),
-            ("/api/v1/usage/subscription/{subscription_id}/costs", "get"),
-            ("/api/v1/usage/subscription/{subscription_id}/events", "get"),
-        ] {
-            assert_eq!(
-                paths[path][method]["x-beta"], true,
-                "{method} {path} must be published as beta"
-            );
-        }
         for (path, item) in paths {
             for (method, op) in item.as_object().into_iter().flatten() {
                 let Some(tags) = op.get("tags").and_then(|tags| tags.as_array()) else {
@@ -2462,21 +2468,6 @@ mod tests {
                 }
             }
         }
-        let tags = root["tags"].as_array().expect("tags");
-        for (name, _) in BETA_TAGS.iter().filter(|(name, _)| *name == "Usage costs") {
-            let tag = tags
-                .iter()
-                .find(|tag| tag["name"] == *name)
-                .unwrap_or_else(|| panic!("tag {name}"));
-            assert!(
-                tag["description"]
-                    .as_str()
-                    .is_some_and(|d| d.starts_with("Beta")),
-                "{name}"
-            );
-            assert_eq!(tag["x-beta"], true, "{name}");
-        }
-
         let client = spec_json(&crate::client::client_api(EditionSpec::core().client).1);
         for (path, method) in [
             ("/api/client/v1/entitlements", "get"),

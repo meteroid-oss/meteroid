@@ -61,12 +61,20 @@ impl RateCardsService for RateCardsServiceComponents {
         request: Request<CreateRateCardRequest>,
     ) -> Result<Response<CreateRateCardResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
         let inner = request.into_inner();
         let denomination = match inner.credit_unit_id.filter(|id| !id.is_empty()) {
             Some(id) => RateCardDenomination::CreditUnit(CreditUnitId::from_proto(id)?),
             None => RateCardDenomination::Money,
         };
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                matches!(denomination, RateCardDenomination::CreditUnit(_)),
+            )
+            .await?;
         let unit_size = match inner.unit_size.as_deref().map(str::trim) {
             Some(size) if !size.is_empty() => decimal(size)?,
             _ => Decimal::ONE,

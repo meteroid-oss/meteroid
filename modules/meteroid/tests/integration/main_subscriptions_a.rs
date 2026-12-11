@@ -19,7 +19,6 @@ mod subscription {
     mod coupon_terms;
     mod coupons;
     mod credit_scope_previews;
-    mod currency_portal;
     mod currency_pricing;
     mod currency_signup;
     mod dated_prices;
@@ -49,8 +48,6 @@ mod subscription {
     mod plan_change;
     mod plan_change_addons;
     mod plan_change_checkout;
-    mod portal_add_ons;
-    mod portal_plan_change;
     mod previews_from_facts;
     mod priced_at_nothing;
     mod promo_credit;

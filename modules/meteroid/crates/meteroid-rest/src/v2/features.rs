@@ -22,7 +22,6 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_app::features::ensure_credit_limits_allowed;
 use meteroid_domain::custom_property_definitions::validate_and_normalize_keeping_held;
 use meteroid_domain::entitlement_policy::FeaturePolicy;
 use meteroid_domain::entitlement_policy::LimitCounting;
@@ -570,7 +569,7 @@ async fn credit_unit_of(
     raw: &str,
 ) -> Result<CreditUnitId, Problem> {
     let path = "/type/credit_unit";
-    let unit = crate::v2::credit_units::credit_unit(state, tenant_id, raw)
+    let unit = crate::v2::ids::credit_unit(&state.store, tenant_id, raw)
         .await
         .map_err(not_found_at(path, "credit unit", raw))?;
     if unit.archived_at.is_some() {
@@ -1083,14 +1082,11 @@ pub async fn create_feature(
         &body.kind,
         FeatureType::Limit(limit) if limit.counted_by == LimitCountedBy::Credits
     );
-    ensure_credit_limits_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        tenant_id,
-        counted_from_credits,
-    )
-    .await
-    .map_err(Problem::gated)?;
+    state
+        .credit_policy
+        .ensure_credit_limits(auth.organization_id, tenant_id, counted_from_credits)
+        .await
+        .map_err(Problem::gated)?;
     let code = body.code.trim().to_owned();
     check_code(&code)?;
     let name = body.name.trim().to_owned();
@@ -1233,7 +1229,7 @@ async fn type_patch(
         }
     }
     if let Some(raw) = patch.credit_unit.as_deref() {
-        let unit = crate::v2::credit_units::credit_unit(state, tenant_id, raw)
+        let unit = crate::v2::ids::credit_unit(&state.store, tenant_id, raw)
             .await
             .map_err(not_found_at("/type/credit_unit", "credit unit", raw))?;
         if current.kind.credit_unit_id() != Some(unit.id) {

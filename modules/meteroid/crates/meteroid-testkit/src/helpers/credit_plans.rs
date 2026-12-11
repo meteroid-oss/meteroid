@@ -5,14 +5,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use common_domain::ids::PlanVersionId;
-use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
 use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, PriceEntry, PriceInput, ProductRef,
 };
 use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_store::clients::usage::MutableMockUsageClient;
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -76,14 +74,17 @@ pub fn new_pack_product(name: &str) -> ProductRef {
 /// Scale: Platform Fee 99 + Seats 25 + a EUR 500 pack of EUR 550 (`scale_expiry`) + EUR 50 once.
 /// Studio: Platform Fee 29 + Seats 10 + 5,000 included credits (precision 2) for the period.
 pub async fn halyard(env: &TestEnv, scale_expiry: CreditExpiry) {
-    let unit_id = env
-        .store()
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, "CREDITS", "Credit", "Credits", None, 2).unwrap(),
-        )
-        .await
-        .expect("credit unit")
-        .id;
+    let unit_id = crate::helpers::credit_units::credit_unit(
+        env.store(),
+        TENANT_ID,
+        "CREDITS",
+        "Credit",
+        "Credits",
+        None,
+        2,
+    )
+    .await
+    .id;
     add_component(
         env,
         "Monthly credit",

@@ -7,7 +7,6 @@ import {
   Briefcase,
   Building2,
   CalendarClock,
-  Coins,
   CreditCard,
   Landmark,
   Layers,
@@ -34,7 +33,6 @@ import { SettingsSearch } from '@/features/settings/SettingsSearch'
 import { findSettingsText, type SettingsSearchEntry } from '@/features/settings/settingsSearchIndex'
 import { BrandingTab } from '@/features/settings/tabs/BrandingTab'
 import { CompanyTab } from '@/features/settings/tabs/CompanyTab'
-import { CreditTab } from '@/features/settings/tabs/CreditTab'
 import { CustomerPortalTab } from '@/features/settings/tabs/CustomerPortalTab'
 import { EnterpriseTab } from '@/features/settings/tabs/EnterpriseTab'
 import { GeneralTab } from '@/features/settings/tabs/GeneralTab'
@@ -46,7 +44,6 @@ import { ResourceTypesTab } from '@/features/settings/tabs/ResourceTypesTab'
 import { TaxesTab } from '@/features/settings/tabs/TaxesTab'
 import { UsersTab } from '@/features/settings/tabs/UsersTab'
 import { useBasePath } from '@/hooks/useBasePath'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import {
   useExpressOrganizationState,
   useIsExpressOrganization,
@@ -139,7 +136,6 @@ export const TenantSettings: FunctionComponent = () => {
 
   const moduleTabs = slotItems('settings.tabs')
   const visibleModuleTabs = useVisibleItems(moduleTabs, undefined)
-  const creditPricing = useEntitlement(entitlementCodes.CREDIT_PRICING)
   const accountingTabs = useAccountingTabs()
   const { has, isLoading: permissionsLoading } = usePermissions()
   // While permissions load, the tabs show, as the nav does.
@@ -164,7 +160,6 @@ export const TenantSettings: FunctionComponent = () => {
         { value: 'taxes', label: 'Taxes', icon: Landmark, permission: 'billing:settings:read', show: true, content: <TaxesTab /> },
         { value: 'payments', label: 'Payment methods', icon: CreditCard, permission: 'billing:settings:read', show: true, content: <PaymentMethodsTab /> },
         { value: 'renewals', label: 'Renewals', icon: CalendarClock, permission: 'policies:read', show: editionId() !== 'oss', content: <RenewalsTab /> },
-        { value: 'credit-units', label: 'Credit', icon: Coins, permission: 'billing:settings:read', show: !isExpress && creditPricing, content: <CreditTab /> },
       ],
     },
     {

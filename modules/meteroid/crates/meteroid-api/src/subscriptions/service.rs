@@ -3,10 +3,7 @@ use common_domain::ids::{
     SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::{
-    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed, gates,
-    minimum_commitments_open, minimum_commitments_refused,
-};
+use meteroid_app::features::{minimum_commitments_open, minimum_commitments_refused};
 use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
@@ -163,33 +160,35 @@ impl SubscriptionServiceComponents {
                 })
             })
         });
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            credit_products,
-        )
-        .await
+        self.credit_policy
+            .ensure_credit_pricing(organization_id, tenant_id, credit_products)
+            .await
     }
 
-    /// A creation's own phases are Enterprise's, as setting phases is (`multiple_phases`).
-    async fn ensure_phases_allowed(
+    /// A creation's own phases and term are asked of the schedule port; the plan version's
+    /// template and default term stay open.
+    async fn ensure_schedule_allowed(
         &self,
         organization_id: OrganizationId,
         tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::MULTIPLE_PHASES,
-            creates
+        let own = || {
+            creates.iter().filter_map(|c| match &c.term {
+                meteroid_domain::CreationTerm::Own(term) => Some(term),
+                _ => None,
+            })
+        };
+        let ask = meteroid_app::schedule_writes::ScheduleAsk {
+            phases: creates
                 .iter()
                 .any(|c| c.phases.as_ref().is_some_and(|phases| !phases.is_empty())),
-            meteroid_app::features::MULTIPLE_PHASES_NOT_IN_PLAN,
-        )
-        .await
+            term: own().next().is_some(),
+            enforced: own().any(|term| !term.cancellation.is_anytime()),
+        };
+        self.schedule_writes
+            .ensure_schedule(organization_id, tenant_id, ask)
+            .await
     }
 
     /// A creation's own term is gated as setting one is (`contract_terms`, a lock-in or fee
@@ -243,54 +242,22 @@ impl SubscriptionServiceComponents {
         Ok(())
     }
 
-    async fn ensure_terms_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        creates: &[meteroid_domain::CreateSubscription],
-    ) -> Result<(), Status> {
-        let own = || {
-            creates.iter().filter_map(|c| match &c.term {
-                meteroid_domain::CreationTerm::Own(term) => Some(term),
-                _ => None,
-            })
-        };
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::CONTRACT_TERMS,
-            own().next().is_some(),
-            "Contract terms are not available for your plan",
-        )
-        .await?;
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::ENFORCED_TERMS,
-            own().any(|term| !term.cancellation.is_anytime()),
-            "Lock-ins and early-termination fees are not available for your plan",
-        )
-        .await
-    }
-
     async fn ensure_amendment_allowed(
         &self,
         organization_id: OrganizationId,
         tenant_id: TenantId,
         amendment: &meteroid_domain::subscription_amendment::SubscriptionAmendment,
     ) -> Result<(), Status> {
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            amendment.component_changes.added.iter().any(|a| {
-                a.fee_structure.as_ref().is_some_and(|fs| fs.is_credit())
-                    || a.product.creates_credit_product()
-            }),
-        )
-        .await
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                amendment.component_changes.added.iter().any(|a| {
+                    a.fee_structure.as_ref().is_some_and(|fs| fs.is_credit())
+                        || a.product.creates_credit_product()
+                }),
+            )
+            .await
     }
 }
 
@@ -316,15 +283,9 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .map(|portal| meteroid_grpc_mapping::portal_policy::assignment_from_proto(Some(portal)))
             .transpose()?;
         if let Some(portal) = &portal {
-            ensure_change_allowed(
-                self.feature_resolver.as_ref(),
-                organization_id,
-                tenant_id,
-                gates::PORTAL_SELF_SERVICE,
-                true,
-                PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-            )
-            .await?;
+            self.self_service
+                .ensure_restrictions(organization_id, tenant_id, true)
+                .await?;
             self.store
                 .check_portal_assignment(tenant_id, portal)
                 .await
@@ -347,13 +308,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             std::slice::from_ref(&subscription),
         )
         .await?;
-        self.ensure_phases_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
-        self.ensure_terms_allowed(
+        self.ensure_schedule_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&subscription),
@@ -404,9 +359,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await?;
         self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
-        self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
-        self.ensure_terms_allowed(organization_id, tenant_id, &subscriptions)
+        self.ensure_schedule_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
 
         let inserted = self

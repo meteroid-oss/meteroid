@@ -9,7 +9,7 @@ import "api/coupons/v1/models.proto";
 import "api/connectors/v1/models.proto";
 import "api/plans/v1/models.proto";
 import "api/billablemetrics/v1/models.proto";
-import "api/subscriptionphases/v1/subscriptionphases.proto";
+import "api/subscriptionphases/v1/models.proto";
 
 package meteroid.api.subscriptions.v1;
 

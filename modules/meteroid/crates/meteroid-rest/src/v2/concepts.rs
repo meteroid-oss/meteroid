@@ -211,7 +211,7 @@ mod tests {
             Some("Usage")
         );
         assert_eq!(
-            at("/api/v2/subscriptions/{id_or_external_id}/usage/estimate"),
+            at("/api/v2/subscriptions/{id_or_external_id}/usage"),
             Some("Usage")
         );
         assert_eq!(

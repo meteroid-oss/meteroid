@@ -3,12 +3,12 @@ import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { PortalTestModeBanner } from '@/components/PortalTestModeBanner'
+import { Slot, hasSlot, slotItems } from '@/edition'
 import { useScrollFade } from '@/hooks/useScrollFade'
 
 import { usePortalConfig } from './PortalThemeProvider'
 import { PORTAL_TABS, PortalNav, PortalNavContext, PortalTab } from './context'
 import { useInvalidatePortal, useLicenses, usePortalOverview, usePortalToken } from './hooks'
-import { ChangePlanModal } from './modals/ChangePlanModal'
 import { CenterState, Spinner } from './primitives'
 import { BalanceScreen } from './screens/BalanceScreen'
 import { InvoicesScreen } from './screens/InvoicesScreen'
@@ -20,6 +20,37 @@ import { SubscriptionsScreen } from './screens/SubscriptionsScreen'
 import { UsageScreen } from './screens/UsageScreen'
 
 import type { CustomerPortalOverview } from '@/rpc/portal/customer/v1/models_pb'
+
+/** The footer's attribution. */
+const PortalAttribution = () => (
+          <div
+            style={{
+              marginTop: 36,
+              paddingTop: 20,
+              borderTop: '1px solid var(--mtp-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 7,
+            }}
+          >
+            <span style={{ fontSize: 11.5, color: 'var(--mtp-text-3)' }}>Powered by</span>
+            <a
+              href="https://meteroid.com/?utm_source=portal"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: 'var(--mtp-text-2)',
+                textDecoration: 'none',
+              }}
+            >
+              Meteroid
+            </a>
+          </div>
+)
+
 
 const BrandMark = ({ logoUrl, name }: { logoUrl?: string; name: string }) =>
   logoUrl ? (
@@ -266,6 +297,7 @@ export const PortalApp = () => {
   }
 
   const brandName = config.branding.companyName || overview!.customer!.name || 'Billing'
+  const [ChangePlan] = slotItems('portal.changePlan')
 
   const renderScreen = () => {
     if (tab === 'subscriptions' && detailSubId) {
@@ -305,38 +337,15 @@ export const PortalApp = () => {
       <main style={{ maxWidth: 920, margin: '0 auto', padding: '28px 20px 48px' }}>
         {renderScreen()}
 
-        {config.branding.showPoweredBy === true && (
-          <div
-            style={{
-              marginTop: 36,
-              paddingTop: 20,
-              borderTop: '1px solid var(--mtp-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 7,
-            }}
-          >
-            <span style={{ fontSize: 11.5, color: 'var(--mtp-text-3)' }}>Powered by</span>
-            <a
-              href="https://meteroid.com/?utm_source=portal"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: 'var(--mtp-text-2)',
-                textDecoration: 'none',
-              }}
-            >
-              Meteroid
-            </a>
-          </div>
+        {hasSlot('portalApp.attribution') ? (
+          <Slot name="portalApp.attribution" attribution={<PortalAttribution />} />
+        ) : (
+          <PortalAttribution />
         )}
       </main>
 
-      {changePlanSubId && (
-        <ChangePlanModal
+      {changePlanSubId && ChangePlan && (
+        <ChangePlan
           subscriptionId={changePlanSubId}
           onClose={() => setChangePlanSubId(null)}
           onApplied={() => {

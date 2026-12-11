@@ -618,7 +618,7 @@ pub(crate) async fn ensure_credit_say_tx(
 
 /// Under the unit's lock, after a value of the unit is removed: refuses it while a published
 /// version bills usage past zero in the unit in that currency with no overage price.
-pub(crate) async fn ensure_unit_overage_priced_tx(
+pub async fn ensure_unit_overage_priced_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     unit_id: CreditUnitId,

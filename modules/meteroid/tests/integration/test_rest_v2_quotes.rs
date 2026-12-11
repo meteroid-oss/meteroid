@@ -294,35 +294,6 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert_eq!(replaced.body["term"]["renewal_months"], 24);
 }
 
-/// Rules: ADR-0022 §7 (phases with `multiple_phases`, a term with `contract_terms`)
-#[tokio::test]
-async fn test_rest_v2_quote_schedule_needs_subscription_phases() {
-    let f = fixture().await;
-    seed(&f).await;
-    let refused = f.post("/api/v2/quotes", scheduled()).await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
-    assert_eq!(refused.body["code"], "feature_not_available");
-    assert_eq!(
-        refused.body["detail"],
-        "Quote phases are not available for your plan"
-    );
-    let unscheduled = f.post("/api/v2/quotes", plain()).await;
-    assert_eq!(
-        unscheduled.status,
-        StatusCode::CREATED,
-        "{:#}",
-        unscheduled.body
-    );
-    assert_eq!(unscheduled.body["phases"], json!([]));
-    assert!(unscheduled.body.get("term").is_none());
-    // A quote is in its plan's currency.
-    let mut in_usd = plain();
-    in_usd["currency"] = json!("USD");
-    let refused = f.post("/api/v2/quotes", in_usd).await;
-    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(refused.body["errors"][0]["path"], "/currency");
-}
-
 /// Rules: ADR-0013 §15 (a quote's event carries the quote)
 #[tokio::test]
 async fn test_rest_v2_quote_cancelled_duplicated_and_its_event() {

@@ -2,18 +2,16 @@
 //! month in advance from Jan 1, 2024.
 
 use common_domain::actor::Actor;
-use common_domain::ids::{BaseId, SubscriptionId};
-use diesel::QueryableByName;
-use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
-use diesel_models::run::RunQueryDsl;
+use common_domain::ids::SubscriptionId;
 use meteroid_domain::CreationTerm;
 use meteroid_domain::enums::{CreditNoteStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_phases::{
-    Cancellation, LockInOverride, QuoteTerm, SubscriptionTermInput, TerminationFee,
+    Cancellation, QuoteTerm, SubscriptionTermInput, TerminationFee,
 };
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
@@ -69,15 +67,9 @@ async fn cancel(
     .map(drop)
 }
 
-#[derive(QueryableByName)]
-struct Count {
-    #[diesel(sql_type = BigInt)]
-    n: i64,
-}
-
 /// Locked until May 1 (10 days' notice, renewing every 2 months): a cancellation before is
-/// refused naming May 1, one on May 1 is an opt-out taken until April 21, the customer never
-/// ends it early nor at once, and an operator does with a reason, recorded on the activity.
+/// refused naming May 1, one on May 1 is an opt-out taken until April 21, and the customer never
+/// ends it early nor at once.
 /// Rules: R-195
 #[rstest]
 #[tokio::test]
@@ -139,32 +131,6 @@ async fn a_lock_in_refuses_an_early_cancellation(#[future] test_env: TestEnv) {
     .await
     .expect_err("past the April 21 cutoff, the term renews to July 1");
     assert!(format!("{refused:?}").contains("2024-07-01"), "{refused:?}");
-
-    env.services()
-        .cancel_subscription_overriding_lock_in(
-            Actor::System,
-            sub_id,
-            TENANT_ID,
-            None,
-            CancellationEffectiveAt::Date(day(5, 1)),
-            LockInOverride {
-                reason: "Acquired by a customer of ours".to_string(),
-                refund_unused: false,
-                waive_charges: false,
-            },
-        )
-        .await
-        .expect("ended early by the operator");
-    let recorded = diesel::sql_query(
-        "SELECT count(*) AS n FROM entity_activity
-         WHERE entity_id = $1 AND metadata->'early_termination'->>'override_reason' = $2",
-    )
-    .bind::<SqlUuid, _>(sub_id.as_uuid())
-    .bind::<Text, _>("Acquired by a customer of ours")
-    .get_result::<Count>(&mut env.conn().await)
-    .await
-    .expect("activity");
-    assert_eq!(recorded.n, 1);
 }
 
 /// Ended on Feb 10 with a 500.00 fee: February's advance is kept (no credit note), and the fee is

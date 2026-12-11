@@ -391,73 +391,12 @@ async fn test_rest_client_api_v2() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_problem(&headers, &body, status, "not_found");
 
-    // A self-service plan change, LeetCode to Notion (seats instead of a flat fee: a downgrade,
-    // at the period's end): previewed with a read token, confirmed with `manage` only, another
-    // customer's subscription not found.
-    let change_path = format!("/subscriptions/{subscription_id}/plan-change");
-    let preview_path = format!("{change_path}/preview");
-    let to_notion = json!({ "plan": notion["code"] });
-    let (status, preview) = fx.post(&preview_path, &uber_read, to_notion.clone()).await;
-    assert_eq!(status, StatusCode::OK, "a preview is a read: {preview}");
-    assert_eq!(preview["direction"], "downgrade", "{preview}");
-    assert_eq!(preview["applies_now"], false, "{preview}");
-    assert_eq!(preview["plan"]["id"], notion["id"], "{preview}");
-    assert_eq!(preview["plan"]["code"], notion["code"], "{preview}");
-    assert!(preview["effective_date"].is_string(), "{preview}");
-    let charges = preview["charges"].as_array().unwrap();
-    assert!(!charges.is_empty(), "{preview}");
-    assert!(
-        charges
-            .iter()
-            .all(|c| ["added", "changed", "removed"].contains(&c["type"].as_str().unwrap())),
-        "{preview}"
-    );
-    assert!(preview.get("proration").is_none(), "{preview}");
-    let (status, body) = fx.post(&preview_path, &spotify, to_notion.clone()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-    assert_eq!(body["code"], "not_found", "{body}");
-    let (status, body) = fx
-        .post(&preview_path, &uber_read, json!({ "plan": "no-such-plan" }))
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["errors"][0]["path"], "/plan", "{body}");
-
-    let (status, body) = fx.post(&change_path, &uber_read, to_notion.clone()).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(body["code"], "forbidden", "{body}");
-    let (status, body) = fx.post(&change_path, &spotify, to_notion.clone()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-
-    let (status, changed) = fx.post(&change_path, &uber, to_notion.clone()).await;
-    assert_eq!(status, StatusCode::OK, "{changed}");
-    assert_eq!(changed["status"], "scheduled", "{changed}");
-    assert_eq!(changed["direction"], "downgrade", "{changed}");
-    assert_eq!(
-        changed["effective_date"], preview["effective_date"],
-        "{changed}"
-    );
-    assert!(
-        changed["scheduled_change"]
-            .as_str()
-            .unwrap()
-            .starts_with("sev_"),
-        "{changed}"
-    );
-    assert!(changed.get("checkout_url").is_none(), "{changed}");
-    // Another change waits for the scheduled one.
-    let (status, body) = fx.post(&preview_path, &uber_read, to_notion).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["code"], "subscription_change_pending", "{body}");
-
     // The published document.
     let (status, _, spec) = fx
         .send(Method::GET, "/api-docs/client/v2/openapi.json", None, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{spec}");
     assert!(spec["paths"]["/api/client/v2/subscriptions/{id}"]["get"].is_object());
-    assert!(
-        spec["paths"]["/api/client/v2/subscriptions/{id}/plan-change/preview"]["post"].is_object()
-    );
     assert!(spec["paths"]["/api/client/v2/subscriptions/{id}/usage"]["get"].is_object());
     assert!(spec["paths"]["/api/client/v2/pricing-page"]["get"].is_object());
     assert!(spec["components"]["securitySchemes"]["publishable_key"].is_object());

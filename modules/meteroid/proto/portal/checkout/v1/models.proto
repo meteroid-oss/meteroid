@@ -53,8 +53,7 @@ message Checkout {
   optional uint64 next_invoice_minimum = 29;
   // Promo codes that add credit instead of discounting: funded once the subscription starts.
   repeated PromotionalCreditCoupon credit_coupons = 30;
-  // False when the merchant's plan includes white-label.
-  bool show_powered_by = 32;
+  reserved 32;
   // The invoicing entity requires a billing email and a complete billing address (line 1,
   // city, postal code, country) before the checkout completes.
   bool require_billing_information = 33;

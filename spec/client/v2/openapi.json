@@ -703,8 +703,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound",
-            "description": "Not one of the customer's issued invoices"
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests2"
@@ -772,12 +771,25 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound",
-            "description": "Not one of the customer's issued invoices"
+            "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict",
-            "description": "Nothing is to pay on it"
+            "description": "Nothing is to pay on it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests2"
@@ -1275,178 +1287,8 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests2"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "customer_token": []
-          }
-        ],
-        "x-meteroid-edition": "oss"
-      }
-    },
-    "/api/client/v2/subscriptions/{id}/plan-change": {
-      "post": {
-        "tags": [
-          "Subscriptions"
-        ],
-        "summary": "Change the plan",
-        "description": "Moves the subscription to another self-serve plan of the pricing page, or another option of\nthe plan held, as the preview reads it. An upgrade the customer pays online answers\n`checkout_required` with the hosted `checkout_url`, the change made once paid; another\nupgrade applies at once and is invoiced; any other change is `scheduled` for the period's\nend. Requires the `manage` scope.",
-        "operationId": "change_plan",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Subscription id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlanChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Made, scheduled, or waiting for its checkout",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanChangeResult"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden2",
-            "description": "The token lacks the `manage` scope, or the merchant's plan does not include self-service (`feature_not_available`)"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContent",
-            "description": "No such plan, option or level"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests2"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "customer_token": []
-          }
-        ],
-        "x-meteroid-edition": "oss"
-      }
-    },
-    "/api/client/v2/subscriptions/{id}/plan-change/preview": {
-      "post": {
-        "tags": [
-          "Subscriptions"
-        ],
-        "summary": "Preview a plan change",
-        "description": "What moving to another self-serve plan of the pricing page (or another option of the plan\nheld) would bill and when, nothing written: an upgrade applies at once, prorated; any other\nchange at the period's end. Reads with the `read` scope.",
-        "operationId": "preview_plan_change",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Subscription id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlanChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "What the change would do",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanChangePreview"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContent",
-            "description": "No such plan, option or level"
+            "$ref": "#/components/responses/NotFound",
+            "description": "Not one of the customer's subscriptions"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests2"
@@ -1541,7 +1383,8 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/NotFound",
+            "description": "Not one of the customer's subscriptions"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent"
@@ -1897,18 +1740,6 @@
           "bm_7n42DGM5Tflk9n8mt7Fhc7"
         ]
       },
-      "Billing": {
-        "type": "string",
-        "description": "When in its period a charge bills: `advance`, at the start of the period it pays for;\n`arrears`, at the end, for what it used.",
-        "enum": [
-          "advance",
-          "arrears"
-        ],
-        "x-extensible-enum": [
-          "advance",
-          "arrears"
-        ]
-      },
       "BillingCycleReset": {
         "type": "object",
         "description": "At each renewal of the subscription.",
@@ -2181,137 +2012,6 @@
             "description": "The percent saved paying `lead_price` each `cadence` rather than the monthly price each\nmonth, whole, rounded down (`\"16\"`); none unless something is saved."
           }
         }
-      },
-      "Charge": {
-        "type": "object",
-        "description": "A product billed by a quantity, on a timing, at its prices. Responses always carry the\ncanonical composition (`quantity`, `timing`, `prices`) with `preset` as a hint; a request\nmay send a `preset` instead of `quantity` and `timing`. A charge without a quantity, a preset\nor a price includes its product for free.",
-        "required": [
-          "product"
-        ],
-        "properties": {
-          "included": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Usage free each period before a per-unit price applies (metered quantities only)."
-          },
-          "name": {
-            "type": "string",
-            "description": "Unique within the version; the product's name when left out.",
-            "maxLength": 255
-          },
-          "preset": {
-            "description": "The common composition the charge reads as; on a request, it fills `quantity` and\n`timing`.",
-            "$ref": "#/components/schemas/Preset"
-          },
-          "prices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChargePrice"
-            },
-            "description": "One per option, currency and cadence, 100 at most; ordered by option position, currency,\ncadence. Empty: the product is included for free.",
-            "maxItems": 100
-          },
-          "product": {
-            "type": "string",
-            "description": "The product, by code or id; responses name it by code."
-          },
-          "quantity": {
-            "description": "How many units it bills; none on a charge that includes its product for free.",
-            "$ref": "#/components/schemas/Quantity"
-          },
-          "timing": {
-            "description": "When it bills; left out of a request, as the quantity implies.",
-            "$ref": "#/components/schemas/Timing"
-          }
-        }
-      },
-      "ChargeChange": {
-        "type": "object",
-        "description": "A charge the change adds, reprices or removes.",
-        "required": [
-          "type",
-          "name"
-        ],
-        "properties": {
-          "current": {
-            "description": "As the subscription bills it now; absent on an added charge.",
-            "$ref": "#/components/schemas/SubscriptionCharge"
-          },
-          "name": {
-            "type": "string"
-          },
-          "new": {
-            "description": "As it bills after the change; absent on a removed charge.",
-            "$ref": "#/components/schemas/SubscriptionCharge"
-          },
-          "type": {
-            "$ref": "#/components/schemas/ChargeChangeType"
-          }
-        }
-      },
-      "ChargeChangeType": {
-        "type": "string",
-        "description": "What a charge becomes with the change.",
-        "enum": [
-          "added",
-          "changed",
-          "removed"
-        ],
-        "x-extensible-enum": [
-          "added",
-          "changed",
-          "removed"
-        ]
-      },
-      "ChargeOrigin": {
-        "type": "string",
-        "description": "Where a charge of the subscription comes from: `plan` a charge of its plan, its price the\nplan's or overridden for this subscription; `add_on` one of its add-ons; `amendment` added to\nthis subscription beside its plan, at its creation or by an amendment.",
-        "enum": [
-          "plan",
-          "add_on",
-          "amendment"
-        ],
-        "x-extensible-enum": [
-          "plan",
-          "add_on",
-          "amendment"
-        ]
-      },
-      "ChargePrice": {
-        "type": "object",
-        "description": "A price of a charge in an option, a currency and a cadence.",
-        "required": [
-          "currency",
-          "model"
-        ],
-        "properties": {
-          "cadence": {
-            "$ref": "#/components/schemas/Cadence",
-            "description": "Monthly when left out."
-          },
-          "credit_unit": {
-            "description": "The credit unit the price's amounts are in; none: money.",
-            "$ref": "#/components/schemas/PriceCreditUnit"
-          },
-          "currency": {
-            "type": "string",
-            "description": "ISO 4217, read upper-case. One price per option, currency and cadence; one cadence per\noption and currency.",
-            "pattern": "^[A-Z]{3}$"
-          },
-          "grant": {
-            "description": "A credit pack's grant: what one pack bought gives.",
-            "$ref": "#/components/schemas/CreditGrant"
-          },
-          "model": {
-            "$ref": "#/components/schemas/PriceModel",
-            "description": "How the price turns the charge's quantity into an amount."
-          },
-          "option": {
-            "type": "string",
-            "description": "The option's alias, or `*` for every option of the version. An add-on's are `*`."
-          }
-        },
-        "additionalProperties": false
       },
       "CheckHint": {
         "type": "string",
@@ -2761,40 +2461,6 @@
           }
         }
       },
-      "CreditGrant": {
-        "type": "object",
-        "description": "The credit one unit of a credit pack grants once paid.",
-        "required": [
-          "amount_decimal"
-        ],
-        "properties": {
-          "amount_decimal": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Positive, a decimal string in the price's currency (major unit), or in `credit_unit`\nwhen set."
-          },
-          "credit_unit": {
-            "type": "string",
-            "description": "The credit unit granted, by code or id; responses name it by code. Left out: credit in the\nprice's currency."
-          },
-          "expires_after": {
-            "description": "When the granted credit expires; none: never.",
-            "$ref": "#/components/schemas/Expiry"
-          },
-          "products": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The products whose charges the credit pays, by code or id; responses name them by code.\nEmpty pays for any. Not for credit units."
-          },
-          "rollover": {
-            "description": "What is left at expiry carried into a new grant; none: nothing carries.",
-            "$ref": "#/components/schemas/Rollover"
-          }
-        },
-        "additionalProperties": false
-      },
       "CreditUnitId": {
         "type": "string",
         "format": "MeteroidId",
@@ -3048,90 +2714,6 @@
             "$ref": "#/components/schemas/EntitlementValue"
           }
         }
-      },
-      "DimensionRate": {
-        "type": "object",
-        "description": "A rate of a dimension rates price: the usage whose dimensions match `key`, at `unit_price`.",
-        "required": [
-          "key",
-          "unit_price"
-        ],
-        "properties": {
-          "key": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "A pattern per dimension, in the order of the price's `dimensions`: a value, a prefix\nending in `*`, or `*`. Two rates never share a key."
-          },
-          "label": {
-            "type": "string",
-            "description": "A name for the rate, kept with it."
-          },
-          "unit_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Per `unit_size` units, a decimal string in the currency's major unit."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DimensionRatesModel": {
-        "type": "object",
-        "description": "Usage rated by its dimensions at rates the price holds, the most specific key winning.",
-        "required": [
-          "dimensions",
-          "rates",
-          "type"
-        ],
-        "properties": {
-          "dimensions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The usage event properties the rates are keyed by, in key order: 1 to 4."
-          },
-          "on_unmatched": {
-            "$ref": "#/components/schemas/Unmatched",
-            "description": "What happens to usage no rate matches; `hold` when left out."
-          },
-          "rates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DimensionRate"
-            },
-            "description": "1,000 rates at most.",
-            "maxItems": 1000
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "dimension_rates"
-            ],
-            "description": "`dimension_rates`: names this variant of `PriceModel`."
-          },
-          "unit_size": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Rates are per this many units (1000000: per 1M tokens)."
-          }
-        },
-        "additionalProperties": false
-      },
-      "Direction": {
-        "type": "string",
-        "description": "Which way a change goes: `downgrade` when any part of it gets less (a cheaper fee, less\ncredit, a shorter cadence, fewer seats, a lower level; a cancellation is one); `upgrade` when\na part gets more and none less; `lateral` when none changes either way.",
-        "enum": [
-          "upgrade",
-          "downgrade",
-          "lateral"
-        ],
-        "x-extensible-enum": [
-          "upgrade",
-          "downgrade",
-          "lateral"
-        ]
       },
       "DiscardReason": {
         "type": "string",
@@ -3392,23 +2974,6 @@
             "description": "What the rate applies to, in minor units: negative on a credit note, and where credit or\nproration lines net below zero."
           }
         }
-      },
-      "DynamicModel": {
-        "type": "object",
-        "description": "The amount the metric sums, in major units of the price currency (12.34, not 1234), billed\nas is: each event carries its own price.",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "dynamic"
-            ],
-            "description": "`dynamic`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
       },
       "EntitlementCheck": {
         "type": "object",
@@ -3714,40 +3279,6 @@
           }
         }
       },
-      "Expiry": {
-        "type": "object",
-        "description": "When granted credit expires: so many days or months after it is granted, or at the end of\nthe period invoiced.",
-        "required": [
-          "unit"
-        ],
-        "properties": {
-          "unit": {
-            "$ref": "#/components/schemas/ExpiryUnit",
-            "description": "Days, months, or the billing period."
-          },
-          "value": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many days or months; required with them, refused with `billing_period`.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
-      "ExpiryUnit": {
-        "type": "string",
-        "description": "What an expiry counts in: `days`, `months`, or `billing_period` (at the end of the period\ninvoiced, without a `value`).",
-        "enum": [
-          "days",
-          "months",
-          "billing_period"
-        ],
-        "x-extensible-enum": [
-          "days",
-          "months",
-          "billing_period"
-        ]
-      },
       "ExtraKind": {
         "type": "string",
         "description": "What an item of a card prices: `base`, the fixed fees billed on the card's period, summed;\n`per_seat`, per seat of a managed quantity; `usage`, metered usage; `one_time`, a fee billed\nonce; `credit_pack`, a pack of credit; `recurring`, a fixed fee billed on its own period.",
@@ -3934,30 +3465,6 @@
           }
         }
       },
-      "FixedQuantity": {
-        "type": "object",
-        "description": "A count set on the plan: the same for every subscription.",
-        "required": [
-          "value",
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "fixed"
-            ],
-            "description": "`fixed`: names this variant of `Quantity`."
-          },
-          "value": {
-            "type": "string",
-            "format": "decimal",
-            "description": "A whole number of units, 1 or more.",
-            "example": "1"
-          }
-        },
-        "additionalProperties": false
-      },
       "FixedWindowReset": {
         "type": "object",
         "description": "Every `interval` `unit`s, counted from the subscription's start.",
@@ -3983,56 +3490,6 @@
           "unit": {
             "$ref": "#/components/schemas/Unit",
             "description": "The unit of the window."
-          }
-        },
-        "additionalProperties": false
-      },
-      "FlatModel": {
-        "type": "object",
-        "description": "One price, whatever the quantity (which is 1).",
-        "required": [
-          "price",
-          "type"
-        ],
-        "properties": {
-          "price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "A decimal string in the currency's major unit.",
-            "example": "49"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "flat"
-            ],
-            "description": "`flat`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "GraduatedModel": {
-        "type": "object",
-        "description": "Each unit priced by the tier it falls in.",
-        "required": [
-          "tiers",
-          "type"
-        ],
-        "properties": {
-          "tiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Tier"
-            },
-            "description": "1 to 100 tiers, the first starting at unit 0, ascending.",
-            "maxItems": 100
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "graduated"
-            ],
-            "description": "`graduated`: names this variant of `PriceModel`."
           }
         },
         "additionalProperties": false
@@ -4291,56 +3748,6 @@
           }
         }
       },
-      "LegacyModel": {
-        "type": "object",
-        "description": "A price v2's model cannot express (written through API v1 or the dashboard): read only, so a\nread never fails, and refused on a write. Read it in full with API v1.",
-        "required": [
-          "reason",
-          "type"
-        ],
-        "properties": {
-          "reason": {
-            "type": "string",
-            "description": "What v2 cannot express of it."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "legacy"
-            ],
-            "description": "`legacy`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "Level": {
-        "type": "object",
-        "description": "A level of a price sold in levels: a fee each period including some usage, with an overage\nrate beyond it.",
-        "required": [
-          "included",
-          "price",
-          "overage_unit_price"
-        ],
-        "properties": {
-          "included": {
-            "type": "string",
-            "format": "decimal",
-            "description": "The usage the level includes each period, a whole decimal string.",
-            "example": "10000"
-          },
-          "overage_unit_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Per unit used beyond `included`, billed in arrears; a decimal string in the currency's\nmajor unit."
-          },
-          "price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "The level's fee each period, billed in advance; a decimal string in the currency's major\nunit."
-          }
-        },
-        "additionalProperties": false
-      },
       "LevelExplain": {
         "type": "object",
         "description": "How a level's value was made: each row's part, the subscriptions that could decide it, the\ncounts your app reported, and a limit counted from credits' balance.",
@@ -4401,32 +3808,6 @@
             "description": "The resource type's code."
           }
         }
-      },
-      "LevelsModel": {
-        "type": "object",
-        "description": "Levels a buyer picks between, fewest units first.",
-        "required": [
-          "levels",
-          "type"
-        ],
-        "properties": {
-          "levels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Level"
-            },
-            "description": "1 to 100 levels, `included` strictly ascending.",
-            "maxItems": 100
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "levels"
-            ],
-            "description": "`levels`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
       },
       "LevelsMore": {
         "type": "object",
@@ -4536,68 +3917,6 @@
           "minimum_shortfall",
           "credit"
         ]
-      },
-      "ManagedQuantityRef": {
-        "type": "object",
-        "description": "A count each subscription holds and changes (seats), shared by the charges naming it.",
-        "required": [
-          "quantity",
-          "type"
-        ],
-        "properties": {
-          "initial": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Refused: a subscription sets its starting count.",
-            "minimum": 0
-          },
-          "max": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The most units a subscription holds.",
-            "minimum": 0
-          },
-          "min": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The fewest units a subscription holds.",
-            "minimum": 0
-          },
-          "quantity": {
-            "type": "string",
-            "description": "The managed quantity, by code or id."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "managed"
-            ],
-            "description": "`managed`: names this variant of `Quantity`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "MeteredQuantity": {
-        "type": "object",
-        "description": "Usage measured by a metric.",
-        "required": [
-          "metric",
-          "type"
-        ],
-        "properties": {
-          "metric": {
-            "type": "string",
-            "description": "The metric, by code or id."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "metered"
-            ],
-            "description": "`metered`: names this variant of `Quantity`."
-          }
-        },
-        "additionalProperties": false
       },
       "MetricRef": {
         "type": "object",
@@ -4825,36 +4144,6 @@
           "customer"
         ]
       },
-      "PackageModel": {
-        "type": "object",
-        "description": "Units sold by packages, a started one billed whole.",
-        "required": [
-          "package_size",
-          "package_price",
-          "type"
-        ],
-        "properties": {
-          "package_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Per package, a decimal string in the currency's major unit."
-          },
-          "package_size": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Units a package holds, 1 or more.",
-            "minimum": 0
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "package"
-            ],
-            "description": "`package`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
-      },
       "PageOption": {
         "type": "object",
         "description": "An option of the page's switch (\"Monthly\", \"Annual\").",
@@ -5030,311 +4319,6 @@
           }
         }
       },
-      "PerUnitModel": {
-        "type": "object",
-        "description": "Every unit at one price.",
-        "required": [
-          "unit_price",
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "per_unit"
-            ],
-            "description": "`per_unit`: names this variant of `PriceModel`."
-          },
-          "unit_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Per unit, a decimal string in the currency's major unit. Negative only on metered usage\npriced in money: a reversal, billed as a negative line.",
-            "example": "0.002"
-          }
-        },
-        "additionalProperties": false
-      },
-      "PercentageModel": {
-        "type": "object",
-        "description": "A share of the amount the metric sums (payment volume), in major units of the price currency.\nA free tier is a credit the plan grants.",
-        "required": [
-          "percent",
-          "type"
-        ],
-        "properties": {
-          "percent": {
-            "type": "string",
-            "format": "decimal",
-            "description": "2.9 for 2.9%, from 0 to 100."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "percentage"
-            ],
-            "description": "`percentage`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "PlanChange": {
-        "type": "object",
-        "description": "A move to another plan of the pricing page, or another option of the plan held.",
-        "required": [
-          "plan"
-        ],
-        "properties": {
-          "levels": {
-            "type": "object",
-            "description": "The units included on the new plan's usage-levels charges, by product code: one of the\n`levels[].choices` the preview lists; the level held (else the lowest) when left out.",
-            "additionalProperties": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            },
-            "propertyNames": {
-              "type": "string"
-            }
-          },
-          "option": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The option's alias. Left out: the subscription's own when the plan sells it, else the\nfirst offered."
-          },
-          "plan": {
-            "type": "string",
-            "description": "The plan moved to, by code or id, as a pricing page's card names it (`plan.code`,\n`plan.id`); the plan held to switch its option."
-          }
-        },
-        "additionalProperties": false
-      },
-      "PlanChangeDueNow": {
-        "type": "object",
-        "description": "What paying for the change settles now. Minor units.",
-        "required": [
-          "subtotal",
-          "discount",
-          "tax",
-          "total",
-          "applied_credits",
-          "amount_due"
-        ],
-        "properties": {
-          "amount_due": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "applied_credits": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Credit from the customer's balance applied to it."
-          },
-          "discount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "subtotal": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "tax": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "PlanChangeLevel": {
-        "type": "object",
-        "description": "A usage-levels charge of the new plan, on the level the change lands on.",
-        "required": [
-          "product",
-          "name",
-          "included",
-          "choices"
-        ],
-        "properties": {
-          "choices": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            },
-            "description": "The levels to choose from, by units included, fewest first."
-          },
-          "included": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The units included at the level the change lands on.",
-            "minimum": 0
-          },
-          "name": {
-            "type": "string"
-          },
-          "product": {
-            "type": "string",
-            "description": "The product's code: the key of `levels` in the request."
-          }
-        }
-      },
-      "PlanChangePreview": {
-        "type": "object",
-        "description": "What a plan change would do, nothing written.",
-        "required": [
-          "plan",
-          "plan_name",
-          "effective_date",
-          "direction",
-          "applies_now",
-          "currency",
-          "charges"
-        ],
-        "properties": {
-          "applies_now": {
-            "type": "boolean",
-            "description": "True when it would apply at once (an upgrade, prorated); otherwise it is scheduled for the\nperiod's end."
-          },
-          "charges": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChargeChange"
-            }
-          },
-          "currency": {
-            "type": "string",
-            "description": "ISO 4217.",
-            "pattern": "^[A-Z]{3}$"
-          },
-          "direction": {
-            "$ref": "#/components/schemas/Direction"
-          },
-          "effective_date": {
-            "type": "string",
-            "format": "date",
-            "description": "The day it would take effect."
-          },
-          "levels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanChangeLevel"
-            }
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanRef",
-            "description": "The plan and option moved to."
-          },
-          "plan_name": {
-            "type": "string"
-          },
-          "proration": {
-            "description": "Present when it applies at once.",
-            "$ref": "#/components/schemas/PlanChangeProration"
-          }
-        }
-      },
-      "PlanChangeProration": {
-        "type": "object",
-        "description": "The change's proration over the rest of the period. Minor units.",
-        "required": [
-          "credits_total",
-          "charges_total",
-          "net_amount",
-          "arrears_charge",
-          "days_remaining",
-          "days_in_period"
-        ],
-        "properties": {
-          "arrears_charge": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Usage-billed charges the change adds, prorated, billed on the next renewal."
-          },
-          "charges_total": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Charged for the new plan's remaining time."
-          },
-          "credits_total": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Credited back for the old plan's unused time (zero or negative)."
-          },
-          "days_in_period": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "days_remaining": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "due_now": {
-            "description": "Absent when not priced.",
-            "$ref": "#/components/schemas/PlanChangeDueNow"
-          },
-          "net_amount": {
-            "type": "integer",
-            "format": "int64",
-            "description": "`charges_total` plus `credits_total`."
-          }
-        }
-      },
-      "PlanChangeResult": {
-        "type": "object",
-        "description": "A plan change confirmed.",
-        "required": [
-          "status",
-          "direction",
-          "effective_date",
-          "invoice_pending"
-        ],
-        "properties": {
-          "checkout_url": {
-            "type": "string",
-            "description": "The hosted checkout to send the customer to, when `checkout_required`."
-          },
-          "direction": {
-            "$ref": "#/components/schemas/Direction"
-          },
-          "effective_date": {
-            "type": "string",
-            "format": "date",
-            "description": "The day it took or takes effect."
-          },
-          "invoice_pending": {
-            "type": "boolean",
-            "description": "True when it was invoiced on a draft the merchant finalizes, not yet payable."
-          },
-          "scheduled_change": {
-            "type": "string",
-            "description": "The change waiting for its date, when `scheduled`."
-          },
-          "status": {
-            "$ref": "#/components/schemas/PlanChangeStatus"
-          }
-        }
-      },
-      "PlanChangeStatus": {
-        "type": "string",
-        "description": "Where a confirmed plan change stands: `completed` in force; `scheduled` for `effective_date`\n(revocable by the merchant until then); `checkout_required` made once the customer pays at\n`checkout_url`.",
-        "enum": [
-          "completed",
-          "scheduled",
-          "checkout_required"
-        ],
-        "x-extensible-enum": [
-          "completed",
-          "scheduled",
-          "checkout_required"
-        ]
-      },
       "PlanId": {
         "type": "string",
         "format": "MeteroidId",
@@ -5414,108 +4398,6 @@
           "ask_team",
           "hidden"
         ]
-      },
-      "Preset": {
-        "type": "string",
-        "description": "Shorthand filling `quantity` and `timing`; an explicit one contradicting it is refused\n(`preset_conflict`). `flat_fee`, `seats` and `usage_levels` bill in advance, `usage` in\narrears, `one_time` once; a `credit_pack`'s price buys its `grant`. In responses, a hint.",
-        "enum": [
-          "flat_fee",
-          "seats",
-          "usage",
-          "usage_levels",
-          "one_time",
-          "credit_pack"
-        ],
-        "x-extensible-enum": [
-          "flat_fee",
-          "seats",
-          "usage",
-          "usage_levels",
-          "one_time",
-          "credit_pack"
-        ]
-      },
-      "PriceComponentId": {
-        "type": "string",
-        "format": "MeteroidId",
-        "description": "An id in its prefixed form, `price_` and base62.",
-        "examples": [
-          "price_7n42DGM5Tflk9n8mt7Fhc7"
-        ]
-      },
-      "PriceCreditUnit": {
-        "type": "object",
-        "description": "A usage or overage price expressed in a credit unit: its amounts are credits, each worth\n`rate` of the price currency when billed.",
-        "required": [
-          "unit",
-          "rate"
-        ],
-        "properties": {
-          "rate": {
-            "type": "string",
-            "format": "decimal",
-            "description": "What one credit is worth when billed, a decimal string in the price currency's major\nunit; not negative."
-          },
-          "unit": {
-            "type": "string",
-            "description": "The credit unit the price's amounts are in, by code or id; responses name it by code."
-          }
-        },
-        "additionalProperties": false
-      },
-      "PriceModel": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/PerUnitModel"
-          },
-          {
-            "$ref": "#/components/schemas/GraduatedModel"
-          },
-          {
-            "$ref": "#/components/schemas/VolumeModel"
-          },
-          {
-            "$ref": "#/components/schemas/PackageModel"
-          },
-          {
-            "$ref": "#/components/schemas/FlatModel"
-          },
-          {
-            "$ref": "#/components/schemas/DimensionRatesModel"
-          },
-          {
-            "$ref": "#/components/schemas/RateCardModel"
-          },
-          {
-            "$ref": "#/components/schemas/LevelsModel"
-          },
-          {
-            "$ref": "#/components/schemas/PercentageModel"
-          },
-          {
-            "$ref": "#/components/schemas/DynamicModel"
-          },
-          {
-            "$ref": "#/components/schemas/LegacyModel"
-          }
-        ],
-        "description": "How a price turns the quantity into an amount, by `type`. `flat` prices a quantity of 1\nonly; `dimension_rates`, `rate_card`, `levels`, `percentage` and `dynamic` price metered\nusage only.",
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "dimension_rates": "#/components/schemas/DimensionRatesModel",
-            "dynamic": "#/components/schemas/DynamicModel",
-            "flat": "#/components/schemas/FlatModel",
-            "graduated": "#/components/schemas/GraduatedModel",
-            "legacy": "#/components/schemas/LegacyModel",
-            "levels": "#/components/schemas/LevelsModel",
-            "package": "#/components/schemas/PackageModel",
-            "per_unit": "#/components/schemas/PerUnitModel",
-            "percentage": "#/components/schemas/PercentageModel",
-            "rate_card": "#/components/schemas/RateCardModel",
-            "volume": "#/components/schemas/VolumeModel"
-          }
-        }
       },
       "PricingCard": {
         "type": "object",
@@ -5923,28 +4805,6 @@
           }
         }
       },
-      "Quantity": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/FixedQuantity"
-          },
-          {
-            "$ref": "#/components/schemas/ManagedQuantityRef"
-          },
-          {
-            "$ref": "#/components/schemas/MeteredQuantity"
-          }
-        ],
-        "description": "How many units a charge bills, by `type`: `fixed`, a count set on the plan; `managed`, a\ncount each subscription holds and changes (seats); `metered`, the usage a metric measures.",
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "fixed": "#/components/schemas/FixedQuantity",
-            "managed": "#/components/schemas/ManagedQuantityRef",
-            "metered": "#/components/schemas/MeteredQuantity"
-          }
-        }
-      },
       "QuantityState": {
         "type": "object",
         "description": "A managed quantity the subscription holds (seats).",
@@ -5967,52 +4827,6 @@
             "description": "The counts to come, soonest first, each the count once it applies."
           }
         }
-      },
-      "RateCardModel": {
-        "type": "object",
-        "description": "Usage rated by a rate card's dated rates.",
-        "required": [
-          "rate_card",
-          "type"
-        ],
-        "properties": {
-          "multiplier": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Scales every rate of the card (1.2: 20% over the card)."
-          },
-          "overrides": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DimensionRate"
-            },
-            "description": "The price's own rate for these exact keys, in the card's dimensions, unscaled: it wins over\nthe card's entry of the same key, never over a more specific one."
-          },
-          "rate_card": {
-            "type": "string",
-            "description": "The rate card, by code or id."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "rate_card"
-            ],
-            "description": "`rate_card`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "Recurrence": {
-        "type": "string",
-        "description": "Whether a charge bills each period (`recurring`) or once, on the first invoice (`one_time`).",
-        "enum": [
-          "recurring",
-          "one_time"
-        ],
-        "x-extensible-enum": [
-          "recurring",
-          "one_time"
-        ]
       },
       "RecurringAmount": {
         "type": "object",
@@ -6373,25 +5187,6 @@
           }
         }
       },
-      "Rollover": {
-        "type": "object",
-        "description": "Included credit left at expiry, carried once into a new grant.",
-        "required": [
-          "expires_after"
-        ],
-        "properties": {
-          "expires_after": {
-            "$ref": "#/components/schemas/Expiry",
-            "description": "When the rolled-over credit expires."
-          },
-          "max_amount_decimal": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Cap per rolled grant, positive, a decimal string in the grant's currency (major unit) or\ncredit unit; none carries all that is left."
-          }
-        },
-        "additionalProperties": false
-      },
       "ScheduledChangeType": {
         "type": "string",
         "description": "What a scheduled change does: `plan_change` moves the subscription to another plan, option\nor version; `cancellation` ends it; `amendment` adds or removes charges and add-ons.",
@@ -6461,7 +5256,7 @@
       },
       "SpendLimitReached": {
         "type": "object",
-        "description": "A spend limit whose usage charges reached its amount (Enterprise edition).",
+        "description": "A spend limit whose usage charges reached its amount.",
         "required": [
           "id",
           "currency",
@@ -6769,38 +5564,6 @@
           }
         }
       },
-      "SubscriptionCharge": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Charge"
-          },
-          {
-            "type": "object",
-            "required": [
-              "origin"
-            ],
-            "properties": {
-              "add_on": {
-                "description": "The add-on of a charge from an add-on.",
-                "$ref": "#/components/schemas/AddOnRef"
-              },
-              "id": {
-                "description": "The subscription's charge, `sub_price_…`, the same across its price changes: what a\ntimeline edit names by `charge` (a phase pricing it, a dated discount). Absent on an\nadd-on's charge.",
-                "$ref": "#/components/schemas/SubscriptionPriceComponentId"
-              },
-              "origin": {
-                "$ref": "#/components/schemas/ChargeOrigin",
-                "description": "Where the charge comes from."
-              },
-              "plan_charge": {
-                "description": "The plan charge it bills, `price_…`: what a phase names by `plan_charge`. Absent on a\ncharge added beside the plan and on an add-on's.",
-                "$ref": "#/components/schemas/PriceComponentId"
-              }
-            }
-          }
-        ],
-        "description": "A charge the subscription bills, as a plan's charge reads: its one price is the one this\nsubscription is billed (`*`, in its currency and cadence)."
-      },
       "SubscriptionCredit": {
         "type": "object",
         "description": "Credit that only one subscription can use.",
@@ -6853,14 +5616,6 @@
             "description": "Pass it as `after` for the next page; null on the last."
           }
         }
-      },
-      "SubscriptionPriceComponentId": {
-        "type": "string",
-        "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_price_` and base62.",
-        "examples": [
-          "sub_price_7n42DGM5Tflk9n8mt7Fhc7"
-        ]
       },
       "SubscriptionRef": {
         "type": "object",
@@ -7057,38 +5812,6 @@
         },
         "additionalProperties": false
       },
-      "Tier": {
-        "type": "object",
-        "description": "A tier of a graduated or volume price: it runs from `first_unit` up to the next tier's.",
-        "required": [
-          "first_unit",
-          "unit_price"
-        ],
-        "properties": {
-          "first_unit": {
-            "type": "string",
-            "format": "decimal",
-            "description": "The first unit the tier prices, a whole decimal string; the first tier starts at `\"0\"`,\nthe next ones strictly above.",
-            "example": "1000"
-          },
-          "flat_cap": {
-            "type": "string",
-            "format": "decimal",
-            "description": "The most the tier bills: its units' amount and `flat_fee` together, capped."
-          },
-          "flat_fee": {
-            "type": "string",
-            "format": "decimal",
-            "description": "A fee for reaching the tier, added to its units' amount."
-          },
-          "unit_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Per unit in the tier, a decimal string in the currency's major unit."
-          }
-        },
-        "additionalProperties": false
-      },
       "TierMode": {
         "type": "string",
         "description": "How a tiered price reads its tiers: `graduated`, each unit at the price of the tier it falls\nin; `volume`, every unit at the price of the tier the whole quantity falls in.",
@@ -7100,25 +5823,6 @@
           "graduated",
           "volume"
         ]
-      },
-      "Timing": {
-        "type": "object",
-        "description": "When a charge bills. Left out of a request, a metered charge bills recurring in arrears\n(in advance when priced in levels), any other recurring in advance.",
-        "required": [
-          "recurrence",
-          "billing"
-        ],
-        "properties": {
-          "billing": {
-            "$ref": "#/components/schemas/Billing",
-            "description": "At the start of the period, or at its end. A one-time charge, seats and usage levels\nbill in advance; other usage in arrears."
-          },
-          "recurrence": {
-            "$ref": "#/components/schemas/Recurrence",
-            "description": "Each period, or once."
-          }
-        },
-        "additionalProperties": false
       },
       "TrialAtEnd": {
         "oneOf": [
@@ -7319,18 +6023,6 @@
         },
         "additionalProperties": false
       },
-      "Unmatched": {
-        "type": "string",
-        "description": "What happens to usage no rate matches: `hold` (the default), the invoice waits until the\nusage is rated; `ignore`, the usage is left unbilled.",
-        "enum": [
-          "hold",
-          "ignore"
-        ],
-        "x-extensible-enum": [
-          "hold",
-          "ignore"
-        ]
-      },
       "UsageAmount": {
         "type": "object",
         "description": "An amount in minor units of its currency, or of its credit unit for usage priced in credit.",
@@ -7469,32 +6161,6 @@
             "format": "date-time"
           }
         }
-      },
-      "VolumeModel": {
-        "type": "object",
-        "description": "Every unit priced by the tier the total reaches.",
-        "required": [
-          "tiers",
-          "type"
-        ],
-        "properties": {
-          "tiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Tier"
-            },
-            "description": "1 to 100 tiers, the first starting at unit 0, ascending.",
-            "maxItems": 100
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "volume"
-            ],
-            "description": "`volume`: names this variant of `PriceModel`."
-          }
-        },
-        "additionalProperties": false
       },
       "Wallet": {
         "type": "object",
@@ -7673,24 +6339,6 @@
                   "request_id": "req_0194f3c2a7b84e6f9d1c5a2b3e4f6a7b"
                 }
               }
-            }
-          }
-        }
-      },
-      "Conflict": {
-        "description": "The customer may not make this change themselves: the subscription is not active, another change is pending (`subscription_change_pending`), its plan or the target is not on self-serve offer, or its portal policy refuses it",
-        "headers": {
-          "Meteroid-Version": {
-            "$ref": "#/components/headers/Meteroid-Version"
-          },
-          "Request-Id": {
-            "$ref": "#/components/headers/Request-Id"
-          }
-        },
-        "content": {
-          "application/problem+json": {
-            "schema": {
-              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -7898,7 +6546,7 @@
         }
       },
       "NotFound": {
-        "description": "Not one of the customer's subscriptions",
+        "description": "Not one of the customer's issued invoices",
         "headers": {
           "Meteroid-Version": {
             "$ref": "#/components/headers/Meteroid-Version"

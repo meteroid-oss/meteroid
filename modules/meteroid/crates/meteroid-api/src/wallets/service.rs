@@ -8,7 +8,7 @@ use common_domain::ids::{
     TenantId, WalletId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, ensure_change_allowed, gates};
+use meteroid_app::features::gates;
 use meteroid_domain::credit::{
     AutoTopUpChange, ConfigureCreditWallet, CreditApplication, CreditGrant, CreditWallet,
     FundingReference, GrantClassification, GrantScope, GrantSubscriptionFilter, TopUpWallet,
@@ -460,15 +460,9 @@ impl WalletsService for WalletServiceComponents {
             product_ids: Vec::new(),
         }
         .with_products(applicable_product_ids);
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            gates::SCOPED_CREDIT,
-            scope.is_scoped(),
-            SCOPED_CREDIT_NOT_IN_PLAN,
-        )
-        .await?;
+        self.credit_policy
+            .ensure_scoped_credit(organization_id, tenant_id, scope.is_scoped())
+            .await?;
         let command = FundCustomerCreditWallet {
             tenant_id,
             customer_id,

@@ -12,7 +12,7 @@ use diesel_models::run::RunQueryDsl;
 use meteroid_domain::credit::{
     CreditCost, CreditGrant, CreditGrantSource, GrantClassification, LedgerEntryKind,
 };
-use meteroid_domain::credit_units::{CreditUnitNew, CreditUnitRef};
+use meteroid_domain::credit_units::CreditUnitRef;
 use meteroid_domain::price_components::CreditExpiry;
 use meteroid_domain::{Invoice, LineItem, LineItemKind};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -21,7 +21,7 @@ use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,
 };
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
-use meteroid_store::repositories::{CreditNoteInterface, CreditUnitsInterface, InvoiceInterface};
+use meteroid_store::repositories::{CreditNoteInterface, InvoiceInterface};
 use uuid::Uuid;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -368,14 +368,16 @@ async fn given_credit_costs_nothing_and_the_customers_own_money_its_face() -> Te
 /// A pack of 100 CREDITS (precision 0) sold for 10.00: what it grants is counted in credits, its
 /// price in money.
 async fn unit_pack(setup: &MeteroidSetup) -> TestResult<LineItem> {
-    let unit = setup
-        .store
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, "CREDITS", "Credit", "Credits", None, 0)
-                .map_err(test_error)?,
-        )
-        .await
-        .map_err(test_error)?;
+    let unit = crate::helpers::credit_units::credit_unit(
+        &setup.store,
+        TENANT_ID,
+        "CREDITS",
+        "Credit",
+        "Credits",
+        None,
+        0,
+    )
+    .await;
     Ok(LineItem {
         taxed_at_purchase: true,
         credit_grant_unit: Some(CreditUnitRef {

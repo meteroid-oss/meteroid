@@ -7,7 +7,6 @@ use crate::pricecomponents::mapping::components::{
 };
 use common_domain::ids::{AddOnId, PlanVersionId, PriceId, ProductFamilyId};
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_domain::add_ons::{AddOnPatch, AddOnPriceChange};
 use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
 use meteroid_domain::price_components::PriceEntry;
@@ -88,16 +87,16 @@ impl AddOnsService for AddOnsServiceComponents {
                 req.fee_structure,
             )?;
         let product_ref = product_ref_from_proto(req.product, fee_structure.as_ref())?;
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            fee_structure
-                .as_ref()
-                .or_else(|| product_ref.new_product_structure())
-                .is_some_and(|fs| fs.is_credit()),
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                fee_structure
+                    .as_ref()
+                    .or_else(|| product_ref.new_product_structure())
+                    .is_some_and(|fs| fs.is_credit()),
+            )
+            .await?;
         let price_entries: Vec<PriceEntry> = if req.prices.is_empty() {
             price_entries_from_proto(req.price.into_iter().collect())?
         } else {

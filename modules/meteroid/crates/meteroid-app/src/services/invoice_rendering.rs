@@ -1004,7 +1004,6 @@ mod mapper {
                 show_tax_info: Some(true),
                 show_legal_info: Some(true),
                 show_footer_custom_info: Some(true),
-                whitelabel: Some(false),
                 test_mode: false,
             },
             purchase_order: invoice.purchase_order.clone(),

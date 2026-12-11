@@ -2,7 +2,6 @@ use common_domain::ids::{OrganizationId, TenantId};
 use meteroid_domain::billable_metrics::normalize_usage_breakdown_key;
 use meteroid_domain::enums::TenantEnvironmentEnum;
 use meteroid_domain::subscription_phases::{PhaseTerms, introduces_minimum};
-use meteroid_domain::trial_offers::PlanPhaseTemplate;
 use meteroid_store::Store;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -164,32 +163,17 @@ pub mod gates {
     /// discounts, templates, approvals, countersignatures, verified signatures, CRM deal links,
     /// quote documents and quote analytics.
     pub const CPQ: FeatureCode = FeatureCode::new("cpq");
-    /// Credit products, credit units and portal top-ups of credit units.
-    pub const CREDIT_PRICING: FeatureCode = FeatureCode::new("credit_pricing");
-    /// Credit granted to one subscription, to usage only or to some products.
-    pub const SCOPED_CREDIT: FeatureCode = FeatureCode::new("scoped_credit");
     /// The AI module: the gateway, model costs and margin by model.
     pub const AI_MONETIZATION: FeatureCode = FeatureCode::new("ai_monetization");
-    /// The usage cost reads and the running total of a subscription's current period.
-    pub const USAGE_COSTS: FeatureCode = FeatureCode::new("usage_costs");
     /// Setting a billable metric's usage breakdown key (the usage-breakdown module). Invoices
     /// keep breaking down by a key already stored.
     pub const USAGE_BREAKDOWN: FeatureCode = FeatureCode::new("usage_breakdown");
-    /// Plan, add-on, seat and promo code changes from the customer portal.
-    pub const PORTAL_SELF_SERVICE: FeatureCode = FeatureCode::new("portal_self_service");
     /// The per-kind settings, audiences, sender settings, test sends and copy of customer emails,
     /// and the copy of reminder steps.
     pub const CUSTOMER_EMAILS: FeatureCode = FeatureCode::new("customer_emails");
     /// The portal cancel flow, renewal notices of periods, end dates and cancellations (term
     /// renewals are noticed without it), and dunning policies.
     pub const RETENTION: FeatureCode = FeatureCode::new("retention");
-    /// Plan, quote and subscription phases (the phases module).
-    pub const MULTIPLE_PHASES: FeatureCode = FeatureCode::new("multiple_phases");
-    /// A contract term on a quote or a subscription: its length, renewal, notice and uplift (the
-    /// phases module, core on quotes).
-    pub const CONTRACT_TERMS: FeatureCode = FeatureCode::new("contract_terms");
-    /// What a term enforces past its dates: a lock-in, an early-termination fee, milestones.
-    pub const ENFORCED_TERMS: FeatureCode = FeatureCode::new("enforced_terms");
     /// Finance › Exports and the billing exports (invoices and credit notes, AR aging, payments).
     pub const FINANCE_EXPORTS: FeatureCode = FeatureCode::new("finance_exports");
     /// Volume agreements and naming one on a quote (the volume-agreements module).
@@ -238,7 +222,7 @@ pub mod quotas {
     /// A tenant's live product lines; archived ones don't count.
     pub const PRODUCT_LINES: FeatureGate =
         FeatureGate::limit(FeatureCode::new(PRODUCT_LINES_CODE)).per_tenant();
-    /// The usage cost reads' rate; the limiter stays in code.
+    /// The usage reads' rate; the limiter stays in code.
     pub const USAGE_COSTS_RATE_LIMIT: FeatureGate = FeatureGate::number(
         FeatureCode::new(USAGE_COSTS_RATE_LIMIT_CODE),
         "requests per minute",
@@ -549,7 +533,7 @@ impl ResolvedEntitlements {
             .to_u32()
     }
 
-    /// Requests per minute a tenant of the org may make to the usage cost reads, when its plan
+    /// Requests per minute a tenant of the org may make to the usage reads, when its plan
     /// sets a number; otherwise the instance's default applies.
     pub fn usage_costs_rate_limit(&self) -> Option<u64> {
         self.number(&quotas::USAGE_COSTS_RATE_LIMIT)
@@ -948,16 +932,9 @@ pub fn minimum_commitments_refused() -> tonic::Status {
 
 pub const QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN: &str =
     "Quotes with more than one signer are not enabled for this organization.";
-pub const SCOPED_CREDIT_NOT_IN_PLAN: &str = "Scoped credit is not enabled for this organization.";
-pub const CREDIT_PRICING_NOT_IN_PLAN: &str =
-    "Credit packs, credit units and scoped credit are not enabled for this organization.";
-pub const PORTAL_SELF_SERVICE_NOT_IN_PLAN: &str =
-    "Changing a subscription from the portal is not available; please contact your provider";
-pub const CUSTOMER_EMAILS_NOT_IN_PLAN: &str = "Customer email customization is not in your plan";
 pub const INVOICE_CONSOLIDATION_NOT_IN_PLAN: &str = "Invoice consolidation is not in your plan";
 pub const INVOICE_ANNEXES_NOT_IN_PLAN: &str = "Invoice annexes are not in your plan";
 pub const AI_MONETIZATION_NOT_IN_PLAN: &str = "AI Monetization is not in your plan";
-pub const MULTIPLE_PHASES_NOT_IN_PLAN: &str = "Multiple phases are not in your plan";
 pub const QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN: &str =
     "Purchase orders on quotes are not enabled for this organization.";
 pub const USAGE_BREAKDOWN_NOT_IN_PLAN: &str =
@@ -986,60 +963,6 @@ pub async fn ensure_usage_breakdown_allowed(
 }
 
 pub const CPQ_NOT_IN_PLAN: &str = "CPQ is not in your plan";
-
-pub async fn ensure_credit_pricing_allowed(
-    resolver: &dyn Entitlements,
-    org_id: OrganizationId,
-    tenant_id: TenantId,
-    introduces: bool,
-) -> Result<(), tonic::Status> {
-    ensure_change_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        gates::CREDIT_PRICING,
-        introduces,
-        CREDIT_PRICING_NOT_IN_PLAN,
-    )
-    .await
-}
-
-pub const CREDIT_LIMITS_NOT_IN_PLAN: &str = "Limits counted from a credit balance read credit units, which are not enabled for this organization.";
-
-/// A limit counted from a credit balance needs the credit units the credit pricing gate opens.
-pub async fn ensure_credit_limits_allowed(
-    resolver: &dyn Entitlements,
-    org_id: OrganizationId,
-    tenant_id: TenantId,
-    introduces: bool,
-) -> Result<(), tonic::Status> {
-    ensure_change_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        gates::CREDIT_PRICING,
-        introduces,
-        CREDIT_LIMITS_NOT_IN_PLAN,
-    )
-    .await
-}
-
-pub async fn ensure_portal_self_service(
-    resolver: &dyn Entitlements,
-    store: &Store,
-    tenant_id: TenantId,
-) -> Result<(), tonic::Status> {
-    let open = portal_gate_open(resolver, store, tenant_id, gates::PORTAL_SELF_SERVICE)
-        .await
-        .map_err(|e| tonic::Status::internal(format!("Failed to resolve features: {e}")))?;
-    if open {
-        Ok(())
-    } else {
-        Err(tonic::Status::permission_denied(
-            PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-        ))
-    }
-}
 
 /// Refuses a change behind `code` unless the tenant holds it.
 pub async fn ensure_change_allowed(
@@ -1075,121 +998,6 @@ pub async fn ensure_phase_minimums_allowed(
     .await
 }
 
-/// A quote's schedule against its gates: phases `multiple_phases`, a term `contract_terms`,
-/// a lock-in or termination fee `enforced_terms`, a phase minimum not in `stored`
-/// `minimum_commitments`.
-pub async fn ensure_schedule_allowed(
-    resolver: &dyn Entitlements,
-    org_id: OrganizationId,
-    tenant_id: TenantId,
-    schedule: Option<&meteroid_domain::quotes::QuoteSchedule>,
-    stored: &[PlanPhaseTemplate],
-) -> Result<(), tonic::Status> {
-    let Some(schedule) = schedule else {
-        return Ok(());
-    };
-    let kept: Vec<&PhaseTerms> = stored.iter().map(|phase| &phase.terms).collect();
-    ensure_phase_minimums_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        &schedule
-            .phases
-            .iter()
-            .map(|phase| &phase.terms)
-            .collect::<Vec<_>>(),
-        &kept,
-    )
-    .await?;
-    ensure_change_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        gates::MULTIPLE_PHASES,
-        !schedule.phases.is_empty(),
-        "Quote phases are not available for your plan",
-    )
-    .await?;
-    ensure_change_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        gates::CONTRACT_TERMS,
-        schedule.term.is_some(),
-        "Contract terms are not available for your plan",
-    )
-    .await?;
-    ensure_change_allowed(
-        resolver,
-        org_id,
-        tenant_id,
-        gates::ENFORCED_TERMS,
-        schedule
-            .term
-            .as_ref()
-            .is_some_and(|term| !term.cancellation.is_anytime()),
-        "Lock-ins and early-termination fees are not available for your plan",
-    )
-    .await
-}
-
-/// [`gates::WHITELABEL`] hides "Powered by Meteroid" from customer emails, portals, checkout and
-/// dashboards.
-#[async_trait::async_trait]
-pub trait WhitelabelResolver: Send + Sync {
-    async fn is_whitelabel(&self, tenant_id: TenantId) -> bool;
-}
-
-/// Tenant → organization (cached lookup), then the org-keyed `resolve`; a lookup error fails
-/// closed (footer shown).
-pub struct EntitlementsWhitelabelResolver {
-    store: Arc<Store>,
-    features: Arc<dyn Entitlements>,
-}
-
-impl EntitlementsWhitelabelResolver {
-    pub fn new(store: Arc<Store>, features: Arc<dyn Entitlements>) -> Self {
-        Self { store, features }
-    }
-}
-
-#[async_trait::async_trait]
-impl WhitelabelResolver for EntitlementsWhitelabelResolver {
-    async fn is_whitelabel(&self, tenant_id: TenantId) -> bool {
-        is_whitelabel(self.features.as_ref(), &self.store, tenant_id).await
-    }
-}
-
-/// Whether the tenant's organization hides Meteroid's branding; a lookup error shows it.
-pub async fn is_whitelabel(
-    features: &dyn Entitlements,
-    store: &Store,
-    tenant_id: TenantId,
-) -> bool {
-    use meteroid_store::repositories::tenants::TenantInterface;
-
-    match store.find_tenant_by_id(tenant_id).await {
-        Ok(t) => features
-            .resolve(t.organization.id)
-            .await
-            .is_enabled(gates::WHITELABEL),
-        Err(e) => {
-            tracing::warn!("whitelabel check failed for {}: {:?}", tenant_id, e);
-            false
-        }
-    }
-}
-
-/// Tests and `run_once_send_email`: never whitelabel.
-pub struct NoWhitelabel;
-
-#[async_trait::async_trait]
-impl WhitelabelResolver for NoWhitelabel {
-    async fn is_whitelabel(&self, _tenant_id: TenantId) -> bool {
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1200,15 +1008,9 @@ mod tests {
     const MFA_POLICY: FeatureCode = FeatureCode::new("mfa_policy");
     const ANALYTICS: FeatureGate = FeatureGate::new(FeatureCode::new("analytics")).per_tenant();
 
-    const CHECKED_BY_CORE: [FeatureCode; 19] = [
+    const CHECKED_BY_CORE: [FeatureCode; 12] = [
         gates::CPQ,
-        gates::CREDIT_PRICING,
-        gates::SCOPED_CREDIT,
         gates::AI_MONETIZATION,
-        gates::CUSTOMER_EMAILS,
-        gates::PORTAL_SELF_SERVICE,
-        gates::MULTIPLE_PHASES,
-        gates::WHITELABEL,
         gates::INVOICE_CONSOLIDATION,
         gates::INVOICE_ANNEXES,
         gates::LICENSING,
@@ -1219,7 +1021,6 @@ mod tests {
         gates::SSO,
         gates::AUTO_TOP_UPS,
         gates::MINIMUM_COMMITMENTS,
-        gates::USAGE_COSTS,
     ];
 
     fn entry(code: &str) -> FeatureEntitlement {

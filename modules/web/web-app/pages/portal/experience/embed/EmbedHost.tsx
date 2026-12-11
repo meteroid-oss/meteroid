@@ -3,6 +3,7 @@ import { type CSSProperties, type JSX, useEffect, useMemo, useState } from 'reac
 import { toast } from 'sonner'
 
 import { PortalTestModeBanner } from '@/components/PortalTestModeBanner'
+import { Slot, hasSlot } from '@/edition'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
@@ -833,7 +834,11 @@ export const EmbedHost = ({ view }: { view: EmbedView }) => {
           render={(o, refetch) => <PaymentMethodsEmbed overview={o} refetch={refetch} />}
         />
       )}
-      {branding.showPoweredBy === true && <PoweredBy />}
+      {hasSlot('portalEmbed.attribution') ? (
+        <Slot name="portalEmbed.attribution" attribution={<PoweredBy />} />
+      ) : (
+        <PoweredBy />
+      )}
     </div>
   )
 }

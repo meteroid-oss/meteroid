@@ -5,7 +5,6 @@ use crate::helpers::rest_v2::{Answer, Fixture, fixture, refused};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use meteroid_grpc::meteroid::api::entitlements::v1 as grpc;
-use meteroid_store::repositories::CreditUnitsInterface;
 use reqwest::StatusCode;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
@@ -20,22 +19,27 @@ fn ok(answer: Answer) -> Value {
 
 /// The unit, by id, valued in EUR when `valued`.
 async fn unit(f: &Fixture, valued: bool) -> String {
-    let unit = ok(f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": UNIT, "name": "Email credit", "plural_name": "Email credits",
-                   "precision": 0}),
-        )
-        .await);
-    let unit_id = unit["id"].as_str().unwrap().to_owned();
+    let unit = crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        TENANT_ID,
+        UNIT,
+        "Email credit",
+        "Email credits",
+        None,
+        0,
+    )
+    .await;
     if valued {
-        f.setup
-            .store
-            .set_credit_unit_price(TENANT_ID, unit_id.parse().unwrap(), "EUR", dec!(0.01))
-            .await
-            .expect("the unit's value");
+        crate::helpers::credit_units::set_price(
+            &f.setup.store,
+            TENANT_ID,
+            unit.id,
+            "EUR",
+            dec!(0.01),
+        )
+        .await;
     }
-    unit_id
+    unit.id.to_string()
 }
 
 async fn product(f: &Fixture, code: &str) {

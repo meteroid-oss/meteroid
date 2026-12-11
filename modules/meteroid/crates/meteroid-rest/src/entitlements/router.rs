@@ -10,7 +10,6 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
-use meteroid_app::features::ensure_credit_limits_allowed;
 use meteroid_domain::entitlement_checks::{CheckRequest, SnapshotRead, effective_usage_warnings};
 use meteroid_domain::entitlement_fold::{Effect, EvalLevel, Tier};
 use meteroid_domain::entitlements::{
@@ -162,17 +161,18 @@ pub async fn create_feature(
 ) -> Result<impl IntoResponse, ApiError> {
     let tenant_id = authorized_state.tenant_id;
 
-    ensure_credit_limits_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        tenant_id,
-        payload
-            .limit
-            .as_ref()
-            .is_some_and(|limit| limit.counted_by == LimitCountedBy::Credits),
-    )
-    .await
-    .map_err(RestApiError::from)?;
+    app_state
+        .credit_policy
+        .ensure_credit_limits(
+            authorized_state.organization_id,
+            tenant_id,
+            payload
+                .limit
+                .as_ref()
+                .is_some_and(|limit| limit.counted_by == LimitCountedBy::Credits),
+        )
+        .await
+        .map_err(RestApiError::from)?;
     let v1_defaults = payload.feature_type.is_some()
         && matches!(payload.entitlement, Some(EntitlementValue::Metered(_)));
     let kind = mapping::created_feature_kind(

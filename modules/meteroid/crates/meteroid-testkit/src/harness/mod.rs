@@ -6,6 +6,7 @@ mod assertions;
 mod billing;
 mod builders;
 mod coupons;
+pub mod customer_emails;
 mod emails;
 mod env;
 mod invoices;

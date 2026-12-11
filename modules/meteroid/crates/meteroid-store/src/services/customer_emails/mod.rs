@@ -361,7 +361,7 @@ pub fn layout_for_entity(
     entity: &InvoicingEntity,
     lang: &'static str,
     rest_api_url: &str,
-    whitelabel: bool,
+    hide_attribution: bool,
     test_mode: bool,
 ) -> LayoutCtx {
     LayoutCtx {
@@ -383,7 +383,7 @@ pub fn layout_for_entity(
             address_lines: address_lines(entity),
             vat_number: entity.vat_number.clone(),
             legal_number: entity.legal_number.clone(),
-            powered_by: !whitelabel,
+            powered_by: !hide_attribution,
         }),
         test_mode,
     }
@@ -595,7 +595,7 @@ impl Services {
         locale_override: Option<&str>,
         draft: Option<&EmailCopy>,
         pay_link: PayLink<'_>,
-        whitelabel: bool,
+        hide_attribution: bool,
         origin: SendOrigin,
     ) -> StoreResult<BuildOutcome> {
         self.build_customer_email_for(
@@ -605,7 +605,7 @@ impl Services {
             locale_override,
             draft,
             pay_link,
-            whitelabel,
+            hide_attribution,
             Build::Send(origin),
         )
         .await
@@ -643,7 +643,7 @@ impl Services {
         locale_override: Option<&str>,
         draft: Option<&EmailCopy>,
         pay_link: PayLink<'_>,
-        whitelabel: bool,
+        hide_attribution: bool,
     ) -> StoreResult<BuildOutcome> {
         self.build_customer_email_for(
             tenant_id,
@@ -652,7 +652,7 @@ impl Services {
             locale_override,
             draft,
             pay_link,
-            whitelabel,
+            hide_attribution,
             Build::Preview,
         )
         .await
@@ -667,7 +667,7 @@ impl Services {
         locale_override: Option<&str>,
         draft: Option<&EmailCopy>,
         pay_link: PayLink<'_>,
-        whitelabel: bool,
+        hide_attribution: bool,
         build: Build,
     ) -> StoreResult<BuildOutcome> {
         let preview = build == Build::Preview;
@@ -677,7 +677,7 @@ impl Services {
                     tenant_id,
                     *credit_note_id,
                     locale_override,
-                    whitelabel,
+                    hide_attribution,
                     build,
                 )
                 .await;
@@ -690,7 +690,7 @@ impl Services {
                     customer_id,
                     context,
                     locale_override,
-                    whitelabel,
+                    hide_attribution,
                     build,
                 )
                 .await;
@@ -760,7 +760,10 @@ impl Services {
             if build.applies_audience()
                 && self
                     .store
-                    .email_audience_suppresses(
+                    .hooks
+                    .email_audiences
+                    .suppresses(
+                        &self.store,
                         tenant_id,
                         entity.id,
                         kind,
@@ -971,7 +974,13 @@ impl Services {
             }
         };
         let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-        let layout = layout_for_entity(entity, lang, self.rest_api_url(), whitelabel, test_mode);
+        let layout = layout_for_entity(
+            entity,
+            lang,
+            self.rest_api_url(),
+            hide_attribution,
+            test_mode,
+        );
 
         Ok(BuildOutcome::Render(Box::new(EmailRenderInput {
             entity: entity.clone(),
@@ -991,7 +1000,7 @@ impl Services {
         tenant_id: TenantId,
         credit_note_id: common_domain::ids::CreditNoteId,
         locale_override: Option<&str>,
-        whitelabel: bool,
+        hide_attribution: bool,
         build: Build,
     ) -> StoreResult<BuildOutcome> {
         let cn = self
@@ -1010,7 +1019,10 @@ impl Services {
         if build.applies_audience()
             && self
                 .store
-                .email_audience_suppresses(
+                .hooks
+                .email_audiences
+                .suppresses(
+                    &self.store,
                     tenant_id,
                     entity.id,
                     EmailKind::CreditNoteIssued,
@@ -1036,7 +1048,13 @@ impl Services {
             customer_locale_for(&entity, &customer.preferred_locales),
         );
         let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-        let layout = layout_for_entity(&entity, lang, self.rest_api_url(), whitelabel, test_mode);
+        let layout = layout_for_entity(
+            &entity,
+            lang,
+            self.rest_api_url(),
+            hide_attribution,
+            test_mode,
+        );
         Ok(BuildOutcome::Render(Box::new(EmailRenderInput {
             layout,
             lang,
@@ -1151,7 +1169,7 @@ impl Services {
         customer_id: CustomerId,
         context: &EmailContext,
         locale_override: Option<&str>,
-        whitelabel: bool,
+        hide_attribution: bool,
         build: Build,
     ) -> StoreResult<BuildOutcome> {
         let target = customer_target(customer_id);
@@ -1374,7 +1392,10 @@ impl Services {
                 && kind.takes_audience_rule()
                 && self
                     .store
-                    .email_audience_suppresses(
+                    .hooks
+                    .email_audiences
+                    .suppresses(
+                        &self.store,
                         tenant_id,
                         entity.id,
                         kind,
@@ -1414,7 +1435,13 @@ impl Services {
             customer_locale_for(&entity, &customer.preferred_locales),
         );
         let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-        let layout = layout_for_entity(&entity, lang, self.rest_api_url(), whitelabel, test_mode);
+        let layout = layout_for_entity(
+            &entity,
+            lang,
+            self.rest_api_url(),
+            hide_attribution,
+            test_mode,
+        );
         Ok(BuildOutcome::Render(Box::new(EmailRenderInput {
             layout,
             lang,
@@ -1470,7 +1497,7 @@ impl Services {
         lang: &'static str,
         draft: Option<&EmailCopy>,
         offset_days: Option<i32>,
-        whitelabel: bool,
+        hide_attribution: bool,
         test_mode: bool,
     ) -> StoreResult<EmailRenderInput> {
         let today = common_clock::now().date_naive();
@@ -1787,7 +1814,13 @@ impl Services {
             entity: entity.clone(),
             settings: settings.clone(),
             lang,
-            layout: layout_for_entity(entity, lang, self.rest_api_url(), whitelabel, test_mode),
+            layout: layout_for_entity(
+                entity,
+                lang,
+                self.rest_api_url(),
+                hide_attribution,
+                test_mode,
+            ),
             recipients: vec![],
             subject,
             body,
@@ -2162,7 +2195,7 @@ impl ServicesEdge {
         locale_override: Option<&str>,
         draft: Option<&EmailCopy>,
         pay_link: PayLink<'_>,
-        whitelabel: bool,
+        hide_attribution: bool,
         origin: SendOrigin,
     ) -> StoreResult<BuildOutcome> {
         self.services
@@ -2173,7 +2206,7 @@ impl ServicesEdge {
                 locale_override,
                 draft,
                 pay_link,
-                whitelabel,
+                hide_attribution,
                 origin,
             )
             .await
@@ -2187,7 +2220,7 @@ impl ServicesEdge {
         locale_override: Option<&str>,
         draft: Option<&EmailCopy>,
         pay_link: PayLink<'_>,
-        whitelabel: bool,
+        hide_attribution: bool,
     ) -> StoreResult<BuildOutcome> {
         self.services
             .preview_customer_email(
@@ -2197,7 +2230,7 @@ impl ServicesEdge {
                 locale_override,
                 draft,
                 pay_link,
-                whitelabel,
+                hide_attribution,
             )
             .await
     }
@@ -2211,7 +2244,7 @@ impl ServicesEdge {
         lang: &'static str,
         draft: Option<&EmailCopy>,
         offset_days: Option<i32>,
-        whitelabel: bool,
+        hide_attribution: bool,
         test_mode: bool,
     ) -> StoreResult<EmailRenderInput> {
         self.services.build_preview(
@@ -2222,7 +2255,7 @@ impl ServicesEdge {
             lang,
             draft,
             offset_days,
-            whitelabel,
+            hide_attribution,
             test_mode,
         )
     }

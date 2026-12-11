@@ -4,6 +4,7 @@ import { Elements, useElements, useStripe } from '@stripe/react-stripe-js'
 import { AlertCircle, Building, CreditCard, ExternalLink } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 
+import { Slot, hasSlot } from '@/edition'
 import { paymentMethodLabel, paymentMethodParts } from '@/features/credit/paymentMethods'
 import { connectorDisplayName } from '@/features/payments/providers'
 import { useQuery } from '@/lib/connectrpc'
@@ -34,6 +35,8 @@ import {
   stashHostedDeparture,
   stashHostedPreAttempt,
 } from './utils/hostedReturn'
+
+const attribution = 'Powered by Meteroid'
 
 const railIcon = (rail: HostedRail) => (rail === 'card' ? CreditCard : Building)
 
@@ -296,7 +299,6 @@ const PaymentPanelInner: React.FC<
   confirmNewMethod,
   providerNotReady,
   newMethodKey,
-  showPoweredBy,
   onNewMethodDiscarded,
   initialError,
 }) => {
@@ -536,7 +538,13 @@ const PaymentPanelInner: React.FC<
         className="mt-8 flex items-center justify-between text-xs"
         style={{ color: 'var(--mtp-text-2)' }}
       >
-        <div>{showPoweredBy && 'Powered by Meteroid'}</div>
+        <div>
+          {hasSlot('paymentPanel.attribution') ? (
+            <Slot name="paymentPanel.attribution" attribution={attribution} />
+          ) : (
+            attribution
+          )}
+        </div>
         <div className="flex space-x-4">
           <a
             href="https://meteroid.com/terms"

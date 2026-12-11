@@ -7,7 +7,6 @@ import { PortalCustomer } from '@/pages/portal/customer'
 import { PortalInvoicePayment } from '@/pages/portal/invoice-payment'
 import { PortalPurchase } from '@/pages/portal/purchase'
 import { PortalQuote } from '@/pages/portal/quote'
-import { PortalSubscription } from '@/pages/portal/subscription'
 
 // TODO temporary, standardize
 const redirectToCheckout = ({
@@ -96,11 +95,6 @@ export const portalRoutes: RouteObject = {
       path: 'portal/customer',
       element: <PortalCustomer />,
       handle: { title: 'Customer portal' },
-    },
-    {
-      path: 'portal/subscription/:subscriptionId',
-      element: <PortalSubscription />,
-      handle: { title: 'Subscription' },
     },
     ...editionPortalRoutes(),
   ],

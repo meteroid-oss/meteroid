@@ -14,6 +14,7 @@ use common_domain::rbac::{Permission, RolePermissions};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::{gates, tenant_gate_open};
+use meteroid_app::portal::self_service::{SIGNUP_UNAVAILABLE, SignupRefusal};
 use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::customer_signals::OpenSignals;
 use meteroid_domain::customer_summary::SummaryParts;
@@ -109,6 +110,7 @@ impl CustomersService for CustomerServiceComponents {
         request: Request<CreateCustomerRequest>,
     ) -> Result<Response<CreateCustomerResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let actor_typed = request.actor_typed()?;
         // Starting the customer on the sign-up plan subscribes it, as the backfill does.
         if request.get_ref().subscribe_to_signup_plan
@@ -193,24 +195,22 @@ impl CustomersService for CustomerServiceComponents {
 
         // The sign-up plan is resolved before the customer exists: a wrong setting creates nothing.
         let signup_offer = if signup {
-            meteroid_app::features::ensure_portal_self_service(
-                self.feature_resolver.as_ref(),
-                &self.store,
-                tenant_id,
-            )
-            .await?;
             let currency = customer_new.currency.clone();
-            Some(
-                self.service
-                    .signup_offer_for(
-                        tenant_id,
-                        signup_family,
-                        currency.as_deref(),
-                        &signup_levels,
-                    )
-                    .await
-                    .map_err(Into::<CustomerApiError>::into)?,
-            )
+            let offer = self
+                .self_service
+                .signup_offer(
+                    organization_id,
+                    tenant_id,
+                    signup_family,
+                    currency.as_deref(),
+                    &signup_levels,
+                )
+                .await
+                .map_err(|refusal| match refusal {
+                    SignupRefusal::Unavailable => Status::permission_denied(SIGNUP_UNAVAILABLE),
+                    SignupRefusal::Store(report) => CustomerApiError::from(report).into(),
+                })?;
+            Some(offer)
         } else {
             None
         };

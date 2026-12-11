@@ -247,7 +247,7 @@ pub(crate) fn months_between(from: NaiveDate, to: NaiveDate) -> u32 {
     full + u32::from(from.checked_add_months(Months::new(full)) != Some(to))
 }
 
-pub(crate) fn contract_value(
+pub fn contract_value(
     projection: &Projection,
     start: NaiveDate,
     until: NaiveDate,

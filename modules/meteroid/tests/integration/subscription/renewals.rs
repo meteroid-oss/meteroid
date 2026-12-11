@@ -15,6 +15,7 @@ use meteroid_domain::renewals::{NoticeWaiver, RenewalMode, RenewalSource};
 use meteroid_domain::subscription_phases::{SubscriptionTerm, SubscriptionTermInput};
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::services::renewals::{self, RetentionGate, SweepReport};
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 
 use crate::data::ids::*;

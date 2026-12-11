@@ -27,6 +27,7 @@ use meteroid_store::repositories::price_components::{
     PriceComponentInterface, PriceComponentInterfaceAuto,
 };
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 

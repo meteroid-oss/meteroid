@@ -954,10 +954,4 @@ async fn v1_spec_declares_what_typed_sdks_read() {
         schemas["CustomTaxRate"]["properties"]["rate"]["type"],
         "string"
     );
-
-    let events = &spec["paths"]["/api/v1/usage/customer/{customer_id}/events"]["get"];
-    assert_eq!(
-        events["x-pagination"]["next_cursor"], "next_cursor",
-        "{events}"
-    );
 }

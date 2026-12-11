@@ -202,21 +202,21 @@ impl Changes<'_> {
             .ok_or_else(|| {
                 StoreError::InvalidArgument(format!("the term signed on {on} has no end"))
             })?;
-        self.services
-            .set_subscription_term(
-                Actor::System,
-                self.tenant_id,
-                subscription_id,
-                SubscriptionTermInput {
-                    term_end,
-                    auto_renew: term.auto_renew,
-                    renewal_months: term.renewal_months,
-                    uplift_percent: term.uplift_percent,
-                    notice_days: term.notice_days,
-                    cancellation: None,
-                },
-            )
-            .await?;
+        crate::schedules::write_subscription_term(
+            self.services,
+            Actor::System,
+            self.tenant_id,
+            subscription_id,
+            SubscriptionTermInput {
+                term_end,
+                auto_renew: term.auto_renew,
+                renewal_months: term.renewal_months,
+                uplift_percent: term.uplift_percent,
+                notice_days: term.notice_days,
+                cancellation: None,
+            },
+        )
+        .await?;
         Ok(())
     }
 

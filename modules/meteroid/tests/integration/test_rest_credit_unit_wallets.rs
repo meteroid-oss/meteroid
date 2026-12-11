@@ -2,8 +2,6 @@
 //! and grants all in the unit's minor units.
 use crate::data::ids::TENANT_ID;
 use crate::test_rest_wallets::{Fixture, customer_path, fixture};
-use meteroid_domain::credit_units::CreditUnitNew;
-use meteroid_store::repositories::CreditUnitsInterface;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -11,14 +9,16 @@ const UNIT: &str = "CREDITS";
 
 async fn with_unit(precision: u8) -> Fixture {
     let fixture = fixture().await;
-    fixture
-        .setup
-        .store
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, UNIT, "Credit", "Credits", None, precision).unwrap(),
-        )
-        .await
-        .expect("credit unit");
+    crate::helpers::credit_units::credit_unit(
+        &fixture.setup.store,
+        TENANT_ID,
+        UNIT,
+        "Credit",
+        "Credits",
+        None,
+        precision,
+    )
+    .await;
     fixture
 }
 

@@ -25,3 +25,6 @@ export const enabledLocales = (
     : [fallback]
   return all.filter((l, i): l is string => !!l && all.indexOf(l) === i)
 }
+
+export const localeLabel = (locale: string): string =>
+  INVOICE_LANGUAGE_OPTIONS.find(o => o.value === locale)?.label ?? locale

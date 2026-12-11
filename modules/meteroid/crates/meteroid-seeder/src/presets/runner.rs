@@ -608,9 +608,13 @@ async fn seed_sandbox_data(
                 .await?;
         }
         if let Some(term) = &plan.default_term {
-            services
-                .set_plan_version_term(tenant.id, created.version.id, Some(quote_term(term)))
-                .await?;
+            crate::schedules::write_plan_version_term(
+                services,
+                tenant.id,
+                created.version.id,
+                Some(quote_term(term)),
+            )
+            .await?;
         }
         let options = cadence_options(
             store,
@@ -645,13 +649,13 @@ async fn seed_sandbox_data(
                 .await?;
         }
         if !plan.phases.is_empty() {
-            services
-                .set_plan_version_phases(
-                    tenant.id,
-                    created.version.id,
-                    phase_templates(&plan.phases, &created, &feature_ids)?,
-                )
-                .await?;
+            crate::schedules::write_plan_version_phases(
+                services,
+                tenant.id,
+                created.version.id,
+                phase_templates(&plan.phases, &created, &feature_ids)?,
+            )
+            .await?;
         }
 
         if let Some(rank) = plan.self_service_rank {

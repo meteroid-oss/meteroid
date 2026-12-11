@@ -262,7 +262,7 @@ pub struct CapacityPlanFee {
 /// The credit unit a plan's usage price is expressed in, with its value in the plan currency.
 #[derive(Clone, ToSchema, serde::Serialize, serde::Deserialize, Debug)]
 pub struct PlanFeeCreditUnit {
-    /// An active credit unit of the tenant (`GET /api/v1/credit-units`).
+    /// An active credit unit of the tenant.
     #[serde(with = "string_serde")]
     #[schema(value_type = String)]
     pub credit_unit_id: common_domain::ids::CreditUnitId,

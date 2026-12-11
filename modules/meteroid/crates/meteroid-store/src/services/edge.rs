@@ -2096,46 +2096,6 @@ impl ServicesEdge {
             .await
     }
 
-    pub async fn set_subscription_phases(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        phases: Vec<meteroid_domain::subscription_phases::SubscriptionPhaseInput>,
-    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
-        self.services
-            .set_subscription_phases(actor, tenant_id, subscription_id, phases)
-            .await
-    }
-
-    /// The invoices the subscription would bill over `months` with `ops` applied; nothing is
-    /// written (R-156).
-    pub async fn preview_subscription_timeline(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        ops: Vec<meteroid_domain::subscription_phases::TimelineOp>,
-        months: u32,
-    ) -> StoreResult<meteroid_domain::timeline::Projection> {
-        self.services
-            .preview_timeline(actor, tenant_id, subscription_id, ops, months)
-            .await
-    }
-
-    /// Applies the edits in order in one transaction: all of them or none (R-156).
-    pub async fn apply_subscription_timeline(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        ops: Vec<meteroid_domain::subscription_phases::TimelineOp>,
-    ) -> StoreResult<()> {
-        self.services
-            .apply_timeline(actor, tenant_id, subscription_id, ops)
-            .await
-    }
-
     pub async fn list_timeline_items(
         &self,
         tenant_id: TenantId,
@@ -2143,18 +2103,6 @@ impl ServicesEdge {
     ) -> StoreResult<Vec<meteroid_domain::subscription_phases::TimelineItem>> {
         self.services
             .list_timeline_items(tenant_id, subscription_id)
-            .await
-    }
-
-    pub async fn add_timeline_item(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: meteroid_domain::subscription_phases::TimelineItemInput,
-    ) -> StoreResult<meteroid_domain::subscription_phases::TimelineItem> {
-        self.services
-            .add_timeline_item(actor, tenant_id, subscription_id, input)
             .await
     }
 
@@ -2222,34 +2170,12 @@ impl ServicesEdge {
             .await
     }
 
-    pub async fn set_plan_version_term(
-        &self,
-        tenant_id: TenantId,
-        plan_version_id: PlanVersionId,
-        term: Option<meteroid_domain::subscription_phases::QuoteTerm>,
-    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
-        self.services
-            .set_plan_version_term(tenant_id, plan_version_id, term)
-            .await
-    }
-
     pub async fn get_quote_term(
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
     ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
         self.services.get_quote_term(tenant_id, quote_id).await
-    }
-
-    pub async fn set_quote_term(
-        &self,
-        tenant_id: TenantId,
-        quote_id: common_domain::ids::QuoteId,
-        term: Option<meteroid_domain::subscription_phases::QuoteTerm>,
-    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
-        self.services
-            .set_quote_term(tenant_id, quote_id, term)
-            .await
     }
 
     pub async fn get_quote_milestones(
@@ -2262,23 +2188,6 @@ impl ServicesEdge {
             .await
     }
 
-    /// Replaces a draft quote's payment schedule (R-197), revaluing the quote: the contract value
-    /// counts its milestones.
-    pub async fn set_quote_milestones(
-        &self,
-        tenant_id: TenantId,
-        quote_id: common_domain::ids::QuoteId,
-        milestones: Vec<meteroid_domain::subscription_phases::QuoteMilestone>,
-    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::QuoteMilestone>> {
-        let milestones = self
-            .services
-            .set_quote_milestones(tenant_id, quote_id, milestones)
-            .await?;
-        self.refresh_quote_contract_value(tenant_id, quote_id)
-            .await?;
-        Ok(milestones)
-    }
-
     pub async fn list_subscription_milestones(
         &self,
         tenant_id: TenantId,
@@ -2286,30 +2195,6 @@ impl ServicesEdge {
     ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionMilestone>> {
         self.services
             .list_subscription_milestones(tenant_id, subscription_id)
-            .await
-    }
-
-    pub async fn date_subscription_milestone(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        milestone_id: uuid::Uuid,
-        date: chrono::NaiveDate,
-    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionMilestone> {
-        self.services
-            .date_subscription_milestone(actor, tenant_id, milestone_id, date)
-            .await
-    }
-
-    pub async fn waive_subscription_milestone(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        milestone_id: uuid::Uuid,
-        reason: String,
-    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionMilestone> {
-        self.services
-            .waive_subscription_milestone(actor, tenant_id, milestone_id, reason)
             .await
     }
 
@@ -2337,60 +2222,12 @@ impl ServicesEdge {
             .await
     }
 
-    /// An operator ending a term early, or waiving what it costs, with a reason (R-195).
-    pub async fn cancel_subscription_overriding_lock_in(
-        &self,
-        actor: Actor,
-        subscription_id: SubscriptionId,
-        tenant_id: TenantId,
-        reason: Option<String>,
-        effective_at: crate::repositories::subscriptions::CancellationEffectiveAt,
-        over: meteroid_domain::subscription_phases::LockInOverride,
-    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationOutcome> {
-        self.services
-            .cancel_subscription_overriding_lock_in(
-                actor,
-                subscription_id,
-                tenant_id,
-                reason,
-                effective_at,
-                over,
-            )
-            .await
-    }
-
-    pub async fn set_quote_phases(
-        &self,
-        tenant_id: TenantId,
-        quote_id: common_domain::ids::QuoteId,
-        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
-        let phases = self
-            .services
-            .set_quote_phases(tenant_id, quote_id, phases)
-            .await?;
-        self.refresh_quote_contract_value(tenant_id, quote_id)
-            .await?;
-        Ok(phases)
-    }
-
     pub async fn list_quote_phases(
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
     ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
         self.services.list_quote_phases(tenant_id, quote_id).await
-    }
-
-    pub async fn set_plan_version_phases(
-        &self,
-        tenant_id: TenantId,
-        plan_version_id: PlanVersionId,
-        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
-        self.services
-            .set_plan_version_phases(tenant_id, plan_version_id, phases)
-            .await
     }
 
     pub async fn list_plan_version_phases(
@@ -2413,32 +2250,6 @@ impl ServicesEdge {
             .await
     }
 
-    pub async fn set_subscription_term(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: meteroid_domain::subscription_phases::SubscriptionTermInput,
-    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionTerm> {
-        self.services
-            .set_subscription_term(actor, tenant_id, subscription_id, input, None)
-            .await
-    }
-
-    /// An opt-out after the notice cutoff, the operator waiving the notice with a reason (R-152).
-    pub async fn set_subscription_term_waiving_notice(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: meteroid_domain::subscription_phases::SubscriptionTermInput,
-        waiver: meteroid_domain::renewals::NoticeWaiver,
-    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionTerm> {
-        self.services
-            .set_subscription_term(actor, tenant_id, subscription_id, input, Some(waiver))
-            .await
-    }
-
     pub async fn list_dated_discounts(
         &self,
         tenant_id: TenantId,
@@ -2446,30 +2257,6 @@ impl ServicesEdge {
     ) -> StoreResult<Vec<meteroid_domain::subscription_phases::DatedDiscount>> {
         self.services
             .list_dated_discounts(tenant_id, subscription_id)
-            .await
-    }
-
-    pub async fn add_dated_discount(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: meteroid_domain::subscription_phases::DatedDiscountInput,
-    ) -> StoreResult<meteroid_domain::subscription_phases::DatedDiscount> {
-        self.services
-            .add_dated_discount(actor, tenant_id, subscription_id, input)
-            .await
-    }
-
-    pub async fn remove_timeline_item(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        item_id: uuid::Uuid,
-    ) -> StoreResult<()> {
-        self.services
-            .remove_timeline_item(actor, tenant_id, subscription_id, item_id)
             .await
     }
 

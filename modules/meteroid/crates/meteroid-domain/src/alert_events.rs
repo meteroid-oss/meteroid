@@ -1,5 +1,4 @@
-//! Outbox payload of a monitor or a signal of the EE intelligence module firing, so workflows
-//! and webhooks can act on it. Built-in signals also publish `customer_signal.*`.
+//! Outbox payload of a monitor or a signal firing, so workflows and webhooks can act on it. Built-in signals also publish `customer_signal.*`.
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{AlertId, CustomerId, EventId, TenantId};
 use serde::{Deserialize, Serialize};

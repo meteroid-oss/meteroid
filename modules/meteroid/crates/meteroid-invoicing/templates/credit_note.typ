@@ -32,7 +32,6 @@
   show_tax_info: true,
   show_legal_info: true,
   show_footer_custom_info: true,
-  whitelabel: false,
   debt_cancelled_amount: 0,
   promotional_credit_restored: 0,
   // Between the subtotal and the tax, in the note's sign: subtotal + both + tax = total.
@@ -84,21 +83,15 @@
       v(8pt)
       grid(
         columns: (6fr, 1fr),
-        if whitelabel == false {
-          text(font: inter, size: 8pt, fill: color.footer_text, [
-            #link("https://meteroid.com?utm_source=credit_note", [
-              #box(baseline: 1pt, image("wordmark.svg", height: 8pt))
-            ]) •
-            #show link: underline
-            #link("https://meteroid.com?utm_source=credit_note", [
-              #text(font: inter, size: 8pt, fill: color.heading, translations.footer_tagline)
-            ]) • #number • #format_amount(total_amount)
-          ])
-        } else {
-          text(font: inter, size: 8pt, fill: color.footer_text, [
-            #number • #format_amount(total_amount)
-          ])
-        },
+        text(font: inter, size: 8pt, fill: color.footer_text, [
+          #link("https://meteroid.com?utm_source=credit_note", [
+            #box(baseline: 1pt, image("wordmark.svg", height: 8pt))
+          ]) •
+          #show link: underline
+          #link("https://meteroid.com?utm_source=credit_note", [
+            #text(font: inter, size: 8pt, fill: color.heading, translations.footer_tagline)
+          ]) • #number • #format_amount(total_amount)
+        ]),
 
         // Page number (right)
         align(right, text(font: inter, size: 8pt, fill: color.footer_text, [

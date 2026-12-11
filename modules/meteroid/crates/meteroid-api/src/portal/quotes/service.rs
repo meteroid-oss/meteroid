@@ -483,7 +483,6 @@ pub(crate) async fn quote_portal_details(
     .map_err(Into::<PortalQuoteApiError>::into)?;
     // The entity's logo, else the default entity's, as the customer portal shows it.
     let logo_url = branding.logo_attachment_id.map(|id| links.logo(id));
-    let show_powered_by = !meteroid_app::features::is_whitelabel(features, store, tenant).await;
     let test_mode = meteroid_store::services::customer_emails::tenant_test_mode(store, tenant)
         .await
         .map_err(Into::<PortalQuoteApiError>::into)?;
@@ -520,7 +519,6 @@ pub(crate) async fn quote_portal_details(
         decline_enabled: customer_on_pending && detailed_quote.quote.allow_decline,
         theme_mode: branding.theme_mode,
         roundness: branding.roundness,
-        show_powered_by,
         totals,
         comments,
         coupon_terms,

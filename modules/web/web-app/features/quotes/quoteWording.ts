@@ -7,7 +7,7 @@ import { formatCurrencyNoRounding, formatUsage } from '@/utils/numbers'
 
 import type { PlanOption } from '@/rpc/api/plans/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
-import type { PhasePromotion } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type { PhasePromotion } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import type { SubscriptionFee } from '@/rpc/api/subscriptions/v1/models_pb'
 
 const CADENCE: Record<SubscriptionFeeBillingPeriod, string> = {

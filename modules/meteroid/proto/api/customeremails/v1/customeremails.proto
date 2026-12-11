@@ -13,25 +13,6 @@ message GetEmailSettingsResponse {
   EmailSettings settings = 1;
 }
 
-message UpdateEmailSettingsRequest {
-  string invoicing_entity_id = 1;
-  EmailSettingsData data = 2;
-}
-
-message UpdateEmailSettingsResponse {
-  EmailSettings settings = 1;
-}
-
-message SetEmailKindEnabledRequest {
-  string invoicing_entity_id = 1;
-  EmailKind kind = 2;
-  bool enabled = 3;
-}
-
-message SetEmailKindEnabledResponse {
-  EmailSettings settings = 1;
-}
-
 // The entity's default payment reminders: 3 days before the due date, on it, then 7 and 14 days after.
 message GetPaymentRemindersEnabledRequest {
   string invoicing_entity_id = 1;
@@ -48,45 +29,6 @@ message SetPaymentRemindersEnabledRequest {
 
 message SetPaymentRemindersEnabledResponse {
   bool enabled = 1;
-}
-
-message SetEmailKindAudienceRequest {
-  string invoicing_entity_id = 1;
-  // Any kind but PAYMENT_REMINDER.
-  EmailKind kind = 2;
-  EmailAudienceMode mode = 3;
-  string audience = 4;
-}
-
-message SetEmailKindAudienceResponse {
-  EmailSettings settings = 1;
-}
-
-// Back to everyone.
-message ClearEmailKindAudienceRequest {
-  string invoicing_entity_id = 1;
-  EmailKind kind = 2;
-}
-
-message ClearEmailKindAudienceResponse {
-  EmailSettings settings = 1;
-}
-
-message PreviewEmailKindAudienceRequest {
-  string invoicing_entity_id = 1;
-  EmailKind kind = 2;
-  EmailAudienceMode mode = 3;
-  string audience = 4;
-}
-
-message PreviewEmailKindAudienceResponse {
-  EmailKindAudiencePreview preview = 1;
-}
-
-message ListEmailVariablesRequest {}
-
-message ListEmailVariablesResponse {
-  repeated EmailVariable variables = 1;
 }
 
 // Renders a kind with synthetic data. Never sends and never reads an invoice.
@@ -118,21 +60,6 @@ message PreviewInvoiceEmailResponse {
   RenderedEmail email = 1;
   // The entity's "Send to" rule would keep this email from being sent (always false for PAYMENT_REMINDER).
   bool suppressed_by_audience = 2;
-}
-
-// Same inputs as PreviewEmail; delivered to the calling user's own address with a "[Test] " subject.
-message SendTestEmailRequest {
-  string invoicing_entity_id = 1;
-  EmailKind kind = 2;
-  optional string locale = 3;
-  optional EmailCopy draft = 4;
-  optional int32 offset_days = 5;
-}
-
-message SendTestEmailResponse {
-  // false when the mailer is disabled for this instance.
-  bool delivered = 1;
-  string to = 2;
 }
 
 message ListSentEmailsRequest {
@@ -194,17 +121,10 @@ message ResendUnknownEmailResponse {}
 
 service CustomerEmailsService {
   rpc GetEmailSettings(GetEmailSettingsRequest) returns (GetEmailSettingsResponse) {}
-  rpc UpdateEmailSettings(UpdateEmailSettingsRequest) returns (UpdateEmailSettingsResponse) {}
-  rpc SetEmailKindEnabled(SetEmailKindEnabledRequest) returns (SetEmailKindEnabledResponse) {}
   rpc GetPaymentRemindersEnabled(GetPaymentRemindersEnabledRequest) returns (GetPaymentRemindersEnabledResponse) {}
   rpc SetPaymentRemindersEnabled(SetPaymentRemindersEnabledRequest) returns (SetPaymentRemindersEnabledResponse) {}
-  rpc SetEmailKindAudience(SetEmailKindAudienceRequest) returns (SetEmailKindAudienceResponse) {}
-  rpc ClearEmailKindAudience(ClearEmailKindAudienceRequest) returns (ClearEmailKindAudienceResponse) {}
-  rpc PreviewEmailKindAudience(PreviewEmailKindAudienceRequest) returns (PreviewEmailKindAudienceResponse) {}
-  rpc ListEmailVariables(ListEmailVariablesRequest) returns (ListEmailVariablesResponse) {}
   rpc PreviewEmail(PreviewEmailRequest) returns (PreviewEmailResponse) {}
   rpc PreviewInvoiceEmail(PreviewInvoiceEmailRequest) returns (PreviewInvoiceEmailResponse) {}
-  rpc SendTestEmail(SendTestEmailRequest) returns (SendTestEmailResponse) {}
   rpc ListSentEmails(ListSentEmailsRequest) returns (ListSentEmailsResponse) {}
   rpc ListSkippedEmails(ListSkippedEmailsRequest) returns (ListSkippedEmailsResponse) {}
   rpc GetSentEmail(GetSentEmailRequest) returns (GetSentEmailResponse) {}

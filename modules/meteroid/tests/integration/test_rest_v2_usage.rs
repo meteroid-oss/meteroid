@@ -1,22 +1,16 @@
 //! Usage through the public REST API v2 (ADR-0013 §14): a customer's and a subscription's usage
-//! by metric (named by code, quantities as decimal strings), the tenant's summary, raw events by
-//! cursor, costs by bucket, unattributed usage, and the problems a refused read answers.
+//! by metric (named by code, quantities as decimal strings), the tenant's summary, unattributed
+//! usage, and the problems a refused read answers.
 use crate::data::ids::{CUST_SPOTIFY_ID, METRIC_BANDWIDTH};
 use crate::helpers::rest_v2::Fixture;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
-use chrono::{Duration, NaiveDateTime, SecondsFormat, Utc};
-use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
-use meteroid_domain::StoreResult;
-use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
-use meteroid_domain::{BillableMetric, UsagePeriod};
+use chrono::{Duration, NaiveDateTime, Utc};
+use common_domain::ids::BillableMetricId;
+use meteroid_domain::UsagePeriod;
 use meteroid_grpc::meteroid::api;
-use meteroid_store::clients::usage::{
-    EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
-    IngestEventsResult, MutableMockUsageClient, UsageClient, UsageData, WindowedUsageData,
-};
-use meteroid_store::repositories::CreditUnitsInterface;
+use meteroid_store::clients::usage::{GroupedUsageData, MutableMockUsageClient, UsageData};
 use meteroid_testkit::mailer::MockMailerService;
 use reqwest::StatusCode;
 use rust_decimal::Decimal;
@@ -25,135 +19,11 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Aggregates from the mutable mock; events of one customer from a fixed list, paged by
-/// `(timestamp, id)` as the metering backend pages them.
-#[derive(Clone)]
-struct Metering {
-    usage: MutableMockUsageClient,
-    customer_id: CustomerId,
-    events: Arc<Vec<MetricEvent>>,
-}
-
-#[async_trait::async_trait]
-impl UsageClient for Metering {
-    async fn fetch_usage(
-        &self,
-        tenant_id: &TenantId,
-        customer_id: &CustomerId,
-        metric: &BillableMetric,
-        period: UsagePeriod,
-    ) -> StoreResult<UsageData> {
-        self.usage
-            .fetch_usage(tenant_id, customer_id, metric, period)
-            .await
-    }
-
-    async fn fetch_usage_grouped_by(
-        &self,
-        tenant_id: &TenantId,
-        customer_id: &CustomerId,
-        metric: &BillableMetric,
-        group_by: &str,
-        period: UsagePeriod,
-    ) -> StoreResult<UsageData> {
-        self.usage
-            .fetch_usage_grouped_by(tenant_id, customer_id, metric, group_by, period)
-            .await
-    }
-
-    async fn fetch_total_usage(
-        &self,
-        tenant_id: &TenantId,
-        customer_id: &CustomerId,
-        metric: &BillableMetric,
-        period: UsagePeriod,
-    ) -> StoreResult<Decimal> {
-        self.usage
-            .fetch_total_usage(tenant_id, customer_id, metric, period)
-            .await
-    }
-
-    async fn fetch_windowed_usage(
-        &self,
-        tenant_id: &TenantId,
-        customer_id: &CustomerId,
-        metric: &BillableMetric,
-        period: UsagePeriod,
-    ) -> StoreResult<WindowedUsageData> {
-        self.usage
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
-            .await
-    }
-
-    async fn list_metric_events(
-        &self,
-        _tenant_id: &TenantId,
-        customer_id: &CustomerId,
-        _metric: &BillableMetric,
-        period: UsagePeriod,
-        after: Option<MetricEventCursor>,
-        limit: u32,
-    ) -> StoreResult<Vec<MetricEvent>> {
-        if *customer_id != self.customer_id {
-            return Ok(Vec::new());
-        }
-        let key = |event: &MetricEvent| {
-            (
-                event.timestamp.and_utc().timestamp_nanos_opt().unwrap(),
-                event.id.clone(),
-            )
-        };
-        let mut events: Vec<MetricEvent> = self
-            .events
-            .iter()
-            .filter(|event| event.timestamp >= period.start && event.timestamp < period.end)
-            .filter(|event| {
-                after
-                    .as_ref()
-                    .is_none_or(|cursor| key(event) > (cursor.timestamp_nanos, cursor.id.clone()))
-            })
-            .cloned()
-            .collect();
-        events.sort_by_key(key);
-        events.truncate(limit as usize);
-        Ok(events)
-    }
-
-    async fn fetch_usage_summary(
-        &self,
-        tenant_id: &TenantId,
-        customer_id: Option<&CustomerId>,
-        metric: &BillableMetric,
-        period: UsagePeriod,
-    ) -> StoreResult<UsageData> {
-        self.usage
-            .fetch_usage_summary(tenant_id, customer_id, metric, period)
-            .await
-    }
-
-    async fn search_events(
-        &self,
-        tenant_id: &TenantId,
-        options: EventSearchOptions,
-    ) -> StoreResult<EventSearchResult> {
-        self.usage.search_events(tenant_id, options).await
-    }
-
-    async fn ingest_events(
-        &self,
-        tenant_id: &TenantId,
-        request: IngestEventsRequest,
-    ) -> StoreResult<IngestEventsResult> {
-        self.usage.ingest_events(tenant_id, request).await
-    }
-}
-
 fn hours_ago(hours: i64) -> NaiveDateTime {
     (Utc::now() - Duration::hours(hours)).naive_utc()
 }
 
-/// The v2 fixture over `metering`: 1234.5 of bandwidth in `eu` on any window, three events of
-/// Spotify's in the last hours.
+/// The v2 fixture: 1234.5 of bandwidth in `eu` on any window.
 async fn usage_fixture() -> Fixture {
     let usage = MutableMockUsageClient::new();
     bandwidth(&usage, dec!(1234.5));
@@ -179,27 +49,11 @@ fn bandwidth(usage: &MutableMockUsageClient, value: Decimal) {
 
 async fn usage_fixture_over(usage: MutableMockUsageClient) -> Fixture {
     crate::helpers::init::logging();
-    let events = (1..=3)
-        .map(|index| MetricEvent {
-            id: format!("evt-{index}"),
-            timestamp: hours_ago(4 - index),
-            properties: HashMap::from([
-                ("value".to_owned(), index.to_string()),
-                ("region".to_owned(), "eu".to_owned()),
-            ]),
-        })
-        .collect();
-    let metering = Metering {
-        usage,
-        customer_id: CUST_SPOTIFY_ID,
-        events: Arc::new(events),
-    };
-
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
     let setup = meteroid_it::container::start_meteroid_with_clients(
         database,
         SeedLevel::PLANS,
-        Arc::new(metering),
+        Arc::new(usage),
         Arc::new(MockMailerService::new()),
     )
     .await;
@@ -234,10 +88,6 @@ fn metric<'a>(usage: &'a Value, code: &str) -> &'a Value {
         .iter()
         .find(|metric| metric["metric"]["code"] == code)
         .unwrap_or_else(|| panic!("no metric {code}: {usage:#}"))
-}
-
-fn moment(at: NaiveDateTime) -> String {
-    at.and_utc().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// Rules: ADR-0013 §14
@@ -342,92 +192,6 @@ async fn test_rest_v2_customer_and_tenant_usage() {
 
 /// Rules: ADR-0013 §14
 #[tokio::test]
-async fn test_rest_v2_usage_events_and_costs() {
-    let f = usage_fixture().await;
-    let (from, to) = (moment(hours_ago(48)), moment(hours_ago(-24)));
-
-    // Raw events oldest first, by cursor.
-    let first = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2"
-        ))
-        .await;
-    assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
-    let page = first.body["data"].as_array().unwrap();
-    assert_eq!(page.len(), 2, "{:#}", first.body);
-    assert_eq!(page[0]["id"], "evt-1");
-    assert_eq!(page[1]["id"], "evt-2");
-    assert_eq!(page[0]["properties"]["region"], "eu");
-    assert_eq!(first.body["has_more"], true);
-    let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
-    let second = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2&after={cursor}"
-        ))
-        .await;
-    assert_eq!(second.status, StatusCode::OK, "{:#}", second.body);
-    assert_eq!(second.body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(second.body["data"][0]["id"], "evt-3");
-    assert_eq!(second.body["has_more"], false);
-    assert!(second.body["next_cursor"].is_null());
-
-    // Refused: a cursor of another list, a range longer than 93 days, a limit past 100.
-    let forged = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&after=forged"
-        ))
-        .await;
-    assert_eq!(forged.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(forged.body["errors"][0]["path"], "after");
-    let too_long = f
-        .get(
-            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from=2026-01-01&to=2026-06-01",
-        )
-        .await;
-    assert_eq!(too_long.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(too_long.body["errors"][0]["path"], "to");
-    let too_many = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=500"
-        ))
-        .await;
-    assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(too_many.body["errors"][0]["path"], "limit");
-
-    // Costs by bucket: the granularity in snake_case; amounts, when priced, in minor units.
-    let shouting = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/costs?metric=bandwidth&granularity=DAY&from={from}&to={to}"
-        ))
-        .await;
-    assert_eq!(shouting.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(shouting.body["errors"][0]["path"], "granularity");
-    let costs = f
-        .get(&format!(
-            "/api/v2/customers/spotify/usage/costs?metric=bandwidth&granularity=day&from={from}&to={to}"
-        ))
-        .await;
-    match costs.status {
-        StatusCode::OK => {
-            assert_eq!(costs.body["granularity"], "day");
-            assert_eq!(costs.body["metric"]["code"], "bandwidth");
-            for bucket in costs.body["buckets"].as_array().unwrap() {
-                assert!(bucket["quantity"].is_string(), "{bucket:#}");
-                if let Some(cost) = bucket.get("cost") {
-                    assert!(cost["amount"].is_i64(), "{cost:#}");
-                }
-            }
-        }
-        // Spotify has no billing period pricing bandwidth in the range.
-        StatusCode::UNPROCESSABLE_ENTITY => {
-            assert_eq!(costs.body["code"], "validation_failed", "{:#}", costs.body)
-        }
-        other => panic!("costs answered {other}: {:#}", costs.body),
-    }
-}
-
-/// Rules: ADR-0013 §14
-#[tokio::test]
 async fn test_rest_v2_subscription_usage() {
     let f = usage_fixture().await;
     crate::helpers::rest_v2::seed(&f).await;
@@ -467,16 +231,6 @@ async fn test_rest_v2_subscription_usage() {
     assert_eq!(ranged.body["metrics"].as_array().unwrap().len(), 1);
     assert!(ranged.body.get("computed_at").is_none());
 
-    // Its events: those its periods bill.
-    let (from, to) = (moment(hours_ago(48)), moment(hours_ago(-24)));
-    let events = f
-        .get(&format!(
-            "/api/v2/subscriptions/usage-sub-1/usage/events?metric=bandwidth&from={from}&to={to}"
-        ))
-        .await;
-    assert_eq!(events.status, StatusCode::OK, "{:#}", events.body);
-    assert!(events.body["data"].is_array());
-
     // A subscription that is none.
     let missing = f.get("/api/v2/subscriptions/no-such-sub/usage").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND, "{:#}", missing.body);
@@ -488,25 +242,20 @@ async fn test_rest_v2_subscription_usage() {
 #[tokio::test]
 async fn test_rest_v2_upcoming_invoice_names_the_credit_unit_it_draws() {
     let f = usage_fixture().await;
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "LLM_CREDIT", "name": "Credit", "plural_name": "Credits",
-                   "precision": 0}),
-        )
+    let tenant_id = crate::data::ids::TENANT_ID;
+    let unit = crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        tenant_id,
+        "LLM_CREDIT",
+        "Credit",
+        "Credits",
+        None,
+        0,
+    )
+    .await;
+    crate::helpers::credit_units::set_price(&f.setup.store, tenant_id, unit.id, "EUR", dec!(0.01))
         .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
-    f.setup
-        .store
-        .set_credit_unit_price(
-            crate::data::ids::TENANT_ID,
-            unit_id.parse().unwrap(),
-            "EUR",
-            dec!(0.01),
-        )
-        .await
-        .expect("the unit's value");
+    let unit_id = unit.id.to_string();
     for code in ["included-credits", "calls"] {
         let product = f
             .post("/api/v2/products", json!({"code": code, "name": code}))

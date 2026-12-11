@@ -1433,11 +1433,9 @@ async fn test_a_taxed_fee_added_where_none_was_taxed_resolves_the_rate() {
 #[tokio::test]
 async fn test_a_unit_pack_keeps_its_unit_s_rate_when_mrr_is_restated() {
     use meteroid_domain::BillingPeriodEnum;
-    use meteroid_domain::credit_units::CreditUnitNew;
     use meteroid_domain::enums::FeeTypeEnum;
     use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
     use meteroid_domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::repositories::CreditUnitsInterface;
     use meteroid_store::repositories::price_components::PriceComponentInterface;
     use rust_decimal::Decimal;
 
@@ -1445,14 +1443,17 @@ async fn test_a_unit_pack_keeps_its_unit_s_rate_when_mrr_is_restated() {
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient::noop())).await;
     enable_eu_vat(&env).await;
     let customer_id = create_french_consumer(&env).await;
-    let unit_id = env
-        .store()
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, "CREDITS", "Credit", "Credits", None, 2).unwrap(),
-        )
-        .await
-        .expect("credit unit")
-        .id;
+    let unit_id = crate::helpers::credit_units::credit_unit(
+        env.store(),
+        TENANT_ID,
+        "CREDITS",
+        "Credit",
+        "Credits",
+        None,
+        2,
+    )
+    .await
+    .id;
     crate::helpers::credit::reduced_tax_unit_product(env.store(), unit_id).await;
     crate::helpers::plans::as_draft(
         env.store(),

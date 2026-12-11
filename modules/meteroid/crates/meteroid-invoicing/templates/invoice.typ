@@ -38,7 +38,6 @@
   show_tax_info: true,       // Show tax information section
   show_legal_info: true,     // Show legal information section
   show_footer_custom_info: true,   // Show footer custom information section
-  whitelabel: false,         // Hide meteroid branding
   parent_invoice_number: none,     // Set when this is a corrective invoice
   parent_invoice_date: none,       // Date of the original invoice
   annexes: (),                     // list of appendices rendered after the invoice body
@@ -107,21 +106,15 @@
       grid(
         columns: (6fr, 1fr),
         // Custom message + invoice info (left)
-        if whitelabel == false {
-          text(font: inter, size: 8pt, fill: color.footer_text, [
-            #link("https://meteroid.com?utm_source=invoice", [
-              #box(baseline: 1pt, image("wordmark.svg", height: 8pt))
-            ]) •
-            #show link: underline
-            #link("https://meteroid.com?utm_source=invoice", [
-              #text(font: inter, size: 8pt, fill: color.heading, translations.footer_tagline)
-            ]) • #number • #due_summary
-          ])
-        } else {
-          text(font: inter, size: 8pt, fill: color.footer_text, [
-            #number • #due_summary
-          ])
-        },
+        text(font: inter, size: 8pt, fill: color.footer_text, [
+          #link("https://meteroid.com?utm_source=invoice", [
+            #box(baseline: 1pt, image("wordmark.svg", height: 8pt))
+          ]) •
+          #show link: underline
+          #link("https://meteroid.com?utm_source=invoice", [
+            #text(font: inter, size: 8pt, fill: color.heading, translations.footer_tagline)
+          ]) • #number • #due_summary
+        ]),
 
         // Page number (right)
         align(right, text(font: inter, size: 8pt, fill: color.footer_text, [

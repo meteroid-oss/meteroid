@@ -1,22 +1,19 @@
 //! API v2 subscription creation states what the dashboard's does: a contract term's cancellation
-//! policy (a lock-in or an early-termination fee, on full contract terms), its plan's minimum,
+//! policy (a lock-in or an early-termination fee), its plan's minimum,
 //! none or its own, an add-on at its own price (a seat add-on keeping its seats), the past
 //! invoices of a backdated start skipped, no phases asked without the phases feature, and a bank
 //! account refused at its field.
 use crate::data::ids::TENANT_ID;
 use crate::helpers::rest_v2::{
-    Answer, Fixture, fixture, fixture_with, open_fixture, publish, seed, seed_seat_add_on, version,
+    Answer, Fixture, fixture, open_fixture, publish, seed, seed_seat_add_on, version,
 };
 use common_domain::ids::{BaseId, SubscriptionId};
-use meteroid_app::features::{FeatureGate, gates};
 use meteroid_domain::subscription_phases::{Cancellation, TerminationFee};
-use meteroid_testkit::editions::core_test_modules_with;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use reqwest::StatusCode;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
 use std::str::FromStr;
-
-static CONTRACT_TERMS: [FeatureGate; 1] = [FeatureGate::bundled(gates::CONTRACT_TERMS)];
 
 /// A creation on studio for spotify, one user, with `extra` fields.
 async fn create(f: &Fixture, key: &str, extra: Value) -> Answer {
@@ -127,52 +124,6 @@ async fn test_rest_v2_subscription_term_states_its_cancellation() {
         refused.body
     );
     assert_eq!(refused.body["errors"][0]["path"], "/term/cancellation/fee");
-}
-
-/// A lock-in or a fee needs full contract terms, resolved for the tenant; a term cancellable
-/// anytime needs contract terms only.
-/// Rules: ADR-0022 §7
-#[tokio::test]
-async fn test_rest_v2_subscription_lock_in_needs_full_contract_terms() {
-    let f = fixture_with(core_test_modules_with(&CONTRACT_TERMS)).await;
-    seed(&f).await;
-
-    let anytime = create(
-        &f,
-        "gate-anytime",
-        json!({"term": {"term_months": 12, "cancellation": {"type": "anytime"}}}),
-    )
-    .await;
-    assert_eq!(anytime.status, StatusCode::CREATED, "{:#}", anytime.body);
-    for (key, cancellation) in [
-        ("gate-lock-in", json!({"type": "at_term_end"})),
-        (
-            "gate-fee",
-            json!({"type": "with_fee", "fee": {"type": "fixed", "amount": 1000}}),
-        ),
-    ] {
-        let refused = create(
-            &f,
-            key,
-            json!({"term": {"term_months": 12, "cancellation": cancellation}}),
-        )
-        .await;
-        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
-        assert_eq!(refused.body["code"], "feature_not_available");
-        assert_eq!(
-            refused.body["detail"],
-            "Lock-ins and early-termination fees are not available for your plan"
-        );
-    }
-
-    let core = fixture().await;
-    seed(&core).await;
-    let refused = create(&core, "core-term", json!({"term": {"term_months": 12}})).await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
-    assert_eq!(
-        refused.body["detail"],
-        "Contract terms are not available for your plan"
-    );
 }
 
 /// A creation takes its plan's minimum, none, or its own on some products; its own is

@@ -28,6 +28,7 @@ diesel-models.workspace = true
 billing-core.workspace = true
 envconfig.workspace = true
 error-stack.workspace = true
+scoped-futures.workspace = true
 http = { workspace = true }
 lazy-regex = { workspace = true }
 kafka = { workspace = true }

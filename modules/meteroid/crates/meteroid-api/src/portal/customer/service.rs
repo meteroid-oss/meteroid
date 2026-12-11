@@ -260,23 +260,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .as_ref()
             .map(|logo_id| format!("{}/files/v1/logo/{}", self.rest_api_external_url, logo_id));
 
-        let show_powered_by = !meteroid_app::features::is_whitelabel(
-            self.feature_resolver.as_ref(),
-            &self.store,
-            tenant,
-        )
-        .await;
-        let gate = |code| async move {
-            meteroid_app::features::portal_gate_open(
-                self.feature_resolver.as_ref(),
-                &self.store,
-                tenant,
-                code,
-            )
-            .await
-            .map_err(Into::<PortalCustomerApiError>::into)
-        };
-        let self_service = gate(meteroid_app::features::gates::PORTAL_SELF_SERVICE).await?;
+        let self_service = self.self_service.open(tenant).await?;
         let embed_origins = self
             .store
             .get_portal_embed_origins(tenant)
@@ -303,7 +287,6 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 invoicing_entity_brand_color: branding.brand_color,
                 invoicing_entity_theme_mode: branding.theme_mode,
                 invoicing_entity_roundness: branding.roundness,
-                show_powered_by,
                 self_service,
                 embed_origins,
                 test_mode,

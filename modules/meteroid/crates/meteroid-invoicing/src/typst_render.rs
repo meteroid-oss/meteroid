@@ -577,7 +577,6 @@ typst_dict_struct! {
         pub show_tax_info: bool,
         pub show_legal_info: bool,
         pub show_footer_custom_info: bool,
-        pub whitelabel: bool,
         pub coupons: Vec<TypstCoupon>,
         pub tax_breakdown: Vec<TypstTaxBreakdownItem>,
         pub discount: TypstDecimal,
@@ -1059,7 +1058,6 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
                 .flags
                 .show_footer_custom_info
                 .unwrap_or(true),
-            whitelabel: invoice.metadata.flags.whitelabel.unwrap_or(false),
             tax_breakdown,
             discount,
             promotional_credit,

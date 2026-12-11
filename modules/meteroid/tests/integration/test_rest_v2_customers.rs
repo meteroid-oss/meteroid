@@ -811,7 +811,7 @@ async fn test_rest_v2_custom_property_definitions_read_in_core() {
     );
     assert_eq!(bad_type.body["errors"][0]["path"], "entity_type");
 
-    // Writing them is the Enterprise module's: core serves no such route.
+    // Core serves no such route.
     let create = f
         .post(
             path,

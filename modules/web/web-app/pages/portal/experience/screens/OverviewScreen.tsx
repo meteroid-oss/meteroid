@@ -1,13 +1,8 @@
-import { Slot } from '@/edition'
-import { useQuery } from '@/lib/connectrpc'
-import {
-  getSubscriptionDetails,
-  listAvailablePlans,
-} from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
+import { Slot, slotItems } from '@/edition'
 
-import { usePortalNav } from '../context'
+import { UPGRADE_SECTION_ID, usePortalNav } from '../context'
 import { date, money, nextPayment, pmLabel, subStatusBadge } from '../format'
-import { plansOffered, useCreditOverview, useSubscriptionAccess, useUsageLimits } from '../hooks'
+import { useCreditOverview, useUsageLimits } from '../hooks'
 import { planLimitOf } from '../limits'
 import {
   PAY_AS_YOU_GO,
@@ -34,7 +29,6 @@ import { CreditSummary } from './CreditCards'
 import { LimitsCard, PlanLimitCard } from './LimitsCard'
 import { PlanPriceHeadline } from './PlanPriceHeadline'
 import { RecentInvoices } from './RecentInvoices'
-import { UPGRADE_SECTION_ID, UpgradeSection } from './UpgradeSection'
 
 import type { CustomerPaymentMethod } from '@/rpc/api/customers/v1/models_pb'
 import type { SubscriptionSummary } from '@/rpc/portal/customer/v1/models_pb'
@@ -165,21 +159,12 @@ export const OverviewScreen = () => {
   const creditLimits = limitsQuery.data?.creditLimits ?? []
   const planLimit = planLimitOf(limits)
   const offerUpgrade = !!primary && !!planLimit && (planLimit.reached || planLimit.warning)
-  const plans = useQuery(
-    listAvailablePlans,
-    { subscriptionId: primary?.id ?? '' },
-    { enabled: offerUpgrade }
-  )
-  const primaryDetails = useQuery(
-    getSubscriptionDetails,
-    { subscriptionId: primary?.id ?? '' },
-    { enabled: offerUpgrade }
-  )
-  const primaryAccess = useSubscriptionAccess(primaryDetails.data?.subscription)
-  // Only once its policy is known, so a plan it hides never flashes.
-  const upgradePlans = primaryDetails.data
-    ? plansOffered(plans.data?.plans ?? [], primaryAccess).filter(plan => !plan.isCurrent)
-    : []
+  const [upgradeOffer] = slotItems('portal.upgrade')
+  const upgrade = upgradeOffer?.useSection({
+    subscriptionId: primary?.id,
+    currency: primary?.currency ?? '',
+    enabled: offerUpgrade,
+  })
 
   const nextInvoice = credit.data?.upcomingInvoices.find(
     invoice => invoice.subscriptionId === primary?.id
@@ -201,7 +186,7 @@ export const OverviewScreen = () => {
     !nextUnavailable &&
     (nextInvoice?.amountDue ?? 0n) === 0n
   const otherLimits = limits.filter(limit => !(showPlanLimit && limit === planLimit))
-  const showUpgrade = offerUpgrade && upgradePlans.length > 0
+  const showUpgrade = offerUpgrade && !!upgrade
   const autoChargePm = payment?.paymentMethod
 
   return (
@@ -310,13 +295,7 @@ export const OverviewScreen = () => {
         }
       />
 
-      {showUpgrade && primary && (
-        <UpgradeSection
-          plans={upgradePlans}
-          subscriptionId={primary.id}
-          currency={primary.currency}
-        />
-      )}
+      {showUpgrade && upgrade}
 
       {subs.length !== 1 && (
         <PanelCard

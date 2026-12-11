@@ -107,6 +107,10 @@ where
         saved_sql: modules.saved_sql_queries(&store, &config, feature_resolver.clone()),
         team_channels: modules.team_channels(&store, &egress),
         portal_policies: modules.portal_policies(&store),
+        usage_costs: modules.usage_cost_hooks(&feature_resolver),
+        credit_policy: modules.credit_policy(&store, &feature_resolver),
+        portal_self_service: modules.portal_self_service(&store, &services, &feature_resolver),
+        schedule_writes: modules.schedule_writes(&feature_resolver),
     };
     let mut module_api = OpenApiRouter::new();
     let mut module_client = OpenApiRouter::new();
@@ -142,11 +146,15 @@ where
         rest_rate_limiters: rest_rate_limiters.clone(),
         feature_resolver,
         subscription_usage: crate::api_rest::usage::model::new_subscription_usage_cache(),
+        usage_costs: module_ctx.usage_costs.clone(),
+        credit_policy: module_ctx.credit_policy.clone(),
         webhook_egress,
         webhook_out: config.webhook_out,
         portal_policies: meteroid_app::portal::policies::Policies(
             module_ctx.portal_policies.clone(),
         ),
+        portal_self_service: module_ctx.portal_self_service.clone(),
+        schedule_writes: module_ctx.schedule_writes.clone(),
     };
 
     let auth_layer = axum::middleware::from_fn_with_state(

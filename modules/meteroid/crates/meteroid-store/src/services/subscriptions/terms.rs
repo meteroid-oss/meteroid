@@ -12,7 +12,6 @@ use diesel_models::subscription_phases::SubscriptionTermRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use rust_decimal::Decimal;
-use scoped_futures::ScopedFutureExt;
 
 use crate::services::Services;
 use crate::services::subscriptions::phases::{RowFees, lineage_of, list_phases_tx};
@@ -118,52 +117,6 @@ impl Services {
         };
         let anchor = anchor_of(&mut conn, tenant_id, subscription_id).await?;
         Ok(Some(to_domain(&row, today, anchor)))
-    }
-
-    /// Sets the term: its end on a renewal after today, and whether and how it renews. Turning
-    /// renewal off is an opt-out, taken until the notice cutoff of the term renewing.
-    pub(in crate::services) async fn set_subscription_term(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        input: SubscriptionTermInput,
-        waiver: Option<NoticeWaiver>,
-    ) -> StoreResult<SubscriptionTerm> {
-        self.store
-            .transaction(|conn| {
-                let actor = &actor;
-                let input = &input;
-                let waiver = waiver.as_ref();
-                async move {
-                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
-                        .await?;
-                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let row = set_term_waiving_tx(
-                        self,
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        input,
-                        waiver,
-                    )
-                    .await?;
-                    let today = common_clock::now().date_naive();
-                    self.derive_state_tx(
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                    )
-                    .await?;
-                    let anchor = anchor_of(conn, tenant_id, subscription_id).await?;
-                    Ok(to_domain(&row, today, anchor))
-                }
-                .scope_boxed()
-            })
-            .await
     }
 }
 

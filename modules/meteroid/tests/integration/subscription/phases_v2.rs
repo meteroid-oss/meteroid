@@ -13,6 +13,7 @@ use meteroid_domain::subscription_phases::{
     PhaseAddOn, PhaseComponent, PhasePlan, PhaseProduct, PhasePromotion, PhaseTerms,
 };
 use meteroid_domain::trial_offers::PlanPhaseTemplate;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -770,72 +771,6 @@ async fn a_phase_adds_a_charge_for_a_product_it_names(#[future] test_env: TestEn
     );
 }
 
-/// Starter at 19.00 for three months, then 29.00, valued for six months from January 1 with
-/// nothing stored: the intro bills 87.00 (3 × 29.00 with the seat), the whole 204.00.
-/// Rules: R-193
-#[rstest]
-#[tokio::test]
-async fn a_schedule_is_valued_phase_by_phase_without_storing_it(#[future] test_env: TestEnv) {
-    use meteroid_store::services::schedule_value::ScheduleAsk;
-    let env = test_env.await;
-    env.set_now(at(1, 1, 12));
-    let platform = |price: Decimal| PhaseComponent {
-        plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
-        price: Some(price),
-        ..PhaseComponent::default()
-    };
-    let template = |offset_months, price| PlanPhaseTemplate {
-        offset_months,
-        label: None,
-        terms: PhaseTerms {
-            components: vec![platform(price)],
-            ..PhaseTerms::default()
-        },
-    };
-    async fn stored(env: &TestEnv) -> (i64, i64) {
-        use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_models::run::RunQueryDsl;
-        use diesel_models::schema::{customer, subscription};
-        let mut conn = env.conn().await;
-        let subscriptions = subscription::table
-            .filter(subscription::tenant_id.eq(TENANT_ID))
-            .count()
-            .get_result::<i64>(&mut conn)
-            .await
-            .expect("subscriptions");
-        let customers = customer::table
-            .filter(customer::tenant_id.eq(TENANT_ID))
-            .count()
-            .get_result::<i64>(&mut conn)
-            .await
-            .expect("customers");
-        (subscriptions, customers)
-    }
-    let before = stored(&env).await;
-    let valued = env
-        .services()
-        .value_schedule(
-            TENANT_ID,
-            ScheduleAsk {
-                plan_version_id: PLAN_VERSION_STARTER_ID,
-                phases: vec![template(0, dec!(19.00)), template(3, dec!(29.00))],
-                currency: None,
-                option: None,
-                customer_id: None,
-                start_date: Some(day(1, 1)),
-                months: Some(6),
-                billing_day_anchor: None,
-                quote_id: None,
-            },
-        )
-        .await
-        .expect("a schedule valued");
-    assert_eq!(valued.phase_starts, vec![day(1, 1), day(4, 1)]);
-    assert_eq!(valued.value.phases, vec![Some(dec!(87.00)), None]);
-    assert_eq!(valued.value.total, dec!(204.00));
-    assert_eq!(stored(&env).await, before, "nothing is stored");
-}
-
 /// A phase's promotion reads as one of the subscription's grants, naming its phase; its offer's
 /// code is the phase offer's own, never the phase's name, and `offer.applied` says it came from a
 /// phase.
@@ -983,60 +918,6 @@ async fn an_uplift_scales_a_tiered_price(#[future] test_env: TestEnv) {
             "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 3190",
             "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 3190",
         ]
-    );
-}
-
-/// Starter at 19.00 with its seat, 29.00 a month: valued for 84 months it bills 2,436.00, and
-/// started five months ago for six months, 174.00, its past months included.
-/// Rules: R-165, R-184
-#[rstest]
-#[tokio::test]
-async fn a_schedule_is_valued_over_its_whole_window(#[future] test_env: TestEnv) {
-    use meteroid_store::services::schedule_value::ScheduleAsk;
-    let env = test_env.await;
-    let ask = |start, months| ScheduleAsk {
-        plan_version_id: PLAN_VERSION_STARTER_ID,
-        phases: vec![PlanPhaseTemplate {
-            offset_months: 0,
-            label: None,
-            terms: PhaseTerms {
-                components: vec![PhaseComponent {
-                    plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
-                    price: Some(dec!(19.00)),
-                    ..PhaseComponent::default()
-                }],
-                ..PhaseTerms::default()
-            },
-        }],
-        currency: None,
-        option: None,
-        customer_id: None,
-        start_date: Some(start),
-        months: Some(months),
-        billing_day_anchor: None,
-        quote_id: None,
-    };
-
-    env.set_now(at(1, 1, 12));
-    let long = env
-        .services()
-        .value_schedule(TENANT_ID, ask(day(1, 1), 84))
-        .await
-        .expect("84 months valued");
-    assert_eq!(long.value.total, dec!(2436.00));
-    assert_eq!(long.value.years.len(), 7);
-    assert!(long.value.years.iter().all(|year| *year == dec!(348.00)));
-
-    env.set_now(at(6, 1, 12));
-    let past = env
-        .services()
-        .value_schedule(TENANT_ID, ask(day(1, 1), 6))
-        .await
-        .expect("a past start valued");
-    assert_eq!(past.value.total, dec!(174.00));
-    assert_eq!(
-        past.invoices.first().map(|invoice| invoice.on),
-        Some(day(1, 1))
     );
 }
 

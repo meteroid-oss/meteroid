@@ -66,8 +66,6 @@ export interface PortalBranding {
   theme?: PortalThemeMode
   /** Default control roundness for this tenant. */
   roundness?: PortalRoundness
-  /** Whether to show the "Powered by Meteroid" footer. */
-  showPoweredBy?: boolean
   /** The merchant's workspace is not in production. */
   testMode?: boolean
 }
@@ -332,7 +330,3 @@ const readColorOverrides = (p: URLSearchParams): PortalColorOverrides | undefine
   }
   return Object.keys(out).length ? out : undefined
 }
-
-/** The server hides "Powered by Meteroid" for white-label merchants; nothing on the page can. */
-export const resolvePoweredBy = (branding?: PortalBranding): boolean =>
-  branding?.showPoweredBy === true

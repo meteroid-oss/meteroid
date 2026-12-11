@@ -12,16 +12,19 @@
 use crate::AppState;
 use crate::v2::problem::Problem;
 use common_domain::ids::{
-    AddOnId, AliasOr, BaseId, BillableMetricId, CustomerId, FeatureId, ManagedQuantityId, OfferId,
-    PlanId, ProductFamilyId, ProductId, RateCardId, ResourceTypeId, SubscriptionId, TenantId,
+    AddOnId, AliasOr, BaseId, BillableMetricId, CreditUnitId, CustomerId, FeatureId,
+    ManagedQuantityId, OfferId, PlanId, ProductFamilyId, ProductId, RateCardId, ResourceTypeId,
+    SubscriptionId, TenantId,
 };
 use meteroid_domain::BillableMetric;
 use meteroid_domain::catalog_codes::validate_code;
+use meteroid_domain::credit_units::CreditUnit;
 use meteroid_domain::entitlements::Feature;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::managed_quantities::ManagedQuantity;
 use meteroid_domain::resources::ResourceType;
 use meteroid_store::Store;
+use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
@@ -53,20 +56,20 @@ fn parse<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
 
 /// The plan, checked to be the tenant's.
 pub async fn plan_id(state: &AppState, tenant_id: TenantId, raw: &str) -> Result<PlanId, Problem> {
+    plan_id_in(&state.store, tenant_id, raw).await
+}
+
+/// [`plan_id`] for a module's handler, which holds the store but not core's state.
+pub async fn plan_id_in(store: &Store, tenant_id: TenantId, raw: &str) -> Result<PlanId, Problem> {
     match parse::<PlanId>(raw) {
         AliasOr::Id(id) => {
-            if state
-                .store
-                .plan_codes(tenant_id, &[id])
-                .await?
-                .contains_key(&id)
-            {
+            if store.plan_codes(tenant_id, &[id]).await?.contains_key(&id) {
                 Ok(id)
             } else {
                 Err(Problem::not_found(format!("plan {}", raw.trim())))
             }
         }
-        AliasOr::Alias(code) => Ok(state.store.find_plan_id_by_code(tenant_id, &code).await?),
+        AliasOr::Alias(code) => Ok(store.find_plan_id_by_code(tenant_id, &code).await?),
     }
 }
 
@@ -208,6 +211,19 @@ pub async fn quantity(
 }
 
 /// An id or a code as a path or a body names a resource of `ID`.
+/// The tenant's credit unit of an id or a code.
+pub async fn credit_unit(
+    store: &Store,
+    tenant_id: TenantId,
+    raw: &str,
+) -> Result<CreditUnit, Problem> {
+    let raw = raw.trim();
+    Ok(match parse_id::<CreditUnitId>(raw) {
+        Some(id) => store.get_credit_unit(tenant_id, id).await?,
+        None => store.find_credit_unit_by_code(tenant_id, raw).await?,
+    })
+}
+
 pub fn id_or_code<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
     parse(raw)
 }

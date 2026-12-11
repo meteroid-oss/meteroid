@@ -12,7 +12,7 @@ use common_domain::ids::{
 use meteroid_domain::StoreResult;
 use meteroid_domain::connectors::{MockPublicData, PaymentCredentialsUpdate};
 use meteroid_domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_domain::credit_units::{CreditUnit, CreditUnitNew, CreditUnitPatch};
+use meteroid_domain::credit_units::CreditUnit;
 use meteroid_domain::enums::BankAccountFormat;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::portal_policy::{AccountAction, PortalAccess};
@@ -21,7 +21,6 @@ use meteroid_domain::{
     BankAccountNew, BillableMetric, InvoicingEntity, InvoicingEntityProvidersPatch, Tenant,
     UsagePricingModel,
 };
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
@@ -31,6 +30,7 @@ use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use meteroid_store::{Services, Store};
 use rust_decimal::Decimal;
 
+use crate::credit_units::{self, CreditUnitRows};
 use crate::presets::credit_traffic::{MODEL_PROPERTY, MODELS};
 use crate::presets::history_usage::{self, CustomerUsage, ModelPrices};
 use crate::presets::scenarios::domain::{
@@ -48,16 +48,18 @@ pub(super) async fn create_credit_units(
 ) -> StoreResult<HashMap<String, CreditUnit>> {
     let mut units = HashMap::new();
     for spec in specs {
-        let unit = store
-            .create_credit_unit(CreditUnitNew::new(
-                tenant_id,
-                spec.code,
-                spec.name,
-                spec.plural_name,
-                spec.symbol,
-                spec.precision,
-            )?)
-            .await?;
+        let unit = credit_units::insert_credit_unit(
+            store,
+            tenant_id,
+            CreditUnitRows {
+                code: spec.code,
+                name: spec.name,
+                plural_name: spec.plural_name,
+                symbol: spec.symbol,
+                precision: spec.precision,
+            },
+        )
+        .await?;
         units.insert(spec.code.to_string(), unit);
     }
     Ok(units)
@@ -91,15 +93,16 @@ pub(super) async fn sell_credit_units(
                 },
             )
             .await?;
-        let unit = store
-            .update_credit_unit(
-                CreditUnitPatch::new(tenant_id, unit.id, None, None, None, None)?
-                    .with_product_id(Some(product.id)),
-            )
-            .await?;
+        let unit = credit_units::update_credit_unit(
+            store,
+            tenant_id,
+            unit.id,
+            Some(Some(product.id)),
+            None,
+        )
+        .await?;
         for (currency, price) in &spec.selling_prices {
-            store
-                .set_credit_unit_price(tenant_id, unit.id, currency, *price)
+            credit_units::set_credit_unit_price(store, tenant_id, unit.id, currency, *price)
                 .await?;
         }
         units.insert(spec.code.to_string(), unit);

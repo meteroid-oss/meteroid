@@ -28,8 +28,7 @@ message CustomerPortalOverview {
   optional string invoicing_entity_roundness = 11;
   reserved 12;
   reserved "credit_billing_enabled";
-  // False when the merchant's plan includes white-label.
-  bool show_powered_by = 13;
+  reserved 13;
   // Whether the customer may change their plan, add-ons and seats, and redeem promotion codes here.
   bool self_service = 14;
   // The only origins the portal may be embedded in; empty allows any.

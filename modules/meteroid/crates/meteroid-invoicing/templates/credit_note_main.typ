@@ -40,7 +40,6 @@
   show_tax_info: inputs.at("show_tax_info", default: true),
   show_legal_info: inputs.at("show_legal_info", default: true),
   show_footer_custom_info: inputs.at("show_footer_custom_info", default: true),
-  whitelabel: inputs.at("whitelabel", default: false),
   debt_cancelled_amount: inputs.at("debt_cancelled_amount", default: 0),
   promotional_credit_restored: inputs.at("promotional_credit_restored", default: 0),
   discount: inputs.at("discount", default: 0),

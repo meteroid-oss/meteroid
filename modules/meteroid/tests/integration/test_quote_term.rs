@@ -6,6 +6,7 @@ use common_domain::ids::{QuoteId, SubscriptionId};
 use meteroid_domain::subscription_phases::QuoteTerm;
 use meteroid_grpc::meteroid::api;
 use meteroid_store::repositories::QuotesInterface;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rust_decimal_macros::dec;
 
 use crate::data::ids;
@@ -265,8 +266,7 @@ async fn a_term_is_refused_when_it_cannot_convert_as_signed() {
 }
 
 /// A payment schedule signed with the quote (R-197): the kick-off billed at conversion as the
-/// subscription starts that day, go-live pending until dated, then billed on its day; a dated one
-/// waived is never billed.
+/// subscription starts that day, a dated one billed on its day, go-live pending until dated.
 #[tokio::test]
 async fn a_signed_payment_schedule_bills_each_milestone_once() {
     use meteroid_domain::subscription_phases::{MilestoneDue, MilestoneState, QuoteMilestone};
@@ -374,7 +374,6 @@ async fn a_signed_payment_schedule_bills_each_milestone_once() {
         .list_subscription_milestones(ids::TENANT_ID, subscription_id)
         .await
         .expect("milestones");
-    let id_of = |label: &str| milestones.iter().find(|m| m.label == label).unwrap().id;
     assert!(matches!(
         milestones[0].state,
         MilestoneState::Billed {
@@ -383,40 +382,14 @@ async fn a_signed_payment_schedule_bills_each_milestone_once() {
         }
     ));
 
-    let dated = setup
-        .services
-        .date_subscription_milestone(Actor::System, ids::TENANT_ID, id_of("Go-live"), today)
-        .await
-        .expect("go-live reached today");
-    assert!(matches!(dated.state, MilestoneState::Billed { .. }));
-    assert_eq!(billed("Go-live").await, vec![50_000]);
-    assert!(
-        setup
-            .services
-            .date_subscription_milestone(Actor::System, ids::TENANT_ID, id_of("Go-live"), today)
-            .await
-            .is_err(),
-        "billed once"
-    );
-
-    let waived = setup
-        .services
-        .waive_subscription_milestone(
-            Actor::System,
-            ids::TENANT_ID,
-            id_of("Training"),
-            "Delivered remotely, included".to_string(),
-        )
-        .await
-        .expect("waived");
-    assert!(matches!(waived.state, MilestoneState::Waived { .. }));
     assert_eq!(
         setup
             .services
             .bill_due_milestones(later)
             .await
             .expect("sweep"),
-        0
+        1
     );
-    assert!(billed("Training").await.is_empty());
+    assert_eq!(billed("Training").await, vec![30_000]);
+    assert!(billed("Go-live").await.is_empty(), "pending until dated");
 }

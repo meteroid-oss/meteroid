@@ -107,20 +107,19 @@ fn decimal(value: &Value) -> Decimal {
     }
 }
 
-async fn create_credit_unit(rest: &Rest, code: &str) -> String {
-    let (status, unit) = rest
-        .post(
-            "/api/v1/credit-units",
-            json!({
-                "code": code,
-                "name": "Halyard credit",
-                "plural_name": "Halyard credits",
-                "precision": 0
-            }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{unit}");
-    unit["id"].as_str().unwrap().to_owned()
+async fn create_credit_unit(env: &TestEnv, code: &str) -> String {
+    crate::helpers::credit_units::credit_unit(
+        env.store(),
+        TENANT_ID,
+        code,
+        "Halyard credit",
+        "Halyard credits",
+        None,
+        0,
+    )
+    .await
+    .id
+    .to_string()
 }
 
 async fn create_plan(rest: &Rest, name: &str, components: Value) -> Value {
@@ -186,7 +185,7 @@ async fn a_rest_round_trip_keeps_credit_pricing_and_bills_overage_at_its_rate() 
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
     env.set_consolidate_and_grace(false, 720).await;
     let rest = Rest::new(&env).await;
-    let unit_id = create_credit_unit(&rest, "HALYARD").await;
+    let unit_id = create_credit_unit(&env, "HALYARD").await;
 
     let created = create_plan(
         &rest,
@@ -280,7 +279,7 @@ async fn a_rest_round_trip_keeps_credit_pricing_and_bills_overage_at_its_rate() 
 async fn a_rest_subscription_exposes_its_unit_pack_and_rollover() {
     let env = test_env_with_seed(SeedLevel::PLANS).await;
     let rest = Rest::new(&env).await;
-    let unit_id = create_credit_unit(&rest, "HALYARD").await;
+    let unit_id = create_credit_unit(&env, "HALYARD").await;
     let plan = create_plan(
         &rest,
         "Studio",

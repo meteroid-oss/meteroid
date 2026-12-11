@@ -18,11 +18,9 @@ export const entitlementCodes = {
   SSO: 'sso',
   WHITELABEL: 'whitelabel',
   CREDIT_PRICING: 'credit_pricing',
-  SCOPED_CREDIT: 'scoped_credit',
   CUSTOMER_EMAILS: 'customer_emails',
   CPQ: 'cpq',
   MINIMUM_COMMITMENTS: 'minimum_commitments',
-  MULTIPLE_PHASES: 'multiple_phases',
   AI_MONETIZATION: 'ai_monetization',
   INVOICE_CONSOLIDATION: 'invoice_consolidation',
   INVOICE_ANNEXES: 'invoice_annexes',
@@ -31,7 +29,6 @@ export const entitlementCodes = {
   CUSTOMER_SIGNALS: 'customer_signals',
   ACCOUNT_HIERARCHY: 'account_hierarchy',
   FINANCE_EXPORTS: 'finance_exports',
-  PORTAL_SELF_SERVICE: 'portal_self_service',
 } as const
 
 /**

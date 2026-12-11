@@ -50,6 +50,8 @@ pub mod forecast {
 
 pub mod invoice_lines {
     pub use crate::services::invoice_lines::component::PinnedPrices;
+    pub use crate::services::invoice_lines::component::rated_weight;
+    pub use crate::services::invoice_lines::component::rounds_converted_units;
     pub use crate::services::invoice_lines::credit_units::allocate_covered;
     pub use crate::services::invoice_lines::invoice_lines::MeteredFee;
 }
@@ -145,6 +147,15 @@ pub mod usage_grouping {
     pub use crate::services::usage_grouping::foldable;
     pub use crate::services::usage_grouping::group_key;
     pub use crate::services::usage_grouping::metric_dimensions;
+    pub use crate::services::usage_grouping::own_dimensions;
+}
+
+pub mod usage_windows {
+    pub use crate::services::entitlements::USAGE_FETCH_CONCURRENCY;
+    pub use crate::services::usage_controls_support::{customer_windows, next_invoice_windows};
+    pub use crate::services::wallet_daily_usage::{
+        billed_units, draft_pinned_prices, rating_key, validate_range,
+    };
 }
 
 pub mod value_application {

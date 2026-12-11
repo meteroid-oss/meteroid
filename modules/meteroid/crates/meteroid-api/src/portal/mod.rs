@@ -3,7 +3,7 @@ pub mod checkout;
 pub mod customer;
 pub mod invoice;
 pub mod policy;
-pub mod pricing;
+pub use meteroid_grpc_mapping::portal_pricing as pricing;
 pub mod purchase;
 pub mod quotes;
 pub mod shared;

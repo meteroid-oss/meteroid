@@ -15,7 +15,7 @@ import { PlanOptionSchema } from '@/rpc/api/plans/v1/models_pb'
 import { PriceComponentSchema } from '@/rpc/api/pricecomponents/v1/models_pb'
 import { FeeStructure_BillingType } from '@/rpc/api/prices/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
-import { PhasePromotionSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import { PhasePromotionSchema } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import {
   SubscriptionFeeBillingPeriod as Period,
   SubscriptionFeeSchema,

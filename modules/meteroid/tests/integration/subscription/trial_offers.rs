@@ -6,6 +6,7 @@ use common_domain::ids::OfferId;
 use meteroid_domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange};
 use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 
 use crate::data::ids::*;

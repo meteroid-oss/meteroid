@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use utoipa::{IntoParams, ToSchema};
 use validator::Validate;
 
-use crate::usage_costs::model::UsageCost;
+use meteroid_domain::usage_costs as domain;
 use meteroid_rest_common::empty_string_as_none;
+use rust_decimal::Decimal;
 use std::sync::Arc;
 
 #[derive(ToSchema, IntoParams, Serialize, Deserialize, Validate)]
@@ -55,21 +56,47 @@ pub struct UsageResponse {
     /// v2 only: the metrics' `projected_costs` added up.
     #[serde(skip)]
     pub projected_totals: Option<Vec<UsageCost>>,
+    /// Pricing the reading failed: it is not shared.
+    #[serde(skip)]
+    pub unpriced: bool,
+}
+
+/// What a cost is counted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum UsageCostUnit {
+    /// Money, in the subscription's currency.
+    Currency,
+    /// The credit unit a credit-priced fee bills; what credits leave uncovered is invoiced in
+    /// money and is not part of the amount.
+    CreditUnit,
+}
+
+/// Usage priced as its invoice line prices it, before discounts and credits: tax-inclusive when
+/// the subscription's prices are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct UsageCost {
+    #[schema(value_type = String, format = "decimal")]
+    pub amount: Decimal,
+    /// A currency code, or a credit unit code when `unit` is `CREDIT_UNIT`.
+    pub currency: String,
+    pub unit: UsageCostUnit,
+}
+
+impl From<domain::UsageCost> for UsageCost {
+    fn from(cost: domain::UsageCost) -> Self {
+        Self {
+            amount: cost.amount,
+            currency: cost.currency,
+            unit: match cost.unit {
+                domain::CostUnit::Currency => UsageCostUnit::Currency,
+                domain::CostUnit::CreditUnit => UsageCostUnit::CreditUnit,
+            },
+        }
+    }
 }
 
 impl UsageResponse {
-    pub fn without_costs(mut self) -> Self {
-        self.computed_at = None;
-        self.totals = None;
-        self.projected_totals = None;
-        for metric in &mut self.usage {
-            metric.costs = None;
-            metric.projected_value = None;
-            metric.projected_costs = None;
-        }
-        self
-    }
-
     pub fn only_metric(&self, metric_id: Option<BillableMetricId>) -> Self {
         let Some(metric_id) = metric_id else {
             return self.clone();
@@ -215,9 +242,7 @@ pub struct UnattributedMetricUsage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::usage_costs::model::UsageCostUnit;
     use common_domain::ids::BaseId;
-    use rust_decimal::Decimal;
 
     fn eur(amount: Decimal) -> UsageCost {
         UsageCost {
@@ -249,15 +274,8 @@ mod tests {
             computed_at: None,
             totals: None,
             projected_totals,
+            unpriced: false,
         }
-    }
-
-    #[test]
-    fn a_closed_gate_leaves_no_projection() {
-        let closed = reading(vec![metric(Some(Decimal::from(3)))]).without_costs();
-        assert!(closed.projected_totals.is_none());
-        assert!(closed.usage[0].projected_value.is_none());
-        assert!(closed.usage[0].projected_costs.is_none());
     }
 
     #[test]

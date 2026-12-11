@@ -93,11 +93,6 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
             .get_organization_by_tenant_id(&tenant)
             .await
             .map_err(Into::<PortalInvoiceApiError>::into)?;
-        let show_powered_by = !self
-            .feature_resolver
-            .resolve(organization.id)
-            .await
-            .is_enabled(meteroid_app::features::gates::WHITELABEL);
         let test_mode =
             meteroid_store::services::customer_emails::tenant_test_mode(&self.store, tenant)
                 .await
@@ -236,7 +231,6 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
                 roundness: branding.roundness,
                 card_unavailable_reason,
                 direct_debit_unavailable_reason,
-                show_powered_by,
                 test_mode,
             }),
         }))

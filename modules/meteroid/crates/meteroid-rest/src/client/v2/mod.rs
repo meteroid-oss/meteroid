@@ -17,7 +17,6 @@ mod entitlements;
 mod feature_requests;
 mod invoices;
 pub mod model;
-mod plan_changes;
 mod pricing_pages;
 mod subscriptions;
 
@@ -124,8 +123,6 @@ pub fn client_api_v2(
         .routes(routes!(subscriptions::list_subscriptions))
         .routes(routes!(subscriptions::get_subscription))
         .routes(routes!(subscriptions::get_subscription_usage))
-        .routes(routes!(plan_changes::preview_plan_change))
-        .routes(routes!(plan_changes::change_plan))
         .routes(routes!(invoices::list_invoices))
         .routes(routes!(invoices::get_invoice))
         .routes(routes!(invoices::download_invoice_pdf))

@@ -23,7 +23,6 @@ pub(crate) mod slots;
 pub(crate) mod start;
 pub(in crate::services) mod terminate;
 pub(crate) mod terms;
-pub(crate) mod timeline_batch;
 pub(crate) mod timeline_items;
 pub(crate) mod timeline_rewrite;
 pub mod utils;

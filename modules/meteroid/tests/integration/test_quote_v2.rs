@@ -1437,7 +1437,6 @@ async fn the_seller_previews_the_portal_without_opening_it() {
         .unwrap();
     assert_eq!(opened.theme_mode, shown.theme_mode);
     assert_eq!(opened.roundness, shown.roundness);
-    assert_eq!(opened.show_powered_by, shown.show_powered_by);
     assert_eq!(opened.comments, shown.comments);
 }
 
@@ -1447,6 +1446,7 @@ mod outcome_emails {
     use crate::data::ids::INVOICING_ENTITY_ID;
     use crate::harness::{TestEnv, test_env};
     use crate::test_customer_emails::{clients, enable_emails};
+    use meteroid_domain::customer_emails::EmailKind;
     use meteroid_grpc::meteroid::api;
     use meteroid_grpc::meteroid::portal::quotes::v1 as portal;
     use meteroid_grpc::meteroid::portal::quotes::v1::portal_quote_service_client::PortalQuoteServiceClient;
@@ -1648,16 +1648,8 @@ mod outcome_emails {
     async fn a_disabled_acceptance_email_still_tells_the_owner(#[future] test_env: TestEnv) {
         let env = test_env.await;
         enable_emails(&env).await;
-        clients(&env)
-            .await
-            .customer_emails
-            .set_email_kind_enabled(api::customeremails::v1::SetEmailKindEnabledRequest {
-                invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-                kind: api::customeremails::v1::EmailKind::QuoteAccepted.into(),
-                enabled: false,
-            })
-            .await
-            .unwrap();
+        env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::QuoteAccepted, false)
+            .await;
         let id = published(&env, signers(&[BUYER])).await;
 
         assert!(sign_as(&env, &id, BUYER).await.accepted);

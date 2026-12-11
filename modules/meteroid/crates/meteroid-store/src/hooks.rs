@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
-    CreditGrantId, CreditUnitId, CustomerId, FeatureId, OrganizationId, ProductId,
-    QuoteAttachmentId, QuoteId, SegmentId, StoredDocumentId, SubscriptionId, TenantId, UserId,
-    WalletId,
+    CreditGrantId, CreditUnitId, CustomerId, FeatureId, InvoicingEntityId, OrganizationId,
+    ProductId, QuoteAttachmentId, QuoteId, SegmentId, StoredDocumentId, SubscriptionId, TenantId,
+    UserId, WalletId,
 };
 use diesel_models::PgConn;
 use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditOperationRow};
@@ -25,6 +25,7 @@ use meteroid_domain::credit::{
     LiveCreditBalance, SubscriptionWalletBalance, WalletHealth, WalletStatus,
 };
 use meteroid_domain::credit_outlook::CreditOutlook;
+use meteroid_domain::customer_emails::{AudienceSubject, EmailKind, EmailKindAudience};
 use meteroid_domain::customer_signals::OpenSignals;
 use meteroid_domain::entitlement_checks::{LiveCheck, LiveCheckRequest};
 use meteroid_domain::enums::DeclineKind;
@@ -32,7 +33,8 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::fx::FxTable;
 use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_domain::quotes::{Quote, QuoteAttachment};
-use meteroid_domain::{BillableMetric, FullPlan, Organization};
+use meteroid_domain::usage_costs::RunningTotal;
+use meteroid_domain::{BillableMetric, FullPlan, Organization, SubscriptionDetails};
 
 /// Edition behaviour around organizations and tenants. Core's own does nothing.
 #[async_trait::async_trait]
@@ -308,6 +310,79 @@ impl QuoteDocuments for NoQuoteDocuments {
 
 pub fn no_quote_documents() -> Arc<dyn QuoteDocuments> {
     Arc::new(NoQuoteDocuments)
+}
+
+/// The footer of the tenant's customer emails, for an edition that changes it.
+#[async_trait::async_trait]
+pub trait EmailFooter: Send + Sync {
+    /// Whether the footer names the software that sent the email.
+    async fn attribution(&self, tenant_id: TenantId) -> bool;
+}
+
+struct CoreEmailFooter;
+
+#[async_trait::async_trait]
+impl EmailFooter for CoreEmailFooter {
+    async fn attribution(&self, _tenant_id: TenantId) -> bool {
+        true
+    }
+}
+
+pub fn core_email_footer() -> Arc<dyn EmailFooter> {
+    Arc::new(CoreEmailFooter)
+}
+
+/// The "Send to" rules of customer emails, for an edition that keeps them. Core's sends every
+/// email to everyone.
+#[async_trait::async_trait]
+pub trait EmailAudiences: Send + Sync {
+    /// The entity's rules, shown with its email settings.
+    async fn rules(
+        &self,
+        _store: &Store,
+        _tenant_id: TenantId,
+        _invoicing_entity_id: InvoicingEntityId,
+    ) -> StoreResult<Vec<EmailKindAudience>> {
+        Ok(Vec::new())
+    }
+
+    /// Whether the entity's rule for `kind` keeps this email from going out, on live data.
+    async fn suppresses(
+        &self,
+        _store: &Store,
+        _tenant_id: TenantId,
+        _invoicing_entity_id: InvoicingEntityId,
+        _kind: EmailKind,
+        _subject: AudienceSubject,
+    ) -> StoreResult<bool> {
+        Ok(false)
+    }
+}
+
+pub struct EveryoneReceives;
+
+impl EmailAudiences for EveryoneReceives {}
+
+/// What a subscription's usage adds so far to its next invoice, shown with its current period's
+/// usage. Core's shows none.
+#[async_trait::async_trait]
+pub trait UsageCostHooks: Send + Sync {
+    async fn running_total(
+        &self,
+        _services: &Services,
+        _organization_id: OrganizationId,
+        _details: &SubscriptionDetails,
+    ) -> StoreResult<Option<RunningTotal>> {
+        Ok(None)
+    }
+}
+
+pub struct NoUsageCosts;
+
+impl UsageCostHooks for NoUsageCosts {}
+
+pub fn no_usage_costs() -> Arc<dyn UsageCostHooks> {
+    Arc::new(NoUsageCosts)
 }
 
 /// Signals core screens and billing take part in, kept by the edition's alerting. Core's own
@@ -832,6 +907,7 @@ pub struct StoreHooks {
     pub members: Arc<dyn MemberHooks>,
     pub credit: Arc<dyn CreditControlHooks>,
     pub segments: Arc<dyn SegmentHooks>,
+    pub email_audiences: Arc<dyn EmailAudiences>,
     /// Every module's configuration tables, copied after core's.
     pub tenant_copy: Vec<ModuleTenantCopy>,
 }
@@ -852,6 +928,7 @@ impl Default for StoreHooks {
             members: Arc::new(NoMemberHooks),
             credit: Arc::new(NoCreditControls),
             segments: Arc::new(NoSegmentHooks),
+            email_audiences: Arc::new(EveryoneReceives),
             tenant_copy: Vec::new(),
         }
     }

@@ -26,7 +26,6 @@ use meteroid_domain::subscription_phases::{
     PhaseComponent, PhaseMinimum, QuoteTerm, SubscriptionPhaseInput,
 };
 use meteroid_domain::trial_offers::PlanPhaseTemplate;
-use scoped_futures::ScopedFutureExt;
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -68,66 +67,6 @@ impl Services {
         template_tx(&mut conn, tenant_id, plan_version_id).await
     }
 
-    /// Replaces the plan version's template; subscriptions already created keep their phases.
-    pub(in crate::services) async fn set_plan_version_phases(
-        &self,
-        tenant_id: TenantId,
-        plan_version_id: PlanVersionId,
-        phases: Vec<PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<PlanPhaseTemplate>> {
-        self.store
-            .transaction(|conn| {
-                async move {
-                    let mut phases = phases;
-                    for phase in &mut phases {
-                        crate::services::subscriptions::phases::name_seats_tx(
-                            conn,
-                            tenant_id,
-                            &mut phase.terms.min_seats,
-                        )
-                        .await?;
-                    }
-                    let components = {
-                        use crate::repositories::price_components::PriceComponentInterface;
-                        self.store
-                            .list_price_components_with_conn(conn, plan_version_id, tenant_id)
-                            .await?
-                    };
-                    validate_tx(conn, tenant_id, plan_version_id, &mut phases, true, true).await?;
-                    on_every_period(&phases, &template_fees(&components))?;
-                    refuse_ambiguous_amounts(&phases, &components)?;
-                    promotions_givable_in(
-                        &phases,
-                        &meteroid_domain::price_cells::currencies(&components),
-                    )?;
-                    let now = common_clock::now().naive_utc();
-                    let mut rows = Vec::new();
-                    for (seq, phase) in phases.iter().enumerate() {
-                        rows.push(PlanVersionPhaseRow {
-                            id: uuid::Uuid::now_v7(),
-                            tenant_id,
-                            plan_version_id,
-                            seq: seq_of(seq),
-                            offset_months: i32::try_from(phase.offset_months).unwrap_or(i32::MAX),
-                            label: phase.label.clone(),
-                            terms: terms_json(phase)?,
-                            created_at: now,
-                        });
-                    }
-                    db(PlanVersionPhaseRow::replace_for_version(
-                        conn,
-                        &tenant_id,
-                        plan_version_id,
-                        &rows,
-                    )
-                    .await)?;
-                    Ok(phases)
-                }
-                .scope_boxed()
-            })
-            .await
-    }
-
     pub(in crate::services) async fn get_plan_version_term(
         &self,
         tenant_id: TenantId,
@@ -135,67 +74,6 @@ impl Services {
     ) -> StoreResult<Option<QuoteTerm>> {
         let mut conn = self.store.get_conn().await?;
         plan_version_term_tx(&mut conn, tenant_id, plan_version_id).await
-    }
-
-    /// Replaces a draft version's default term, or removes it: checked against the version's
-    /// fees, as a quote's term is (ADR-0022 §2).
-    pub(in crate::services) async fn set_plan_version_term(
-        &self,
-        tenant_id: TenantId,
-        plan_version_id: PlanVersionId,
-        term: Option<QuoteTerm>,
-    ) -> StoreResult<Option<QuoteTerm>> {
-        self.store
-            .transaction(|conn| {
-                async move {
-                    let version =
-                        db(diesel_models::plan_versions::PlanVersionRow::select_for_update_by_id_and_tenant(
-                            conn,
-                            plan_version_id,
-                            tenant_id,
-                        )
-                        .await)?;
-                    if !version.is_draft_version {
-                        return Err(invalid(
-                            "a published version's default term is kept: change it in a draft version",
-                        ));
-                    }
-                    let row = match &term {
-                        Some(term) => {
-                            let components = {
-                                use crate::repositories::price_components::PriceComponentInterface;
-                                self.store
-                                    .list_price_components_with_conn(conn, plan_version_id, tenant_id)
-                                    .await?
-                            };
-                            let fees = template_fees(&components);
-                            term.check(fees.iter().map(|fee| (fee.name.as_str(), fee.months.as_slice())))
-                                .map_err(invalid)?;
-                            let (cancellation, fee_subunit, fee_percent) = term.cancellation.columns();
-                            Some(PlanVersionTermRow {
-                                plan_version_id,
-                                tenant_id,
-                                term_months: i32::try_from(term.term_months).unwrap_or(i32::MAX),
-                                auto_renew: term.auto_renew,
-                                renewal_months: i32::try_from(term.renewal_months)
-                                    .unwrap_or(i32::MAX),
-                                notice_days: i32::try_from(term.notice_days).unwrap_or(i32::MAX),
-                                uplift_percent: term.uplift_percent,
-                                cancellation,
-                                termination_fee_subunit: fee_subunit,
-                                termination_fee_percent: fee_percent,
-                                updated_at: common_clock::now().naive_utc(),
-                            })
-                        }
-                        None => None,
-                    };
-                    db(PlanVersionTermRow::replace(conn, tenant_id, plan_version_id, row.as_ref())
-                        .await)?;
-                    Ok(term)
-                }
-                .scope_boxed()
-            })
-            .await
     }
 
     pub(in crate::services) async fn get_quote_term(
@@ -211,37 +89,6 @@ impl Services {
         )
     }
 
-    /// Replaces a draft quote's contract term, or removes it, and the quote's document with it:
-    /// what a recipient signs states its term (ADR-0022 §2).
-    pub(in crate::services) async fn set_quote_term(
-        &self,
-        tenant_id: TenantId,
-        quote_id: QuoteId,
-        term: Option<QuoteTerm>,
-    ) -> StoreResult<Option<QuoteTerm>> {
-        self.store
-            .transaction(|conn| {
-                async move {
-                    lock_draft_tx(conn, tenant_id, quote_id, "term is").await?;
-                    let phases = quote_phases_tx(conn, tenant_id, quote_id).await?;
-                    let written = write_quote_schedule_tx(
-                        conn,
-                        tenant_id,
-                        quote_id,
-                        QuoteSchedule { phases, term },
-                    )
-                    .await?;
-                    crate::repositories::quote_signing::refresh_quote_document_tx(
-                        conn, tenant_id, quote_id,
-                    )
-                    .await?;
-                    Ok(written.term)
-                }
-                .scope_boxed()
-            })
-            .await
-    }
-
     pub(in crate::services) async fn list_quote_phases(
         &self,
         tenant_id: TenantId,
@@ -250,39 +97,61 @@ impl Services {
         let mut conn = self.store.get_conn().await?;
         quote_phases_tx(&mut conn, tenant_id, quote_id).await
     }
+}
 
-    /// Replaces a draft quote's phases, written on the subscription it converts to, and the
-    /// quote's document with them: what a recipient signs states its ramp (R-155).
-    pub(in crate::services) async fn set_quote_phases(
-        &self,
-        tenant_id: TenantId,
-        quote_id: QuoteId,
-        phases: Vec<PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<PlanPhaseTemplate>> {
-        self.store
-            .transaction(|conn| {
-                async move {
-                    lock_draft_tx(conn, tenant_id, quote_id, "phases are").await?;
-                    let term = db(QuoteTermRow::find(conn, tenant_id, quote_id).await)?
-                        .as_ref()
-                        .map(QuoteTerm::from_row);
-                    let written = write_quote_schedule_tx(
-                        conn,
-                        tenant_id,
-                        quote_id,
-                        QuoteSchedule { phases, term },
-                    )
-                    .await?;
-                    crate::repositories::quote_signing::refresh_quote_document_tx(
-                        conn, tenant_id, quote_id,
-                    )
-                    .await?;
-                    Ok(written.phases)
-                }
-                .scope_boxed()
-            })
-            .await
+/// A version's template checked as a subscription to it bills it: seat names resolved, products
+/// to make made, each phase on its fees' periods, its amounts unambiguous and its promotions
+/// givable in each currency (R-154).
+pub(crate) async fn check_template_tx(
+    store: &crate::Store,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    phases: &mut [PlanPhaseTemplate],
+) -> StoreResult<()> {
+    for phase in phases.iter_mut() {
+        crate::services::subscriptions::phases::name_seats_tx(
+            conn,
+            tenant_id,
+            &mut phase.terms.min_seats,
+        )
+        .await?;
     }
+    let components = {
+        use crate::repositories::price_components::PriceComponentInterface;
+        store
+            .list_price_components_with_conn(conn, plan_version_id, tenant_id)
+            .await?
+    };
+    validate_tx(conn, tenant_id, plan_version_id, phases, true, true).await?;
+    on_every_period(phases, &template_fees(&components))?;
+    refuse_ambiguous_amounts(phases, &components)?;
+    promotions_givable_in(
+        phases,
+        &meteroid_domain::price_cells::currencies(&components),
+    )
+}
+
+/// A term checked against the version's fees, as a quote's term is (ADR-0022 §2).
+pub(crate) async fn check_version_term_tx(
+    store: &crate::Store,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    term: &QuoteTerm,
+) -> StoreResult<()> {
+    let components = {
+        use crate::repositories::price_components::PriceComponentInterface;
+        store
+            .list_price_components_with_conn(conn, plan_version_id, tenant_id)
+            .await?
+    };
+    let fees = template_fees(&components);
+    term.check(
+        fees.iter()
+            .map(|fee| (fee.name.as_str(), fee.months.as_slice())),
+    )
+    .map_err(invalid)
 }
 
 pub(crate) async fn plan_version_term_tx(

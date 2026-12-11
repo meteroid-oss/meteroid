@@ -22,7 +22,6 @@ use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
-use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use uuid::Uuid;
@@ -670,50 +669,4 @@ async fn a_plan_change_counting_a_customer_twice_is_refused() {
             && message.contains("leave the agreement first"),
         "{message}"
     );
-}
-
-/// A member's running total prices its usage at the pool, as its invoice does: 400,000 of an
-/// 800,000 pool is 24,000.00 so far, as invoiced; a subscription alone shows 28,000.00.
-/// Rules: R-180
-#[tokio::test]
-async fn a_members_running_total_prices_at_the_pool_as_its_invoice() {
-    let usage = MutableMockUsageClient::new();
-    usage.set_usage_for_any_nonempty_window(METRIC_BANDWIDTH, sms(dec!(400000)));
-    let env = env_reading(&usage).await;
-    let plan = sms_plan(&env).await;
-    let a = subscribe(&env, CUST_SPOTIFY_ID, plan).await;
-    let b = subscribe(&env, CUST_UBER_ID, plan).await;
-    let alone = subscribe(&env, CUST_COMODO_ID, plan).await;
-    agreement(&env, &[a, b]).await;
-    env.set_now(jan(20).and_hms_opt(1, 0, 0).unwrap().and_utc());
-
-    let so_far = |subscription_id| {
-        let env = &env;
-        async move {
-            let details = env
-                .store()
-                .get_subscription_details(TENANT_ID, subscription_id)
-                .await
-                .unwrap();
-            let running = env
-                .services()
-                .subscription_running_total(&details)
-                .await
-                .unwrap();
-            running
-                .metrics
-                .into_iter()
-                .find(|metric| metric.metric.id == METRIC_BANDWIDTH)
-                .expect("the SMS metric")
-                .costs
-                .into_iter()
-                .map(|cost| cost.amount)
-                .collect::<Vec<_>>()
-        }
-    };
-    assert_eq!(so_far(a).await, vec![dec!(24000)]);
-    assert_eq!(so_far(alone).await, vec![dec!(28000)]);
-
-    env.run_until(feb(3)).await;
-    assert_eq!(january_sms(&env, a).await.0, 2_400_000);
 }

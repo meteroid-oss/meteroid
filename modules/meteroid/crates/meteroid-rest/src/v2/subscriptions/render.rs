@@ -1043,14 +1043,14 @@ pub struct AfterChange {
 /// leaves (its charges, add-ons and minimum, from the store's preview), read as a subscription is
 /// read, with what `change` sets.
 pub async fn after_change(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     current: &SubscriptionDetails,
     after: &SubscriptionDetails,
     change: AfterChange,
 ) -> Result<Subscription, Problem> {
     let listed = state
-        .store
+        .store()
         .get_listed_subscription(tenant_id, current.subscription.id)
         .await?;
     let mut level_products = level_products(state, tenant_id, current).await?;
@@ -1214,7 +1214,7 @@ pub fn document(
 
 /// The documents a change issues, their lines' products named by code.
 pub async fn change_documents(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     contents: &[(DocumentType, &ComputedInvoiceContent)],
     currency: &str,
@@ -1277,7 +1277,7 @@ pub async fn plan_change_documents(
 /// What a cancellation issues: the final invoice of the period it ends and the credit for the
 /// time billed in advance after it.
 pub async fn cancellation_documents(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     preview: &CancellationPreview,
     currency: &str,

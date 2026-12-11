@@ -1,10 +1,4 @@
 import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Label,
   MultiSelect,
   MultiSelectContent,
   MultiSelectEmpty,
@@ -13,11 +7,8 @@ import {
   MultiSelectSearch,
   MultiSelectTrigger,
   MultiSelectValue,
-  RadioGroup,
-  RadioGroupItem,
 } from '@md/ui'
 import { useEffect, useMemo, useState } from 'react'
-import { useWatch, type Control, type FieldValues } from 'react-hook-form'
 import { z } from 'zod'
 
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -51,87 +42,6 @@ export const refineProductScope = (
 /** The `applicableProductIds` of a grant request: empty applies to every product. */
 export const applicableProductIds = (scope: ProductScopeValues): string[] =>
   scope.mode === 'selected' ? scope.productIds : []
-
-type ScopeForm = { productScope: ProductScopeValues }
-
-const OPTIONS = [
-  { value: 'all', label: 'All products', hint: "Any product's charges" },
-  { value: 'selected', label: 'Selected products', hint: 'Only the products you choose' },
-] as const
-
-/** "Applies to" all products or selected ones, bound to the form's `productScope` value. */
-export const ProductScopeField = <T extends FieldValues & ScopeForm>({
-  control,
-  allowedProductIds,
-  allowedHint,
-}: {
-  control: Control<T>
-  /** Only these products can be chosen, e.g. the ones a subscription bills. */
-  allowedProductIds?: ReadonlySet<string>
-  allowedHint?: string
-}) => {
-  const scopeControl = control as unknown as Control<ScopeForm>
-  const mode = useWatch({ control: scopeControl, name: 'productScope.mode' })
-
-  return (
-    <div className="space-y-3">
-      <FormField
-        control={scopeControl}
-        name="productScope.mode"
-        render={({ field }) => (
-          <FormItem className="space-y-2">
-            <FormLabel>Applies to</FormLabel>
-            <FormControl>
-              <RadioGroup
-                value={field.value}
-                onValueChange={field.onChange}
-                className="grid gap-2 sm:grid-cols-2"
-              >
-                {OPTIONS.map(option => {
-                  const id = `product-scope-${option.value}`
-                  return (
-                    <Label
-                      key={option.value}
-                      htmlFor={id}
-                      className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-3 font-normal has-[[data-state=checked]]:border-primary"
-                    >
-                      <RadioGroupItem value={option.value} id={id} className="mt-0.5" />
-                      <span className="space-y-0.5">
-                        <span className="block text-sm font-medium">{option.label}</span>
-                        <span className="block text-xs text-muted-foreground">{option.hint}</span>
-                      </span>
-                    </Label>
-                  )
-                })}
-              </RadioGroup>
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-      {mode === 'selected' && (
-        <FormField
-          control={scopeControl}
-          name="productScope.productIds"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Products</FormLabel>
-              <FormControl>
-                <ProductMultiSelect
-                  value={field.value}
-                  onChange={field.onChange}
-                  allowedProductIds={allowedProductIds}
-                />
-              </FormControl>
-              {allowedHint && <p className="text-xs text-muted-foreground">{allowedHint}</p>}
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-    </div>
-  )
-}
 
 export const ProductMultiSelect = ({
   value,

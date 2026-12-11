@@ -1359,32 +1359,9 @@ pub struct CancelInput {
     /// subscription's own end).
     #[serde(default)]
     pub when: Option<When>,
-    /// Why it is cancelled, kept with the cancellation; blank reads as none (`end_term_early`'s
-    /// reason then).
+    /// Why it is cancelled, kept with the cancellation; blank reads as none.
     #[serde(default)]
     pub reason: Option<String>,
-    /// Ends the contract term early: a cancellation dated before the first day its term lets
-    /// the subscription end, which a lock-in (`at_term_end`) refuses without it (`409`).
-    /// Recorded with its reason on the subscription's activity. Refused when the term lets the
-    /// subscription end then (`422`).
-    #[serde(default)]
-    pub end_term_early: Option<EndTermEarly>,
-}
-
-/// An operator ending a contract term before the day it lets the subscription end.
-#[derive(Deserialize, ToSchema, Debug, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct EndTermEarly {
-    /// Why the term ends early, 1 to 500 characters.
-    pub reason: String,
-    /// Give back the unused time billed in advance for the period it ends in, which an early
-    /// ending keeps otherwise.
-    #[serde(default)]
-    pub refund_unused: bool,
-    /// Bill neither the early-termination fee nor the milestones of the payment schedule not
-    /// billed yet.
-    #[serde(default)]
-    pub waive_charges: bool,
 }
 
 /// What ending the contract term early bills, on the final invoice beside the period's charges

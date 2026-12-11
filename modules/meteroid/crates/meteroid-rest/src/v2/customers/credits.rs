@@ -26,7 +26,7 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantActor};
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, gates};
+use meteroid_app::features::gates;
 use meteroid_app::rest::denomination::{Denomination, Denominations, requested_code};
 use meteroid_app::rest::writes::fingerprint;
 use meteroid_domain::credit::{
@@ -1464,15 +1464,11 @@ pub async fn create_credit_grant(
     let scoped = subscription_id.is_some()
         || matches!(application, CreditApplication::Usage)
         || body.products.is_some();
-    if scoped
-        && !state
-            .feature_resolver
-            .resolve_tenant(auth.organization_id, auth.tenant_id)
-            .await
-            .is_enabled(gates::SCOPED_CREDIT)
-    {
-        return Err(Problem::feature_not_available(SCOPED_CREDIT_NOT_IN_PLAN));
-    }
+    state
+        .credit_policy
+        .ensure_scoped_credit(auth.organization_id, auth.tenant_id, scoped)
+        .await
+        .map_err(Problem::gated)?;
     let identity = ApiIdempotency::new(
         "v2.credit_grant.create",
         &key,
@@ -1941,8 +1937,7 @@ async fn unit_on_sale(state: &AppState, tenant_id: TenantId, code: &str) -> Resu
         ProblemCode::Conflict,
         "/credit_unit",
         format!(
-            "{} are not sold until the credit unit has a `product`: set it with \
-             PATCH /api/v2/credit-units/{}",
+            "{} are not sold until the credit unit {} has a `product`",
             unit.plural_name, unit.code
         ),
     ))
@@ -1981,8 +1976,7 @@ async fn charged(
 /// Sells credit: `charge` bills a saved payment method now (or answers a `checkout_url` without
 /// one), `send_invoice` grants it once the invoice is paid. Credit pays usage from when it takes
 /// effect: usage of a period that ended before it, back-billed later, stays due (back-billed fixed
-/// fees are paid). An `Idempotency-Key` is required. A credit unit is sold once it has a `product`
-/// (`PATCH /api/v2/credit-units/{id_or_code}`).
+/// fees are paid). An `Idempotency-Key` is required. A credit unit is sold once it has a `product`.
 #[utoipa::path(
     post,
     tag = "Customers",

@@ -1291,25 +1291,17 @@ async fn the_ledger_downloads_as_csv_through_a_signed_link() {
 /// on a money wallet.
 #[tokio::test]
 async fn rest_patch_wallet_sets_and_clears_the_agreed_unit_price() {
-    use meteroid_domain::credit_units::CreditUnitNew;
-    use meteroid_store::repositories::CreditUnitsInterface;
     let fixture = fixture().await;
-    fixture
-        .setup
-        .store
-        .create_credit_unit(
-            CreditUnitNew::new(
-                TENANT_ID,
-                "HALYARD",
-                "Halyard credit",
-                "Halyard credits",
-                None,
-                0,
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
+    crate::helpers::credit_units::credit_unit(
+        &fixture.setup.store,
+        TENANT_ID,
+        "HALYARD",
+        "Halyard credit",
+        "Halyard credits",
+        None,
+        0,
+    )
+    .await;
     let path = customer_path("uber", "wallets/HALYARD");
 
     let (status, opened) = fixture.patch(&path, Some("price-0"), json!({})).await;

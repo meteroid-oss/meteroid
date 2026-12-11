@@ -28,7 +28,7 @@ import {
   PhaseMinimum_Mode,
   PlanPhaseTemplateSchema,
   QuoteTermSchema,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+} from '@/rpc/api/subscriptionphases/v1/models_pb'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'

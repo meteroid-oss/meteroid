@@ -34,9 +34,10 @@ pub use meteroid_middleware::server::auth::route_access;
 pub use meteroid_rest_common::spec::{EditionSpec, OperationEdition};
 use meteroid_store::clients::pending_usage::PendingUsageSource;
 use meteroid_store::hooks::{
-    AnalyticsHook, CreditControlHooks, InstanceEdition, MemberHooks, OrganizationHooks,
-    QuoteDocuments, SegmentHooks, SignalHooks, StoreHooks, core_instance, no_analytics_hook,
-    no_organization_hooks, no_quote_documents,
+    AnalyticsHook, CreditControlHooks, EmailAudiences, EmailFooter, InstanceEdition, MemberHooks,
+    OrganizationHooks, QuoteDocuments, SegmentHooks, SignalHooks, StoreHooks, UsageCostHooks,
+    core_email_footer, core_instance, no_analytics_hook, no_organization_hooks, no_quote_documents,
+    no_usage_costs,
 };
 use meteroid_store::repositories::revenue_stats::{RevenueStats, postgres_revenue_stats};
 use meteroid_store::{Services, Store};
@@ -68,9 +69,16 @@ pub struct ApiContext {
     pub team_channels: Option<Arc<dyn TeamChannels>>,
     /// What customers may do with subscriptions in the portal; `None`: everything is allowed.
     pub portal_policies: Option<Arc<dyn PortalPolicies>>,
+    pub usage_costs: Arc<dyn UsageCostHooks>,
+    pub credit_policy: Arc<dyn CreditPolicy>,
+    pub portal_self_service: Arc<dyn PortalSelfService>,
+    pub schedule_writes: Arc<dyn ScheduleWrites>,
 }
 
+pub use meteroid_app::credit_policy::CreditPolicy;
 pub use meteroid_app::portal::policies::PortalPolicies;
+pub use meteroid_app::portal::self_service::PortalSelfService;
+pub use meteroid_app::schedule_writes::ScheduleWrites;
 
 /// The licenses a customer holds, as the customer portal shows them.
 #[async_trait::async_trait]
@@ -317,6 +325,11 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// The "Send to" rules of customer emails; without them, every email goes to everyone.
+    fn email_audiences(&self) -> Option<Arc<dyn EmailAudiences>> {
+        None
+    }
+
     /// The configuration this module keeps per tenant, copied into a tenant started as a copy.
     fn tenant_copy(&self) -> Option<meteroid_store::hooks::ModuleTenantCopy> {
         None
@@ -363,6 +376,50 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// The footer of customer emails, in the workers; core's names Meteroid.
+    fn email_footer(
+        &self,
+        _store: &Arc<Store>,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn EmailFooter>> {
+        None
+    }
+
+    /// What a subscription's usage adds so far to its next invoice; core's shows none.
+    fn usage_cost_hooks(
+        &self,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn UsageCostHooks>> {
+        None
+    }
+
+    /// What a tenant may newly set up in credits; core's allows none of it.
+    fn credit_policy(
+        &self,
+        _store: &Store,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn CreditPolicy>> {
+        None
+    }
+
+    /// What customers may change on their subscriptions in the portal; core's refuses it.
+    fn portal_self_service(
+        &self,
+        _store: &Store,
+        _services: &Services,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn PortalSelfService>> {
+        None
+    }
+
+    /// What a tenant may newly write of a schedule; core's allows none of it.
+    fn schedule_writes(
+        &self,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn ScheduleWrites>> {
+        None
+    }
+
     /// Once per process (API, workers or standalone), after migrations ran.
     async fn on_startup(&self, _store: &Store, _config: &Config) {}
 
@@ -397,6 +454,10 @@ pub struct WorkerContext {
     pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
     pub team_channels: Option<Arc<dyn TeamChannels>>,
     pub portal_policies: Option<Arc<dyn PortalPolicies>>,
+    pub usage_costs: Arc<dyn UsageCostHooks>,
+    pub credit_policy: Arc<dyn CreditPolicy>,
+    pub portal_self_service: Arc<dyn PortalSelfService>,
+    pub schedule_writes: Arc<dyn ScheduleWrites>,
 }
 
 pub trait WorkerModule: Send + Sync {
@@ -559,6 +620,11 @@ impl Modules {
                 .iter()
                 .find_map(|module| module.segment_hooks())
                 .unwrap_or(core.segments),
+            email_audiences: self
+                .api
+                .iter()
+                .find_map(|module| module.email_audiences())
+                .unwrap_or(core.email_audiences),
             tenant_copy: self
                 .api
                 .iter()
@@ -579,6 +645,60 @@ impl Modules {
             .iter()
             .find_map(|module| module.quote_documents(deps))
             .unwrap_or_else(no_quote_documents)
+    }
+
+    pub fn email_footer(
+        &self,
+        store: &Arc<Store>,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Arc<dyn EmailFooter> {
+        self.api
+            .iter()
+            .find_map(|module| module.email_footer(store, feature_resolver))
+            .unwrap_or_else(core_email_footer)
+    }
+
+    pub fn usage_cost_hooks(
+        &self,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Arc<dyn UsageCostHooks> {
+        self.api
+            .iter()
+            .find_map(|module| module.usage_cost_hooks(feature_resolver))
+            .unwrap_or_else(no_usage_costs)
+    }
+
+    pub fn credit_policy(
+        &self,
+        store: &Store,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Arc<dyn CreditPolicy> {
+        self.api
+            .iter()
+            .find_map(|module| module.credit_policy(store, feature_resolver))
+            .unwrap_or_else(meteroid_app::credit_policy::core_credit_policy)
+    }
+
+    pub fn portal_self_service(
+        &self,
+        store: &Store,
+        services: &Services,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Arc<dyn PortalSelfService> {
+        self.api
+            .iter()
+            .find_map(|module| module.portal_self_service(store, services, feature_resolver))
+            .unwrap_or_else(meteroid_app::portal::self_service::core_portal_self_service)
+    }
+
+    pub fn schedule_writes(
+        &self,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Arc<dyn ScheduleWrites> {
+        self.api
+            .iter()
+            .find_map(|module| module.schedule_writes(feature_resolver))
+            .unwrap_or_else(meteroid_app::schedule_writes::core_schedule_writes)
     }
 
     pub fn consumes(&self, queue: meteroid_domain::pgmq::PgmqQueue) -> bool {

@@ -15,6 +15,7 @@ common-grpc-error-as-tonic-macros-impl = { workspace = true }
 meteroid-grpc = { path = "../meteroid-grpc", features = ["server"] }
 prost-types.workspace = true
 serde_json.workspace = true
+strum.workspace = true
 time.workspace = true
 tonic.workspace = true
 uuid = { workspace = true, features = ["v7"] }

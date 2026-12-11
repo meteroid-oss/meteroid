@@ -10,7 +10,6 @@ use common_domain::email::is_test_address;
 use common_domain::ids::{BaseId, CustomerId, EntityActivityId, InvoiceId, QuoteId, TenantId};
 use error_stack::{Report, ResultExt};
 use itertools::Itertools;
-use meteroid_app::features::WhitelabelResolver;
 use meteroid_app::services::storage::{self, ObjectStoreService};
 use meteroid_domain::StoreResult;
 use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind};
@@ -22,6 +21,7 @@ use meteroid_domain::pgmq::{
 use meteroid_mailer::model::{Email, EmailAttachment, EmailAttachmentType, EmailRecipient};
 use meteroid_mailer::render::{Body, Cta, Subject, render};
 use meteroid_mailer::service::MailerService;
+use meteroid_store::hooks::EmailFooter;
 use meteroid_store::hooks::QuoteDocuments;
 use meteroid_store::repositories::customer_emails::{
     CLAIM_IN_FLIGHT_WINDOW, ClaimFinish, ClaimOutcome,
@@ -72,7 +72,7 @@ pub struct EmailSender {
     object_store: Arc<dyn ObjectStoreService>,
     store: Arc<Store>,
     services: Arc<Services>,
-    whitelabel: Arc<dyn WhitelabelResolver>,
+    email_footer: Arc<dyn EmailFooter>,
     quote_documents: Arc<dyn QuoteDocuments>,
 }
 
@@ -113,7 +113,7 @@ impl EmailSender {
         rest_api_url: String,
         store: Arc<Store>,
         services: Arc<Services>,
-        whitelabel: Arc<dyn WhitelabelResolver>,
+        email_footer: Arc<dyn EmailFooter>,
         quote_documents: Arc<dyn QuoteDocuments>,
     ) -> Self {
         Self {
@@ -123,7 +123,7 @@ impl EmailSender {
             object_store,
             store,
             services,
-            whitelabel,
+            email_footer,
             quote_documents,
         }
     }
@@ -243,10 +243,15 @@ impl EmailSender {
                     )
                     .await?;
                 let lang = customer_locale_for(&entity, &customer.preferred_locales);
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let rendered = render(
                     &layout,
                     Subject::Fixed,
@@ -325,10 +330,15 @@ impl EmailSender {
                         .await?;
                     customer_locale_for(&entity, &customer.preferred_locales)
                 };
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let rendered = render(
                     &layout,
                     Subject::Fixed,
@@ -388,7 +398,10 @@ impl EmailSender {
                     .customer_id;
                 if self
                     .store
-                    .email_audience_suppresses(
+                    .hooks
+                    .email_audiences
+                    .suppresses(
+                        &self.store,
                         tenant_id,
                         entity.id,
                         EmailKind::QuoteReady,
@@ -428,10 +441,15 @@ impl EmailSender {
                     .find_customer_by_id(customer_id, tenant_id)
                     .await?;
                 let lang = customer_locale_for(&entity, &customer.preferred_locales);
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let rendered = render(
                     &layout,
                     Subject::Fixed,
@@ -522,7 +540,10 @@ impl EmailSender {
                     .customer_id;
                 if self
                     .store
-                    .email_audience_suppresses(
+                    .hooks
+                    .email_audiences
+                    .suppresses(
+                        &self.store,
                         tenant_id,
                         entity.id,
                         kind,
@@ -557,10 +578,15 @@ impl EmailSender {
                     .find_customer_by_id(customer_id, tenant_id)
                     .await?;
                 let lang = customer_locale_for(&entity, &customer.preferred_locales);
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let rendered = render(
                     &layout,
                     Subject::Fixed,
@@ -666,10 +692,15 @@ impl EmailSender {
                     .await?;
                 let settings = self.store.get_email_settings(tenant_id, entity.id).await?;
                 let lang = customer_locale_for(&entity, &[]);
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let tenant = self.store.find_tenant_by_id(tenant_id).await?;
                 let link = format!(
                     "{}/{}/{}/subscriptions/rollouts/{rollout_id}?review=mine",
@@ -731,10 +762,15 @@ impl EmailSender {
                     .await?;
                 let settings = self.store.get_email_settings(tenant_id, entity.id).await?;
                 let lang = customer_locale_for(&entity, &[]);
-                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let hide_attribution = !self.email_footer.attribution(tenant_id).await;
                 let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
-                let layout =
-                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let layout = layout_for_entity(
+                    &entity,
+                    lang,
+                    &self.rest_api_url,
+                    hide_attribution,
+                    test_mode,
+                );
                 let rendered = render(
                     &layout,
                     Subject::Fixed,
@@ -908,7 +944,7 @@ impl EmailSender {
             ClaimOutcome::Stale => return self.delivery_unknown(&job).await,
         }
 
-        let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+        let hide_attribution = !self.email_footer.attribution(tenant_id).await;
         let pay_link_url = match job.context.invoice_id() {
             Some(invoice_id) => match self.pay_link(tenant_id, invoice_id).await {
                 Ok(url) => Some(url),
@@ -940,7 +976,7 @@ impl EmailSender {
                 locale_override.as_deref(),
                 None,
                 &pay_link,
-                whitelabel,
+                hide_attribution,
                 origin,
             )
             .await;

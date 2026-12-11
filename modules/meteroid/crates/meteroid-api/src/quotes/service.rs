@@ -6,8 +6,8 @@ use common_domain::ids::{BaseId, CouponId, CustomerId, PlanVersionId, QuoteId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
 use meteroid_app::features::{
-    CPQ_NOT_IN_PLAN, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, ensure_change_allowed,
-    ensure_credit_pricing_allowed, gates, minimum_commitments_open, minimum_commitments_refused,
+    CPQ_NOT_IN_PLAN, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, ensure_change_allowed, gates,
+    minimum_commitments_open, minimum_commitments_refused,
 };
 use meteroid_domain::customer_emails::EmailKind;
 use meteroid_domain::quote_drafts::{
@@ -83,13 +83,9 @@ impl QuotesService for QuoteServiceComponents {
         .await?;
         self.ensure_contract_allowed(organization_id, tenant_id, &prepared.contract, None)
             .await?;
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            prepared.creates_credit_product,
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(organization_id, tenant_id, prepared.creates_credit_product)
+            .await?;
 
         let created_quote = self
             .store
@@ -541,7 +537,8 @@ impl QuotesService for QuoteServiceComponents {
             existing.recipients.len(),
         )
         .await?;
-        meteroid_app::features::ensure_schedule_allowed(
+        meteroid_app::schedule_writes::ensure_quote_schedule(
+            self.schedule_writes.as_ref(),
             self.feature_resolver.as_ref(),
             organization_id,
             tenant_id,
@@ -556,13 +553,9 @@ impl QuotesService for QuoteServiceComponents {
             Some(&stored),
         )
         .await?;
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            prepared.creates_credit_product,
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(organization_id, tenant_id, prepared.creates_credit_product)
+            .await?;
 
         let replaced = self
             .store
@@ -1684,7 +1677,8 @@ impl QuoteServiceComponents {
         }
         self.ensure_signers_allowed(organization_id, tenant_id, quote.recipients.len(), 1)
             .await?;
-        meteroid_app::features::ensure_schedule_allowed(
+        meteroid_app::schedule_writes::ensure_quote_schedule(
+            self.schedule_writes.as_ref(),
             resolver,
             organization_id,
             tenant_id,

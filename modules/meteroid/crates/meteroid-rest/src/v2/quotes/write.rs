@@ -29,6 +29,7 @@ use meteroid_app::features::{
     QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, ensure_change_allowed, ensure_phase_minimums_allowed, gates,
     minimum_commitments_open,
 };
+use meteroid_app::schedule_writes::ScheduleAsk;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
@@ -46,10 +47,18 @@ use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_signing::{QuoteAcceptanceNew, QuoteSigningInterface};
 use meteroid_store::services::quote_lines::{QuoteLines, QuoteLinesAsked, changes_quotes_full};
 
-const PHASES_NOT_IN_PLAN: &str = "Quote phases are not available for your plan";
-const TERMS_NOT_IN_PLAN: &str = "Contract terms are not available for your plan";
-const FULL_TERMS_NOT_IN_PLAN: &str =
-    "Lock-ins and early-termination fees are not available for your plan";
+/// `403 feature_not_available` when the schedule port refuses what the quote introduces.
+async fn schedule_allowed(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    ask: ScheduleAsk,
+) -> Result<(), Problem> {
+    state
+        .schedule_writes
+        .ensure_schedule(auth.organization_id, auth.tenant_id, ask)
+        .await
+        .map_err(Problem::gated)
+}
 
 /// A quote prepared like the dashboard's, nothing written.
 struct Prepared {
@@ -138,22 +147,17 @@ async fn prepare(
         billing_day_anchor: body.billing_day_anchor,
         net_terms: body.invoicing.net_terms,
     })?;
-    gated(
+    schedule_allowed(
         state,
         auth,
-        gates::MULTIPLE_PHASES,
-        body.phases
-            .as_ref()
-            .is_some_and(|phases| !phases.is_empty()),
-        PHASES_NOT_IN_PLAN,
-    )
-    .await?;
-    gated(
-        state,
-        auth,
-        gates::CONTRACT_TERMS,
-        body.term.is_some(),
-        TERMS_NOT_IN_PLAN,
+        ScheduleAsk {
+            phases: body
+                .phases
+                .as_ref()
+                .is_some_and(|phases| !phases.is_empty()),
+            term: body.term.is_some(),
+            enforced: false,
+        },
     )
     .await?;
     if body.term.is_some() && body.end_date.is_some() {
@@ -591,12 +595,13 @@ async fn gates_on(
                 .and_then(|stored| stored.term.as_ref())
                 .is_none_or(|kept| kept.cancellation != term.cancellation)
     });
-    gated(
+    schedule_allowed(
         state,
         auth,
-        gates::ENFORCED_TERMS,
-        full_terms,
-        FULL_TERMS_NOT_IN_PLAN,
+        ScheduleAsk {
+            enforced: full_terms,
+            ..ScheduleAsk::default()
+        },
     )
     .await?;
     // Keeping or clearing the stored agreement or order number stays open.
@@ -1359,7 +1364,8 @@ pub async fn duplicate_quote(
         None,
     )
     .await?;
-    meteroid_app::features::ensure_schedule_allowed(
+    meteroid_app::schedule_writes::ensure_quote_schedule(
+        state.schedule_writes.as_ref(),
         state.feature_resolver.as_ref(),
         auth.organization_id,
         auth.tenant_id,

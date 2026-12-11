@@ -1,3 +1,4 @@
+use meteroid_app::credit_policy::CreditPolicy;
 use meteroid_app::features::Entitlements;
 use meteroid_grpc::meteroid::api::wallets::v1::wallets_service_server::WalletsServiceServer;
 use meteroid_store::{Services, Store};
@@ -18,6 +19,7 @@ pub struct WalletServiceComponents {
     /// Signs the CSV export links.
     pub jwt_secret: SecretString,
     pub feature_resolver: Arc<dyn Entitlements>,
+    pub credit_policy: Arc<dyn CreditPolicy>,
 }
 
 pub fn service(
@@ -25,11 +27,13 @@ pub fn service(
     services: Services,
     jwt_secret: SecretString,
     feature_resolver: Arc<dyn Entitlements>,
+    credit_policy: Arc<dyn CreditPolicy>,
 ) -> WalletsServiceServer<WalletServiceComponents> {
     WalletsServiceServer::new(WalletServiceComponents {
         store,
         services,
         jwt_secret,
         feature_resolver,
+        credit_policy,
     })
 }
