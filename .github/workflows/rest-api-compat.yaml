@@ -14,6 +14,10 @@ on:
       - "spec/api/**"
       - "ee/spec/api/**"
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   breaking-changes:
     name: Breaking changes
@@ -22,10 +26,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
+      # On main, the labels are those of the pull request the commit was merged from.
+      - name: Labels of the merged pull request
+        id: merged
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "labels=$(gh api repos/${{ github.repository }}/commits/${{ github.sha }}/pulls --jq '[.[].labels[].name]')" >> "$GITHUB_OUTPUT"
       - name: Compare the REST spec with the base branch
         env:
           # A deliberate break (e.g. an endpoint not released yet) passes with the `breaking-api-ok` label.
-          FAIL_ON: ${{ !contains(github.event.pull_request.labels.*.name, 'breaking-api-ok') && '--fail-on ERR' || '' }}
+          FAIL_ON: ${{ !contains(github.event.pull_request.labels.*.name, 'breaking-api-ok') && !contains(fromJSON(steps.merged.outputs.labels || '[]'), 'breaking-api-ok') && '--fail-on ERR' || '' }}
         # Each edition's published spec: OSS, and Enterprise where ee/ exists.
         run: |
           oasdiff() { docker run --rm -v "$RUNNER_TEMP/specs:/specs:ro" tufin/oasdiff:v1.33.0 "$@"; }
