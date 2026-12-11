@@ -329,6 +329,9 @@ pub const NOT_COPIED: &[&str] = &[
     // Why a draft could not be issued: the drafts are not copied.
     "invoice_finalize_failure",
     "invoice_payment_reminder",
+    // What finalized invoices billed of usage: the invoices are not copied.
+    "invoice_usage_not_captured",
+    "invoice_usage_snapshot",
     "payment_reversal_movement",
     "payment_transaction",
     "portal_token",

@@ -193,6 +193,13 @@ impl Services {
     }
 }
 
+/// A subscription period's draft, and the reads its lines were priced from when it was priced in
+/// this transaction (`None` for a draft found already written).
+pub(in crate::services) struct SubscriptionDraft {
+    pub invoice: Invoice,
+    pub usage_reads: Option<Vec<meteroid_domain::usage_snapshots::LineUsageRead>>,
+}
+
 impl Services {
     pub(in crate::services) async fn create_subscription_draft_invoice(
         &self,
@@ -202,6 +209,28 @@ impl Services {
         customer: Customer,
         period_billing: PeriodBilling,
     ) -> Result<Option<Invoice>, StoreErrorReport> {
+        Ok(self
+            .create_subscription_draft_priced(
+                conn,
+                tenant_id,
+                subscription_details,
+                customer,
+                period_billing,
+            )
+            .await?
+            .map(|draft| draft.invoice))
+    }
+
+    /// [`Self::create_subscription_draft_invoice`], with the reads its lines were priced from when
+    /// this call priced them.
+    pub(in crate::services) async fn create_subscription_draft_priced(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_details: &SubscriptionDetails,
+        customer: Customer,
+        period_billing: PeriodBilling,
+    ) -> Result<Option<SubscriptionDraft>, StoreErrorReport> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(self.create_subscription_draft_invoice_unboxed(
             conn,
@@ -220,7 +249,7 @@ impl Services {
         subscription_details: &SubscriptionDetails,
         customer: Customer,
         period_billing: PeriodBilling,
-    ) -> Result<Option<Invoice>, StoreErrorReport> {
+    ) -> Result<Option<SubscriptionDraft>, StoreErrorReport> {
         let subscription = &subscription_details.subscription;
         // A provisional subscription bills nothing and writes no document (R-212): one billing
         // has its currency fixed first.
@@ -261,7 +290,10 @@ impl Services {
                 if let Some(existing) =
                     InvoiceRow::find_final_invoice(conn, tenant_id, subscription.id).await?
                 {
-                    return Ok(Some(existing.try_into()?));
+                    return Ok(Some(SubscriptionDraft {
+                        invoice: existing.try_into()?,
+                        usage_reads: None,
+                    }));
                 }
                 // Its window runs from the period's start to the cancellation instant, or holds
                 // what the ending cut after its day's invoice was written.
@@ -290,7 +322,10 @@ impl Services {
                     let voided =
                         existing_invoice.status == diesel_models::enums::InvoiceStatusEnum::Void;
                     if period_billing == PeriodBilling::Bill {
-                        return Ok(Some(existing_invoice.try_into()?));
+                        return Ok(Some(SubscriptionDraft {
+                            invoice: existing_invoice.try_into()?,
+                            usage_reads: None,
+                        }));
                     }
                     if !voided {
                         bail!(StoreError::InvalidArgument(format!(
@@ -435,7 +470,10 @@ impl Services {
 
         let inserted_invoice = insert_invoice_tx(&self.store, conn, invoice_new).await?;
 
-        Ok(Some(inserted_invoice))
+        Ok(Some(SubscriptionDraft {
+            invoice: inserted_invoice,
+            usage_reads: Some(invoice_content.usage_reads),
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -797,6 +835,7 @@ impl Services {
                     tax_amount: 0,
                     amount_due: 0,
                     pool_bases: Vec::new(),
+                    usage_reads: Vec::new(),
                 },
                 invoicing_entity: None,
             });

@@ -1,3 +1,4 @@
+use super::usage_snapshot::UsageCapture;
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
 use crate::repositories::credit::customer_credit as credit;
 use crate::repositories::credit::line_allocation;
@@ -36,6 +37,7 @@ use meteroid_domain::invoice_finalize_failures::{
     failure_text,
 };
 use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::usage_snapshots::{LineUsageRead, UsageNotCaptured};
 use meteroid_domain::{
     CouponLineItem, DetailedInvoice, Invoice, InvoiceLinesPatch, LineItem, LineItemKind,
     SubscriptionDetails,
@@ -338,6 +340,32 @@ impl Services {
             false,
             subscription_details_for_refresh,
             issue,
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::finalize_invoice_tx`] of a draft whose stored lines were priced in this
+    /// transaction from `priced`: the invoice keeps those reads.
+    pub(in crate::services) async fn finalize_priced_draft_tx(
+        &self,
+        conn: &mut PgConn,
+        actor: &Actor,
+        id: InvoiceId,
+        tenant_id: TenantId,
+        subscription_details: &Option<SubscriptionDetails>,
+        priced: Option<&[LineUsageRead]>,
+    ) -> StoreResult<DetailedInvoice> {
+        self.finalize_or_settle_invoice_tx(
+            conn,
+            actor,
+            id,
+            tenant_id,
+            false,
+            false,
+            subscription_details,
+            IssueAt::Now,
+            priced,
         )
         .await
     }
@@ -391,6 +419,7 @@ impl Services {
             true,
             subscription_details_for_refresh,
             issue,
+            None,
         )
         .await
     }
@@ -571,6 +600,7 @@ impl Services {
         may_close_empty_recurring: bool,
         subscription_details_for_refresh: &Option<SubscriptionDetails>,
         issue: IssueAt,
+        priced_before: Option<&[LineUsageRead]>,
     ) -> StoreResult<DetailedInvoice> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -659,7 +689,7 @@ impl Services {
 
             // Credit-priced usage draws its unit wallets here, under the invoice lock and before
             // tax: only what they leave uncovered becomes money.
-            let (mut patch, pool_bases) = self
+            let (mut patch, priced) = self
                 .build_invoice_lines_patch_priced(
                     conn,
                     &invoice,
@@ -671,6 +701,24 @@ impl Services {
                     },
                 )
                 .await?;
+            // A consolidated parent (settled from lines merged fresh, with no subscription) keeps
+            // its members' reads, written by the consolidation once it is finalized.
+            let consolidated_parent = may_close_empty_recurring
+                && !refresh_invoice_lines
+                && invoice.subscription_id.is_none();
+            let usage_capture = if consolidated_parent {
+                UsageCapture::default()
+            } else {
+                let reads = match (refresh_invoice_lines, priced_before) {
+                    (true, _) => Ok(priced.usage_reads.as_slice()),
+                    (false, Some(reads)) => Ok(reads),
+                    (false, None) if invoice.manually_edited_at.is_some() => {
+                        Err(UsageNotCaptured::ManuallyEdited)
+                    }
+                    (false, None) => Err(UsageNotCaptured::PricedBeforeFinalization),
+                };
+                UsageCapture::of(&invoice, &patch.line_items, reads)?
+            };
             // Metering read before the lock is served only for the query it answered: a pass that
             // asked for any other (inputs changed since) is priced again before anything is drawn.
             self.ensure_usage_served()?;
@@ -678,7 +726,7 @@ impl Services {
                 conn,
                 tenant_id,
                 invoice.id,
-                &pool_bases,
+                &priced.pool_bases,
             )
             .await?;
             let applied_coupons_amounts = patch.applied_coupons.clone();
@@ -829,6 +877,7 @@ impl Services {
                 .await?;
             }
 
+            usage_capture.insert_tx(conn).await?;
             let invoice_details = self
                 .increment_and_finalize(conn, lock, actor, invoice, applied_coupons_amounts, &issue)
                 .await?;

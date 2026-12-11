@@ -10,7 +10,7 @@ use crate::services::clients::usage::{
     UsageData, WindowedUsageData,
 };
 use crate::store::PgConn;
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -83,7 +83,8 @@ enum Missed {
 /// The metering reads made so far, by query.
 #[derive(Default, Clone)]
 pub(crate) struct UsageReads {
-    usage: HashMap<UsageRead, UsageData>,
+    /// Each with when metering answered it.
+    usage: HashMap<UsageRead, (UsageData, DateTime<Utc>)>,
     events: Vec<(TenantId, EventSearchOptions, EventSearchResult)>,
 }
 
@@ -118,7 +119,7 @@ impl UsageReads {
                                 .await?
                         }
                     };
-                    self.usage.insert(read, data);
+                    self.usage.insert(read, (data, common_clock::now()));
                 }
                 Missed::Events(tenant_id, mut options) => {
                     // An annex pages through the events: the pages after the one missed are read
@@ -194,7 +195,7 @@ impl ServedUsage {
     }
 
     fn serve(&self, read: UsageRead, metric: &BillableMetric) -> StoreResult<UsageData> {
-        if let Some(data) = self.reads.usage.get(&read) {
+        if let Some((data, _)) = self.reads.usage.get(&read) {
             return Ok(data.clone());
         }
         let period = read.period.clone();
@@ -203,6 +204,20 @@ impl ServedUsage {
             data: Vec::new(),
             period,
         })
+    }
+
+    /// When metering answered the `fetch_usage` this serves for these arguments.
+    pub(crate) fn read_at(
+        &self,
+        tenant_id: &TenantId,
+        customer_id: &CustomerId,
+        metric: &BillableMetric,
+        period: &UsagePeriod,
+    ) -> Option<DateTime<Utc>> {
+        self.reads
+            .usage
+            .get(&UsageRead::of(tenant_id, customer_id, metric, period, None))
+            .map(|(_, at)| *at)
     }
 
     fn take_missed(&self) -> StoreResult<Vec<Missed>> {
@@ -354,7 +369,9 @@ impl UsageClient for RecordingUsage {
             .inner
             .fetch_usage(tenant_id, customer_id, metric, period)
             .await?;
-        self.kept()?.usage.insert(read, data.clone());
+        self.kept()?
+            .usage
+            .insert(read, (data.clone(), common_clock::now()));
         Ok(data)
     }
 
@@ -371,7 +388,9 @@ impl UsageClient for RecordingUsage {
             .inner
             .fetch_usage_grouped_by(tenant_id, customer_id, metric, group_by, period)
             .await?;
-        self.kept()?.usage.insert(read, data.clone());
+        self.kept()?
+            .usage
+            .insert(read, (data.clone(), common_clock::now()));
         Ok(data)
     }
 

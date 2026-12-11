@@ -640,6 +640,8 @@ pub struct ComputedInvoiceContent {
     pub amount_due: i64,
     /// The volume agreement bases its pooled lines were priced at (ADR-0021 §4).
     pub pool_bases: Vec<PricedBasis>,
+    /// The metering reads its usage lines were priced from, kept when it is issued.
+    pub usage_reads: Vec<crate::usage_snapshots::LineUsageRead>,
 }
 
 /// The volume a member's pooled lines of one window were priced at: the window's closed basis,
@@ -897,6 +899,7 @@ impl ComputedInvoiceContent {
             amount_due: totals.amount_due(already_paid, applied_credits),
             tax_amount: totals.tax,
             pool_bases: Vec::new(),
+            usage_reads: Vec::new(),
         }
     }
 
@@ -914,6 +917,7 @@ impl ComputedInvoiceContent {
             tax_amount: 0,
             amount_due: 0,
             pool_bases: Vec::new(),
+            usage_reads: Vec::new(),
         }
     }
 }

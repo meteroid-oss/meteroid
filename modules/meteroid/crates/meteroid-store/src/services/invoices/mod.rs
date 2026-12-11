@@ -9,6 +9,7 @@ mod refresh;
 mod regenerate;
 pub(crate) mod upcoming;
 mod update;
+mod usage_snapshot;
 
 pub use bill::InvoiceBillingMode;
 pub(crate) use draft::PeriodBilling;

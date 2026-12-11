@@ -823,6 +823,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -905,6 +906,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -1020,6 +1022,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let content = self
                 .finish_invoice_content(conn, details, priced, common_clock::now(), None)

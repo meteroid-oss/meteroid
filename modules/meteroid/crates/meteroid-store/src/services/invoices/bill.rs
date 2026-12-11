@@ -303,7 +303,7 @@ impl Services {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
         let draft_invoice = self
-            .create_subscription_draft_invoice(
+            .create_subscription_draft_priced(
                 conn,
                 tenant_id,
                 &subscription,
@@ -312,8 +312,8 @@ impl Services {
             )
             .await?;
 
-        let draft_invoice = if let Some(invoice) = draft_invoice {
-            invoice
+        let (draft_invoice, usage_reads) = if let Some(draft) = draft_invoice {
+            (draft.invoice, draft.usage_reads)
         } else {
             log::info!(
                 "No draft invoice created for subscription {}. Skipping billing.",
@@ -457,13 +457,13 @@ impl Services {
 
                 // Finalize and process payment immediately
                 let finalized = self
-                    .finalize_invoice_tx(
+                    .finalize_priced_draft_tx(
                         conn,
                         actor,
                         draft_invoice.id,
                         tenant_id,
-                        false,
                         &Some(subscription.clone()),
+                        usage_reads.as_deref(),
                     )
                     .await?;
 
@@ -488,7 +488,7 @@ impl Services {
                         tenant_id,
                         subscription,
                         customer,
-                        draft_invoice,
+                        (draft_invoice, usage_reads),
                         charging,
                     )
                     .await;
@@ -515,12 +515,16 @@ impl Services {
         tenant_id: TenantId,
         subscription: SubscriptionDetails,
         customer: Customer,
-        draft_invoice: Invoice,
+        (draft_invoice, usage_reads): (
+            Invoice,
+            Option<Vec<meteroid_domain::usage_snapshots::LineUsageRead>>,
+        ),
         mode: InvoiceBillingMode,
     ) -> StoreResult<Option<DetailedInvoice>> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
             let mut transactions = vec![];
+            let priced = usage_reads.as_deref();
 
             match mode {
                 InvoiceBillingMode::FinalizeAfterPayment {
@@ -553,13 +557,13 @@ impl Services {
                     // No payment needed, just finalize
                     if draft_invoice.amount_due == 0 {
                         let finalized = self
-                            .finalize_invoice_tx(
+                            .finalize_priced_draft_tx(
                                 conn,
                                 actor,
                                 draft_invoice.id,
                                 tenant_id,
-                                false,
                                 &Some(subscription),
+                                priced,
                             )
                             .await?;
 
@@ -649,13 +653,13 @@ impl Services {
                     if res.status == PaymentStatusEnum::Settled {
                         // Payment succeeded - payment method is already saved on the customer
                         // Finalize the invoice directly
-                        self.finalize_invoice_tx(
+                        self.finalize_priced_draft_tx(
                             conn,
                             actor,
                             draft_invoice.id,
                             tenant_id,
-                            false, // no need to refresh lines, we just paid
-                            &Some(subscription),
+                            &Some(subscription), // no need to refresh lines, we just paid
+                            priced,
                         )
                         .await?;
                     } else if self
@@ -667,13 +671,13 @@ impl Services {
                         // days to arrive. Finalize now — document state must not encode payment
                         // state — and record that money is moving so neither the auto-charge
                         // orchestration nor dunning touches this invoice.
-                        self.finalize_invoice_tx(
+                        self.finalize_priced_draft_tx(
                             conn,
                             actor,
                             draft_invoice.id,
                             tenant_id,
-                            false, // amounts are fixed under the in-flight charge
-                            &Some(subscription),
+                            &Some(subscription), // amounts are fixed under the in-flight charge
+                            priced,
                         )
                         .await?;
 
@@ -729,13 +733,13 @@ impl Services {
                     transactions.push(transaction.clone());
 
                     // Payment succeeded - payment method is already saved on the customer
-                    self.finalize_invoice_tx(
+                    self.finalize_priced_draft_tx(
                         conn,
                         actor,
                         draft_invoice.id,
                         tenant_id,
-                        false,
                         &Some(subscription.clone()),
+                        priced,
                     )
                     .await?;
 
@@ -797,13 +801,13 @@ impl Services {
 
                     // Amounts are contractual under the accepted debit — finalize now;
                     // document state must not encode payment state.
-                    self.finalize_invoice_tx(
+                    self.finalize_priced_draft_tx(
                         conn,
                         actor,
                         draft_invoice.id,
                         tenant_id,
-                        false,
                         &Some(subscription.clone()),
+                        priced,
                     )
                     .await?;
 

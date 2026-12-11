@@ -21,7 +21,7 @@ use rust_decimal::Decimal;
 use super::issued::{issued_line_of, load_billed, noted_from};
 use super::load::{LoadedFacts, Overlay, load_facts, load_facts_with};
 use super::pricer::{StoreFee, StorePricer};
-use super::usage::{BreakdownRead, attach_breakdowns, read_usage};
+use super::usage::{BreakdownRead, ReadTimes, attach_breakdowns, read_usage_timed};
 use crate::services::Services;
 use crate::services::credit::forecast::CreditBooks;
 use crate::services::evaluate::reconcile_metrics::{ReconcileFindings, record_reconcile};
@@ -36,6 +36,7 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::InvoiceType;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_snapshots::{LineUsageRead, UsageGroup, line_bills_group};
 use meteroid_domain::{
     Invoice, LineCreditUnit, LineItem, LineItemKind, SubscriptionDetails, SubscriptionFee,
 };
@@ -385,7 +386,14 @@ impl Services {
             .filter(|need| slot.carries(need.document) && need.read.window.until <= now)
             .cloned()
             .collect();
-        let reads = read_usage(conn, self.usage_client.as_ref(), &loaded, &needs).await?;
+        let (reads, read_times) = read_usage_timed(
+            conn,
+            self.usage_client.as_ref(),
+            self.served.as_deref(),
+            &loaded,
+            &needs,
+        )
+        .await?;
         let pool_bases = crate::services::volume_agreements::priced_bases(&loaded, &reads);
         let evaluation =
             evaluate(&loaded.facts, now, Some(&reads), &StorePricer).map_err(pricing_error)?;
@@ -628,7 +636,8 @@ impl Services {
             .filter_map(|line| ExistingLineKey::from_line_item(line).map(|key| (key, line)))
             .collect();
         let order = Order::of(details, &loaded.facts);
-        let mut rendered: Vec<(OrderKey, LineItem, Option<BreakdownRead>)> = Vec::new();
+        let mut rendered: Vec<(OrderKey, LineItem, Option<BreakdownRead>, PricedReads)> =
+            Vec::new();
         for (key, amount) in to_bill {
             let of_key: Vec<&Charge> = charges
                 .iter()
@@ -653,7 +662,8 @@ impl Services {
                         &lineages,
                     )?;
                     let read = BreakdownRead::of(&[&part], &part_row.fee);
-                    rendered.push((order.key(part_row, &part), line, read));
+                    let priced = priced_reads(&[&part], &line, &loaded, &reads, &read_times);
+                    rendered.push((order.key(part_row, &part), line, read, priced));
                 }
                 continue;
             }
@@ -667,18 +677,21 @@ impl Services {
                 &lineages,
             )?;
             let read = BreakdownRead::of(&of_key, &row.fee);
-            rendered.push((order.key(row, of_key[0]), line, read));
+            let priced = priced_reads(&of_key, &line, &loaded, &reads, &read_times);
+            rendered.push((order.key(row, of_key[0]), line, read, priced));
         }
         rendered.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut with_reads: Vec<(LineItem, Option<BreakdownRead>)> = rendered
-            .into_iter()
-            .map(|(_, line, read)| (line, read))
-            .collect();
+        let (mut with_reads, priced): (Vec<(LineItem, Option<BreakdownRead>)>, Vec<PricedReads>) =
+            rendered
+                .into_iter()
+                .map(|(_, line, read, priced)| ((line, read), priced))
+                .unzip();
         attach_breakdowns(self.usage_client.as_ref(), &loaded, &mut with_reads).await;
         let mut lines: Vec<LineItem> = with_reads.into_iter().map(|(line, _)| line).collect();
         lines.extend(kept);
         apply_temporal_date_range_to_names(&mut lines);
         disambiguate(&mut lines, &Lineages::of(details));
+        let usage_reads = attributed_reads(priced, &lines);
 
         let cycle_index = invoice
             .and_then(|invoice| invoice.cycle_index)
@@ -752,6 +765,7 @@ impl Services {
             true_up,
             reopened,
             pool_bases,
+            usage_reads,
         })))
     }
 
@@ -1233,6 +1247,80 @@ impl Order {
             format!("{:?}", charge.key.kind),
         )
     }
+}
+
+/// The reads a line's charges were priced from, its `line_id` set once ids are final; `None` when
+/// one of them cannot be told (a usage charge of no read held).
+type PricedReads = Option<Vec<LineUsageRead>>;
+
+fn priced_reads(
+    charges: &[&Charge],
+    line: &LineItem,
+    loaded: &LoadedFacts,
+    reads: &billing_core::pricer::UsageReads,
+    read_times: &ReadTimes,
+) -> PricedReads {
+    let mut priced: Vec<LineUsageRead> = Vec::new();
+    for charge in charges {
+        let ChargeKind::Usage { metric, .. } = &charge.key.kind else {
+            continue;
+        };
+        let window = charge.usage?;
+        let (window_start, window_end) = (window.from.naive_utc(), window.until.naive_utc());
+        if priced.iter().any(|read| {
+            read.metric_id == *metric
+                && (read.window_start, read.window_end) == (window_start, window_end)
+        }) {
+            continue;
+        }
+        let read = billing_core::pricer::UsageRead {
+            metric: *metric,
+            window,
+        };
+        let usage = reads.get(&read)?;
+        let read_at = *read_times.get(&read)?;
+        let definition = loaded.metrics.iter().find(|m| m.id == *metric)?;
+        let mut groups: Vec<(UsageGroup, Decimal)> = usage
+            .iter()
+            .filter(|(group, _)| line_bills_group(line.group_by_dimensions.as_ref(), group))
+            .cloned()
+            .collect();
+        // A read of no usage still records its window and definition, for later reads to compare.
+        if groups.is_empty() {
+            groups.push((UsageGroup::new(), Decimal::ZERO));
+        }
+        let mut rated_dimensions = definition.rated_dimensions.clone();
+        rated_dimensions.sort();
+        rated_dimensions.dedup();
+        priced.push(LineUsageRead {
+            line_id: String::new(),
+            metric_id: *metric,
+            definition_hash: definition.definition_hash(),
+            rated_dimensions,
+            usage_scope: definition.usage_scope.clone(),
+            window_start,
+            window_end,
+            read_at,
+            groups,
+        });
+    }
+    Some(priced)
+}
+
+/// The reads of the rendered lines, which lead `lines` in their order, by their final ids. A line
+/// one of whose reads is not held gets none: it is recorded as not captured when issued.
+fn attributed_reads(priced: Vec<PricedReads>, lines: &[LineItem]) -> Vec<LineUsageRead> {
+    priced
+        .into_iter()
+        .zip(lines)
+        .filter_map(|(reads, line)| Some((reads?, line)))
+        .flat_map(|(reads, line)| {
+            reads.into_iter().map(|read| LineUsageRead {
+                line_id: line.local_id.clone(),
+                ..read
+            })
+        })
+        .collect()
 }
 
 /// The line billing `amount` of the charges of one key, all priced from `row`.

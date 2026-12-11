@@ -42,6 +42,7 @@ mod test_invoice_auto_collection;
 mod test_invoice_computation;
 mod test_invoice_deletion;
 mod test_invoice_edits;
+mod test_invoice_usage_snapshot;
 mod test_invoicing_entity;
 mod test_mains_cancellations_migrated;
 mod test_minimum_tax;

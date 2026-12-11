@@ -193,6 +193,7 @@ pub(in crate::services) struct PricedLines {
     pub reopened: Box<[super::minimum::PeriodTrueUp]>,
     pub span: BilledSpan,
     pub pool_bases: Vec<meteroid_domain::invoice_lines::PricedBasis>,
+    pub usage_reads: Vec<meteroid_domain::usage_snapshots::LineUsageRead>,
 }
 
 impl PricedLines {
@@ -412,6 +413,7 @@ impl Services {
             true_up,
             reopened,
             pool_bases,
+            usage_reads,
             ..
         } = priced;
         let mut invoice_lines = invoice_lines;
@@ -519,6 +521,7 @@ impl Services {
 
         Ok(ComputedInvoiceContent {
             pool_bases,
+            usage_reads,
             ..ComputedInvoiceContent::of(
                 invoice_lines,
                 totals,

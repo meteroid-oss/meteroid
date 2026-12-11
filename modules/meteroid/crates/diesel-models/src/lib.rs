@@ -3,8 +3,8 @@
 
 pub use diesel_models_billing::{
     billing_controller, credit_notes, customer_payment_methods, invoice_finalize_failures,
-    invoices, payments, subscription_add_ons, subscription_adjustments, subscription_components,
-    subscription_events, subscription_facts, subscriptions,
+    invoice_usage_snapshots, invoices, payments, subscription_add_ons, subscription_adjustments,
+    subscription_components, subscription_events, subscription_facts, subscriptions,
 };
 pub use diesel_models_catalog::{
     add_ons, billable_metrics, contract_milestones, credit_units, managed_quantities,
@@ -51,9 +51,10 @@ pub use diesel_models_quotes::{
 pub mod query {
     pub use diesel_models_billing::query::{
         billing_controller, credit_forecast, credit_notes, customer_payment_methods, frozen_usage,
-        invoice_finalize_failures, invoices, payment_transactions, subscription_add_ons,
-        subscription_adjustments, subscription_components, subscription_events, subscription_facts,
-        subscriptions, subscriptions_lifecycle, tax_reports,
+        invoice_finalize_failures, invoice_usage_snapshots, invoices, payment_transactions,
+        subscription_add_ons, subscription_adjustments, subscription_components,
+        subscription_events, subscription_facts, subscriptions, subscriptions_lifecycle,
+        tax_reports,
     };
     pub use diesel_models_catalog::query::{
         add_ons, billable_metrics, catalog_codes, contract_milestones, credit_units, eligibility,

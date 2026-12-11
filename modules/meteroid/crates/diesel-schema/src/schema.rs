@@ -2283,6 +2283,39 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
+
+    invoice_usage_not_captured (tenant_id, invoice_id, line_id) {
+        tenant_id -> Uuid,
+        invoice_id -> Uuid,
+        line_id -> Text,
+        metric_id -> Uuid,
+        reason -> Text,
+        recorded_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    invoice_usage_snapshot (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        invoice_id -> Uuid,
+        line_id -> Text,
+        metric_id -> Uuid,
+        definition_hash -> Text,
+        rated_dimensions -> Jsonb,
+        usage_scope -> Jsonb,
+        window_start -> Timestamp,
+        window_end -> Timestamp,
+        group_key -> Jsonb,
+        aggregate -> Numeric,
+        read_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
     use super::sql_types::TaxResolverEnum;
     use super::sql_types::EInvoicingFormatEnum;
 
@@ -5852,6 +5885,10 @@ diesel::joinable!(invoice_finalize_failure -> tenant (tenant_id));
 diesel::joinable!(invoice_payment_reminder -> invoice (invoice_id));
 diesel::joinable!(invoice_payment_reminder -> payment_reminder_sequence (sequence_id));
 diesel::joinable!(invoice_payment_reminder -> tenant (tenant_id));
+diesel::joinable!(invoice_usage_not_captured -> invoice (invoice_id));
+diesel::joinable!(invoice_usage_not_captured -> tenant (tenant_id));
+diesel::joinable!(invoice_usage_snapshot -> invoice (invoice_id));
+diesel::joinable!(invoice_usage_snapshot -> tenant (tenant_id));
 diesel::joinable!(invoicing_entity -> bank_account (bank_account_id));
 diesel::joinable!(invoicing_entity -> tax_category (default_tax_category_id));
 diesel::joinable!(invoicing_entity -> tenant (tenant_id));
