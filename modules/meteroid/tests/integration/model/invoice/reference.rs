@@ -388,13 +388,13 @@ impl Model {
             if left <= 0 {
                 break;
             }
+            // R-001: each coupon's discount is rounded to the minor unit, half away from zero.
             let off = match self.catalog().coupons[c].discount {
-                Discount::Percent(p) => left * i128::from(p) / 100,
-                Discount::Fixed(amount) => (i128::from(amount) * 100).min(left),
-            };
+                Discount::Percent(p) => (left * i128::from(p) / 100 + 50) / 100 * 100,
+                Discount::Fixed(amount) => i128::from(amount) * 100,
+            }
+            .min(left);
             left -= off;
-            // KW-01: each coupon's discount is truncated to the minor unit, not rounded (R-001),
-            // and the fraction stays in what the next coupon applies to.
             discount += i64::try_from(off / 100).expect("an amount");
             self.uses[c] += 1;
         }

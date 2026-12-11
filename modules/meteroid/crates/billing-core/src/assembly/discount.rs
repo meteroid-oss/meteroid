@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::proration::DaySpan;
+use crate::rounding::round_to_minor;
 use common_utils::decimals::ToSubunit;
 use common_utils::integers::ToNonNegativeU64;
 
@@ -194,6 +195,13 @@ impl Coupon {
         self.cut(part).map_or(amount, |span| span.prorate(amount))
     }
 
+    /// [`Self::weight`] unrounded, so its percentage is rounded once (R-001).
+    fn exact_weight(&self, part: &Part, amount: i64) -> Decimal {
+        self.cut(part).map_or(Decimal::from(amount), |span| {
+            span.fraction().prorate_decimal(Decimal::from(amount))
+        })
+    }
+
     /// Whether `part`'s service period starts within its window.
     fn covers(&self, part: &Part) -> bool {
         part.start.is_none_or(|start| self.covers_start(start))
@@ -255,9 +263,12 @@ fn precedence(coupons: &[Coupon]) -> Vec<usize> {
 /// `invoice_currency`.
 fn off(value: &CouponValue, available: Decimal, invoice_currency: &str) -> Option<Decimal> {
     match value {
-        CouponValue::Percentage(percentage) => {
-            Some((available * percentage / Decimal::ONE_HUNDRED).min(available))
-        }
+        CouponValue::Percentage(percentage) => Some(
+            Decimal::from(round_to_minor(
+                available * percentage / Decimal::ONE_HUNDRED,
+            ))
+            .min(available),
+        ),
         CouponValue::Fixed {
             amount,
             currency,
@@ -375,21 +386,31 @@ pub fn discount_parts(
             .iter()
             .map(|i| coupon.weight(&parts[*i], left[*i]))
             .collect();
-        let available = if lines.len() == parts.len()
+        let everything = lines.len() == parts.len()
             && parts
                 .iter()
-                .all(|part| coupon.unscoped(part.start) && coupon.cut(part).is_none())
-        {
+                .all(|part| coupon.unscoped(part.start) && coupon.cut(part).is_none());
+        let shared = Decimal::from(shares.iter().sum::<i64>()).min(subtotal_subunits);
+        let available = if everything {
             subtotal_subunits
         } else {
             // Its lines net: a credit in its scope lowers what it takes off.
-            Decimal::from(shares.iter().sum::<i64>()).min(subtotal_subunits)
+            lines
+                .iter()
+                .map(|i| coupon.exact_weight(&parts[*i], left[*i]))
+                .sum::<Decimal>()
+                .min(subtotal_subunits)
         };
         if available <= Decimal::ZERO {
             continue;
         }
         let Some(discount) = off(&coupon.value, available, invoice_currency) else {
             continue;
+        };
+        let discount = if everything {
+            discount
+        } else {
+            discount.min(shared)
         };
         subtotal_subunits -= discount;
         let value = discount.to_i64().unwrap_or(0);
@@ -813,6 +834,28 @@ mod tests {
         assert_eq!(applied[0].value, 1_000);
     }
 
+    /// 50 % of 90 of 365 days of 120.00 is 14.7945: 14.79, not 50 % of their 29.59 (14.80).
+    /// Rules: R-001, R-089
+    #[test]
+    fn a_percentage_of_some_days_is_rounded_once() {
+        let day = |y, m| NaiveDate::from_ymd_opt(y, m, 1);
+        let half = Coupon {
+            until: day(2023, 4),
+            ..coupon(1, CouponValue::Percentage(Decimal::from(50)))
+        };
+        let annual = Part {
+            subtotal: 12_000,
+            add_on: None,
+            start: day(2023, 1),
+            end: day(2024, 1),
+            contract: false,
+            charge: Charge::default(),
+        };
+        let (applied, taxable) = discount_parts(&[annual], "USD", &[half]);
+        assert_eq!(applied[0].value, 1_479);
+        assert_eq!(taxable, vec![Some(12_000 - 1_479)]);
+    }
+
     /// A phase's 10.00 off each of its periods, March to May, billing fees in advance and usage in
     /// arrears: the May invoice takes it once off May's fee and April's usage; June's, billing
     /// May's usage after the phase, takes nothing, while a percentage still discounts that usage.
@@ -934,6 +977,24 @@ mod tests {
         assert_eq!(r1, r2);
         // sanity: 25% then 10% off 10000 = 7500 - 750 = 6750 -> discount 3250
         assert_eq!(r1, 3250);
+    }
+
+    /// Rules: R-001
+    #[test]
+    fn a_percentage_discount_rounds_half_away_from_zero() {
+        let fifteen = coupon(1, CouponValue::Percentage(Decimal::from(15)));
+        assert_eq!(discount(999, std::slice::from_ref(&fifteen)), 150);
+        assert_eq!(discount(990, &[fifteen]), 149);
+        let half = coupon(2, CouponValue::Percentage(Decimal::from(50)));
+        assert_eq!(discount(999, &[half]), 500);
+    }
+
+    #[test]
+    fn a_percentage_discount_is_whole_minor_units_on_the_lines() {
+        let fifteen = coupon(1, CouponValue::Percentage(Decimal::from(15)));
+        let (applied, taxable) = discount_parts(&whole(999), "USD", &[fifteen]);
+        assert_eq!(applied[0].value, 150);
+        assert_eq!(taxable, vec![Some(849)]);
     }
 
     #[test]

@@ -448,11 +448,6 @@ impl Engine {
         }
     }
 
-    /// The `n`-th mapped invoice.
-    pub async fn invoice(&self, n: usize) -> Invoice {
-        self.h.invoice(self.invoices[n]).await
-    }
-
     fn seen(invoice: &Invoice) -> Seen {
         let mut lines: Vec<(String, i64)> = invoice
             .line_items

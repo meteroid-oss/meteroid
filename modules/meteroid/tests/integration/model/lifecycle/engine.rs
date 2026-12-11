@@ -1402,7 +1402,7 @@ impl Engine {
         events.sort_by_key(|(at, void, i)| (*at, *void, i.created_at, i.id.as_uuid()));
         let mut used: u32 = 0;
         // R-089: an invoice the coupon lasts is one of its invoices, whatever it took off (a
-        // percentage of a few cents truncates to none, KW-01).
+        // percentage of a few cents rounds to none, R-001).
         let mut counted: Vec<InvoiceId> = vec![];
         let mut found = vec![];
         let period = |invoice: &Invoice| {
@@ -1427,8 +1427,7 @@ impl Engine {
             }
             let base = invoice.subtotal - Self::shortfall(invoice);
             let off = match coupon.off {
-                // KW-01: a percentage truncates to the minor unit, where R-001 would round.
-                Off::Percent(p) => base * p / 100,
+                Off::Percent(p) => (base * p + 50 * base.signum()) / 100,
                 Off::Fixed(amount) => amount.min(base),
             };
             let ahead = invoices
