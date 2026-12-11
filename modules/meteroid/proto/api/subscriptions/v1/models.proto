@@ -115,6 +115,9 @@ message Subscription {
   // In list responses: an invoice billing it is overdue, or an open one's last payment failed.
   // Unset when the caller may not read invoices, and outside list responses.
   optional bool past_due = 55;
+  // Why billing waits on the user, e.g. usage no rate of its rate card prices; it resumes on
+  // its own once fixed. Not a failure: `error_count` stays 0.
+  optional string billing_hold = 56;
 }
 
 message SubscriptionTrialSummary {

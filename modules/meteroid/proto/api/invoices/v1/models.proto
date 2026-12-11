@@ -12,6 +12,8 @@ enum InvoiceFinalizeFailureReason {
   INVOICE_FINALIZE_FAILURE_REASON_TAX = 2;
   // Credit could not be settled against the invoice.
   INVOICE_FINALIZE_FAILURE_REASON_CREDIT = 3;
+  // Usage no rate of its rate card prices: issued once rated, or when a user finalizes it.
+  INVOICE_FINALIZE_FAILURE_REASON_UNRATED = 4;
 }
 
 enum InvoiceStatus {

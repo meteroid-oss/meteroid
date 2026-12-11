@@ -910,6 +910,7 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SpendLimitCleared(_)
             | OutboxEvent::EntitlementTooManyGroups(_)
             | OutboxEvent::SubscriptionRenewalUpcoming(_)
+            | OutboxEvent::InvoiceFinalizeFailed(_)
             | OutboxEvent::EntitlementOverrideEndingSoon(_)
             | OutboxEvent::EntitlementOverrideEnded(_)
             | OutboxEvent::SubscriptionTrialEndingSoon(_)

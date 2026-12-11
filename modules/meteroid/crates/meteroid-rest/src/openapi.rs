@@ -41,10 +41,11 @@ use crate::webhooks::out_model::{
     WebhookOutCustomerEvent, WebhookOutCustomerEventData, WebhookOutEInvoicingFinding,
     WebhookOutEventGroupEnum, WebhookOutEventTypeEnum, WebhookOutInvoiceDocumentsEvent,
     WebhookOutInvoiceDocumentsEventData, WebhookOutInvoiceEvent, WebhookOutInvoiceEventData,
-    WebhookOutMetricEvent, WebhookOutMetricEventData, WebhookOutPaymentEvent, WebhookOutPlanEvent,
-    WebhookOutPlanEventData, WebhookOutProductEvent, WebhookOutProductEventData,
-    WebhookOutQuoteEvent, WebhookOutQuoteEventData, WebhookOutRefundEventData,
-    WebhookOutSubscriptionEvent, WebhookOutSubscriptionEventData,
+    WebhookOutInvoiceFinalizeFailedEvent, WebhookOutInvoiceFinalizeFailedEventData,
+    WebhookOutInvoiceFinalizeFailureReason, WebhookOutMetricEvent, WebhookOutMetricEventData,
+    WebhookOutPaymentEvent, WebhookOutPlanEvent, WebhookOutPlanEventData, WebhookOutProductEvent,
+    WebhookOutProductEventData, WebhookOutQuoteEvent, WebhookOutQuoteEventData,
+    WebhookOutRefundEventData, WebhookOutSubscriptionEvent, WebhookOutSubscriptionEventData,
 };
 use crate::{AppState, api_routes};
 use common_domain::ids::{
@@ -340,6 +341,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutSqlScheduledRunEvent,
         WebhookOutAlertTriggeredEvent,
         WebhookOutRenewalUpcomingEvent,
+        WebhookOutInvoiceFinalizeFailedEvent,
         WebhookOutOverrideEndingEvent,
         WebhookOutTrialEndingEvent,
         crate::webhooks::out_model::WebhookOutWorkflowRunEvent,
@@ -1193,6 +1195,24 @@ impl Modify for WebhooksAddon {
                         timestamp: Default::default(),
                     };
                     serde_json::to_value(&event).expect("Failed to serialize webhook example")
+                }
+                WebhookOutEventGroupEnum::Invoice
+                    if event == WebhookOutEventTypeEnum::InvoiceFinalizeFailed =>
+                {
+                    serde_json::to_value(WebhookOutInvoiceFinalizeFailedEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: WebhookOutInvoiceFinalizeFailedEventData {
+                            invoice_id: InvoiceId::default(),
+                            customer_id: CustomerId::default(),
+                            subscription_id: Some(SubscriptionId::default()),
+                            reason: WebhookOutInvoiceFinalizeFailureReason::Unrated,
+                            error: "Tokens: no rate prices usage with model=gpt-5. Add a rate for it, or set the rate card to leave unmatched usage unbilled: billing resumes as soon as you do.".to_string(),
+                            failed_at: Default::default(),
+                        },
+                        timestamp: Default::default(),
+                    })
+                    .expect("Failed to serialize webhook example")
                 }
                 WebhookOutEventGroupEnum::Invoice => {
                     let event = WebhookOutInvoiceEvent {

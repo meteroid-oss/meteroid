@@ -32,10 +32,11 @@ use crate::webhooks::out_model::{
     WebhookOutAutoTopUpCapReachedEventData, WebhookOutAutoTopUpConsentChangedEventData,
     WebhookOutAutoTopUpEventData, WebhookOutCreditGrantExpiredEventData,
     WebhookOutEntitlementAlertEventData, WebhookOutEntitlementAlertLevel, WebhookOutEventTypeEnum,
-    WebhookOutSpendLimitAlertEventData, WebhookOutTooManyGroupsEventData,
-    WebhookOutWalletBalanceLowEventData, WebhookOutWalletCreditRecoveredEventData,
-    WebhookOutWalletCreditUnrecoveredEventData, WebhookOutWalletDebitedEventData,
-    WebhookOutWalletFundedEventData, WebhookOutWalletRecoveredEventData,
+    WebhookOutInvoiceFinalizeFailedEventData, WebhookOutSpendLimitAlertEventData,
+    WebhookOutTooManyGroupsEventData, WebhookOutWalletBalanceLowEventData,
+    WebhookOutWalletCreditRecoveredEventData, WebhookOutWalletCreditUnrecoveredEventData,
+    WebhookOutWalletDebitedEventData, WebhookOutWalletFundedEventData,
+    WebhookOutWalletRecoveredEventData,
 };
 use chrono::NaiveDate;
 use common_domain::ids::{
@@ -663,6 +664,23 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             ran_at: e.ran_at.into(),
             result_url: e.result_url.clone(),
         }),
+        OutboxEvent::InvoiceFinalizeFailed(e) => {
+            let v1 = WebhookOutInvoiceFinalizeFailedEventData::from((**e).clone());
+            let refs = refs(reader, tenant_id, |ids| {
+                ids.customers.push(v1.customer_id);
+                ids.invoices.push(v1.invoice_id);
+                ids.subscriptions.extend(v1.subscription_id);
+            })
+            .await?;
+            to_value(&InvoiceFinalizeFailedEventData {
+                invoice: refs.invoice(v1.invoice_id),
+                customer: refs.customer(v1.customer_id),
+                subscription: v1.subscription_id.map(|id| refs.subscription(id)),
+                reason: v1.reason,
+                error: v1.error,
+                failed_at: v1.failed_at,
+            })
+        }
         OutboxEvent::SubscriptionRenewalUpcoming(e) => {
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
             to_value(&RenewalUpcomingEventData {
@@ -1875,6 +1893,20 @@ pub struct RenewalTerm {
     pub notice_days: u32,
 }
 
+/// A draft could not be issued automatically (`invoice.finalize_failed`), sent once as it starts
+/// failing: it is retried, and issued once what failed it is fixed.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct InvoiceFinalizeFailedEventData {
+    pub invoice: InvoiceRef,
+    pub customer: CustomerRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<SubscriptionRef>,
+    pub reason: crate::webhooks::out_model::WebhookOutInvoiceFinalizeFailureReason,
+    /// What to fix, fit to show a user.
+    pub error: String,
+    pub failed_at: ApiDateTime,
+}
+
 /// A subscription reached a notice checkpoint before it renews, its term ends or it cancels
 /// (`subscription.renewal_upcoming`, R-157).
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
@@ -2247,6 +2279,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         E::CustomerActivated => "CustomerActivatedEventData",
         E::CustomerActivationStalled => "CustomerActivationStalledEventData",
         E::SubscriptionRenewalUpcoming => "RenewalUpcomingEventData",
+        E::InvoiceFinalizeFailed => "InvoiceFinalizeFailedEventData",
         E::EntitlementOverrideEndingSoon | E::EntitlementOverrideEnded => "OverrideEndingEventData",
         E::SubscriptionTrialEndingSoon => "TrialEndingEventData",
         E::WorkflowRunStarted | E::WorkflowRunSucceeded | E::WorkflowRunFailed => {
@@ -2346,6 +2379,7 @@ pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscrip
     CustomerActivatedEventData,
     CustomerActivationStalledEventData,
     RenewalUpcomingEventData,
+    InvoiceFinalizeFailedEventData,
     WorkflowRunEventData,
     CustomerSignalEventData,
     OverrideEndingEventData,

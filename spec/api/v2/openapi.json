@@ -37028,6 +37028,7 @@
           "checkout_session.payment_kept_as_credit",
           "feature_request.created",
           "feature_request.resolved",
+          "invoice.finalize_failed",
           "entitlement.override_ending_soon",
           "entitlement.override_ended",
           "subscription.trial_ending_soon",
@@ -37091,6 +37092,7 @@
           "checkout_session.payment_kept_as_credit",
           "feature_request.created",
           "feature_request.resolved",
+          "invoice.finalize_failed",
           "entitlement.override_ending_soon",
           "entitlement.override_ended",
           "subscription.trial_ending_soon",
@@ -38797,6 +38799,94 @@
             "$ref": "#/components/schemas/DeletedInvoice"
           }
         }
+      },
+      "InvoiceFinalizeFailedEvent": {
+        "type": "object",
+        "description": "The payload of `invoice.finalize_failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `InvoiceFinalizeFailedEventData`.",
+        "required": [
+          "id",
+          "type",
+          "created_at",
+          "api_version",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/EventId",
+            "description": "The event's id, also its `webhook-id` header: the same on every retry and to every endpoint."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "invoice.finalize_failed"
+            ],
+            "description": "The event type, which tells the payloads of `WebhookEvent` apart."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the event was recorded."
+          },
+          "api_version": {
+            "type": "string",
+            "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
+            "example": "2026-12-04"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InvoiceFinalizeFailedEventData"
+          }
+        }
+      },
+      "InvoiceFinalizeFailedEventData": {
+        "type": "object",
+        "description": "A draft could not be issued automatically (`invoice.finalize_failed`), sent once as it starts\nfailing: it is retried, and issued once what failed it is fixed.",
+        "required": [
+          "invoice",
+          "customer",
+          "reason",
+          "error",
+          "failed_at"
+        ],
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
+          "error": {
+            "type": "string",
+            "description": "What to fix, fit to show a user."
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/InvoiceRef"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/InvoiceFinalizeFailureReason"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/SubscriptionRef"
+          }
+        }
+      },
+      "InvoiceFinalizeFailureReason": {
+        "type": "string",
+        "description": "Why a draft could not be issued.",
+        "enum": [
+          "usage",
+          "tax",
+          "credit",
+          "unrated",
+          "other"
+        ],
+        "x-extensible-enum": [
+          "usage",
+          "tax",
+          "credit",
+          "unrated",
+          "other"
+        ]
       },
       "InvoiceFinalizedEvent": {
         "type": "object",
@@ -52825,6 +52915,9 @@
             "$ref": "#/components/schemas/InvoiceDeletedEvent"
           },
           {
+            "$ref": "#/components/schemas/InvoiceFinalizeFailedEvent"
+          },
+          {
             "$ref": "#/components/schemas/InvoiceFinalizedEvent"
           },
           {
@@ -52965,6 +53058,7 @@
             "invoice.consolidated": "#/components/schemas/InvoiceConsolidatedEvent",
             "invoice.created": "#/components/schemas/InvoiceCreatedEvent",
             "invoice.deleted": "#/components/schemas/InvoiceDeletedEvent",
+            "invoice.finalize_failed": "#/components/schemas/InvoiceFinalizeFailedEvent",
             "invoice.finalized": "#/components/schemas/InvoiceFinalizedEvent",
             "invoice.paid": "#/components/schemas/InvoicePaidEvent",
             "invoice.voided": "#/components/schemas/InvoiceVoidedEvent",
@@ -54644,6 +54738,31 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/InvoiceDeletedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "invoice.finalize_failed": {
+      "post": {
+        "summary": "invoice.finalize_failed webhook",
+        "description": "A draft could not be issued automatically, e.g. usage no rate prices: sent once as it starts failing; it is retried, and issued once fixed\n\n`data` is what the notification observed.",
+        "operationId": "webhook_invoice_finalize_failed",
+        "tags": [
+          "Webhook events"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceFinalizeFailedEvent"
               }
             }
           }

@@ -10,6 +10,7 @@ import {
   rateCardHeading,
   rateCardSummary,
   type Row,
+  unratedAfter,
 } from './rateTable'
 
 import type { RateCard } from '@/rpc/api/ratecards/v1/models_pb'
@@ -88,5 +89,27 @@ describe('rate card table', () => {
   it('prefixes a rate with its currency symbol', () => {
     expect(currencySymbol('EUR')).toBe('€')
     expect(currencySymbol('USD')).toBe('$')
+  })
+
+  it('names the seen values the saved table leaves unrated, unless Anything else rates them', () => {
+    const row = (key: string[], rate?: string): Row => ({
+      id: key.join('\u0001'),
+      key,
+      anyOther: key.every(p => p === '*'),
+      cells: rate ? { USD: { rate, scheduled: [] } } : {},
+    })
+    const rows = [row(['gpt-*', 'input'], '1'), row(['claude', '*'], '2'), row(['*', '*'])]
+    const seen = { model: ['gpt-5', 'claude', 'mistral'], token_type: ['input', 'output'] }
+    expect(unratedAfter(rows, emptyDraft, ['model', 'token_type'], seen)).toEqual({
+      values: [{ dimension: 'model', values: ['mistral'] }],
+    })
+    const added = {
+      ...emptyDraft,
+      added: [{ id: 'new-1', key: ['mistral', ''] }],
+      edits: { 'new-1': { USD: '3' } },
+    }
+    expect(unratedAfter(rows, added, ['model', 'token_type'], seen)).toEqual({ values: [] })
+    const anything = { ...emptyDraft, edits: { '*\u0001*': { USD: '0.5' } } }
+    expect(unratedAfter(rows, anything, ['model', 'token_type'], seen)).toBeUndefined()
   })
 })

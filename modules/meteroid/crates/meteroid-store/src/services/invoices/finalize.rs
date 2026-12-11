@@ -32,7 +32,8 @@ use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_finalize_failures::{
-    FinalizeAttempt, InvoiceFinalizeFailureReason, NotAFinalizeFailure, failure_text,
+    FinalizeAttempt, InvoiceFinalizeFailedEvent, InvoiceFinalizeFailureReason, NotAFinalizeFailure,
+    failure_text,
 };
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::{
@@ -148,14 +149,23 @@ impl Services {
     /// finalizing must issue exactly what they previewed. A refresh would regenerate the usage
     /// lines and derive the total from coupons alone, dropping a manually set discount from the
     /// total while the discount column keeps it — an invoice that doesn't reconcile.
+    ///
+    /// Asked for by a user, it bills the usage that is rated: usage no rate prices is left out,
+    /// where an API token, a workflow or an automatic finalization waits for its rates.
     pub async fn finalize_invoice(
         &self,
         actor: Actor,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<DetailedInvoice> {
-        self.finalize_invoice_at(actor, id, tenant_id, IssueAt::Now, InvoiceDelivery::Normal)
-            .await
+        let by_user = matches!(actor, Actor::User { .. });
+        let finalize =
+            self.finalize_invoice_at(actor, id, tenant_id, IssueAt::Now, InvoiceDelivery::Normal);
+        if by_user {
+            crate::services::evaluate::pricer::LeaveUnrated::scope(finalize).await
+        } else {
+            finalize.await
+        }
     }
 
     pub async fn finalize_invoice_at(
@@ -217,20 +227,53 @@ impl Services {
         let Some(reason) = InvoiceFinalizeFailureReason::of(error) else {
             return;
         };
-        let recorded = match self.store.get_conn().await {
-            Ok(mut conn) => InvoiceFinalizeFailureRow::record(
-                &mut conn,
-                tenant_id,
-                invoice_id,
-                reason.as_str(),
-                &failure_text(error),
-                common_clock::now(),
-            )
-            .await
-            .map(|_| ())
-            .map_err(Into::<Report<StoreError>>::into),
-            Err(e) => Err(e),
-        };
+        let text = failure_text(error);
+        let now = common_clock::now();
+        let recorded = self
+            .store
+            .transaction(|conn| {
+                let text = text.clone();
+                async move {
+                    let attempts = InvoiceFinalizeFailureRow::record(
+                        conn,
+                        tenant_id,
+                        invoice_id,
+                        reason.as_str(),
+                        &text,
+                        now,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    // Sent as a draft starts failing; its retries failing again send nothing.
+                    if attempts != Some(1) {
+                        return Ok(());
+                    }
+                    let draft = InvoiceRow::find_by_id(conn, tenant_id, invoice_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let event = InvoiceFinalizeFailedEvent {
+                        id: InvoiceFinalizeFailedEvent::event_id(invoice_id, now),
+                        tenant_id,
+                        invoice_id,
+                        customer_id: draft.customer_id,
+                        subscription_id: draft.subscription_id,
+                        reason,
+                        error: text,
+                        failed_at: now,
+                    };
+                    self.store
+                        .internal
+                        .record_outbox_batch_tx(
+                            conn,
+                            tenant_id,
+                            &Actor::System,
+                            vec![OutboxEvent::invoice_finalize_failed(event)],
+                        )
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await;
         if let Err(e) = recorded {
             log::error!("failed finalization of draft {invoice_id} not recorded: {e:?}");
         }

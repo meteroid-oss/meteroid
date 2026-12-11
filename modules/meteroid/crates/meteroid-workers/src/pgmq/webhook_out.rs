@@ -29,11 +29,12 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerActivationEvent,
     WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutFeatureRequestEvent,
-    WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent,
-    WebhookOutPriceChangeEvent, WebhookOutRenewalUpcomingEvent,
-    WebhookOutRetentionContactRequestEvent, WebhookOutRetentionSessionEvent,
-    WebhookOutSpendLimitAlertEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
-    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutInvoiceFinalizeFailedEvent, WebhookOutOfferAppliedEvent,
+    WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent,
+    WebhookOutRenewalUpcomingEvent, WebhookOutRetentionContactRequestEvent,
+    WebhookOutRetentionSessionEvent, WebhookOutSpendLimitAlertEvent,
+    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
+    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -458,6 +459,11 @@ pub(crate) fn to_webhook_message(
                 e
             )
         }
+        OutboxEvent::InvoiceFinalizeFailed(e) => typed!(
+            InvoiceFinalizeFailed,
+            WebhookOutInvoiceFinalizeFailedEvent,
+            e
+        ),
         OutboxEvent::EntitlementOverrideEndingSoon(e) => typed!(
             EntitlementOverrideEndingSoon,
             WebhookOutOverrideEndingEvent,

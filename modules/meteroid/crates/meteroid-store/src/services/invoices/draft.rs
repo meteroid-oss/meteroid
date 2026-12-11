@@ -2,6 +2,7 @@ use crate::repositories::SubscriptionInterface;
 use crate::repositories::invoices::insert_invoice_tx;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::services::Services;
+use crate::services::evaluate::pricer::LeaveUnrated;
 use crate::store::PgConn;
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{BaseId, InvoiceId, SubscriptionId, TenantId};
@@ -302,22 +303,22 @@ impl Services {
             }
         };
 
-        // Compute invoice lines for the period
-        let invoice_content = self
-            .compute_invoice_from_facts(
-                conn,
-                &invoice_date,
-                subscription_details,
-                None,
-                None,
-                invoice_type.clone(),
-                crate::services::invoice_lines::credit_units::CreditUnitCover::Estimate {
-                    invoice_id: None,
-                },
-                None,
-            )
-            .await
-            .change_context(StoreError::InvoiceComputationError)?;
+        // Compute invoice lines for the period: a draft shows what is rated, its finalization waits
+        // for the rest.
+        let invoice_content = LeaveUnrated::scope(self.compute_invoice_from_facts(
+            conn,
+            &invoice_date,
+            subscription_details,
+            None,
+            None,
+            invoice_type.clone(),
+            crate::services::invoice_lines::credit_units::CreditUnitCover::Estimate {
+                invoice_id: None,
+            },
+            None,
+        ))
+        .await
+        .change_context(StoreError::InvoiceComputationError)?;
 
         let lines = &invoice_content.invoice_lines;
         // R-104: a free plan's period billing nothing is skipped as an empty one is, except a

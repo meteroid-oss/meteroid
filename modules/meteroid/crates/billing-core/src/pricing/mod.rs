@@ -16,7 +16,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::proration::DayFraction;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PricingError {
     /// An amount or quantity beyond what minor units in `i64` hold.
     OutOfRange,
@@ -26,7 +26,27 @@ pub enum PricingError {
     /// the same unit.
     InvalidPrice,
     /// Usage no rate by dimension rates, while its price or card holds such usage (R-132).
-    Unrated,
+    Unrated(Unrated),
+}
+
+/// What no rate prices: the charge, once its caller names it, and the keys left unrated.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unrated {
+    pub charge: Option<String>,
+    pub keys: Vec<Vec<(String, String)>>,
+}
+
+impl PricingError {
+    /// Names the charge of an `Unrated`; any other error is returned as it is.
+    pub fn of_charge(self, charge: &str) -> Self {
+        match self {
+            Self::Unrated(unrated) => Self::Unrated(Unrated {
+                charge: Some(unrated.charge.unwrap_or_else(|| charge.to_owned())),
+                ..unrated
+            }),
+            other => other,
+        }
+    }
 }
 
 /// One row of a tiered or volume price; its last unit is the next row's first.

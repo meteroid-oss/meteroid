@@ -320,11 +320,25 @@ impl BillingControllerRow {
         .into_db_result()
     }
 
-    /// Retries the tenant's failing customers now: what failed them may be fixed (a rate added).
+    /// Retries the tenant's failing customers and held subscriptions and drafts now: what held
+    /// them may be fixed (a rate added). A failing subscription keeps its backoff.
     pub async fn retry_failing(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<()> {
         diesel::sql_query(
-            "UPDATE billing_controller SET next_wake_at = $2, updated_at = $2
-             WHERE tenant_id = $1 AND attempts > 0",
+            "WITH retried AS (
+                 UPDATE subscription SET next_wake_at = $2, billing_retry_at = $2
+                 WHERE tenant_id = $1 AND billing_failures = 0 AND billing_last_error IS NOT NULL
+                 RETURNING customer_id),
+             unrated AS (
+                 UPDATE invoice i SET finalize_after = ($2 AT TIME ZONE 'UTC')
+                 FROM invoice_finalize_failure f
+                 WHERE f.invoice_id = i.id AND f.tenant_id = $1 AND f.reason = 'UNRATED'
+                   AND i.status = 'DRAFT' AND i.finalize_after IS NOT NULL
+                 RETURNING i.customer_id)
+             UPDATE billing_controller SET next_wake_at = $2, updated_at = $2
+             WHERE tenant_id = $1
+               AND (attempts > 0
+                    OR customer_id IN (SELECT customer_id FROM retried)
+                    OR customer_id IN (SELECT customer_id FROM unrated))",
         )
         .bind::<sql_types::Uuid, _>(tenant_id)
         .bind::<sql_types::Timestamptz, _>(common_clock::now())
@@ -577,7 +591,32 @@ impl crate::subscriptions::SubscriptionRow {
         .map(|_| ())
     }
 
-    /// The subscription's billing step took: its failures cleared. True when it had some.
+    /// The subscription's billing waits on something only the user can fix (usage no rate
+    /// prices): its reason kept, with no failure counted, so it neither backs off nor alerts.
+    pub async fn record_billing_hold(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        reason: &str,
+        retry_at: DateTime<Utc>,
+    ) -> DbResult<()> {
+        diesel::sql_query(
+            "UPDATE subscription
+             SET billing_failures = 0, billing_first_failed_at = NULL,
+                 billing_last_failed_at = NULL, billing_last_error = $2, billing_retry_at = $3,
+                 next_wake_at = $3
+             WHERE id = $1",
+        )
+        .bind::<sql_types::Uuid, _>(subscription_id)
+        .bind::<sql_types::Text, _>(reason)
+        .bind::<sql_types::Timestamptz, _>(retry_at)
+        .execute(conn)
+        .await
+        .attach("Error while recording a subscription's billing hold")
+        .into_db_result()
+        .map(|_| ())
+    }
+
+    /// The subscription's billing step took: its failures or hold cleared. True when it had some.
     pub async fn clear_billing_failures(
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
@@ -586,7 +625,7 @@ impl crate::subscriptions::SubscriptionRow {
             "UPDATE subscription
              SET billing_failures = 0, billing_first_failed_at = NULL,
                  billing_last_failed_at = NULL, billing_last_error = NULL, billing_retry_at = NULL
-             WHERE id = $1 AND billing_failures > 0",
+             WHERE id = $1 AND (billing_failures > 0 OR billing_last_error IS NOT NULL)",
         )
         .bind::<sql_types::Uuid, _>(subscription_id)
         .execute(conn)

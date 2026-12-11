@@ -211,6 +211,47 @@ export function changeOf(rows: Row[], draft: Draft): Change {
   return change
 }
 
+/** Whether the row rates something once the draft is saved. */
+const ratedAfter = (row: Row, draft: Draft) => {
+  if (draft.removed.includes(row.id)) return false
+  const edits = draft.edits[row.id] ?? {}
+  const columns = new Set([...Object.keys(row.cells), ...Object.keys(edits)])
+  return [...columns].some(column =>
+    column in edits ? !!cleanRate(edits[column]) : hasRate(row.cells[column])
+  )
+}
+
+const patternMatches = (pattern: string, value: string) =>
+  pattern === '*' ||
+  (pattern.endsWith('*') ? value.startsWith(pattern.slice(0, -1)) : pattern === value)
+
+/**
+ * What the saved table would leave unrated, while unmatched usage holds the invoice: none when
+ * Anything else has a rate. `values` are, per dimension, those seen on the metric's events that
+ * no rated row matches.
+ */
+export function unratedAfter(
+  rows: Row[],
+  draft: Draft,
+  dimensions: string[],
+  seen: Record<string, string[]>
+): { values: { dimension: string; values: string[] }[] } | undefined {
+  const shown = draftRows(rows, draft)
+  if (shown.some(row => row.anyOther && ratedAfter(row, draft))) return undefined
+  const keys = shown
+    .filter(row => !row.anyOther && ratedAfter(row, draft))
+    .map(row => (row.added ? addedKey(row.key) : row.key))
+  const values = dimensions
+    .map((dimension, i) => ({
+      dimension,
+      values: (seen[dimension] ?? []).filter(
+        value => !keys.some(key => patternMatches(key[i] ?? '*', value))
+      ),
+    }))
+    .filter(({ values }) => values.length > 0)
+  return { values }
+}
+
 let addedRows = 0
 export const newRowId = () => `new-${++addedRows}`
 
@@ -224,8 +265,7 @@ export function importLines(rows: Row[], draft: Draft, lines: RateLine[]): Draft
   for (const line of lines) {
     const id = rowId(line.key)
     let target =
-      rows.find(r => r.id === id)?.id ??
-      next.added.find(a => rowId(addedKey(a.key)) === id)?.id
+      rows.find(r => r.id === id)?.id ?? next.added.find(a => rowId(addedKey(a.key)) === id)?.id
     if (!target) {
       target = newRowId()
       next.added.push({ id: target, key: line.key })

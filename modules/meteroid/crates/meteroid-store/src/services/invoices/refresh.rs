@@ -23,14 +23,16 @@ impl Services {
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<Invoice> {
-        self.transaction_reading_usage_first(conn, |services, conn| {
-            async move {
-                services
-                    .refresh_invoice_data(conn, id, tenant_id, &None, true)
-                    .await
-            }
-            .scope_boxed()
-        })
+        crate::services::evaluate::pricer::LeaveUnrated::scope(
+            self.transaction_reading_usage_first(conn, |services, conn| {
+                async move {
+                    services
+                        .refresh_invoice_data(conn, id, tenant_id, &None, true)
+                        .await
+                }
+                .scope_boxed()
+            }),
+        )
         .await
     }
 

@@ -9,6 +9,8 @@ service RateCardsService {
   rpc CreateRateCard(CreateRateCardRequest) returns (CreateRateCardResponse) {}
   rpc ListRateCards(ListRateCardsRequest) returns (ListRateCardsResponse) {}
   rpc GetRateCard(GetRateCardRequest) returns (GetRateCardResponse) {}
+  // Renames the card or changes what its unmatched usage does; held invoices are retried.
+  rpc UpdateRateCard(UpdateRateCardRequest) returns (UpdateRateCardResponse) {}
   // Sets rates and removes keys, the whole batch from one day: a repeated sync changes nothing.
   // A key's first rate in a currency may start on a past day; a change or a removal starts
   // today or later, and a removal withdraws the key's rates scheduled from its day on.
@@ -35,6 +37,15 @@ message CreateRateCardRequest {
   optional string unit_size = 8;
 }
 message CreateRateCardResponse {
+  RateCard card = 1;
+}
+
+message UpdateRateCardRequest {
+  string id = 1;
+  optional string name = 2;
+  optional RateCardUnmatched on_unmatched = 3;
+}
+message UpdateRateCardResponse {
   RateCard card = 1;
 }
 

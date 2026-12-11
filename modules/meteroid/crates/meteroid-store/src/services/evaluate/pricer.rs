@@ -444,12 +444,22 @@ fn usage_rates(
     let (denomination, precision) = fee.usage_denomination();
     let lines = match &fee.fee {
         SubscriptionFee::Usage { model, .. } => {
+            let leave = LeaveUnrated::active();
             let model = match &fee.rate_card {
                 Some(card) => pricing::UsageModel::RateCard(pricing::CardRates {
                     on: window.from.date_naive(),
+                    ignore_unrated: card.ignore_unrated || leave,
                     ..card.clone()
                 }),
-                None => model.into(),
+                None => match model.into() {
+                    pricing::UsageModel::RateCard(card) => {
+                        pricing::UsageModel::RateCard(pricing::CardRates {
+                            ignore_unrated: card.ignore_unrated || leave,
+                            ..card
+                        })
+                    }
+                    model => model,
+                },
             };
             let basis = reads.basis(&UsageRead {
                 metric,
@@ -461,7 +471,8 @@ fn usage_rates(
                 precision,
                 |dimensions| fee.pinned.get(&sorted(dimensions)).copied(),
                 basis,
-            )?
+            )
+            .map_err(|error| error.of_charge(&fee.name))?
         }
         SubscriptionFee::Capacity {
             included,
@@ -506,6 +517,25 @@ fn usage_rate(
             dimensions: line.dimensions,
         },
     })
+}
+
+tokio::task_local! {
+    static LEAVE_UNRATED: ();
+}
+
+/// Usage no rate prices left out instead of holding the bill, for what runs in its scope: a
+/// draft shows what is rated, and a user finalizing it bills that. Only an automatic
+/// finalization, outside any scope, waits for the rates (R-132).
+pub struct LeaveUnrated;
+
+impl LeaveUnrated {
+    pub async fn scope<F: std::future::Future>(fut: F) -> F::Output {
+        LEAVE_UNRATED.scope((), fut).await
+    }
+
+    fn active() -> bool {
+        LEAVE_UNRATED.try_with(|_| ()).is_ok()
+    }
 }
 
 /// Prices [`StoreFee`]s; a price out of range fails the whole segment.

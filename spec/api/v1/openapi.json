@@ -19701,6 +19701,7 @@
           "checkout_session.payment_kept_as_credit",
           "feature_request.created",
           "feature_request.resolved",
+          "invoice.finalize_failed",
           "subscription.trial_ending_soon",
           "subscription.trial_ended",
           "offer.applied",
@@ -21026,6 +21027,83 @@
             "format": "int64"
           }
         }
+      },
+      "InvoiceFinalizeFailedEventData": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "customer_id",
+          "reason",
+          "error",
+          "failed_at"
+        ],
+        "properties": {
+          "customer_id": {
+            "$ref": "#/components/schemas/CustomerId"
+          },
+          "error": {
+            "type": "string",
+            "description": "What to fix, fit to show a user."
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invoice_id": {
+            "$ref": "#/components/schemas/InvoiceId"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/InvoiceFinalizeFailureReason"
+          },
+          "subscription_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InvoiceFinalizeFailedWebhookEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InvoiceFinalizeFailedEventData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "timestamp"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/EventId"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "type": {
+                "$ref": "#/components/schemas/EventType"
+              }
+            }
+          }
+        ]
+      },
+      "InvoiceFinalizeFailureReason": {
+        "type": "string",
+        "description": "Why a draft could not be issued.",
+        "enum": [
+          "usage",
+          "tax",
+          "credit",
+          "unrated",
+          "other"
+        ]
       },
       "InvoiceId": {
         "type": "string",
@@ -30102,6 +30180,42 @@
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "custom_properties": {},
                 "settled_by_credit_notes": false,
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "invoice.finalize_failed": {
+      "post": {
+        "summary": "invoice.finalize_failed webhook",
+        "description": "A draft could not be issued automatically, e.g. usage no rate prices: sent once as it starts failing; it is retried, and issued once fixed",
+        "operationId": "webhook_invoice_finalize_failed",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceFinalizeFailedWebhookEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "invoice.finalize_failed",
+                "invoice_id": "inv_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "subscription_id": "sub_7n42DGM5Tflk9n8mt7Fhc7",
+                "reason": "unrated",
+                "error": "Tokens: no rate prices usage with model=gpt-5. Add a rate for it, or set the rate card to leave unmatched usage unbilled: billing resumes as soon as you do.",
+                "failed_at": "1970-01-01T00:00:00.000Z",
                 "timestamp": "1970-01-01T00:00:00.000Z"
               }
             }

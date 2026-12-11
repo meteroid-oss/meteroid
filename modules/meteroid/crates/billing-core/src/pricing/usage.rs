@@ -98,6 +98,7 @@ fn rated_lines(
     let on = card.on;
     type Ranked = Vec<(usize, SubLine, Decimal)>;
     let mut groups: BTreeMap<BTreeMap<String, String>, Ranked> = BTreeMap::new();
+    let mut unrated: std::collections::BTreeSet<Vec<(String, String)>> = Default::default();
     for row in usage {
         let dimensions: BTreeMap<String, String> = row
             .dimensions
@@ -112,10 +113,20 @@ fn rated_lines(
         let Some(card_rate) =
             crate::rate_card::resolve(&card.dimensions, &card.entries, &dimensions, on)
         else {
-            if card.ignore_unrated || row.value.is_zero() {
-                continue;
+            if !card.ignore_unrated && !row.value.is_zero() {
+                unrated.insert(
+                    card.dimensions
+                        .iter()
+                        .map(|key| {
+                            (
+                                key.clone(),
+                                dimensions.get(key).cloned().unwrap_or_default(),
+                            )
+                        })
+                        .collect(),
+                );
             }
-            return Err(PricingError::Unrated);
+            continue;
         };
         let position = card
             .entries
@@ -163,6 +174,12 @@ fn rated_lines(
             .entry(group)
             .or_default()
             .push((position, subline, exact));
+    }
+    if !unrated.is_empty() {
+        return Err(PricingError::Unrated(super::Unrated {
+            charge: None,
+            keys: unrated.into_iter().collect(),
+        }));
     }
     let mut lines = Vec::new();
     for (group, mut sublines) in groups {
@@ -616,13 +633,24 @@ mod tests {
         assert_eq!(lines.len(), 1, "p2's 0.000008 is below a minor unit");
     }
 
+    /// Each key no rate prices is named once, whatever the groups it is in.
     /// Rules: R-132
     #[test]
     fn unrated_usage_holds_unless_the_card_ignores_it() {
-        let usage = [row("c", "p1", dec!(10))];
+        let usage = [
+            row("c", "p1", dec!(10)),
+            row("c", "p2", dec!(5)),
+            row("b", "p1", dec!(1)),
+        ];
         assert_eq!(
             usage_lines(&UsageModel::RateCard(card(false)), &usage, 2, |_| None),
-            Err(PricingError::Unrated)
+            Err(PricingError::Unrated(super::super::Unrated {
+                charge: None,
+                keys: vec![vec![
+                    ("model".to_owned(), "c".to_owned()),
+                    ("token_type".to_owned(), "input".to_owned()),
+                ]],
+            }))
         );
         assert!(
             usage_lines(&UsageModel::RateCard(card(true)), &usage, 2, |_| None)

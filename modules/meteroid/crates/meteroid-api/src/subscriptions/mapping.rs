@@ -165,6 +165,7 @@ pub mod subscriptions {
             error_count: s.error_count,
             last_error: s.last_error,
             next_retry: s.next_retry.as_proto(),
+            billing_hold: s.billing_hold,
             quote_id: s.quote_id.map(|id| id.as_proto()),
             payment_methods_config: domain_payment_methods_config_to_proto(
                 s.payment_methods_config,
@@ -531,6 +532,7 @@ pub mod subscriptions {
                 error_count: sub.error_count,
                 last_error: sub.last_error,
                 next_retry: sub.next_retry.as_proto(),
+                billing_hold: sub.billing_hold,
                 quote_id: sub.quote_id.map(|id| id.as_proto()),
                 payment_methods_config: domain_payment_methods_config_to_proto(
                     sub.payment_methods_config,

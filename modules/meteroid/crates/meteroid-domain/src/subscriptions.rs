@@ -204,6 +204,8 @@ pub struct Subscription {
     pub error_count: i32,
     pub last_error: Option<String>,
     pub next_retry: Option<NaiveDateTime>,
+    /// Why billing waits on the user (usage no rate prices), shown at once: no failure counted.
+    pub billing_hold: Option<String>,
     // Quote to subscription linking
     pub quote_id: Option<QuoteId>,
     pub payment_methods_config: Option<PaymentMethodsConfig>,
@@ -306,12 +308,15 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
             // A billing failure shows once it repeats: the first ones retry within the hour.
             error_count: failures,
             last_error: (failures > 0)
-                .then_some(val.subscription.billing_last_error)
+                .then(|| val.subscription.billing_last_error.clone())
                 .flatten(),
             next_retry: (failures > 0)
                 .then_some(val.subscription.billing_retry_at)
                 .flatten()
                 .map(|at| at.naive_utc()),
+            billing_hold: (val.subscription.billing_failures == 0)
+                .then_some(val.subscription.billing_last_error)
+                .flatten(),
             quote_id: val.subscription.quote_id,
             payment_methods_config: val
                 .subscription

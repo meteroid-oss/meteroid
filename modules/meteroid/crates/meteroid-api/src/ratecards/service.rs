@@ -16,7 +16,8 @@ use meteroid_grpc::meteroid::api::ratecards::v1::{
     CreateRateCardRequest, CreateRateCardResponse, GetRateCardRequest, GetRateCardResponse,
     ListRateCardChangesRequest, ListRateCardChangesResponse, ListRateCardsRequest,
     ListRateCardsResponse, LookupRateRequest, LookupRateResponse, RateCardUnmatched,
-    SetRateCardRatesRequest, SetRateCardRatesResponse, rate_cards_service_server::RateCardsService,
+    SetRateCardRatesRequest, SetRateCardRatesResponse, UpdateRateCardRequest,
+    UpdateRateCardResponse, rate_cards_service_server::RateCardsService,
 };
 use meteroid_grpc_mapping::activity::entries::{
     decode_cursor, encode_cursor, entries_to_proto, resolve_limit,
@@ -92,6 +93,37 @@ impl RateCardsService for RateCardsServiceComponents {
             .await
             .map_err(store_status)?;
         Ok(Response::new(CreateRateCardResponse {
+            card: Some(mapping::card_to_proto(card)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn update_rate_card(
+        &self,
+        request: Request<UpdateRateCardRequest>,
+    ) -> Result<Response<UpdateRateCardResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let inner = request.into_inner();
+        let id = RateCardId::from_proto(inner.id)?;
+        let on_unmatched = inner
+            .on_unmatched
+            .map(|value| {
+                RateCardUnmatched::try_from(value)
+                    .map(mapping::unmatched_from_proto)
+                    .map_err(|_| Status::invalid_argument("unknown unmatched policy"))
+            })
+            .transpose()?;
+        self.store
+            .find_rate_card_of_purpose(tenant_id, id, RateCardPurpose::Price)
+            .await
+            .map_err(store_status)?;
+        let card = self
+            .store
+            .update_rate_card(actor, tenant_id, id, inner.name, on_unmatched)
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(UpdateRateCardResponse {
             card: Some(mapping::card_to_proto(card)),
         }))
     }

@@ -512,6 +512,7 @@ pub mod invoices {
             Reason::Usage => InvoiceFinalizeFailureReason::Usage,
             Reason::Tax => InvoiceFinalizeFailureReason::Tax,
             Reason::Credit => InvoiceFinalizeFailureReason::Credit,
+            Reason::Unrated => InvoiceFinalizeFailureReason::Unrated,
         }
     }
 
