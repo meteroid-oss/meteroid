@@ -586,6 +586,8 @@ async fn load_facts_of(
                 date: subscription.start_date,
                 settled: settled.map(|row| row.at.and_utc()),
                 checkout,
+                usage_from: db(SubscriptionRow::usage_from(conn, subscription_id).await)?
+                    .map(|at| at.and_utc()),
             },
             trial,
             plan_windows,
@@ -750,6 +752,7 @@ pub(crate) async fn facts_of_details(
                 date: start,
                 settled: Some(super::bill::midnight(start)),
                 checkout: false,
+                usage_from: None,
             },
             trial: None,
             plan_windows: vec![PlanWindow {

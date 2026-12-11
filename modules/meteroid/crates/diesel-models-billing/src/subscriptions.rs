@@ -108,6 +108,8 @@ pub struct SubscriptionRow {
     pub store_committed_at: chrono::NaiveDateTime,
     /// Its currency follows its customer's, not fixed: it bills nothing (ADR-0028).
     pub currency_provisional: bool,
+    /// Created on its start date, it counts usage from its creation (R-215).
+    pub usage_from: Option<NaiveDateTime>,
 }
 
 /// What bills a subscription in a currency already (`SubscriptionRow::billed_in`).
@@ -163,6 +165,7 @@ pub struct SubscriptionRowNew {
     /// How it was sold: SELF_SERVE, QUOTE, APP, API or IMPORT; null when unknown.
     pub sold_via: Option<String>,
     pub currency_provisional: bool,
+    pub usage_from: Option<NaiveDateTime>,
 }
 
 pub struct CancelSubscriptionParams {

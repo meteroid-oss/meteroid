@@ -79,6 +79,7 @@ fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
             date: start,
             settled: Some(midnight(start)),
             checkout: false,
+            usage_from: None,
         },
         trial: None,
         plan_windows: vec![plan(100, start, cadence, start)],

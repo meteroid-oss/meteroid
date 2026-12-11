@@ -916,6 +916,7 @@ pub fn build(story: &Story) -> Built {
                 date: start,
                 settled: Some(midnight(start)),
                 checkout: false,
+                usage_from: None,
             },
             trial: setup.trial.map(|(days, free)| Trial {
                 from: start,

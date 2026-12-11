@@ -436,6 +436,7 @@ impl SubscriptionNewEnriched<'_> {
                 StoreError::SerdeError("Failed to serialize payment_methods_config".to_string(), e)
             })?;
 
+        let created_at = common_clock::now().naive_utc();
         Ok(SubscriptionRowNew {
             id: self.subscription_id,
             customer_id: sub.customer_id,
@@ -445,7 +446,7 @@ impl SubscriptionNewEnriched<'_> {
             billing_start_date: Some(self.billing_start_date),
             end_date: sub.end_date,
             plan_version_id: sub.plan_version_id,
-            created_at: common_clock::now().naive_utc(),
+            created_at,
             net_terms: self.net_terms as i32,
             invoice_memo: sub.invoice_memo.clone(),
             activated_at: self.activated_at,
@@ -485,6 +486,7 @@ impl SubscriptionNewEnriched<'_> {
                 None
             },
             currency_provisional: self.currency_provisional,
+            usage_from: (sub.start_date == created_at.date()).then_some(created_at),
         })
     }
 }

@@ -962,10 +962,9 @@ async fn preview_and_invoice_agree(opened: Opened) {
         Opened::StartedToday | Opened::RenewedToday { issued: false }
     );
     let opens_today = opened != Opened::Earlier;
-    let now = (clock - chrono::Duration::minutes(1)).max(at(today, 0));
-
-    stack
-        .ingest(
+    // Started today, they bill no usage from before their creation (R-215): it comes after.
+    let ingest = |now: DateTime<Utc>| {
+        stack.ingest(
             vec![
                 // standard 1M = €12.00
                 Tokens {
@@ -994,7 +993,11 @@ async fn preview_and_invoice_agree(opened: Opened) {
             ],
             range(start, today + Days::new(1)),
         )
-        .await;
+    };
+    let before = (clock - chrono::Duration::minutes(1)).max(at(today, 0));
+    if opened != Opened::StartedToday {
+        ingest(before).await;
+    }
 
     // Before subscribing: a first invoice is issued as the subscription is created.
     match opened {
@@ -1017,6 +1020,13 @@ async fn preview_and_invoice_agree(opened: Opened) {
         .subscribe_with(CUST_SPOTIFY_ID, start, None, anchor, advance_fee, None)
         .await
         .expect("B");
+    let now = if opened == Opened::StartedToday {
+        let now = Utc::now();
+        ingest(now).await;
+        now
+    } else {
+        before
+    };
     stack.process_cycles().await;
     for subscription in [a, b] {
         let period = stack

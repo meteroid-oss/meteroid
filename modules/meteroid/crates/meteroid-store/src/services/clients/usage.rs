@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use common_domain::ids::{BaseId, BillableMetricId, CustomerId, TenantId};
 use error_stack::bail;
 use meteroid_domain::StoreResult;
@@ -635,6 +635,20 @@ pub struct MockUsageDataParams {
     pub period_end: NaiveDateTime,
 }
 
+impl MockUsageDataParams {
+    /// The usage set for `params`, else for the same window from its first day's midnight: mocks
+    /// key usage by days, and a subscription created during its start date reads from then (R-215).
+    fn find<'a, V>(data: &'a HashMap<Self, V>, params: &Self) -> Option<&'a V> {
+        data.get(params).or_else(|| {
+            data.get(&Self {
+                metric_id: params.metric_id,
+                period_start: params.period_start.date().and_time(NaiveTime::MIN),
+                period_end: params.period_end,
+            })
+        })
+    }
+}
+
 pub struct MockUsageClient {
     pub data: HashMap<MockUsageDataParams, UsageData>,
 }
@@ -657,9 +671,7 @@ impl UsageClient for MockUsageClient {
             period_start: period.start,
             period_end: period.end,
         };
-        let usage_data = self
-            .data
-            .get(&params)
+        let usage_data = MockUsageDataParams::find(&self.data, &params)
             .cloned()
             .unwrap_or_else(|| UsageData {
                 data: vec![],
@@ -692,9 +704,7 @@ impl UsageClient for MockUsageClient {
             period_start: period.start,
             period_end: period.end,
         };
-        Ok(self
-            .data
-            .get(&params)
+        Ok(MockUsageDataParams::find(&self.data, &params)
             .map(|d| d.data.iter().map(|g| g.value).sum())
             .unwrap_or(Decimal::ZERO))
     }
@@ -724,9 +734,7 @@ impl UsageClient for MockUsageClient {
             period_start: period.start,
             period_end: period.end,
         };
-        let usage_data = self
-            .data
-            .get(&params)
+        let usage_data = MockUsageDataParams::find(&self.data, &params)
             .cloned()
             .unwrap_or_else(|| UsageData {
                 data: vec![],
@@ -831,7 +839,7 @@ impl MutableMockUsageClient {
     }
 
     fn lookup(&self, params: &MockUsageDataParams, period: &UsagePeriod) -> UsageData {
-        if let Some(data) = self.data.lock().unwrap().get(params).cloned() {
+        if let Some(data) = MockUsageDataParams::find(&self.data.lock().unwrap(), params).cloned() {
             return data;
         }
         if period.end > period.start

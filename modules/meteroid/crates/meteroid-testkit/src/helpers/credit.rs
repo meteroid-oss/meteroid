@@ -477,6 +477,7 @@ pub async fn pack_subscription(
             resource_id: None,
             sold_via: None,
             currency_provisional: false,
+            usage_from: None,
         }
         .insert(tx)
         .await?;

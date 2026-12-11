@@ -1693,6 +1693,66 @@ async fn test_a_cancelled_subscription_adds_nothing_and_a_scheduled_one_bills_to
     );
 }
 
+/// Cancelled at once, then replaced the same day: the replacement counts usage from its creation,
+/// so the morning the cancelled one billed is priced once and the customer's costs answer.
+/// Rules: R-215
+#[tokio::test]
+async fn test_a_subscription_created_the_day_another_is_cancelled_counts_usage_from_its_creation() {
+    let stream = EventStream::default();
+    let api = Api::start(&stream).await;
+    let today = common_clock::now().date_naive();
+    let morning = today.and_time(NaiveTime::MIN);
+    stream.add(CUST_UBER_ID, "bandwidth", morning, "eu", 400);
+    let cancelled = subscribe_on(
+        &api.setup,
+        CUST_UBER_ID,
+        PLAN_VERSION_USAGE_BETA_ID,
+        vec![],
+        started_on(),
+    )
+    .await;
+    api.setup
+        .services
+        .cancel_subscription(
+            Actor::System,
+            cancelled,
+            TENANT_ID,
+            None,
+            CancellationEffectiveAt::Immediate,
+        )
+        .await
+        .unwrap();
+    api.setup.services.run_invoice_deadlines().await.unwrap();
+
+    let replacement = subscribe_on(
+        &api.setup,
+        CUST_UBER_ID,
+        PLAN_VERSION_USAGE_BETA_ID,
+        vec![],
+        today,
+    )
+    .await;
+
+    let body = api.running_total(replacement, "").await;
+    assert_eq!(
+        running_amount(&metric_usage(&body, "bandwidth")["costs"]),
+        Decimal::ZERO,
+        "{body}"
+    );
+    let (status, costs) = api
+        .costs_between(
+            CUST_UBER_ID,
+            "bandwidth",
+            "DAY",
+            None,
+            (morning, morning + Duration::days(1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{costs}");
+    assert_eq!(total_quantity(&costs), dec!(400), "{costs}");
+    assert_eq!(total_cost(&costs), dec!(80.00), "priced once: {costs}");
+}
+
 #[tokio::test]
 async fn test_a_metric_a_plan_change_removed_still_adds_to_the_running_total() {
     let stream = EventStream::default();

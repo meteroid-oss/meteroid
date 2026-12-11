@@ -771,7 +771,7 @@ async fn test_first_period_termination_bills_late_usage() {
 /// A usage-only subscription started and **immediately cancelled the same day** must still bill the
 /// usage consumed that day. The date-granular arrears window is empty ([D, D)) and would drop it;
 /// `CancellationEffectiveAt::Immediate` records the termination instant so the terminal period bills
-/// [D 00:00, instant). Regression: an immediate cancel resolved to `Date(today)`, truncating the
+/// [creation, instant) (R-215). Regression: an immediate cancel resolved to `Date(today)`, truncating the
 /// usage window to midnight and silently forfeiting the day's usage the preview had shown as owed.
 ///
 /// Runs on the real current date because the immediate path stamps `terminated_at` from the wall

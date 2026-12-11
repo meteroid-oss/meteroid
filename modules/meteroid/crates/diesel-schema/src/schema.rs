@@ -4824,6 +4824,7 @@ diesel::table! {
         sold_via -> Nullable<Text>,
         store_committed_at -> Timestamptz,
         currency_provisional -> Bool,
+        usage_from -> Nullable<Timestamp>,
     }
 }
 

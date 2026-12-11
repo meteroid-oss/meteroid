@@ -91,6 +91,8 @@ struct Dates {
     aborted: bool,
     /// When it terminated, once its status says it ended (see [`ended_at`]).
     terminated_at: Option<NaiveDateTime>,
+    /// Created on its start date, its creation (R-215).
+    usage_from: Option<NaiveDateTime>,
 }
 
 impl From<&SubscriptionRow> for Dates {
@@ -107,22 +109,24 @@ impl From<&SubscriptionRow> for Dates {
                 row.end_date,
                 row.current_period_start,
             ),
+            usage_from: row.usage_from,
         }
     }
 }
 
-/// From its settled start, never before its start date, to the earlier of its cancellation (ended
-/// without one, its termination) and its end date. A row without a start fact settles as
-/// the release's backfill settles it.
+/// From its settled start, never before its start date nor its creation on that date (R-215), to
+/// the earlier of its cancellation (ended without one, its termination) and its end date. A row
+/// without a start fact settles as the release's backfill settles it.
 fn lifetime(dates: &Dates, facts: ClaimFacts) -> Life {
     let settled = facts.settled.or_else(|| {
         dates
             .activated_at
             .or_else(|| dates.on_start.then(|| midnight(dates.start_date)))
     });
-    let start = settled
-        .filter(|_| !dates.aborted)
-        .map(|at| at.max(midnight(dates.start_date)));
+    let start = settled.filter(|_| !dates.aborted).map(|at| {
+        at.max(midnight(dates.start_date))
+            .max(dates.usage_from.unwrap_or_default())
+    });
     let ended_at = facts.cancelled_at.or(dates.terminated_at);
     let end = match (ended_at, dates.end_date.map(midnight)) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -711,6 +715,7 @@ pub(crate) async fn subscription_usage_scopes(
             subscription.end_date,
             subscription.current_period_start,
         ),
+        usage_from: None,
     };
     let own = own_bounds(conn, subscription.id, &dates).await?;
     Ok(scopes_among(

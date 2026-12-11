@@ -1726,6 +1726,7 @@ mod tests {
                 date: start,
                 settled: Some(midnight(start)),
                 checkout: false,
+                usage_from: None,
             },
             trial: None,
             plan_windows: vec![PlanWindow {

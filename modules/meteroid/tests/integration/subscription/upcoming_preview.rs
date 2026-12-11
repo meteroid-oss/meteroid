@@ -143,6 +143,48 @@ async fn an_unfiltered_sibling_sharing_a_metric_is_flagged_at_create() {
     );
 }
 
+/// A sibling cancelled at once earlier today shares nothing with one starting today, which counts
+/// usage from its creation; backdated over the sibling's last days, the new one is flagged.
+/// Rules: R-215
+#[tokio::test]
+async fn a_sibling_cancelled_earlier_today_is_flagged_only_under_a_backdated_start() {
+    let f = fixture().await;
+    let today = common_clock::now().date_naive();
+    let sibling = subscribe(&f.setup, today - Days::new(3), None).await;
+    f.setup
+        .services
+        .cancel_subscription(
+            Actor::System,
+            sibling,
+            TENANT_ID,
+            None,
+            CancellationEffectiveAt::Immediate,
+        )
+        .await
+        .expect("cancelled");
+
+    let overlaps = |start: NaiveDate| {
+        let setup = &f.setup;
+        async move {
+            let (_, details) = setup
+                .services
+                .preview_create_subscription(&usage_request(start, None), TENANT_ID)
+                .await
+                .expect("preview");
+            setup
+                .services
+                .billing_overlaps(TENANT_ID, &details)
+                .await
+                .expect("overlaps")
+        }
+    };
+    assert!(overlaps(today).await.is_empty());
+    assert_eq!(
+        overlaps(today - Days::new(1)).await,
+        vec![(sibling, vec![METRIC_BANDWIDTH])]
+    );
+}
+
 /// MT-16: the invoice ending a free trial opens cycle 0, with no arrears; its preview bills none.
 #[tokio::test]
 async fn the_preview_at_a_free_trials_end_bills_no_trial_usage() {

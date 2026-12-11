@@ -1377,6 +1377,11 @@ impl Services {
                                 CustomPropertyMode::Replace,
                             )
                             .await?;
+                        // A replay creates it at its start, not at the wall clock (R-215).
+                        if let Some(at) = redeemed_at {
+                            row.usage_from = (at.date_naive() == row.start_date)
+                                .then(|| at.naive_utc());
+                        }
                         owned_subscriptions.push(row);
                     }
                     // Every customer of the batch first, in id order: the resource checks, the
