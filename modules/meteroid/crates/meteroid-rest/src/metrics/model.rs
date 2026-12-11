@@ -202,7 +202,8 @@ pub struct Metric {
     pub product_id: Option<ProductId>,
     pub attributed_to: AttributedTo,
     /// Its usage is an amount of money in the subscription's currency: in whole units, or in
-    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    /// cents with a unit conversion factor of 100. The portal and pricing pages show it as money;
+    /// billing does not read it.
     pub counts_money: bool,
     pub created_at: ApiDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -301,7 +302,8 @@ pub struct CreateMetricRequest {
     #[serde(default)]
     pub attributed_to: AttributedTo,
     /// Its usage is an amount of money in the subscription's currency: in whole units, or in
-    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    /// cents with a unit conversion factor of 100. The portal and pricing pages show it as money;
+    /// billing does not read it.
     #[serde(default)]
     pub counts_money: bool,
 }
@@ -336,7 +338,7 @@ pub struct UpdateMetricRequest {
     /// metric instead. Otherwise the customers' drafts are recomputed; finalized invoices stay.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
-    /// Absent = unchanged. Refused while a percentage or a price from events bills the metric.
+    /// Absent = unchanged. Whether its usage is an amount of money, as on create.
     #[serde(default)]
     pub counts_money: Option<bool>,
 }

@@ -14327,7 +14327,7 @@
           },
           "counts_money": {
             "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "description": {
             "type": [
@@ -20358,7 +20358,7 @@
           },
           "counts_money": {
             "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. Required to bill it as a percentage."
+            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "created_at": {
             "type": "string",
@@ -25964,7 +25964,7 @@
               "boolean",
               "null"
             ],
-            "description": "Absent = unchanged. Refused while a percentage or a price from events bills the metric."
+            "description": "Absent = unchanged. Whether its usage is an amount of money, as on create."
           },
           "description": {
             "type": [

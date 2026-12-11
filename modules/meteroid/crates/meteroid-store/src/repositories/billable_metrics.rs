@@ -529,16 +529,14 @@ impl BillableMetricInterface for Store {
     }
 }
 
-/// A metric's prices still fit once what it counts changes: a percentage or a price from events
-/// bills money, and amounts in cents price only in a currency that has them.
+/// A metric's prices still fit once what it counts changes: amounts in cents price only in a
+/// currency that has them.
 async fn ensure_prices_still_fit(
     conn: &mut PgConn,
     tenant_id: TenantId,
     metric: &BillableMetric,
 ) -> StoreResult<()> {
     use diesel_models::billable_metrics::MetricPriceRow;
-    use meteroid_domain::price_components::UsagePricingModel;
-    use meteroid_domain::prices::Pricing;
 
     meteroid_domain::billable_metrics::validate_money_metric(
         metric.counts_money,
@@ -546,28 +544,16 @@ async fn ensure_prices_still_fit(
         metric.unit_conversion_factor,
     )
     .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+    if !metric.counts_money {
+        return Ok(());
+    }
     for price in MetricPriceRow::list_for_metric(conn, tenant_id, metric.id).await? {
-        if metric.counts_money {
-            meteroid_domain::billable_metrics::validate_money_metric_currency(
-                &metric.name,
-                metric.unit_conversion_factor,
-                &price.currency,
-            )
-            .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
-            continue;
-        }
-        let pricing: Option<Pricing> = serde_json::from_value(price.pricing).ok();
-        if matches!(
-            pricing,
-            Some(Pricing::Usage(
-                UsagePricingModel::Percentage { .. } | UsagePricingModel::Dynamic
-            ))
-        ) {
-            return Err(Report::new(StoreError::InvalidArgument(format!(
-                "'{}' is billed as a percentage or a price from events: it counts money",
-                metric.name
-            ))));
-        }
+        meteroid_domain::billable_metrics::validate_money_metric_currency(
+            &metric.name,
+            metric.unit_conversion_factor,
+            &price.currency,
+        )
+        .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
     }
     Ok(())
 }

@@ -114,11 +114,6 @@ pub(crate) async fn ensure_dimension_rates_add_up<'a>(
             )
             .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
         }
-    } else if of_amount {
-        return Err(Report::new(StoreError::InvalidArgument(format!(
-            "a percentage or a price from events bills an amount of money: '{}' does not count money",
-            metric.name
-        ))));
     }
     Ok(())
 }

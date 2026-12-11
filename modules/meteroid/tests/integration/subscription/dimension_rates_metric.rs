@@ -242,30 +242,26 @@ async fn a_subscriptions_own_price_on_an_amount_needs_a_summed_metric() {
     }
 }
 
-/// A percentage or a price from events bills money: a summed metric of anything else is refused,
-/// and so is one of cents priced in a currency without them.
+/// A percentage or a price from events reads what a metric sums as an amount, whether or not the
+/// metric says it counts money.
 #[tokio::test]
-async fn an_amount_is_priced_on_a_metric_counting_money() {
+async fn an_amount_is_priced_on_any_summed_metric() {
     let env = test_env().await;
-    let minutes = metric(&env, "minutes", BillingMetricAggregateEnum::Sum).await;
+    let volume = metric(&env, "volume", BillingMetricAggregateEnum::Sum).await;
     let cents = money_metric(&env, "volume_cents", Some(100)).await;
     for model in on_an_amount() {
-        let err = add_on(&env, minutes, model.clone())
+        add_on(&env, volume, model.clone())
             .await
-            .expect_err("a quantity is refused");
-        assert!(
-            format!("{err:?}").contains("does not count money"),
-            "{model:?}: {err:?}"
-        );
+            .unwrap_or_else(|err| panic!("{model:?} on a sum not marked as money: {err:?}"));
         add_on(&env, cents, model.clone())
             .await
             .unwrap_or_else(|err| panic!("{model:?} on cents in EUR: {err:?}"));
     }
 }
 
-/// What a metric counts changes only as long as its prices still fit it.
+/// What a metric counts changes freely, as long as amounts in cents still fit its prices.
 #[tokio::test]
-async fn a_metric_priced_on_an_amount_keeps_counting_money() {
+async fn a_metric_priced_on_an_amount_changes_what_it_counts() {
     let env = test_env().await;
     let volume = money_metric(&env, "payment_volume", None).await;
     add_on(&env, volume, on_an_amount()[0].clone())
@@ -283,12 +279,14 @@ async fn a_metric_priced_on_an_amount_keeps_counting_money() {
         attributed_to: None,
         counts_money,
     };
-    let err = env
-        .services()
+    env.services()
         .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(false), None))
         .await
-        .expect_err("a percentage bills money");
-    assert!(format!("{err:?}").contains("it counts money"), "{err:?}");
+        .expect("a percentage bills the sum, money or not");
+    env.services()
+        .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(true), None))
+        .await
+        .expect("back to money");
     let err = env
         .services()
         .update_billable_metric(

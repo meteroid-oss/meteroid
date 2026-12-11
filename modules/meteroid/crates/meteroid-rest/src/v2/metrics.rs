@@ -241,7 +241,8 @@ pub struct Metric {
     /// Whose subscriptions bill its events.
     pub attributed_to: AttributedTo,
     /// Its usage is an amount of money in the subscription's currency: in whole units, or in
-    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    /// cents with a unit conversion factor of 100. The portal and pricing pages show it as money;
+    /// billing does not read it.
     pub counts_money: bool,
     /// Archived: off the catalog for new uses; what already names it keeps billing.
     pub archived: bool,
@@ -313,7 +314,8 @@ pub struct CreateMetric {
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
     /// Its usage is an amount of money in the subscription's currency: in whole units, or in
-    /// cents with a unit conversion factor of 100. Required to bill it as a percentage.
+    /// cents with a unit conversion factor of 100. The portal and pricing pages show it as money;
+    /// billing does not read it.
     #[serde(default)]
     pub counts_money: bool,
 }
@@ -351,7 +353,7 @@ pub struct UpdateMetric {
     /// once a subscription for a resource has invoiced the metric, refused while one is live.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
-    /// Refused while a percentage or a price from events bills the metric.
+    /// Whether its usage is an amount of money, as on create.
     #[serde(default)]
     pub counts_money: Option<bool>,
 }

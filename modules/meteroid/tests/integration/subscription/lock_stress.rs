@@ -41,6 +41,7 @@ use crate::data::ids::*;
 use crate::data::payment;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_subscription_grant};
+use crate::helpers::credit_recompute::clear_of_midnight;
 
 const ITERATIONS: usize = 2 * OP_COUNT;
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -354,6 +355,8 @@ fn lock_failure(error: &str) -> Option<&'static str> {
 
 // Every step is asserted, so a failure inside the race is only ever a race outcome.
 async fn prepare(env: &TestEnv, iteration: usize) -> Race {
+    // A checkout starts today: an iteration crossing midnight would start it yesterday.
+    clear_of_midnight(60).await;
     let today = Utc::now().date_naive();
     let customer_id = env
         .store()

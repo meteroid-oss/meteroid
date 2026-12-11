@@ -1088,6 +1088,11 @@ async fn preview_and_invoice_agree(opened: Opened) {
     // One at a time: B's attribution depends on A's end, so B's cancellation priced while A's is
     // still uncommitted reads metering again and is retried later, past this test's passes.
     stack.grace_hours(-1).await;
+    // Metering bounds a window to whole seconds: an ending in the usage's second would leave it out.
+    let next_second = DateTime::from_timestamp(now.timestamp() + 1, 0).expect("a second");
+    if let Ok(wait) = (next_second - Utc::now()).to_std() {
+        tokio::time::sleep(wait).await;
+    }
     for subscription in [a, b] {
         stack
             .meteroid
