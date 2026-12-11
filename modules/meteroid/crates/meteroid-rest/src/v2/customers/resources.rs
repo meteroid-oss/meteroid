@@ -118,7 +118,7 @@ pub(crate) fn resource_ref(resource: &DomainResource, types: &[ResourceType]) ->
 }
 
 /// The resources of `ids` as responses read them; one deleted since is left out.
-pub(crate) async fn resource_refs(
+pub async fn resource_refs(
     state: &impl Reader,
     tenant_id: TenantId,
     ids: impl IntoIterator<Item = ResourceId>,
@@ -168,7 +168,7 @@ fn no_such_resource(pointer: &str, what: impl std::fmt::Display) -> Problem {
 
 /// The customer's stored resource `name` names, refused at `pointer`.
 pub(crate) async fn stored_resource(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     customer_id: CustomerId,
     name: &ResourceName,
@@ -181,7 +181,7 @@ pub(crate) async fn stored_resource(
                 Problem::field(pointer, "invalid", format!("'{raw}' is not a resource id"))
             })?;
             let resource = state
-                .store
+                .store()
                 .get_resources_by_ids(tenant_id, &[id])
                 .await?
                 .into_iter()
@@ -190,10 +190,10 @@ pub(crate) async fn stored_resource(
             Ok(resource)
         }
         Named::Key { resource_type, key } => {
-            let types = state.store.list_resource_types(tenant_id, true).await?;
+            let types = state.store().list_resource_types(tenant_id, true).await?;
             let resource_type = type_named(&types, resource_type, pointer)?;
             state
-                .store
+                .store()
                 .find_resource(tenant_id, customer_id, AliasOr::Id(resource_type.id), key)
                 .await
                 .map_err(|error| {
@@ -209,8 +209,8 @@ pub(crate) async fn stored_resource(
 }
 
 /// The id of the customer's stored resource `name` names, refused at `pointer`.
-pub(crate) async fn stored_resource_id(
-    state: &AppState,
+pub async fn stored_resource_id(
+    state: &impl Reader,
     tenant_id: TenantId,
     customer_id: CustomerId,
     name: &ResourceName,

@@ -15,7 +15,7 @@ pub(crate) mod entitlements;
 pub mod model;
 pub mod payment_methods;
 pub(crate) mod read;
-pub(crate) mod resources;
+pub mod resources;
 mod write;
 
 pub fn routes() -> OpenApiRouter<AppState> {

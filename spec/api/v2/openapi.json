@@ -7113,7 +7113,25 @@
             "$ref": "#/components/responses/IdempotencyConflict"
           },
           "413": {
-            "$ref": "#/components/responses/ContentTooLargeWithKey"
+            "description": "More events than the events-per-second limit lets one request count: split the batch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContentWithKey",
@@ -7126,110 +7144,11 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "$ref": "#/components/responses/UnavailableWithKey"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Idempotency-Key"
-          }
-        ],
-        "x-idempotency": "optional"
-      }
-    },
-    "/api/v2/events/segment": {
-      "post": {
-        "tags": [
-          "Events"
-        ],
-        "summary": "Ingest Segment events",
-        "description": "For Segment's Webhooks (Actions) destination: one `track` event or up to 4,000, the body\n1 MB at most. `messageId` is the `event_id`, `event` the code, and the customer the alias in\n`context.groupId` (or `groupId`), or in `userId` with `customer=user`. Timestamps follow\n`/events/ingest`.\n\n`rejected` lists refused events at their pointer (`/3/userId`). A `429` ingests nothing;\nafter a `503`, `detail` names the first event not ingested. Resending is safe: events are\ndeduplicated by `messageId` and customer for 35 days. Pick `customer` once per source, or\nthe same events are billed again to other customers.",
-        "operationId": "ingest_segment_events",
-        "parameters": [
-          {
-            "name": "customer",
-            "in": "query",
-            "description": "Which identity is the customer's alias: `group` (the default) or `user`.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Which Segment identity names the Meteroid customer, by its alias.",
-              "enum": [
-                "group",
-                "user"
-              ]
-            }
-          },
-          {
-            "name": "allow_backfilling",
-            "in": "query",
-            "description": "Accept timestamps up to 13 months ago instead of 24 hours.",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Idempotency-Key"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IngestSegmentEvents"
-              },
-              "example": [
-                {
-                  "messageId": "ajs-next-1764148364249-5f1c",
-                  "type": "track",
-                  "event": "completion",
-                  "userId": "user_8f3a",
-                  "context": {
-                    "groupId": "northwind"
-                  },
-                  "timestamp": "2026-11-26T09:12:44.249Z",
-                  "properties": {
-                    "model": "large",
-                    "tokens": 1832
-                  }
-                },
-                {
-                  "messageId": "ajs-next-1764148371802-9b2e",
-                  "type": "track",
-                  "event": "completion",
-                  "userId": "user_8f3a",
-                  "context": {
-                    "groupId": "northwind"
-                  },
-                  "timestamp": "2026-11-26T09:12:51.802Z",
-                  "properties": {
-                    "model": "small",
-                    "tokens": 412
-                  }
-                }
-              ]
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The events accepted, and those rejected",
+            "description": "Metering is unavailable, retry later",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IngestEventsResult"
-                },
-                "example": {
-                  "accepted": 2,
-                  "rejected": []
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7244,275 +7163,6 @@
                 "$ref": "#/components/headers/Idempotent-Replayed"
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "$ref": "#/components/responses/IdempotencyConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/ContentTooLargeWithKey"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContentWithKey",
-            "description": "The batch is empty or too large, or not JSON events. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequestsWithKey"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/UnavailableWithKey"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss",
-        "x-idempotency": "optional",
-        "x-perseid-ignore": true
-      }
-    },
-    "/api/v2/feature-requests": {
-      "get": {
-        "tags": [
-          "Feature requests"
-        ],
-        "summary": "List feature requests",
-        "description": "Newest first unless `order=asc`; filter by status, customer or feature.",
-        "operationId": "list_feature_requests",
-        "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "description": "Only those in one of these statuses: repeat the parameter for several.",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/FeatureRequestStatus"
-              }
-            },
-            "style": "form",
-            "explode": true
-          },
-          {
-            "name": "customer",
-            "in": "query",
-            "description": "Only the customer's (id or external id).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "feature",
-            "in": "query",
-            "description": "Only those asking for this feature (code or id).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "plan",
-            "in": "query",
-            "description": "Only those asking for this plan (code or id).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "add_on",
-            "in": "query",
-            "description": "Only those asking for this add-on (code or id).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "product",
-            "in": "query",
-            "description": "Only those asking for this product (code or id).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/after"
-          },
-          {
-            "$ref": "#/components/parameters/order"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of feature requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureRequestList"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound",
-            "description": "The customer or the feature is not found"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContent",
-            "description": "The cursor or limit is refused"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss",
-        "x-pagination": {
-          "cursor": "after",
-          "next_cursor": "next_cursor",
-          "has_more": "has_more",
-          "items": "data",
-          "limit": "limit"
-        }
-      },
-      "post": {
-        "tags": [
-          "Feature requests"
-        ],
-        "summary": "Create a feature request",
-        "description": "A customer asks for features (access, a trial with `trial_days`, or more of a limit with\n`value`), a plan, an add-on or a product. It lands on the customer, open, and sends\n`feature_request.created`.",
-        "operationId": "create_feature_request",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateFeatureRequest"
-              },
-              "example": {
-                "customer": "acme",
-                "items": [
-                  {
-                    "type": "feature",
-                    "feature": "sso"
-                  },
-                  {
-                    "type": "feature",
-                    "feature": "seats",
-                    "value": "50"
-                  },
-                  {
-                    "type": "add_on",
-                    "add_on": "audit_log",
-                    "trial_days": 14
-                  },
-                  {
-                    "type": "plan",
-                    "plan": "enterprise"
-                  }
-                ],
-                "message": "We are rolling out to the whole team next month",
-                "requested_by": "ops@acme.com"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureRequest"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              },
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/Idempotent-Replayed"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFoundWithKey",
-            "description": "The customer, the subscription, the resource or a feature is not found"
-          },
-          "409": {
-            "$ref": "#/components/responses/IdempotencyConflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContentWithKey"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
           }
         },
         "security": [
@@ -7526,277 +7176,6 @@
             "$ref": "#/components/parameters/Idempotency-Key"
           }
         ],
-        "x-idempotency": "optional"
-      }
-    },
-    "/api/v2/feature-requests/{id}": {
-      "get": {
-        "tags": [
-          "Feature requests"
-        ],
-        "summary": "Get a feature request",
-        "operationId": "get_feature_request",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Feature request id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The feature request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureRequest"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss"
-      }
-    },
-    "/api/v2/feature-requests/{id}/accept": {
-      "post": {
-        "tags": [
-          "Feature requests"
-        ],
-        "summary": "Accept a feature request",
-        "description": "Grants a customer override per feature in `grants` (every feature as asked when left out)\nand sends `feature_request.resolved`. The customer is emailed only with `notify_customer`.",
-        "operationId": "accept_feature_request",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Feature request id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Idempotency-Key"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AcceptFeatureRequest"
-              },
-              "example": {
-                "grants": [
-                  {
-                    "feature": "seats",
-                    "value": "40",
-                    "valid_until": "2027-03-01T00:00:00Z"
-                  }
-                ],
-                "note": "40 until the renewal call",
-                "notify_customer": {
-                  "message": "We raised your seats to 40 until March."
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureRequest"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              },
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/Idempotent-Replayed"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFoundWithKey",
-            "description": "Not found, or a granted feature is not requested"
-          },
-          "409": {
-            "$ref": "#/components/responses/ConflictWithKey",
-            "description": "The request is already resolved. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContentWithKey"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss",
-        "x-idempotency": "optional"
-      }
-    },
-    "/api/v2/feature-requests/{id}/decline": {
-      "post": {
-        "tags": [
-          "Feature requests"
-        ],
-        "summary": "Decline a feature request",
-        "description": "Sends `feature_request.resolved`. The customer is emailed only with `notify_customer`.",
-        "operationId": "decline_feature_request",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Feature request id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Idempotency-Key"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeclineFeatureRequest"
-              },
-              "example": {
-                "note": "Not on the roadmap this year",
-                "notify_customer": {
-                  "message": "SSO is part of the Enterprise plan; happy to talk upgrades."
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Declined",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureRequest"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              },
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/Idempotent-Replayed"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFoundWithKey"
-          },
-          "409": {
-            "$ref": "#/components/responses/ConflictWithKey",
-            "description": "The request is already resolved. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContentWithKey"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ],
-        "x-meteroid-edition": "oss",
         "x-idempotency": "optional"
       }
     },
@@ -26065,39 +25444,6 @@
   },
   "components": {
     "schemas": {
-      "AcceptFeatureRequest": {
-        "type": "object",
-        "properties": {
-          "grants": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/FeatureRequestGrantInput"
-            },
-            "description": "The overrides to grant. Left out, every feature as asked (a plan, an add-on or a product\nasked for is handled outside the request); `[]` grants none (an upgrade answers it)."
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "An internal note, never shown to the customer."
-          },
-          "notify_customer": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NotifyCustomer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "AcceptQuote": {
         "type": "object",
         "description": "Who accepted the quote for the customer outside the portal (on paper, in another signing\ntool): their signature, recorded in their name.",
@@ -30456,84 +29802,6 @@
         },
         "additionalProperties": false
       },
-      "CreateFeatureRequest": {
-        "type": "object",
-        "required": [
-          "customer",
-          "items"
-        ],
-        "properties": {
-          "customer": {
-            "type": "string",
-            "description": "The customer, by id or external id."
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CreateFeatureRequestItem"
-            },
-            "description": "1 to 20 things asked for, each once."
-          },
-          "message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "requested_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Who asked (an email or a name)."
-          },
-          "resource": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ResourceName"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "One of the customer's stored resources the request is about."
-          },
-          "subscription": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "One of the customer's subscriptions the request is about, by id or external id."
-          }
-        },
-        "additionalProperties": false
-      },
-      "CreateFeatureRequestItem": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/RequestFeature"
-          },
-          {
-            "$ref": "#/components/schemas/RequestPlan"
-          },
-          {
-            "$ref": "#/components/schemas/RequestAddOn"
-          },
-          {
-            "$ref": "#/components/schemas/RequestProduct"
-          }
-        ],
-        "description": "What to ask for: a feature, a plan, an add-on or a product.",
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "add_on": "#/components/schemas/RequestAddOn",
-            "feature": "#/components/schemas/RequestFeature",
-            "plan": "#/components/schemas/RequestPlan",
-            "product": "#/components/schemas/RequestProduct"
-          }
-        }
-      },
       "CreateInvoice": {
         "type": "object",
         "description": "A one-off invoice, written by hand: billed beside any subscription.",
@@ -33848,29 +33116,6 @@
           }
         }
       },
-      "DeclineFeatureRequest": {
-        "type": "object",
-        "properties": {
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "An internal note, never shown to the customer."
-          },
-          "notify_customer": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NotifyCustomer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "DefaultReach": {
         "type": "string",
         "description": "Who a feature's default row reaches: `held`, the customers holding the feature's product\n(every customer for a feature without one); `everyone`, every customer, product held or not.\nWhere both reach a customer, the default where held wins.",
@@ -35442,8 +34687,6 @@
           "credit_grant.expired",
           "credit_grant.updated",
           "checkout_session.payment_kept_as_credit",
-          "feature_request.created",
-          "feature_request.resolved",
           "invoice.finalize_failed",
           "entitlement.override_ending_soon",
           "entitlement.override_ended",
@@ -35506,8 +34749,6 @@
           "credit_grant.expired",
           "credit_grant.updated",
           "checkout_session.payment_kept_as_credit",
-          "feature_request.created",
-          "feature_request.resolved",
           "invoice.finalize_failed",
           "entitlement.override_ending_soon",
           "entitlement.override_ended",
@@ -35765,260 +35006,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "FeatureRequest": {
-        "type": "object",
-        "required": [
-          "id",
-          "customer",
-          "source",
-          "status",
-          "message",
-          "items",
-          "created_at"
-        ],
-        "properties": {
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "customer": {
-            "$ref": "#/components/schemas/CustomerRef"
-          },
-          "customer_message": {
-            "type": "string",
-            "description": "What the customer was emailed on resolving it, if anything."
-          },
-          "customer_notified_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "id": {
-            "type": "string"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeatureRequestItem"
-            }
-          },
-          "message": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": "string",
-            "description": "Who asked, as the requester wrote it (an email or a name)."
-          },
-          "resolution_note": {
-            "type": "string",
-            "description": "The operator's internal note on resolving it."
-          },
-          "resolved_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ResourceRef"
-          },
-          "source": {
-            "$ref": "#/components/schemas/FeatureRequestSource"
-          },
-          "status": {
-            "$ref": "#/components/schemas/FeatureRequestStatus"
-          },
-          "subscription": {
-            "$ref": "#/components/schemas/SubscriptionRef"
-          }
-        }
-      },
-      "FeatureRequestCreatedEvent": {
-        "type": "object",
-        "description": "The payload of `feature_request.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `FeatureRequest`.",
-        "required": [
-          "id",
-          "type",
-          "created_at",
-          "api_version",
-          "data"
-        ],
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/EventId",
-            "description": "The event's id, also its `webhook-id` header: the same on every retry and to every endpoint."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "feature_request.created"
-            ],
-            "description": "The event type, which tells the payloads of `WebhookEvent` apart."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the event was recorded."
-          },
-          "api_version": {
-            "type": "string",
-            "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-04"
-          },
-          "data": {
-            "$ref": "#/components/schemas/FeatureRequest"
-          }
-        }
-      },
-      "FeatureRequestGrantInput": {
-        "type": "object",
-        "description": "An override to grant for a requested feature.",
-        "required": [
-          "feature"
-        ],
-        "properties": {
-          "feature": {
-            "type": "string",
-            "description": "The requested feature, by code or id."
-          },
-          "valid_until": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "When the override ends: left out, after the trial asked for (else never); `null`, never."
-          },
-          "value": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "In place of the value asked for."
-          }
-        },
-        "additionalProperties": false
-      },
-      "FeatureRequestItem": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/RequestedFeature"
-          },
-          {
-            "$ref": "#/components/schemas/RequestedPlan"
-          },
-          {
-            "$ref": "#/components/schemas/RequestedAddOn"
-          },
-          {
-            "$ref": "#/components/schemas/RequestedProduct"
-          }
-        ],
-        "description": "What a request asks for: a feature, a plan, an add-on or a product.",
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "add_on": "#/components/schemas/RequestedAddOn",
-            "feature": "#/components/schemas/RequestedFeature",
-            "plan": "#/components/schemas/RequestedPlan",
-            "product": "#/components/schemas/RequestedProduct"
-          }
-        }
-      },
-      "FeatureRequestList": {
-        "type": "object",
-        "description": "A page of `FeatureRequest` items, by cursor: pass `next_cursor` as `after` for the next.",
-        "required": [
-          "data",
-          "next_cursor",
-          "has_more"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeatureRequest"
-            },
-            "description": "The items of the page, in the list's order."
-          },
-          "has_more": {
-            "type": "boolean",
-            "description": "Whether another page follows: `next_cursor` is set when it does."
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pass it as `after` for the next page; null on the last."
-          }
-        }
-      },
-      "FeatureRequestResolvedEvent": {
-        "type": "object",
-        "description": "The payload of `feature_request.resolved` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `FeatureRequest`.",
-        "required": [
-          "id",
-          "type",
-          "created_at",
-          "api_version",
-          "data"
-        ],
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/EventId",
-            "description": "The event's id, also its `webhook-id` header: the same on every retry and to every endpoint."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "feature_request.resolved"
-            ],
-            "description": "The event type, which tells the payloads of `WebhookEvent` apart."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the event was recorded."
-          },
-          "api_version": {
-            "type": "string",
-            "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-04"
-          },
-          "data": {
-            "$ref": "#/components/schemas/FeatureRequest"
-          }
-        }
-      },
-      "FeatureRequestSource": {
-        "type": "string",
-        "description": "Where the request was made.",
-        "enum": [
-          "dashboard",
-          "api",
-          "client",
-          "portal",
-          "license"
-        ],
-        "x-extensible-enum": [
-          "dashboard",
-          "api",
-          "client",
-          "portal",
-          "license"
-        ]
-      },
-      "FeatureRequestStatus": {
-        "type": "string",
-        "enum": [
-          "open",
-          "accepted",
-          "declined"
-        ],
-        "x-extensible-enum": [
-          "open",
-          "accepted",
-          "declined"
-        ]
       },
       "FeatureStatus": {
         "type": "string",
@@ -36739,13 +35726,6 @@
             "description": "A JSON pointer to what is refused: the event (`/events/3`) or one of its fields\n(`/events/3/customer`)."
           }
         }
-      },
-      "IngestSegmentEvents": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/SegmentTrackEvent"
-        },
-        "description": "The body of `POST /events/segment`: Segment `track` events, a batch of 1 to 4,000 (one event\nalone is read too). An event refused is named in the answer's `rejected`, at its pointer."
       },
       "Invoice": {
         "type": "object",
@@ -39432,19 +38412,6 @@
               "none"
             ],
             "description": "`none`: names this variant of `SubscriptionTrialInput`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "NotifyCustomer": {
-        "type": "object",
-        "description": "An email to the customer: sent only when given.",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -45235,250 +44202,6 @@
         },
         "additionalProperties": false
       },
-      "RequestAddOn": {
-        "type": "object",
-        "required": [
-          "add_on",
-          "type"
-        ],
-        "properties": {
-          "add_on": {
-            "type": "string",
-            "description": "The add-on, by code or id."
-          },
-          "trial_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Asks for a trial of so many days (1 to 365)."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "add_on"
-            ],
-            "description": "`add_on`: names this variant of `CreateFeatureRequestItem`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "RequestFeature": {
-        "type": "object",
-        "description": "A feature: access with no `value`, or a limit (a decimal or `unlimited`) or a value.",
-        "required": [
-          "feature",
-          "type"
-        ],
-        "properties": {
-          "feature": {
-            "type": "string",
-            "description": "The feature, by code or id."
-          },
-          "trial_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Asks for a trial of so many days (1 to 365)."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "feature"
-            ],
-            "description": "`feature`: names this variant of `CreateFeatureRequestItem`."
-          },
-          "value": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "RequestPlan": {
-        "type": "object",
-        "required": [
-          "plan",
-          "type"
-        ],
-        "properties": {
-          "plan": {
-            "type": "string",
-            "description": "The plan, by code or id."
-          },
-          "trial_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Asks for a trial of so many days (1 to 365)."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "plan"
-            ],
-            "description": "`plan`: names this variant of `CreateFeatureRequestItem`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "RequestProduct": {
-        "type": "object",
-        "required": [
-          "product",
-          "type"
-        ],
-        "properties": {
-          "product": {
-            "type": "string",
-            "description": "The product, by code or id."
-          },
-          "trial_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Asks for a trial of so many days (1 to 365)."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "product"
-            ],
-            "description": "`product`: names this variant of `CreateFeatureRequestItem`."
-          }
-        },
-        "additionalProperties": false
-      },
-      "RequestedAddOn": {
-        "type": "object",
-        "description": "An add-on asked for, or a trial of it.",
-        "required": [
-          "id",
-          "add_on",
-          "type"
-        ],
-        "properties": {
-          "add_on": {
-            "$ref": "#/components/schemas/AddOnRef"
-          },
-          "id": {
-            "type": "string"
-          },
-          "trial_days": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "add_on"
-            ],
-            "description": "`add_on`: names this variant of `FeatureRequestItem`."
-          }
-        }
-      },
-      "RequestedFeature": {
-        "type": "object",
-        "description": "A feature asked for: access, a trial, or more of a limit.",
-        "required": [
-          "id",
-          "feature",
-          "type"
-        ],
-        "properties": {
-          "entitlement_id": {
-            "type": "string",
-            "description": "The customer override accepting the request granted for this feature."
-          },
-          "feature": {
-            "$ref": "#/components/schemas/FeatureRef"
-          },
-          "id": {
-            "type": "string"
-          },
-          "trial_days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "A trial: the override granted ends after so many days."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "feature"
-            ],
-            "description": "`feature`: names this variant of `FeatureRequestItem`."
-          },
-          "value": {
-            "type": "string",
-            "description": "A limit (a decimal or `unlimited`) or a value; none asks for access."
-          }
-        }
-      },
-      "RequestedPlan": {
-        "type": "object",
-        "description": "A plan asked for, or a trial of it.",
-        "required": [
-          "id",
-          "plan",
-          "type"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanRef"
-          },
-          "trial_days": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "plan"
-            ],
-            "description": "`plan`: names this variant of `FeatureRequestItem`."
-          }
-        }
-      },
-      "RequestedProduct": {
-        "type": "object",
-        "description": "A product asked for, or a trial of it.",
-        "required": [
-          "id",
-          "product",
-          "type"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "product": {
-            "$ref": "#/components/schemas/ProductRef"
-          },
-          "trial_days": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "product"
-            ],
-            "description": "`product`: names this variant of `FeatureRequestItem`."
-          }
-        }
-      },
       "Reset": {
         "oneOf": [
           {
@@ -45973,85 +44696,6 @@
           "before_pricing",
           "after_pricing"
         ]
-      },
-      "SegmentContext": {
-        "type": "object",
-        "description": "The context of a Segment event: what Meteroid reads of it.",
-        "properties": {
-          "groupId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The group (account) the event is for: the customer's alias by default."
-          }
-        },
-        "additionalProperties": false
-      },
-      "SegmentTrackEvent": {
-        "type": "object",
-        "description": "A Segment `track` event; any other field Segment sends is ignored.",
-        "required": [
-          "messageId",
-          "event"
-        ],
-        "properties": {
-          "context": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SegmentContext"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Segment's context: only its `groupId` is read."
-          },
-          "event": {
-            "type": "string",
-            "description": "The event's name, as written in Segment: the event code metrics read."
-          },
-          "groupId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A group id mapped to the top level, read before `context.groupId`."
-          },
-          "messageId": {
-            "type": "string",
-            "description": "Segment's id of the message: the event's `event_id`, so Segment's retries count once."
-          },
-          "properties": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Nested objects are flattened to dotted keys (`plan.tier`), arrays kept as JSON text, nulls\ndropped."
-          },
-          "timestamp": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "RFC 3339; the time it is received when left out."
-          },
-          "type": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`track`, when sent."
-          },
-          "userId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The user: the customer's alias with `customer=user`."
-          }
-        },
-        "additionalProperties": false
       },
       "SendQuote": {
         "type": "object",
@@ -51086,12 +49730,6 @@
             "$ref": "#/components/schemas/EntitlementOverrideEndingSoonEvent"
           },
           {
-            "$ref": "#/components/schemas/FeatureRequestCreatedEvent"
-          },
-          {
-            "$ref": "#/components/schemas/FeatureRequestResolvedEvent"
-          },
-          {
             "$ref": "#/components/schemas/InvoiceAccountingPdfGeneratedEvent"
           },
           {
@@ -51243,8 +49881,6 @@
             "customer.updated": "#/components/schemas/CustomerUpdatedEvent",
             "entitlement.override_ended": "#/components/schemas/EntitlementOverrideEndedEvent",
             "entitlement.override_ending_soon": "#/components/schemas/EntitlementOverrideEndingSoonEvent",
-            "feature_request.created": "#/components/schemas/FeatureRequestCreatedEvent",
-            "feature_request.resolved": "#/components/schemas/FeatureRequestResolvedEvent",
             "invoice.accounting_pdf_generated": "#/components/schemas/InvoiceAccountingPdfGeneratedEvent",
             "invoice.closed": "#/components/schemas/InvoiceClosedEvent",
             "invoice.consolidated": "#/components/schemas/InvoiceConsolidatedEvent",
@@ -51512,27 +50148,6 @@
       },
       "ConflictWithKey": {
         "description": "The code is taken. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header.",
-        "headers": {
-          "Meteroid-Version": {
-            "$ref": "#/components/headers/Meteroid-Version"
-          },
-          "Request-Id": {
-            "$ref": "#/components/headers/Request-Id"
-          },
-          "Idempotent-Replayed": {
-            "$ref": "#/components/headers/Idempotent-Replayed"
-          }
-        },
-        "content": {
-          "application/problem+json": {
-            "schema": {
-              "$ref": "#/components/schemas/Problem"
-            }
-          }
-        }
-      },
-      "ContentTooLargeWithKey": {
-        "description": "More events than the events-per-second limit lets one request count: split the batch",
         "headers": {
           "Meteroid-Version": {
             "$ref": "#/components/headers/Meteroid-Version"
@@ -52034,27 +50649,6 @@
           }
         }
       },
-      "UnavailableWithKey": {
-        "description": "Metering is unavailable, retry later",
-        "headers": {
-          "Meteroid-Version": {
-            "$ref": "#/components/headers/Meteroid-Version"
-          },
-          "Request-Id": {
-            "$ref": "#/components/headers/Request-Id"
-          },
-          "Idempotent-Replayed": {
-            "$ref": "#/components/headers/Idempotent-Replayed"
-          }
-        },
-        "content": {
-          "application/problem+json": {
-            "schema": {
-              "$ref": "#/components/schemas/Problem"
-            }
-          }
-        }
-      },
       "UnprocessableContent": {
         "description": "A field is refused",
         "headers": {
@@ -52282,10 +50876,6 @@
     {
       "name": "Events",
       "description": "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or external id, its properties strings, numbers or booleans."
-    },
-    {
-      "name": "Feature requests",
-      "description": "A customer asking for features, a trial of them or more of a limit: from the dashboard, the API, your app, the portal or a self-hosted installation. Accepting one may grant customer overrides; the customer is emailed only with `notify_customer`."
     },
     {
       "name": "Features",
@@ -52751,56 +51341,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EntitlementOverrideEndingSoonEvent"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Received: any 2xx answer acknowledges it"
-          }
-        }
-      }
-    },
-    "feature_request.created": {
-      "post": {
-        "summary": "feature_request.created webhook",
-        "description": "A customer asked for features, a trial or more of a limit: from the dashboard, the API, your app, the portal or a self-hosted installation\n\n`data` is the resource as `GET /api/v2/feature-requests/{id}` reads it, when the event is processed.",
-        "operationId": "webhook_feature_request_created",
-        "tags": [
-          "Webhook events"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeatureRequestCreatedEvent"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Received: any 2xx answer acknowledges it"
-          }
-        }
-      }
-    },
-    "feature_request.resolved": {
-      "post": {
-        "summary": "feature_request.resolved webhook",
-        "description": "A feature request was accepted, with the customer overrides it granted, or declined\n\n`data` is the resource as `GET /api/v2/feature-requests/{id}` reads it, when the event is processed.",
-        "operationId": "webhook_feature_request_resolved",
-        "tags": [
-          "Webhook events"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeatureRequestResolvedEvent"
               }
             }
           }
@@ -53968,7 +52508,6 @@
       "name": "More",
       "tags": [
         "Credentials",
-        "Feature requests",
         "Tenant"
       ]
     }

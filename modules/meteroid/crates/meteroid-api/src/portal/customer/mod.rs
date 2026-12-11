@@ -1,3 +1,4 @@
+use meteroid_app::feature_requests::FeatureRequestIntake;
 use meteroid_app::features::Entitlements;
 use meteroid_app::portal::self_service::PortalSelfService;
 use meteroid_app::services::storage::ObjectStoreService;
@@ -20,6 +21,7 @@ pub struct PortalCustomerServiceComponents {
     /// Absent in an edition without the license issuer: the customer then holds no license.
     pub licenses: Option<Arc<dyn PortalLicenses>>,
     pub self_service: Arc<dyn PortalSelfService>,
+    pub feature_requests: Arc<dyn FeatureRequestIntake>,
 }
 
 pub fn service(
@@ -31,6 +33,7 @@ pub fn service(
     feature_resolver: Arc<dyn Entitlements>,
     licenses: Option<Arc<dyn PortalLicenses>>,
     self_service: Arc<dyn PortalSelfService>,
+    feature_requests: Arc<dyn FeatureRequestIntake>,
 ) -> PortalCustomerServiceServer<PortalCustomerServiceComponents> {
     let inner = PortalCustomerServiceComponents {
         store,
@@ -41,6 +44,7 @@ pub fn service(
         feature_resolver,
         licenses,
         self_service,
+        feature_requests,
     };
     PortalCustomerServiceServer::new(inner)
 }

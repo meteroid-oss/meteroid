@@ -4,6 +4,7 @@ pub mod credit_plans;
 pub mod credit_recompute;
 pub mod credit_units;
 pub mod facts;
+pub mod ingesting;
 pub mod init;
 pub mod invariants;
 pub mod invoice_lines;

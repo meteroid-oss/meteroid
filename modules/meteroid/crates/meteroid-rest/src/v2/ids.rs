@@ -10,6 +10,7 @@
 //! which a customer stores as its alias. An external id may start like an id (Stripe's `cus_…`,
 //! `sub_…`): a string naming no id of the tenant is read as one.
 use crate::AppState;
+use crate::v2::Reader;
 use crate::v2::problem::Problem;
 use common_domain::ids::{
     AddOnId, AliasOr, BaseId, BillableMetricId, CreditUnitId, CustomerId, FeatureId,
@@ -55,8 +56,12 @@ fn parse<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
 }
 
 /// The plan, checked to be the tenant's.
-pub async fn plan_id(state: &AppState, tenant_id: TenantId, raw: &str) -> Result<PlanId, Problem> {
-    plan_id_in(&state.store, tenant_id, raw).await
+pub async fn plan_id(
+    state: &impl Reader,
+    tenant_id: TenantId,
+    raw: &str,
+) -> Result<PlanId, Problem> {
+    plan_id_in(state.store(), tenant_id, raw).await
 }
 
 /// [`plan_id`] for a module's handler, which holds the store but not core's state.
@@ -75,11 +80,11 @@ pub async fn plan_id_in(store: &Store, tenant_id: TenantId, raw: &str) -> Result
 
 /// The product, checked to be the tenant's.
 pub async fn product_id(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<ProductId, Problem> {
-    product_id_in(&state.store, tenant_id, raw).await
+    product_id_in(state.store(), tenant_id, raw).await
 }
 
 /// [`product_id`] for a module's handler, which holds the store but not core's state.
@@ -96,13 +101,16 @@ pub async fn product_id_in(
 
 /// The add-on, checked to be the tenant's.
 pub async fn add_on_id(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<AddOnId, Problem> {
     match parse::<AddOnId>(raw) {
-        AliasOr::Id(id) => Ok(state.store.get_add_on_by_id(tenant_id, id).await?.id),
-        AliasOr::Alias(code) => Ok(state.store.find_add_on_id_by_code(tenant_id, &code).await?),
+        AliasOr::Id(id) => Ok(state.store().get_add_on_by_id(tenant_id, id).await?.id),
+        AliasOr::Alias(code) => Ok(state
+            .store()
+            .find_add_on_id_by_code(tenant_id, &code)
+            .await?),
     }
 }
 
@@ -229,8 +237,12 @@ pub fn id_or_code<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
 }
 
 /// The feature of an id or a code; a code names the live feature.
-pub async fn feature(state: &AppState, tenant_id: TenantId, raw: &str) -> Result<Feature, Problem> {
-    feature_in(&state.store, tenant_id, raw).await
+pub async fn feature(
+    state: &impl Reader,
+    tenant_id: TenantId,
+    raw: &str,
+) -> Result<Feature, Problem> {
+    feature_in(state.store(), tenant_id, raw).await
 }
 
 /// [`feature`] for a module's handler.
@@ -256,11 +268,11 @@ pub async fn resource_type(
 /// is read as an external id when one holds it, else returned as is: every read and change of it
 /// is scoped by tenant.
 pub async fn subscription_id(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<SubscriptionId, Problem> {
-    subscription_id_in(&state.store, tenant_id, raw).await
+    subscription_id_in(state.store(), tenant_id, raw).await
 }
 
 /// [`subscription_id`] for a module's handler.
@@ -291,11 +303,11 @@ pub fn parse_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> Option<ID> {
 /// The customer of an id or an external id (its alias), checked to be the tenant's. A `cus_…`
 /// naming none of the tenant's customers is read as an external id: Stripe's ids start so too.
 pub async fn customer(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<meteroid_domain::Customer, Problem> {
-    customer_in(&state.store, tenant_id, raw).await
+    customer_in(state.store(), tenant_id, raw).await
 }
 
 /// [`customer`] for a module's handler.

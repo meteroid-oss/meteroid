@@ -142,6 +142,7 @@ pub async fn start_api_server_with_incoming(
         credit_policy: modules.credit_policy(&store, &feature_resolver),
         portal_self_service: modules.portal_self_service(&store, &services, &feature_resolver),
         schedule_writes: modules.schedule_writes(&feature_resolver),
+        feature_requests: modules.feature_request_intake(&store),
     };
     let mut module_routes = tonic::service::RoutesBuilder::default();
     for module in &modules.api {
@@ -377,6 +378,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
             portal_licenses,
             module_ctx.portal_self_service.clone(),
+            module_ctx.feature_requests.clone(),
         ))
         .add_service(api::portal::invoice::service(
             store.clone(),
@@ -395,7 +397,6 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::creditunits::service(store.clone()))
         .add_service(api::quantities::service(store.clone()))
         .add_service(api::renewals::service(store.clone()))
-        .add_service(api::featurerequests::service(store.clone()))
         .add_service(api::ratecards::service(
             store.clone(),
             module_ctx.credit_policy.clone(),

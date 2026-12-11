@@ -185,10 +185,6 @@ async fn test_rest_client_api_v2() {
         .await;
     assert_eq!(minted["api_url"], fx.base);
     let uber_read = minted["token"].as_str().unwrap().to_string();
-    let uber = fx.mint(CUST_UBER_ID, json!({})).await["token"]
-        .as_str()
-        .unwrap()
-        .to_string();
     let spotify = fx.mint(CUST_SPOTIFY_ID, json!({})).await["token"]
         .as_str()
         .unwrap()
@@ -279,15 +275,10 @@ async fn test_rest_client_api_v2() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a check is a read: {body}");
     let (status, body) = fx
-        .post(
-            "/feature-requests",
-            &uber_read,
-            json!({ "items": [{ "type": "plan", "plan": "business" }] }),
-        )
+        .post("/invoices/inv_none/payment-link", &uber_read, json!({}))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["code"], "forbidden", "{body}");
-    assert!(fx.ok("/feature-requests", &uber).await["data"].is_array());
 
     // Credentials: none, a secret key, or a publishable key on a customer route are refused.
     let (status, headers, body) = fx

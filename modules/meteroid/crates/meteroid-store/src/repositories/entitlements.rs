@@ -1046,7 +1046,7 @@ fn duplicate() -> Report<StoreError> {
 /// Refuses rows another open row, or an earlier one of them, overlaps.
 /// The rows `create_entitlements` writes on one owner, checked against their features; written
 /// by [`insert_entitlement_rows_tx`].
-pub(crate) async fn prepare_entitlement_rows(
+pub async fn prepare_entitlement_rows(
     conn: &mut PgConn,
     actor: &Actor,
     tenant_id: TenantId,
@@ -1076,7 +1076,7 @@ pub(crate) async fn prepare_entitlement_rows(
 }
 
 /// Inside a `transaction_bumping_tenants`: the rows and the tenants to bump.
-pub(crate) async fn insert_entitlement_rows_tx(
+pub async fn insert_entitlement_rows_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     entity: EntitlementEntityId,

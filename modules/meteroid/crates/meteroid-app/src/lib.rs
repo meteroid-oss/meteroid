@@ -14,6 +14,7 @@ pub mod credit_policy;
 pub mod encoding;
 pub mod errors;
 pub mod eventbus;
+pub mod feature_requests;
 pub mod featuregates;
 pub mod features;
 pub mod ledger_export;

@@ -2388,6 +2388,7 @@ pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscrip
     OfferAppliedEventData,
     OfferGrantEndedEventData,
     PriceChangeEventData,
+    crate::v2::feature_requests::FeatureRequest,
 )))]
 pub struct WebhookPayloadsDoc;
 

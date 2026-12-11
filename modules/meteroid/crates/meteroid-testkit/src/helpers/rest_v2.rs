@@ -160,6 +160,24 @@ pub async fn fixture_with(modules: meteroid::module::Modules) -> Fixture {
     fixture_over(setup).await
 }
 
+/// `fixture` on the edition `modules`, metering answered by `usage`.
+pub async fn fixture_with_usage(
+    usage: std::sync::Arc<dyn meteroid_store::clients::usage::UsageClient>,
+    modules: meteroid::module::Modules,
+) -> Fixture {
+    crate::helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup = meteroid_it::container::start_meteroid_with_clients_and_modules(
+        database,
+        SeedLevel::PLANS,
+        usage,
+        std::sync::Arc::new(crate::mailer::MockMailerService::new()),
+        modules,
+    )
+    .await;
+    fixture_over(setup).await
+}
+
 /// `fixture` with every gate open, Enterprise's included.
 pub async fn open_fixture() -> Fixture {
     fixture_with(meteroid::module::Modules {

@@ -428,6 +428,7 @@ pub async fn spawn_workers(
             credit_policy: modules.credit_policy(&store, &entitlements),
             portal_self_service: modules.portal_self_service(&store, &services, &entitlements),
             schedule_writes: modules.schedule_writes(&entitlements),
+            feature_requests: modules.feature_request_intake(&store),
         };
         for module in &modules.workers {
             module.spawn(&ctx, &mut join_set);

@@ -2139,11 +2139,6 @@ mod tests {
                 Some(untagged::<coupons::model::CouponDiscount>),
             ),
             (
-                "CreateFeatureRequestItem",
-                "type",
-                Some(untagged::<crate::v2::feature_requests::CreateFeatureRequestItem>),
-            ),
-            (
                 "CreditExhaustedRule",
                 "type",
                 Some(untagged::<plans::model::CreditExhaustedRule>),
@@ -2154,7 +2149,6 @@ mod tests {
                 "type",
                 Some(untagged::<entitlements::model::EntitlementValue>),
             ),
-            ("FeatureRequestItem", "type", None),
             (
                 "FeatureType",
                 "type",

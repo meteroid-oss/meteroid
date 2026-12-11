@@ -10,7 +10,6 @@ use utoipa_axum::routes;
 
 mod auth;
 pub(crate) mod entitlements;
-pub(crate) mod feature_requests;
 mod legacy;
 mod mapping;
 pub mod model;
@@ -67,10 +66,6 @@ pub fn client_api(
         .routes(routes!(entitlements::check_entitlement))
         .routes(routes!(entitlements::check_entitlement_by_query))
         .routes(routes!(router::list_subscriptions))
-        .routes(routes!(
-            feature_requests::list_feature_requests,
-            feature_requests::create_feature_request
-        ))
         .routes(routes!(public::get_pricing_page))
         .split_for_parts();
     if let Some(license) = module_doc.info.license.clone() {

@@ -73,9 +73,11 @@ pub struct ApiContext {
     pub credit_policy: Arc<dyn CreditPolicy>,
     pub portal_self_service: Arc<dyn PortalSelfService>,
     pub schedule_writes: Arc<dyn ScheduleWrites>,
+    pub feature_requests: Arc<dyn FeatureRequestIntake>,
 }
 
 pub use meteroid_app::credit_policy::CreditPolicy;
+pub use meteroid_app::feature_requests::FeatureRequestIntake;
 pub use meteroid_app::portal::policies::PortalPolicies;
 pub use meteroid_app::portal::self_service::PortalSelfService;
 pub use meteroid_app::schedule_writes::ScheduleWrites;
@@ -420,6 +422,12 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// Customers' feature requests taken in from the portal and licensed installations; core's
+    /// refuses them.
+    fn feature_request_intake(&self, _store: &Store) -> Option<Arc<dyn FeatureRequestIntake>> {
+        None
+    }
+
     /// Once per process (API, workers or standalone), after migrations ran.
     async fn on_startup(&self, _store: &Store, _config: &Config) {}
 
@@ -458,6 +466,7 @@ pub struct WorkerContext {
     pub credit_policy: Arc<dyn CreditPolicy>,
     pub portal_self_service: Arc<dyn PortalSelfService>,
     pub schedule_writes: Arc<dyn ScheduleWrites>,
+    pub feature_requests: Arc<dyn FeatureRequestIntake>,
 }
 
 pub trait WorkerModule: Send + Sync {
@@ -699,6 +708,13 @@ impl Modules {
             .iter()
             .find_map(|module| module.schedule_writes(feature_resolver))
             .unwrap_or_else(meteroid_app::schedule_writes::core_schedule_writes)
+    }
+
+    pub fn feature_request_intake(&self, store: &Store) -> Arc<dyn FeatureRequestIntake> {
+        self.api
+            .iter()
+            .find_map(|module| module.feature_request_intake(store))
+            .unwrap_or_else(meteroid_app::feature_requests::core_feature_request_intake)
     }
 
     pub fn consumes(&self, queue: meteroid_domain::pgmq::PgmqQueue) -> bool {

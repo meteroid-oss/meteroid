@@ -3286,8 +3286,8 @@ impl WebhookOutEventGroupEnum {
 }
 
 impl WebhookOutEventTypeEnum {
-    /// Emitted by the live usage controls (alerts, spend limits, pause at zero, automatic top-ups),
-    /// which only a module runs: published when the edition's modules emit it.
+    /// Emitted by what only a module runs (the live usage controls, feature requests…): published
+    /// when the edition's modules emit it.
     pub fn needs_module(&self) -> bool {
         matches!(
             self,
@@ -3307,6 +3307,8 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::SpendLimitCleared
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
                 | WebhookOutEventTypeEnum::RetentionContactRequested
+                | WebhookOutEventTypeEnum::FeatureRequestCreated
+                | WebhookOutEventTypeEnum::FeatureRequestResolved
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
                 | WebhookOutEventTypeEnum::AlertTriggered
                 | WebhookOutEventTypeEnum::CustomerMilestoneReached

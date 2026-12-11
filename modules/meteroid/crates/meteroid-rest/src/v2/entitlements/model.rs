@@ -1,6 +1,5 @@
 //! The shapes v2's entitlement reads and writes share (ADR-0013 §25, on ADR-0011's model):
 //! values, policies, levels, rows and their owners, and the codes rows are read with.
-use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::charges::{Cadence, Expiry, ExpiryUnit};
@@ -1091,7 +1090,7 @@ impl Codes {
 
 /// The feature a row names, at `pointer`: not found, or archived, is refused there.
 pub async fn granted_feature(
-    state: &AppState,
+    state: &impl crate::v2::Reader,
     tenant_id: TenantId,
     raw: &str,
     pointer: &str,

@@ -111,6 +111,7 @@ where
         credit_policy: modules.credit_policy(&store, &feature_resolver),
         portal_self_service: modules.portal_self_service(&store, &services, &feature_resolver),
         schedule_writes: modules.schedule_writes(&feature_resolver),
+        feature_requests: modules.feature_request_intake(&store),
     };
     let mut module_api = OpenApiRouter::new();
     let mut module_client = OpenApiRouter::new();

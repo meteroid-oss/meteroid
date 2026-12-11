@@ -183,6 +183,7 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
         credit_policy: meteroid_app::credit_policy::core_credit_policy(),
         portal_self_service: meteroid_app::portal::self_service::core_portal_self_service(),
         schedule_writes: meteroid_app::schedule_writes::core_schedule_writes(),
+        feature_requests: meteroid_app::feature_requests::core_feature_request_intake(),
     };
     let signup = Modules::core()
         .sandboxes(&ctx)

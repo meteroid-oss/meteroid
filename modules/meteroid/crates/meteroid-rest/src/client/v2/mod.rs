@@ -14,7 +14,6 @@ use utoipa_axum::routes;
 
 mod billing;
 mod entitlements;
-mod feature_requests;
 mod invoices;
 pub mod model;
 mod pricing_pages;
@@ -127,10 +126,6 @@ pub fn client_api_v2(
         .routes(routes!(invoices::get_invoice))
         .routes(routes!(invoices::download_invoice_pdf))
         .routes(routes!(invoices::create_invoice_payment_link))
-        .routes(routes!(
-            feature_requests::list_feature_requests,
-            feature_requests::create_feature_request
-        ))
         .routes(routes!(pricing_pages::get_pricing_page))
         .routes(routes!(pricing_pages::get_default_pricing_page))
         .split_for_parts();

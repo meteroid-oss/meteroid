@@ -12,8 +12,8 @@ use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 use meteroid_domain::PaginationRequest;
 use meteroid_domain::enums::SubscriptionStatusEnum;
 use meteroid_domain::feature_requests::{
-    FeatureRequest, FeatureRequestItemNew, FeatureRequestListFilter, FeatureRequestNew,
-    FeatureRequestSource, FeatureRequestStatus, RequestTarget,
+    FeatureRequest, FeatureRequestItemNew, FeatureRequestNew, FeatureRequestSource,
+    FeatureRequestStatus, RequestTarget,
 };
 use meteroid_domain::portal_credit::{PortalLimitOrigin, PortalPlanInputs};
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_server::PortalCustomerService;
@@ -506,8 +506,8 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             })
             .collect::<Result<Vec<_>, Status>>()?;
         let created = self
-            .store
-            .create_feature_request(
+            .feature_requests
+            .create(
                 &Actor::Customer { id: customer_id },
                 tenant,
                 FeatureRequestNew {
@@ -537,15 +537,8 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
         let tenant = request.tenant()?;
         let customer_id = request.portal_resource()?.customer()?;
         let listed = self
-            .store
-            .list_feature_requests(
-                tenant,
-                FeatureRequestListFilter {
-                    customer_id: Some(customer_id),
-                    ..FeatureRequestListFilter::default()
-                },
-                20,
-            )
+            .feature_requests
+            .list_for_customer(tenant, customer_id, 20)
             .await
             .map_err(Into::<PortalCustomerApiError>::into)?;
         Ok(Response::new(ListFeatureRequestsResponse {

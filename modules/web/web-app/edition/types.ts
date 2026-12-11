@@ -1102,6 +1102,8 @@ export interface ComponentSlots {
   'customerDetail.attention': CustomerDetailContext
   /** On the customer's Usage & revenue tab, after the usage. */
   'customerUsage.sections': CustomerDetailContext
+  /** On the customer's Entitlements tab, after the overrides. */
+  'customerEntitlements.sections': CustomerDetailContext
   /** Above the subscription, after the core notices. */
   'subscriptionDetail.attention': SubscriptionDetailContext
   /** Under the next invoice's title: what is billed before it, such as a phase's adjustment. */

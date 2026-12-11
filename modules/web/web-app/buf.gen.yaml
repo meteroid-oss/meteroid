@@ -34,7 +34,6 @@ types:
     - meteroid.api.selfserve.v1.PortalPolicy
     - meteroid.api.events.v1.EventsService
     - meteroid.api.eventinsights.v1.EventInsightsService
-    - meteroid.api.featurerequests.v1.FeatureRequestsService
     - meteroid.api.features.v1.FeaturesService
     - meteroid.api.financeexports.v1.FinanceExportsService
     - meteroid.api.entitlements.v1.EntitlementsService

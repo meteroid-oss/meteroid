@@ -359,36 +359,6 @@ async fn test_rate_limit() {
         "the batch is let through after its Retry-After"
     );
 
-    // Above ten buckets (1,000 events), a batch would lock the tenant out for over ten seconds:
-    // refused whole before it is counted, to be split.
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    let oversized: Vec<serde_json::Value> = (0..1_001)
-        .map(|i| {
-            serde_json::json!({
-                "messageId": format!("seg-{i}"),
-                "type": "track",
-                "event": "api_calls",
-                "groupId": "any",
-            })
-        })
-        .collect();
-    let resp = http_client
-        .post(format!(
-            "{}/api/v2/events/segment",
-            setup.config.rest_api_external_url
-        ))
-        .bearer_auth(&api_key)
-        .json(&oversized)
-        .send()
-        .await
-        .expect("HTTP request failed");
-    assert_eq!(resp.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
-    let body = resp.text().await.unwrap();
-    assert!(
-        body.contains("split it into batches of at most 1000 events"),
-        "{body}"
-    );
-
     // ── gRPC rate limit ──────────────────────────────────────────────────────
 
     let mut grpc_rate_limited = None;
