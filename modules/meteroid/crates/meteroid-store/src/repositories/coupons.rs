@@ -466,6 +466,7 @@ impl CouponInterface for Store {
             items,
             total_pages: coupons.total_pages,
             total_results: coupons.total_results,
+            total_is_lower_bound: coupons.total_is_lower_bound,
         })
     }
 
@@ -772,6 +773,7 @@ impl CouponInterface for Store {
                 .collect::<Vec<_>>(),
             total_pages: coupons.total_pages,
             total_results: coupons.total_results,
+            total_is_lower_bound: coupons.total_is_lower_bound,
         })
     }
 

@@ -25,6 +25,8 @@ interface StandardTableProps<A> {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  /** The count stopped: at least `totalCount` rows match. */
+  totalIsLowerBound?: boolean
   emptyMessage?: string | ReactNode
   isLoading?: boolean
   rowLink?: (row: Row<A>) => string
@@ -76,6 +78,7 @@ export const StandardTable = <A extends object>({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
   emptyMessage = 'No data to display',
   isLoading,
   rowLink,
@@ -116,6 +119,7 @@ export const StandardTable = <A extends object>({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       emptyMessage={emptyMessage}
       rowRenderer={(row, index, rows) => {
         const sub = subGroupBy?.(row.original)

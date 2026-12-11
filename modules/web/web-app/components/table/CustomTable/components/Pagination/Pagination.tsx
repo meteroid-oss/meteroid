@@ -16,6 +16,8 @@ interface PaginationProps {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  /** The count stopped: at least `totalCount` rows match. */
+  totalIsLowerBound?: boolean
   isLoading: boolean
   /** `footer`: compact, right-aligned, for a TableCard footer (always shows the count). */
   variant?: 'reduced' | 'footer'
@@ -28,6 +30,7 @@ const Pagination: FunctionComponent<PaginationProps> = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound = false,
   isLoading,
   variant = 'reduced',
   showTotalOnSinglePage = false,
@@ -40,15 +43,16 @@ const Pagination: FunctionComponent<PaginationProps> = ({
   const from = pagination.pageSize * pagination.pageIndex + 1
   const to = Math.min(pagination.pageSize * (pagination.pageIndex + 1), totalCount)
   const canNextPage = currentPage < totalPages
+  const totalLabel = `${totalCount.toLocaleString()}${totalIsLowerBound ? '+' : ''}`
   const countLabel =
     totalPages > 1
-      ? `${from.toLocaleString()}–${to.toLocaleString()} of ${totalCount.toLocaleString()}`
-      : `${totalCount.toLocaleString()} result${totalCount !== 1 ? 's' : ''}`
+      ? `${from.toLocaleString()}–${to.toLocaleString()} of ${totalLabel}`
+      : `${totalLabel} result${totalCount !== 1 ? 's' : ''}`
   // The last page has the largest from/to, so its label is the widest this list can show.
   // Reserving its width keeps the arrows still while paging, without padding short lists.
   const widestCountLabel =
     totalPages > 1
-      ? `${(pageSize * (totalPages - 1) + 1).toLocaleString()}–${totalCount.toLocaleString()} of ${totalCount.toLocaleString()}`
+      ? `${(pageSize * (totalPages - 1) + 1).toLocaleString()}–${totalCount.toLocaleString()} of ${totalLabel}`
       : countLabel
 
   const countText = (

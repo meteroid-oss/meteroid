@@ -1423,6 +1423,7 @@ impl EntitlementsInterface for Store {
             items: with_defaults(&mut conn, tenant_id, features).await?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 

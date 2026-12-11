@@ -25,6 +25,7 @@ use utoipa_axum::routes;
 pub const WHOLE: PaginationRequest = PaginationRequest {
     per_page: Some(10_000),
     page: 0,
+    exact_total: false,
 };
 
 /// A product line the catalog is sorted in, with its pricing page. Products, plans and metrics

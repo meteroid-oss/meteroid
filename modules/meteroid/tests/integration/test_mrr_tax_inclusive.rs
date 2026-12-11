@@ -376,6 +376,7 @@ async fn test_manual_resolver_nets_mrr_by_the_line_level_tax() {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
             None,
         )
@@ -498,6 +499,7 @@ async fn test_mixed_periods_and_rates_blend_over_the_monthly_shares() {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
             None,
         )

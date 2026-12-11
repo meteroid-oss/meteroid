@@ -260,9 +260,11 @@ impl QuotesService for QuoteServiceComponents {
 
         Ok(Response::new(ListQuotesResponse {
             quotes: proto_quotes,
-            pagination_meta: inner
-                .pagination
-                .into_response(quotes.total_pages, quotes.total_results),
+            pagination_meta: inner.pagination.into_response(
+                quotes.total_pages,
+                quotes.total_results,
+                quotes.total_is_lower_bound,
+            ),
         }))
     }
 
@@ -947,7 +949,11 @@ impl QuotesService for QuoteServiceComponents {
                 .iter()
                 .map(mapping::quotes::draft_summary_to_proto)
                 .collect(),
-            pagination_meta: pagination.into_response(drafts.total_pages, drafts.total_results),
+            pagination_meta: pagination.into_response(
+                drafts.total_pages,
+                drafts.total_results,
+                drafts.total_is_lower_bound,
+            ),
         }))
     }
 

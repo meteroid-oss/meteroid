@@ -135,6 +135,7 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
             PaginationRequest {
                 page: 0,
                 per_page: Some(10),
+                exact_total: false,
             },
             None,
             None,
@@ -356,6 +357,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(20),
+                exact_total: false,
             },
             None,
         )
@@ -445,6 +447,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(20),
+                exact_total: false,
             },
             None,
             None,
@@ -479,6 +482,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
             None,
             None,
@@ -506,6 +510,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await
@@ -529,6 +534,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(10),
+                exact_total: false,
             },
             None,
             CouponFilter::ALL,
@@ -582,6 +588,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await

@@ -243,6 +243,7 @@ async fn the_plan_list_in_eur_keeps_free_plans_of_any_currency() {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
             None,
         )

@@ -986,6 +986,7 @@ async fn get_invoices(store: &Store, subscription_id: SubscriptionId) -> Vec<Inv
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await

@@ -125,9 +125,11 @@ impl ResourcesService for ResourcesServiceComponents {
                 .await,
         )?;
         Ok(Response::new(ListResourcesResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(page.total_pages, page.total_results),
+            pagination_meta: req.pagination.into_response(
+                page.total_pages,
+                page.total_results,
+                page.total_is_lower_bound,
+            ),
             resources: page.items.into_iter().map(resource_to_proto).collect(),
         }))
     }

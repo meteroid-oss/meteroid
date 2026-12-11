@@ -43,6 +43,7 @@ mod test_instance_telemetry;
 mod test_internal;
 mod test_leader_election;
 mod test_list_filters;
+mod test_list_totals;
 mod test_list_views;
 mod test_metering_backfill_totals;
 mod test_metering_ingestion;

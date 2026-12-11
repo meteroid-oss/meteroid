@@ -65,6 +65,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await
@@ -159,6 +160,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(5),
+                    exact_total: false,
                 },
             )
             .await
@@ -338,9 +340,11 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .map_err(Into::<PortalCustomerApiError>::into)?;
 
         Ok(Response::new(ListInvoicesResponse {
-            pagination_meta: inner
-                .pagination
-                .into_response(invoices.total_pages, invoices.total_results),
+            pagination_meta: inner.pagination.into_response(
+                invoices.total_pages,
+                invoices.total_results,
+                invoices.total_is_lower_bound,
+            ),
             invoices: invoices
                 .items
                 .into_iter()

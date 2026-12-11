@@ -33,6 +33,7 @@ impl ProductFamiliesService for ProductFamilyServiceComponents {
                 PaginationRequest {
                     per_page: Some(u32::MAX),
                     page: 0,
+                    exact_total: false,
                 },
                 Some("id.asc".to_string()),
                 None,

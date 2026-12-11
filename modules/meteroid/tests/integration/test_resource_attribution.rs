@@ -509,6 +509,7 @@ impl Stack {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await
@@ -684,6 +685,7 @@ impl Stack {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await

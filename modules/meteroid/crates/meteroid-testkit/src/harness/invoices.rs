@@ -36,6 +36,7 @@ impl TestEnv {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await
@@ -64,6 +65,7 @@ impl TestEnv {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await

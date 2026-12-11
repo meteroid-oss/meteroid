@@ -162,6 +162,7 @@ async fn test_credit_note_partial_credits() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -589,6 +590,7 @@ async fn test_credit_note_race_condition() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -768,6 +770,7 @@ async fn test_credit_note_refund_with_applied_credits() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -795,6 +798,7 @@ async fn test_credit_note_refund_with_applied_credits() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -827,6 +831,7 @@ async fn test_credit_note_refund_with_applied_credits() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -1064,6 +1069,7 @@ async fn test_credit_note_partial_amounts() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -1398,6 +1404,7 @@ async fn setup_unpaid_invoice_with_credit(
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await

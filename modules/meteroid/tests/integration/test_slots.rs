@@ -1794,6 +1794,7 @@ async fn get_invoices_for_subscription(
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await

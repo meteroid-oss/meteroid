@@ -161,9 +161,11 @@ impl ProductsService for ProductServiceComponents {
             .map_err(Into::<ProductApiError>::into)?;
 
         let response = ListProductsResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             products: res
                 .items
                 .into_iter()
@@ -222,9 +224,11 @@ impl ProductsService for ProductServiceComponents {
             .collect();
 
         let response = SearchProductsResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             products: res
                 .items
                 .into_iter()
@@ -325,9 +329,11 @@ impl ProductsService for ProductServiceComponents {
             .map_err(Into::<ProductApiError>::into)?;
 
         let response = ListProductsWithPricesResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             products: res
                 .items
                 .into_iter()

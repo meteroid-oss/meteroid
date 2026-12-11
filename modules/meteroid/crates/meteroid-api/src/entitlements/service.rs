@@ -169,9 +169,11 @@ impl EntitlementsService for EntitlementsComponents {
                 .into_iter()
                 .map(mapping::feature_to_proto)
                 .collect(),
-            pagination_meta: inner
-                .pagination
-                .into_response(result.total_pages, result.total_results),
+            pagination_meta: inner.pagination.into_response(
+                result.total_pages,
+                result.total_results,
+                result.total_is_lower_bound,
+            ),
         }))
     }
 

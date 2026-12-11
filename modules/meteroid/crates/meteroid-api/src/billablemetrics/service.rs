@@ -153,9 +153,11 @@ impl BillableMetricsService for BillableMetricsComponents {
             .map_err(Into::<crate::customers::error::CustomerApiError>::into)?;
 
         let response = ListBillableMetricsResponse {
-            pagination_meta: inner
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: inner.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             billable_metrics: res
                 .items
                 .into_iter()

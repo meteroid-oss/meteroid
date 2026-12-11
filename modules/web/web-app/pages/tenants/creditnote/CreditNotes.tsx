@@ -127,6 +127,7 @@ export const CreditNotes = () => {
       <CreditNotesTable
         data={data}
         totalCount={count}
+        totalIsLowerBound={creditNotesQuery.data?.paginationMeta?.totalIsLowerBound}
         pagination={pagination}
         setPagination={setPagination}
         isLoading={isLoading}

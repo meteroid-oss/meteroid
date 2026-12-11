@@ -278,6 +278,7 @@ export const Customers: FunctionComponent = () => {
             <CustomersTable
               data={data}
               totalCount={count}
+              totalIsLowerBound={customersQuery.data?.paginationMeta?.totalIsLowerBound}
               pagination={pagination}
               setPagination={setPagination}
               isLoading={isLoading}

@@ -1238,6 +1238,7 @@ impl Engine {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(1_000),
+                    exact_total: false,
                 },
             )
             .await

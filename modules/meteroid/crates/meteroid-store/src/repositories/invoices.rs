@@ -150,6 +150,7 @@ async fn list_invoices_paginated(
             .collect::<Result<Vec<_>, _>>()?,
         total_pages: rows.total_pages,
         total_results: rows.total_results,
+        total_is_lower_bound: rows.total_is_lower_bound,
     })
 }
 
@@ -726,6 +727,7 @@ impl InvoiceInterface for Store {
 
         Ok(PaginatedVec {
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
             total_pages: rows.total_pages,
             items,
         })

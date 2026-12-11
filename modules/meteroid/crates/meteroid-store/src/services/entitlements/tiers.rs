@@ -80,6 +80,7 @@ pub async fn resolve_type_sites(
         PaginationRequest {
             per_page: Some(100_000),
             page: 0,
+            exact_total: false,
         },
     )
     .await?

@@ -103,9 +103,11 @@ impl CouponsService for CouponsServiceComponents {
             .map_err(Into::<CouponApiError>::into)?;
 
         let response = ListCouponResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(coupons.total_pages, coupons.total_results),
+            pagination_meta: req.pagination.into_response(
+                coupons.total_pages,
+                coupons.total_results,
+                coupons.total_is_lower_bound,
+            ),
             coupons: self.coupons_to_proto(tenant_id, coupons.items).await?,
         };
 
@@ -133,9 +135,11 @@ impl CouponsService for CouponsServiceComponents {
             .map_err(Into::<CouponApiError>::into)?;
 
         let response = ListAppliedCouponResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(coupons.total_pages, coupons.total_results),
+            pagination_meta: req.pagination.into_response(
+                coupons.total_pages,
+                coupons.total_results,
+                coupons.total_is_lower_bound,
+            ),
             applied_coupons: coupons
                 .items
                 .into_iter()

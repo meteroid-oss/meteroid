@@ -560,6 +560,7 @@ async fn test_resources_store_rules() {
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
         )
         .await
@@ -609,6 +610,7 @@ async fn test_resources_store_rules() {
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await

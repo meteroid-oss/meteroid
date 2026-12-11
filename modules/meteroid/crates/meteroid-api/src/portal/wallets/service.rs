@@ -278,7 +278,7 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
                     )
                 })
                 .collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 

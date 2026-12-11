@@ -114,6 +114,7 @@ export const DeliveryLog = ({ endpointId, onOpen, onSendTest }: Props) => {
         pagination={pagination}
         setPagination={setPagination}
         totalCount={totalCount}
+        totalIsLowerBound={deliveriesQuery.data?.paginationMeta?.totalIsLowerBound}
       />
     </section>
   )

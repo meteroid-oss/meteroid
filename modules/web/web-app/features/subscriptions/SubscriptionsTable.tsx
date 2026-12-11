@@ -40,6 +40,7 @@ interface SubscriptionsTableProps {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  totalIsLowerBound?: boolean
   isLoading?: boolean
   hideCustomer?: boolean
   hidePlan?: boolean
@@ -168,6 +169,7 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
   isLoading,
   hideCustomer = false,
   hidePlan = false,
@@ -341,6 +343,7 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
       defaultHidden={tableKey ? [...customPropertyHiddenIds, ...CONTRACT_HIDDEN] : undefined}
       emptyMessage={emptyMessage}

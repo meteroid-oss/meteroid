@@ -253,6 +253,7 @@ pub async fn is_credit_tenant(store: &Store, tenant_id: TenantId) -> StoreResult
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
             None,
             Some(false),
@@ -286,6 +287,7 @@ async fn freshen(
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
             None,
             Some(false),
@@ -299,6 +301,7 @@ async fn freshen(
             PaginationRequest {
                 page: 0,
                 per_page: Some(200),
+                exact_total: false,
             },
             None,
             None,
@@ -478,6 +481,7 @@ async fn stage_demo_payment_failure(store: &Arc<Store>, tenant_id: TenantId) -> 
             PaginationRequest {
                 page: 0,
                 per_page: Some(1),
+                exact_total: false,
             },
         )
         .await?;
@@ -503,6 +507,7 @@ async fn stage_demo_payment_failure(store: &Arc<Store>, tenant_id: TenantId) -> 
                 PaginationRequest {
                     page,
                     per_page: Some(PAGE_SIZE),
+                    exact_total: false,
                 },
             )
             .await?;
@@ -575,6 +580,7 @@ async fn settle_tenant(
                 PaginationRequest {
                     page,
                     per_page: Some(PAGE_SIZE),
+                    exact_total: false,
                 },
             )
             .await?;
@@ -676,6 +682,7 @@ async fn issue_credit_note(store: &Arc<Store>, tenant_id: TenantId) -> StoreResu
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
         )
         .await?;
@@ -702,6 +709,7 @@ async fn issue_credit_note(store: &Arc<Store>, tenant_id: TenantId) -> StoreResu
             PaginationRequest {
                 page: 0,
                 per_page: Some(PAGE_SIZE),
+                exact_total: false,
             },
         )
         .await?;
@@ -756,6 +764,7 @@ async fn apply_demo_expansion(
             PaginationRequest {
                 page: 0,
                 per_page: Some(50),
+                exact_total: false,
             },
             None,
             None,
@@ -784,6 +793,7 @@ async fn apply_demo_expansion(
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
         )
         .await?;

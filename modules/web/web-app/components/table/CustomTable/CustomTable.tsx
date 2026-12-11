@@ -45,6 +45,7 @@ interface CustomTableProps<A> {
   rowRenderer: (row: Row<A>, index: number, rows: Row<A>[]) => JSX.Element | null
   optionsOveride?: Partial<TableOptions<A>>
   totalCount: number
+  totalIsLowerBound?: boolean
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   isLoading?: boolean
@@ -97,6 +98,7 @@ export const CustomTable = <A extends object>({
   rowRenderer,
   optionsOveride,
   totalCount,
+  totalIsLowerBound,
   pagination,
   setPagination,
   isLoading,
@@ -411,6 +413,7 @@ export const CustomTable = <A extends object>({
             pagination={pagination}
             setPagination={setPagination}
             totalCount={totalCount}
+            totalIsLowerBound={totalIsLowerBound}
             isLoading={isLoading || false}
             variant="footer"
             pageSizeOptions={PAGE_SIZE_OPTIONS}
@@ -422,6 +425,7 @@ export const CustomTable = <A extends object>({
           pagination={pagination}
           setPagination={setPagination}
           totalCount={totalCount}
+          totalIsLowerBound={totalIsLowerBound}
           isLoading={isLoading || false}
         />
       )}

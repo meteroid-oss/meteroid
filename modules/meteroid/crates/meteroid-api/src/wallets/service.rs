@@ -297,7 +297,7 @@ impl WalletsService for WalletServiceComponents {
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListLedgerEntriesResponse {
             entries: entries.iter().map(mapping::ledger_entry).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 
@@ -351,7 +351,7 @@ impl WalletsService for WalletServiceComponents {
                 .map(|grant| mapping::grant(grant, false, page.credit_unit, &product_names, &plans))
                 .collect::<Result<Vec<_>, _>>()?,
             activity: consumed.iter().map(activity::grant_activity).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, page.total),
+            pagination_meta: req.pagination.into_response(total_pages, page.total, false),
         }))
     }
 
@@ -380,7 +380,7 @@ impl WalletsService for WalletServiceComponents {
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListWalletSummariesResponse {
             wallets: wallets.iter().map(mapping::wallet_summary).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 
@@ -783,7 +783,7 @@ impl WalletsService for WalletServiceComponents {
                 .iter()
                 .map(activity::labelled_ledger_entry)
                 .collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 

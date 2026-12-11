@@ -308,6 +308,7 @@ export const Invoices = () => {
           tableKey="invoices"
           data={data}
           totalCount={count}
+          totalIsLowerBound={invoicesQuery.data?.paginationMeta?.totalIsLowerBound}
           pagination={pagination}
           setPagination={setPagination}
           isLoading={isLoading}

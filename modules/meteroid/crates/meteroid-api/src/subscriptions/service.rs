@@ -682,9 +682,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
 
         Ok(Response::new(ListSubscriptionsResponse {
             subscriptions,
-            pagination_meta: inner
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: inner.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
         }))
     }
 

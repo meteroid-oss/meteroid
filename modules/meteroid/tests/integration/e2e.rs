@@ -697,6 +697,7 @@ async fn fetch_invoices(store: &Store, tenant_id: TenantId) -> Vec<Invoice> {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

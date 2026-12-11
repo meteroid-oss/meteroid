@@ -22,6 +22,7 @@ interface CreditNotesTableProps {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  totalIsLowerBound?: boolean
   isLoading?: boolean
   sorting?: SortingState
   onSortingChange?: OnChangeFn<SortingState>
@@ -34,6 +35,7 @@ export const CreditNotesTable = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
   isLoading,
   sorting,
   onSortingChange,
@@ -120,6 +122,7 @@ export const CreditNotesTable = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
       defaultHidden={customPropertyHiddenIds}
       rowLink={row => `${basePath}/invoices/credit-notes/${row.original.id}`}

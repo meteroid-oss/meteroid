@@ -424,6 +424,7 @@ impl ServicesEdge {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(u32::try_from(MAX_FORECAST_SUBSCRIPTIONS).unwrap_or(u32::MAX)),
+                    exact_total: false,
                 },
             )
             .await?

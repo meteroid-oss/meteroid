@@ -194,6 +194,7 @@ async fn test_subscription_create() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await
@@ -513,6 +514,7 @@ async fn test_subscription_create_invoice_seats() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await
@@ -713,6 +715,7 @@ async fn test_subscription_create_invoice_rate() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await
@@ -856,6 +859,7 @@ async fn test_subscription_create_invoice_usage() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

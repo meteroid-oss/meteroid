@@ -772,6 +772,7 @@ impl ResourcesInterface for Store {
                 .collect::<StoreResult<_>>()?,
             total_pages: page.total_pages,
             total_results: page.total_results,
+            total_is_lower_bound: page.total_is_lower_bound,
         })
     }
 

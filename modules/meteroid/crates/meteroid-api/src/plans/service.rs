@@ -164,9 +164,11 @@ impl PlansService for PlanServiceComponents {
             .map_err(Into::<PlanApiError>::into)?;
 
         let response = ListPlansResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             plans: res
                 .items
                 .into_iter()
@@ -196,9 +198,11 @@ impl PlansService for PlanServiceComponents {
             .map_err(Into::<PlanApiError>::into)?;
 
         let response = ListPlanVersionByIdResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             plan_versions: res
                 .items
                 .into_iter()

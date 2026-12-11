@@ -416,6 +416,7 @@ impl SubscriptionInterface for Store {
                 .collect::<Result<Vec<_>, _>>()?,
             total_pages: db_subscriptions.total_pages,
             total_results: db_subscriptions.total_results,
+            total_is_lower_bound: db_subscriptions.total_is_lower_bound,
         };
 
         Ok(res)

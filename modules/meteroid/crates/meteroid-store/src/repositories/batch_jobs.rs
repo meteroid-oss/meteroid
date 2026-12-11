@@ -232,6 +232,7 @@ impl BatchJobsInterface for Store {
             items: res.items.into_iter().map(Into::into).collect(),
             total_pages: res.total_pages,
             total_results: res.total_results,
+            total_is_lower_bound: res.total_is_lower_bound,
         })
     }
 

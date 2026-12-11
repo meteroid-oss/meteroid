@@ -419,6 +419,7 @@ async fn a_term_reads_in_lists_and_renewals(#[future] test_env: TestEnv) {
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
         )
         .await

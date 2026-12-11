@@ -232,6 +232,7 @@ async fn test_main() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

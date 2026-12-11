@@ -476,6 +476,7 @@ impl ProductInterface for Store {
             items: items?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -562,6 +563,7 @@ impl ProductInterface for Store {
             items: items?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -651,6 +653,7 @@ impl ProductInterface for Store {
             items,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 

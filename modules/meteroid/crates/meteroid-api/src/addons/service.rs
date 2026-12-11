@@ -59,9 +59,11 @@ impl AddOnsService for AddOnsServiceComponents {
             .map_err(Into::<AddOnApiError>::into)?;
 
         let response = ListAddOnResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(add_ons.total_pages, add_ons.total_results),
+            pagination_meta: req.pagination.into_response(
+                add_ons.total_pages,
+                add_ons.total_results,
+                add_ons.total_is_lower_bound,
+            ),
             add_ons: add_ons
                 .items
                 .into_iter()

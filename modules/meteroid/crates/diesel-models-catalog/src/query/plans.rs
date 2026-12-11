@@ -724,6 +724,7 @@ impl FullPlanRow {
 
         Ok(PaginatedVec {
             total_results: paginated_rows.total_results,
+            total_is_lower_bound: paginated_rows.total_is_lower_bound,
             total_pages: paginated_rows.total_pages,
             items: full_rows,
         })

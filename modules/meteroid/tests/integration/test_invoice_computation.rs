@@ -1001,6 +1001,7 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
             None,
         )
