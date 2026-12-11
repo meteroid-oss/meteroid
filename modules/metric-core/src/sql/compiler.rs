@@ -1524,8 +1524,29 @@ pub fn compile_cohort_members_tree(
             vec![Item::new(Expr::col("customer_id"))],
             Relation::aliased_subquery(Query::SetOp(SetOp::Intersect, parts), "members"),
         )
-    };
+    }
+    .filter(vec![
+        Expr::col("customer_id").in_set(Expr::subquery(live_customers(query))),
+    ]);
     Ok(members.query())
+}
+
+/// The tenant's customers not archived: a member list names no archived customer, while a
+/// metric filtered by the same cohort still counts their history.
+fn live_customers(query: &MetricQuery) -> Query {
+    let tenant = Ident::trusted("tenant_id");
+    Select::new(
+        vec![Item::new(Expr::col("id"))],
+        Relation::final_table(Table::tenant(
+            Ident::trusted("dim_customer"),
+            tenant.clone(),
+        )),
+    )
+    .filter(vec![
+        Expr::ident(&tenant).eq(tenant_bind(query)),
+        Expr::col("is_deleted").eq(Expr::Int(0)),
+    ])
+    .query()
 }
 
 fn compile_cohort(
