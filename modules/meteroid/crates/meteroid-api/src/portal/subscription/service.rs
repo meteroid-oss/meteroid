@@ -558,7 +558,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                         .iter()
                         .find(|metric| metric.id == *metric_id);
                     let unit = metric.and_then(|metric| metric.unit_plural.clone());
-                    let counts_money = metric.is_some_and(|metric| metric.counts_money);
+                    let counts_money = metric.is_some_and(|metric| metric.measure.is_money());
                     // Its levels, when the plan sells several: the customer moves between them
                     // with ChangeLevel (R-135).
                     let cell = levels

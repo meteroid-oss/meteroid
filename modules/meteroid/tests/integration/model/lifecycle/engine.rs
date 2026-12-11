@@ -808,7 +808,7 @@ impl Engine {
                     tenant_id: tenant,
                     product_family_id: family,
                     product_id: None,
-                    counts_money: false,
+                    measure: Default::default(),
                 },
             )
             .await

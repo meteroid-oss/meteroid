@@ -486,7 +486,7 @@ async fn reprice_add_on(
         conn,
         tenant_id,
         &structure,
-        priced.iter().map(|p| (&p.pricing, p.currency.as_str())),
+        priced.iter().map(|p| &p.pricing),
     )
     .await?;
 
@@ -674,13 +674,8 @@ impl AddOnInterface for Store {
             async move {
                 add_on.fee_structure =
                     charge_structure_tx(conn, tenant_id, add_on.fee_structure).await?;
-                ensure_prices_fit_charge(
-                    conn,
-                    tenant_id,
-                    &add_on.fee_structure,
-                    [(&price.pricing, price.currency.as_str())],
-                )
-                .await?;
+                ensure_prices_fit_charge(conn, tenant_id, &add_on.fee_structure, [&price.pricing])
+                    .await?;
                 let row_new = AddOnRowNew::try_from(add_on)?;
                 let row = row_new
                     .insert(conn)

@@ -122,6 +122,8 @@ pub async fn evaluate_reading_usage(
 /// breakdown key: its metric, the window its charges read, and its rates by dimension.
 pub(super) struct BreakdownRead {
     metric: common_domain::ids::BillableMetricId,
+    /// Its metric's conversion, for the subscription's currency.
+    factor: Option<i32>,
     window: billing_core::pricer::UsageWindow,
     rated: Option<billing_core::pricing::CardRates>,
 }
@@ -140,6 +142,7 @@ impl BreakdownRead {
         let until = windows.map(|window| window.until).max()?;
         Some(BreakdownRead {
             metric: *metric_id,
+            factor: fee.conversion.factor,
             window: billing_core::pricer::UsageWindow { from, until },
             rated: fee
                 .rate_card
@@ -188,7 +191,7 @@ pub(super) async fn attach_breakdowns(
             Ok(usage) => {
                 line.usage_breakdown = crate::services::invoice_lines::component::line_breakdown(
                     line.group_by_dimensions.as_ref(),
-                    metric,
+                    read.factor,
                     key,
                     read.rated.as_ref(),
                     &usage.data,

@@ -133,7 +133,7 @@ async fn test_usage_series_and_event_paging_over_clickhouse() {
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
-                counts_money: false,
+                measure: Default::default(),
             },
         )
         .await

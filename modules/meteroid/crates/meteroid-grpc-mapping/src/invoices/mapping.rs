@@ -194,6 +194,7 @@ pub mod invoices {
                 unit_price: line.unit_price.as_proto(),
                 list_unit_price: line.list_unit_price.as_proto(),
                 is_prorated: line.is_prorated,
+                unit_price_is_rate: line.unit_price_is_rate,
                 product_id: line.product_id.map(|x| x.as_proto()),
                 description: line.description,
                 group_by_dimensions: line.group_by_dimensions.unwrap_or_default(),

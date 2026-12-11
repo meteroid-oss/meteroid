@@ -146,6 +146,7 @@ async fn test_metering_ingestion() {
             product_id: None,
             filters: vec![],
             counts_money: false,
+            money_in_minor_units: false,
         })
         .await
         .unwrap()
@@ -576,6 +577,7 @@ async fn test_metering_ingestion() {
         }),
         unit_label: None,
         counts_money: None,
+        money_in_minor_units: None,
     };
 
     let period = Period {

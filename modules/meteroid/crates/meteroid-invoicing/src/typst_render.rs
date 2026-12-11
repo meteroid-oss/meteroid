@@ -172,6 +172,7 @@ typst_dict_struct! {
     pub struct TypstInvoiceLine {
         pub name: String,
         pub description: Option<String>,
+        pub rate_of_amount: Option<String>,
         pub quantity: Option<f64>,
         pub unit_price: Option<TypstDecimal>,
         pub vat_rate: Option<f64>,
@@ -253,6 +254,7 @@ impl TypstInvoiceLine {
         Ok(TypstInvoiceLine {
             name: line.name.clone(),
             description: line.description.clone(),
+            rate_of_amount: rate_of_amount(line, unit_price, lang, l10n),
             quantity: line.quantity.and_then(|d| d.to_f64()),
             unit_price: unit_price.map(format::unit_price).transpose()?,
             vat_rate: (line.tax_rate * Decimal::from(100)).to_f64(),
@@ -432,6 +434,24 @@ impl TypstTaxBreakdownItem {
 /// bundle: it is the one row label that is jurisdiction-sensitive on top of
 /// language-sensitive (the shared `de` bundle says "USt.", a Swiss seller's document
 /// must say "MWST" — same mechanism as the MWST-Nr. registration label).
+/// `2.9% of €1,234.56`: what a percentage line's quantity and shown unit price mean.
+fn rate_of_amount(
+    line: &InvoiceLine,
+    unit_price: Option<&Price>,
+    lang: &str,
+    l10n: &l10n::InvoiceL10N,
+) -> Option<String> {
+    if !line.unit_price_is_rate {
+        return None;
+    }
+    let (quantity, unit_price) = line.quantity.zip(unit_price)?;
+    let percent =
+        (*unit_price.amount() * Decimal::ONE_HUNDRED).round_dp(format::MAX_UNIT_PRICE_SCALE);
+    let rate = format::grouped_number(lang, percent);
+    let amount = format::amount(lang, quantity, unit_price.currency());
+    Some(l10n.rate_of_amount(rate, amount).to_string())
+}
+
 fn tax_row_name(item: &TaxBreakdownItem, l10n: &l10n::InvoiceL10N, vat_name: &str) -> String {
     match item.tax_kind {
         None => item.name.clone(),

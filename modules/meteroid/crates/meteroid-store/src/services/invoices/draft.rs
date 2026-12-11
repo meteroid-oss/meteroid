@@ -122,6 +122,7 @@ fn proration_lines_to_invoice_lines(
                     .as_ref()
                     .map(|pack| pack.products.clone())
                     .unwrap_or_default(),
+                unit_price_is_rate: false,
                 promotional_credit: None,
                 subscription_id: None,
                 credited_period: None,

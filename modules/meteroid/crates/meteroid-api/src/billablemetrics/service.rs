@@ -8,9 +8,9 @@ use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::ensure_usage_breakdown_allowed;
 use meteroid_domain as domain;
-use meteroid_domain::BillableMetric;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::misc::UsagePeriod;
+use meteroid_domain::{BillableMetric, Measure};
 use meteroid_grpc::meteroid::api::billablemetrics::v1::{
     ArchiveBillableMetricRequest, ArchiveBillableMetricResponse, BillableMetricMeta,
     CreateBillableMetricRequest, CreateBillableMetricResponse, GetBillableMetricRequest,
@@ -113,7 +113,7 @@ impl BillableMetricsService for BillableMetricsComponents {
                     tenant_id,
                     product_family_id: ProductFamilyId::from_proto(inner.family_local_id)?,
                     product_id: ProductId::from_proto_opt(inner.product_id)?,
-                    counts_money: inner.counts_money,
+                    measure: Measure::from_columns(inner.counts_money, inner.money_in_minor_units),
                 },
             )
             .await
@@ -259,6 +259,21 @@ impl BillableMetricsService for BillableMetricsComponents {
             .await?;
         }
 
+        let measure = if inner.counts_money.is_some() || inner.money_in_minor_units.is_some() {
+            let stored = self
+                .store
+                .find_billable_metric_by_id(billable_metric_id, tenant_id)
+                .await
+                .map_err(Into::<BillableMetricApiError>::into)?;
+            Some(
+                stored
+                    .measure
+                    .patched(inner.counts_money, inner.money_in_minor_units),
+            )
+        } else {
+            None
+        };
+
         let unit_conversion = inner.unit_conversion;
 
         let segmentation_matrix = if let Some(values_update) = inner.segmentation_matrix_values {
@@ -310,7 +325,7 @@ impl BillableMetricsService for BillableMetricsComponents {
             filters,
             unit_label,
             usage_breakdown_key: inner.usage_breakdown_key.map(Some),
-            counts_money: inner.counts_money,
+            measure,
         };
 
         let domain_billable_metric = self

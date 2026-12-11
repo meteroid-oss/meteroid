@@ -47,7 +47,7 @@ async fn fine_tuning(h: &Halyard) -> ProductId {
                 tenant_id: h.tenant,
                 product_family_id: family.id,
                 product_id: None,
-                counts_money: false,
+                measure: Default::default(),
             },
         )
         .await

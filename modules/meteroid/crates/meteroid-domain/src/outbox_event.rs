@@ -1370,7 +1370,7 @@ pub struct BillableMetricEvent {
     pub unit_singular: Option<String>,
     pub unit_plural: Option<String>,
     #[serde(default)]
-    pub counts_money: bool,
+    pub measure: crate::billable_metrics::Measure,
     pub created_at: NaiveDateTime,
     pub product_family_id: ProductFamilyId,
     pub product_id: Option<ProductId>,

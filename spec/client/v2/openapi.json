@@ -1927,19 +1927,19 @@
         "required": [
           "name",
           "levels",
-          "counts_money"
+          "measures"
         ],
         "properties": {
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its metric counts money: a level is an amount in the page's currency, its overage rate a\nshare of the amount past it."
-          },
           "levels": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardLevel"
             },
             "description": "By the usage they include, smallest first."
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure",
+            "description": "What its metric measures: for money, a level is an amount in the page's currency and its\noverage rate a share of the amount past it."
           },
           "metric_name": {
             "type": "string",
@@ -2928,6 +2928,10 @@
             "type": "string",
             "format": "decimal",
             "description": "What each unit bills, in the currency's major unit: on a prorated line, `amount` over\n`quantity`. Absent as `quantity` is."
+          },
+          "unit_price_is_rate": {
+            "type": "boolean",
+            "description": "`unit_price` is a rate of `quantity`, an amount of money: `0.029` bills 2.9% of it.\nPresent on such a line only."
           }
         }
       },
@@ -3916,6 +3920,18 @@
           "charge",
           "minimum_shortfall",
           "credit"
+        ]
+      },
+      "MetricMeasure": {
+        "type": "string",
+        "description": "What a metric's usage is: a quantity, or an amount of money in the subscription's currency.\nThe portal and pricing pages show money as amounts; a percentage or a price from events bills\nthe sum as an amount either way.",
+        "enum": [
+          "quantity",
+          "money"
+        ],
+        "x-extensible-enum": [
+          "quantity",
+          "money"
         ]
       },
       "MetricRef": {

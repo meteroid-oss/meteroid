@@ -294,7 +294,7 @@ async fn test_event_insights_read_usage_like_billing() {
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
-                counts_money: false,
+                measure: Default::default(),
             },
         )
         .await

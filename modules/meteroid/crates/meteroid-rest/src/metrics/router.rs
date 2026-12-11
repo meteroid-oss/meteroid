@@ -2,6 +2,7 @@ use super::AppState;
 use axum::Json;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
 
+use crate::metrics::measure::requested_measure;
 use axum::Extension;
 use axum::extract::State;
 use axum::response::IntoResponse;
@@ -176,7 +177,13 @@ pub async fn create_metric(
                 tenant_id: authorized_state.tenant_id,
                 product_family_id: payload.product_family_id,
                 product_id: payload.product_id,
-                counts_money: payload.counts_money,
+                measure: requested_measure(
+                    payload.measures,
+                    payload.amounts_in,
+                    domain::Measure::Quantity,
+                )
+                .map_err(RestApiError::InvalidInput)?
+                .unwrap_or_default(),
             },
         )
         .await
@@ -263,6 +270,17 @@ pub async fn update_metric(
         .await?;
     }
 
+    let measure = if payload.measures.is_some() || payload.amounts_in.is_some() {
+        let stored = app_state
+            .store
+            .find_billable_metric_by_id(metric_id, authorized_state.tenant_id)
+            .await
+            .map_err(RestApiError::from)?;
+        requested_measure(payload.measures, payload.amounts_in, stored.measure)
+            .map_err(RestApiError::InvalidInput)?
+    } else {
+        None
+    };
     let metric = app_state
         .services
         .update_billable_metric(
@@ -279,7 +297,7 @@ pub async fn update_metric(
                 filters,
                 unit_label,
                 usage_breakdown_key: payload.usage_breakdown_key,
-                counts_money: payload.counts_money,
+                measure,
             },
         )
         .await

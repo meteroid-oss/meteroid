@@ -111,6 +111,7 @@ fn domestic_invoice() -> Invoice {
             credit: None,
             promotional_credit: None,
             prepaid_credit: false,
+            unit_price_is_rate: false,
             usage_breakdown: None,
         }],
         coupons: vec![],

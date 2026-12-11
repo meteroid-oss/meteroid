@@ -827,6 +827,7 @@ diesel::table! {
         attributed_to_type_id -> Nullable<Uuid>,
         attribution_property -> Nullable<Text>,
         counts_money -> Bool,
+        money_in_minor_units -> Bool,
     }
 }
 

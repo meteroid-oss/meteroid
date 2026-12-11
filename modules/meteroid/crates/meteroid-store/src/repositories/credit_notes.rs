@@ -636,6 +636,7 @@ fn negate_line_items(
                     Vec::new()
                 },
                 credit_grant_rollover: None,
+                unit_price_is_rate: item.unit_price_is_rate,
                 promotional_credit: credited.promotional_credit,
                 subscription_id: item.subscription_id,
                 credited_period: None,
@@ -2754,6 +2755,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

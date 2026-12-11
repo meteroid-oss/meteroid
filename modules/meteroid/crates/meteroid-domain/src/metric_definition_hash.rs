@@ -200,6 +200,11 @@ impl BillableMetric {
                 .filter(|_| self.unit_conversion_factor.is_some_and(|f| f != 1))
                 .map(|r| str(rounding(r))),
         );
+        // Money in minor units bills its amounts divided by the currency's minor unit.
+        optional(
+            "amounts_in",
+            self.measure.in_minor_units().then(|| str("minor_units")),
+        );
         optional(
             "attributed_to_type_id",
             self.attributed_to_type_id
@@ -225,7 +230,7 @@ impl BillableMetric {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::billable_metrics::MetricFilter;
+    use crate::billable_metrics::{AmountsIn, Measure, MetricFilter};
     use chrono::NaiveDateTime;
     use common_domain::ids::{
         BillableMetricId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
@@ -271,7 +276,7 @@ mod tests {
             product_id: None,
             attributed_to_type_id: None,
             attribution_property: None,
-            counts_money: false,
+            measure: Measure::Quantity,
             usage_scope: Default::default(),
             rated_dimensions: Vec::new(),
         }
@@ -328,10 +333,15 @@ mod tests {
             product_family_id: ProductFamilyId::new(),
             product_id: Some(ProductId::new()),
             usage_breakdown_key: Some("team".to_owned()),
-            counts_money: true,
+            measure: Measure::Money(AmountsIn::WholeUnits),
             ..base.clone()
         };
         assert_eq!(relabelled.definition_hash(), hash);
+        let in_cents = BillableMetric {
+            measure: Measure::Money(AmountsIn::MinorUnits),
+            ..base.clone()
+        };
+        assert_ne!(in_cents.definition_hash(), hash);
 
         let count = BillableMetric {
             aggregation_type: BillingMetricAggregateEnum::Count,

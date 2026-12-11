@@ -34,6 +34,7 @@ pub async fn run_meters_seed(pool: &PgPool) {
             attributed_to_type_id: None,
             attribution_property: None,
             counts_money: false,
+            money_in_minor_units: false,
         }
         .insert(tx)
         .await?;
@@ -60,6 +61,7 @@ pub async fn run_meters_seed(pool: &PgPool) {
             attributed_to_type_id: None,
             attribution_property: None,
             counts_money: false,
+            money_in_minor_units: false,
         }
         .insert(tx)
         .await?;

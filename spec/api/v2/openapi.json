@@ -26822,6 +26822,18 @@
           }
         }
       },
+      "AmountsIn": {
+        "type": "string",
+        "description": "How events write amounts of money: in whole units (`19.99`), or in the minor unit of the\nsubscription's currency, whatever its number of decimals (`1999` is 19.99 USD, 1999 JPY or\n1.999 BHD).",
+        "enum": [
+          "whole_units",
+          "minor_units"
+        ],
+        "x-extensible-enum": [
+          "whole_units",
+          "minor_units"
+        ]
+      },
       "ApiTokenId": {
         "type": "string",
         "format": "MeteroidId",
@@ -27655,19 +27667,19 @@
         "required": [
           "name",
           "levels",
-          "counts_money"
+          "measures"
         ],
         "properties": {
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its metric counts money: a level is an amount in the page's currency, its overage rate a\nshare of the amount past it."
-          },
           "levels": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardLevel"
             },
             "description": "By the usage they include, smallest first."
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure",
+            "description": "What its metric measures: for money, a level is an amount in the page's currency and its\noverage rate a share of the amount past it."
           },
           "metric_name": {
             "type": "string",
@@ -30646,6 +30658,17 @@
             ],
             "description": "The event property aggregated; required but for a count."
           },
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a metric of money only: `whole_units` when left out. A metric of money takes no\n`unit_conversion`."
+          },
           "attributed_to": {
             "oneOf": [
               {
@@ -30673,10 +30696,6 @@
             "minLength": 1,
             "maxLength": 64,
             "pattern": "^[a-z0-9][a-z0-9_-]*$"
-          },
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "description": {
             "type": [
@@ -30713,6 +30732,17 @@
               "null"
             ],
             "description": "The event property whose values are billed as lines of their own, each priced alone.\nImmutable."
+          },
+          "measures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetricMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`quantity` when left out."
           },
           "name": {
             "type": "string",
@@ -34302,6 +34332,10 @@
             "type": "string",
             "format": "decimal",
             "description": "What each unit bills, in the currency's major unit: on a prorated line, `amount` over\n`quantity`. Absent as `quantity` is."
+          },
+          "unit_price_is_rate": {
+            "type": "boolean",
+            "description": "`unit_price` is a rate of `quantity`, an amount of money: `0.029` bills 2.9% of it.\nPresent on such a line only."
           }
         }
       },
@@ -38910,7 +38944,7 @@
           "filters",
           "family",
           "attributed_to",
-          "counts_money",
+          "measures",
           "archived",
           "created_at"
         ],
@@ -38921,6 +38955,10 @@
           "aggregation_key": {
             "type": "string",
             "description": "The event property aggregated, for all but a count."
+          },
+          "amounts_in": {
+            "description": "For a metric of money only.",
+            "$ref": "#/components/schemas/AmountsIn"
           },
           "archived": {
             "type": "boolean",
@@ -38937,10 +38975,6 @@
           "code": {
             "type": "string",
             "description": "Unique per tenant, immutable: what paths and references name the metric by."
-          },
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "created_at": {
             "type": "string",
@@ -38969,6 +39003,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/BillableMetricId"
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure"
           },
           "name": {
             "type": "string"
@@ -39093,6 +39130,18 @@
             "description": "Pass it as `after` for the next page; null on the last."
           }
         }
+      },
+      "MetricMeasure": {
+        "type": "string",
+        "description": "What a metric's usage is: a quantity, or an amount of money in the subscription's currency.\nThe portal and pricing pages show money as amounts; a percentage or a price from events bills\nthe sum as an amount either way.",
+        "enum": [
+          "quantity",
+          "money"
+        ],
+        "x-extensible-enum": [
+          "quantity",
+          "money"
+        ]
       },
       "MetricRef": {
         "type": "object",
@@ -49486,6 +49535,17 @@
         "type": "object",
         "description": "A merge patch. The code, event code, aggregation, group, family and product never change.",
         "properties": {
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a metric of money only; sent alone, the metric stays one of money."
+          },
           "attributed_to": {
             "oneOf": [
               {
@@ -49504,13 +49564,6 @@
             ],
             "description": "The event property each invoice line is broken down by; `null` removes it. Refused\n(`403`) when usage breakdowns are not in the organization's plan."
           },
-          "counts_money": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Whether its usage is an amount of money, as on create."
-          },
           "description": {
             "type": [
               "string",
@@ -49528,6 +49581,17 @@
             },
             "description": "Replaces every filter; `[]` removes them.",
             "maxItems": 50
+          },
+          "measures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetricMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Applies to the periods not yet finalized, as `unit_conversion` does."
           },
           "name": {
             "type": [

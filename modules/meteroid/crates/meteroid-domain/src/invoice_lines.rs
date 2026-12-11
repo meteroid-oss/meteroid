@@ -205,6 +205,10 @@ pub struct LineItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credit_grant_products: Vec<ProductId>,
 
+    /// The unit price is a rate of the quantity, an amount of money: 0.029 of 1234.56 for 2.9%.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unit_price_is_rate: bool,
+
     /// Promotional credit drawn against this line before tax, already taken off its taxable
     /// amount; in the figures the line was quoted in (tax included on a tax-inclusive line).
     #[serde(default, skip_serializing_if = "Option::is_none")]

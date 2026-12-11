@@ -192,6 +192,7 @@ impl Services {
                 credit_grant_unit: None,
                 credit_grant_rollover: None,
                 credit_grant_products: Vec::new(),
+                unit_price_is_rate: false,
                 promotional_credit: None,
                 subscription_id: None,
                 credited_period: None,

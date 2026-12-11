@@ -12,7 +12,7 @@ use meteroid_domain::price_components::{
 };
 use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
 use meteroid_domain::rate_cards::RateCardUnmatched;
-use meteroid_domain::{BillableMetricNew, BillableMetricUpdate};
+use meteroid_domain::{AmountsIn, BillableMetricNew, BillableMetricUpdate, Measure};
 use meteroid_domain::{CreateSubscriptionComponents, add_ons::AddOn};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -27,18 +27,19 @@ async fn metric(
     code: &str,
     aggregation_type: BillingMetricAggregateEnum,
 ) -> BillableMetricId {
-    metric_of(env, code, aggregation_type, false, None).await
+    metric_of(env, code, aggregation_type, Measure::Quantity, None).await
 }
 
-async fn money_metric(env: &TestEnv, code: &str, factor: Option<i32>) -> BillableMetricId {
-    metric_of(env, code, BillingMetricAggregateEnum::Sum, true, factor).await
+async fn money_metric(env: &TestEnv, code: &str, amounts_in: AmountsIn) -> BillableMetricId {
+    let money = Measure::Money(amounts_in);
+    metric_of(env, code, BillingMetricAggregateEnum::Sum, money, None).await
 }
 
 async fn metric_of(
     env: &TestEnv,
     code: &str,
     aggregation_type: BillingMetricAggregateEnum,
-    counts_money: bool,
+    measure: Measure,
     unit_conversion_factor: Option<i32>,
 ) -> BillableMetricId {
     env.store()
@@ -62,7 +63,7 @@ async fn metric_of(
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
-                counts_money,
+                measure,
             },
         )
         .await
@@ -200,7 +201,7 @@ fn refused_as_not_an_amount(err: &error_stack::Report<StoreError>) -> bool {
 async fn an_add_on_priced_on_an_amount_needs_a_summed_metric() {
     let env = test_env().await;
     let payments = metric(&env, "payments", BillingMetricAggregateEnum::Count).await;
-    let volume = money_metric(&env, "payment_volume", None).await;
+    let volume = money_metric(&env, "payment_volume", AmountsIn::WholeUnits).await;
     for model in on_an_amount() {
         let err = add_on(&env, payments, model.clone())
             .await
@@ -217,7 +218,7 @@ async fn an_add_on_priced_on_an_amount_needs_a_summed_metric() {
 async fn a_subscriptions_own_price_on_an_amount_needs_a_summed_metric() {
     let env = test_env().await;
     let payments = metric(&env, "payments", BillingMetricAggregateEnum::Count).await;
-    let volume = money_metric(&env, "payment_volume", None).await;
+    let volume = money_metric(&env, "payment_volume", AmountsIn::WholeUnits).await;
     for model in on_an_amount() {
         let subscribe = |metric_id| {
             let mut request = subscription()
@@ -248,26 +249,26 @@ async fn a_subscriptions_own_price_on_an_amount_needs_a_summed_metric() {
 async fn an_amount_is_priced_on_any_summed_metric() {
     let env = test_env().await;
     let volume = metric(&env, "volume", BillingMetricAggregateEnum::Sum).await;
-    let cents = money_metric(&env, "volume_cents", Some(100)).await;
+    let minor = money_metric(&env, "volume_minor", AmountsIn::MinorUnits).await;
     for model in on_an_amount() {
         add_on(&env, volume, model.clone())
             .await
             .unwrap_or_else(|err| panic!("{model:?} on a sum not marked as money: {err:?}"));
-        add_on(&env, cents, model.clone())
+        add_on(&env, minor, model.clone())
             .await
-            .unwrap_or_else(|err| panic!("{model:?} on cents in EUR: {err:?}"));
+            .unwrap_or_else(|err| panic!("{model:?} on minor units: {err:?}"));
     }
 }
 
-/// What a metric counts changes freely, as long as amounts in cents still fit its prices.
+/// What a metric counts changes freely; money carries no conversion factor of its own.
 #[tokio::test]
 async fn a_metric_priced_on_an_amount_changes_what_it_counts() {
     let env = test_env().await;
-    let volume = money_metric(&env, "payment_volume", None).await;
+    let volume = money_metric(&env, "payment_volume", AmountsIn::WholeUnits).await;
     add_on(&env, volume, on_an_amount()[0].clone())
         .await
         .expect("a percentage of a volume");
-    let update = |counts_money: Option<bool>, factor: Option<Option<i32>>| BillableMetricUpdate {
+    let update = |measure: Option<Measure>, factor: Option<Option<i32>>| BillableMetricUpdate {
         name: None,
         description: None,
         unit_conversion_factor: factor,
@@ -277,31 +278,24 @@ async fn a_metric_priced_on_an_amount_changes_what_it_counts() {
         unit_label: None,
         usage_breakdown_key: None,
         attributed_to: None,
-        counts_money,
+        measure,
     };
-    env.services()
-        .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(false), None))
-        .await
-        .expect("a percentage bills the sum, money or not");
-    env.services()
-        .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(true), None))
-        .await
-        .expect("back to money");
-    let err = env
-        .services()
+    let services = env.services();
+    services
         .update_billable_metric(
             Actor::System,
             volume,
             TENANT_ID,
-            update(None, Some(Some(1000))),
+            update(Some(Measure::Quantity), None),
         )
         .await
-        .expect_err("money is read in whole units or cents");
-    assert!(
-        format!("{err:?}").contains("whole units or in cents"),
-        "{err:?}"
-    );
-    env.services()
+        .expect("a percentage bills the sum, money or not");
+    let minor = Measure::Money(AmountsIn::MinorUnits);
+    services
+        .update_billable_metric(Actor::System, volume, TENANT_ID, update(Some(minor), None))
+        .await
+        .expect("back to money, in minor units");
+    let err = services
         .update_billable_metric(
             Actor::System,
             volume,
@@ -309,5 +303,9 @@ async fn a_metric_priced_on_an_amount_changes_what_it_counts() {
             update(None, Some(Some(100))),
         )
         .await
-        .expect("cents of a EUR price");
+        .expect_err("money is read without a factor");
+    assert!(
+        format!("{err:?}").contains("not with a conversion factor"),
+        "{err:?}"
+    );
 }

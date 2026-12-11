@@ -4,6 +4,7 @@ import { PaymentMethodBadge } from '@/features/invoice-payment/components/Transa
 import { CreditUnitUsageNote } from '@/features/invoices/CreditUnitUsageNote'
 import {
   invoiceSummary,
+  lineRateOfAmount,
   lineShownSubLines,
   lineShownSubtotal,
   lineShownUnitPrice,
@@ -215,6 +216,11 @@ export const InvoiceSummary = ({ invoicePaymentData }: InvoicePaymentData) => {
                   <div className="text-gray-900">{item.name}</div>
                   {item.description && (
                     <div className="text-xs text-gray-600 mt-0.5">{item.description}</div>
+                  )}
+                  {lineRateOfAmount(item, invoice.currency) && (
+                    <div className="text-xs text-gray-600 mt-0.5">
+                      {lineRateOfAmount(item, invoice.currency)}
+                    </div>
                   )}
                   {item.startDate && item.endDate && (
                     <div className="text-xs text-gray-500 mt-0.5">

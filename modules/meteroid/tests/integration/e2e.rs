@@ -340,6 +340,7 @@ async fn test_metering_e2e() {
             product_id: None,
             filters: vec![],
             counts_money: false,
+            money_in_minor_units: false,
         }))
         .await
         .expect("Could not create meter");

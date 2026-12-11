@@ -275,6 +275,7 @@ fn create_sub_cent_invoice() -> Invoice {
             credit: None,
             promotional_credit: None,
             prepaid_credit: false,
+            unit_price_is_rate: false,
             usage_breakdown: None,
         },
     ];
@@ -514,6 +515,49 @@ fn usage_priced_in_a_credit_unit_prints_the_units_name_at_its_precision() {
     invoice.lang = "fr-FR".to_string();
     let text = render_text(&invoice);
     assert!(text.contains("12\u{a0}345,50 Halyard credits"), "{text}");
+}
+
+fn percentage_invoice(lang: &str, currency: &str, amount: &str) -> Invoice {
+    let currency = iso::find(currency).unwrap();
+    let mut invoice = create_minimal_invoice();
+    invoice.lang = lang.to_string();
+    invoice.metadata.currency = currency;
+    let line = &mut invoice.lines[0];
+    line.quantity = Some(Decimal::from_str(amount).unwrap());
+    line.unit_price = Some(Money::from_decimal(Decimal::new(29, 3), currency));
+    line.unit_price_is_rate = true;
+    invoice
+}
+
+fn words(text: &str) -> String {
+    text.replace(['\u{2068}', '\u{2069}'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A percentage keeps quantity × unit price, worded in the document's language under the name.
+#[test]
+fn a_percentage_line_says_what_its_quantity_and_unit_price_are() {
+    for (lang, currency, amount, expected) in [
+        ("en-US", "EUR", "1234.56", "2.9% of € 1,234.56"),
+        ("fr-FR", "EUR", "1234.56", "2,9 % de 1 234,56 €"),
+        ("de-DE", "EUR", "1234.56", "2,9 % von € 1.234,56"),
+        ("ja-JP", "JPY", "123456", "¥123,456の2.9%"),
+        ("en-US", "BHD", "12.3", "12.300"),
+    ] {
+        let text = words(&render_text(&percentage_invoice(lang, currency, amount)));
+        assert!(
+            text.contains(expected),
+            "{lang} {expected:?} missing from:\n{text}"
+        );
+        assert!(!text.contains("0.029%"), "{text}");
+    }
+
+    let mut invoice = percentage_invoice("en-US", "EUR", "1234.56");
+    invoice.lines[0].unit_price_is_rate = false;
+    let text = words(&render_text(&invoice));
+    assert!(!text.contains("% of"), "{text}");
 }
 
 /// A matrix priced in credits keeps its breakdown, though credits cover it and the line bills 0.
@@ -1640,6 +1684,7 @@ fn invoice_with_lines(count: usize) -> Invoice {
             credit: None,
             promotional_credit: None,
             prepaid_credit: false,
+            unit_price_is_rate: false,
             usage_breakdown: None,
         })
         .collect();
@@ -1787,6 +1832,7 @@ fn create_minimal_invoice() -> Invoice {
             credit: None,
             promotional_credit: None,
             prepaid_credit: false,
+            unit_price_is_rate: false,
             usage_breakdown: None,
         }],
         coupons: vec![],
@@ -1929,6 +1975,7 @@ fn create_full_invoice() -> Invoice {
                 credit: None,
                 promotional_credit: None,
                 prepaid_credit: false,
+                unit_price_is_rate: false,
                 usage_breakdown: None,
             },
             InvoiceLine {
@@ -1949,6 +1996,7 @@ fn create_full_invoice() -> Invoice {
                 credit: None,
                 promotional_credit: None,
                 prepaid_credit: false,
+                unit_price_is_rate: false,
                 usage_breakdown: None,
             },
         ],

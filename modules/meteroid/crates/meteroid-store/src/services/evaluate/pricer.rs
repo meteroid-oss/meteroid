@@ -231,7 +231,7 @@ pub fn fee_of<T: SubscriptionFeeInterface>(
                 )))
             })?;
         fee.conversion = UnitConversion {
-            factor: metric.unit_conversion_factor,
+            factor: metric.conversion_factor(resolved.currency.precision),
             rounding: metric.unit_conversion_rounding.as_ref().map(Into::into),
         };
         if fee.rate_card.is_none() {
@@ -1408,7 +1408,7 @@ mod tests {
             usage_breakdown_key: None,
             attributed_to_type_id: None,
             attribution_property: None,
-            counts_money: false,
+            measure: Default::default(),
             created_at: NaiveDateTime::default(),
             updated_at: None,
             archived_at: None,
@@ -1469,6 +1469,7 @@ mod tests {
                 .sum();
             let converted = convert_usage_units(
                 &metric,
+                2,
                 UsageData {
                     data: grouped(usage),
                     period: UsagePeriod {
@@ -1604,6 +1605,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

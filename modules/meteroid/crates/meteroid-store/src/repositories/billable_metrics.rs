@@ -221,10 +221,11 @@ impl BillableMetricInterface for Store {
             billable_metric.segmentation_matrix.as_ref(),
         )
         .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
-        meteroid_domain::billable_metrics::validate_money_metric(
-            billable_metric.counts_money,
+        meteroid_domain::billable_metrics::validate_measure(
+            billable_metric.measure,
             billable_metric.aggregation_type,
             billable_metric.unit_conversion_factor,
+            billable_metric.unit_conversion_rounding.clone(),
         )
         .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
 
@@ -287,7 +288,8 @@ impl BillableMetricInterface for Store {
             catalog_code: billable_metric.catalog_code,
             attributed_to_type_id,
             attribution_property,
-            counts_money: billable_metric.counts_money,
+            counts_money: billable_metric.measure.is_money(),
+            money_in_minor_units: billable_metric.measure.in_minor_units(),
         };
 
         let tenant_id = insertable_entity.tenant_id;
@@ -473,10 +475,13 @@ impl BillableMetricInterface for Store {
             updated_at: Some(common_clock::now().naive_utc()),
             attributed_to_type_id,
             attribution_property,
-            counts_money: update.counts_money,
+            counts_money: update.measure.map(|measure| measure.is_money()),
+            money_in_minor_units: update.measure.map(|measure| measure.in_minor_units()),
         };
-        let reads_amounts_anew =
-            patch.counts_money.is_some() || patch.unit_conversion_factor.is_some();
+        let reads_amounts_anew = patch.counts_money.is_some()
+            || patch.money_in_minor_units.is_some()
+            || patch.unit_conversion_factor.is_some()
+            || patch.unit_conversion_rounding.is_some();
 
         self.transaction_bumping_tenant(tenant_id, |conn| {
             let actor = &actor;
@@ -510,7 +515,7 @@ impl BillableMetricInterface for Store {
                 )
                 .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
                 if reads_amounts_anew {
-                    ensure_prices_still_fit(conn, tenant_id, &metric).await?;
+                    validate_measure_of(&metric)?;
                 }
 
                 self.internal
@@ -530,33 +535,15 @@ impl BillableMetricInterface for Store {
     }
 }
 
-/// A metric's prices still fit once what it counts changes: amounts in cents price only in a
-/// currency that has them.
-async fn ensure_prices_still_fit(
-    conn: &mut PgConn,
-    tenant_id: TenantId,
-    metric: &BillableMetric,
-) -> StoreResult<()> {
-    use diesel_models::billable_metrics::MetricPriceRow;
-
-    meteroid_domain::billable_metrics::validate_money_metric(
-        metric.counts_money,
+/// What a metric measures still fits how it aggregates, once either changes.
+fn validate_measure_of(metric: &BillableMetric) -> StoreResult<()> {
+    meteroid_domain::billable_metrics::validate_measure(
+        metric.measure,
         metric.aggregation_type,
         metric.unit_conversion_factor,
+        metric.unit_conversion_rounding.clone(),
     )
-    .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
-    if !metric.counts_money {
-        return Ok(());
-    }
-    for price in MetricPriceRow::list_for_metric(conn, tenant_id, metric.id).await? {
-        meteroid_domain::billable_metrics::validate_money_metric_currency(
-            &metric.name,
-            metric.unit_conversion_factor,
-            &price.currency,
-        )
-        .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
-    }
-    Ok(())
+    .map_err(|e| Report::new(StoreError::InvalidArgument(e)))
 }
 
 fn attribution_columns(

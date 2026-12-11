@@ -21,7 +21,7 @@ import { EventCodeFormField } from '@/features/productCatalog/metrics/EventCodeF
 import {
   MeasureSection,
   measureOf,
-  moneyConversion,
+  MONEY_CONVERSION,
 } from '@/features/productCatalog/metrics/MeasureSection'
 import { MetricBuilderShell } from '@/features/productCatalog/metrics/MetricBuilderShell'
 import { MetricFiltersSection } from '@/features/productCatalog/metrics/MetricFiltersSection'
@@ -69,9 +69,9 @@ const countsMoney = (
 // the aggregation / segmentation payloads identically from the same form values.
 const toAggregationInit = (
   aggregation: CreateBillableMetricFormData['aggregation'],
-  money?: Pick<CreateBillableMetricFormData, 'amountsIn'>
+  money?: boolean
 ) => {
-  const conversion = money ? moneyConversion(money.amountsIn) : aggregation.unitConversion
+  const conversion = money ? MONEY_CONVERSION : aggregation.unitConversion
   return {
     aggregationType: Aggregation_AggregationType[aggregation.aggregationType],
     aggregationKey: aggregation.aggregationKey,
@@ -254,10 +254,7 @@ export const ProductMetricsCreatePanel = ({
         ),
         unitSingular: metric.unitLabel?.singular ?? '',
         unitPlural: metric.unitLabel?.plural ?? '',
-        ...measureOf({
-          countsMoney: metric.countsMoney,
-          factor: metric.aggregation?.unitConversion?.factor,
-        }),
+        ...measureOf(metric),
       })
       setAttribution(
         metric.attributedTo && { typeId: metric.attributedTo.resourceTypeId, property: metric.attributedTo.property }
@@ -303,8 +300,9 @@ export const ProductMetricsCreatePanel = ({
           name: input.metricName,
           code: input.eventCode,
           description: input.metricDescription,
-          aggregation: toAggregationInit(input.aggregation, money ? input : undefined),
+          aggregation: toAggregationInit(input.aggregation, money),
           countsMoney: money,
+          moneyInMinorUnits: money && input.amountsIn === 'MINOR',
           segmentationMatrix: toSegmentationMatrixInit(input.segmentationMatrix),
           filters: toFilterInit(input.filters),
           usageGroupKey: input.usageGroupKey ?? undefined,
@@ -336,7 +334,6 @@ export const ProductMetricsCreatePanel = ({
     previewGroupKey,
     previewFilters,
     measures,
-    amountsIn,
   ] = methods.watch([
     'eventCode',
     'aggregation',
@@ -344,7 +341,6 @@ export const ProductMetricsCreatePanel = ({
     'usageGroupKey',
     'filters',
     'measures',
-    'amountsIn',
   ])
   const money = countsMoney({ measures, aggregation: previewAggregation })
   const measured = previewAggregation?.aggregationType
@@ -469,7 +465,7 @@ export const ProductMetricsCreatePanel = ({
             code={previewCode ?? ''}
             aggregation={
               previewAggregation?.aggregationType
-                ? toAggregationInit(previewAggregation, money ? { amountsIn } : undefined)
+                ? toAggregationInit(previewAggregation, money)
                 : undefined
             }
             segmentationMatrix={toSegmentationMatrixInit(previewSegmentation)}

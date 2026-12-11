@@ -180,6 +180,10 @@ pub struct DocumentLine {
     pub end_date: chrono::NaiveDate,
     /// Billed for part of its period only (a change mid-period, a first period started late).
     pub prorated: bool,
+    /// `unit_price` is a rate of `quantity`, an amount of money: `0.029` bills 2.9% of it.
+    /// Present on such a line only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unit_price_is_rate: bool,
     /// The values of the dimensions a usage line is grouped by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<BTreeMap<String, String>>,
@@ -327,6 +331,7 @@ pub fn line(line: &LineItem, products: &ProductCodes) -> DocumentLine {
         start_date: line.start_date,
         end_date: line.end_date,
         prorated: line.is_prorated,
+        unit_price_is_rate: line.unit_price_is_rate,
         dimensions: line
             .group_by_dimensions
             .as_ref()

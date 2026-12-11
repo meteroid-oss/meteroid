@@ -13,6 +13,7 @@ quantity = Menge
 unit-price = Einzelpreis (netto)
 prorated = anteilig
 credits-usage = { $used } verbraucht · { $covered } durch Guthaben gedeckt
+rate-of-amount = { $rate } % von { $amount }
 usage-breakdown-others = Sonstige
 usage-breakdown-by = Nach
 tax-rate = Steuersatz

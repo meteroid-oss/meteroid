@@ -51,8 +51,17 @@ pub fn validate_range(from: NaiveDateTime, to: NaiveDateTime) -> StoreResult<()>
     Ok(())
 }
 
-pub fn billed_units(metric: &BillableMetric, units: Decimal) -> Decimal {
-    unrounded_units(metric.unit_conversion_factor, units)
+/// Usage in the unit it is priced in; a metric of money in minor units stays raw without a window
+/// to read the currency of.
+pub fn billed_units(
+    metric: &BillableMetric,
+    window: Option<&PlannedWindow>,
+    units: Decimal,
+) -> Decimal {
+    let factor = window.map_or(metric.unit_conversion_factor, |window| {
+        metric.conversion_factor(window.money_precision())
+    });
+    unrounded_units(factor, units)
 }
 
 /// The key of a group of dimensions, the same whatever their order.
@@ -261,10 +270,11 @@ struct DailyCost {
     amount_minor: i64,
 }
 
-fn billed_total(metric: &BillableMetric, usage: &[GroupedUsageData]) -> Decimal {
+fn billed_total(window: &PlannedWindow, usage: &[GroupedUsageData]) -> Decimal {
+    let metric = &window.metric;
     usage
         .iter()
-        .map(|group| billed_units(metric, group.value))
+        .map(|group| billed_units(metric, Some(window), group.value))
         .sum()
 }
 
@@ -281,14 +291,14 @@ fn cumulative_daily_costs(
 ) -> StoreResult<Vec<DailyCost>> {
     let (mut cost, mut units) = match opening {
         Some((until, usage)) => {
-            let units = billed_total(&window.metric, &usage);
+            let units = billed_total(window, &usage);
             (price_window_groups(window, until, usage, pinned)?, units)
         }
         None => (0, Decimal::ZERO),
     };
     let mut days = Vec::with_capacity(closings.len());
     for closing in closings {
-        let closing_units = billed_total(&window.metric, &closing.usage);
+        let closing_units = billed_total(window, &closing.usage);
         let closing_cost = price_window_groups(window, closing.cut.until, closing.usage, pinned)?;
         days.push(DailyCost {
             date: closing.cut.date,
@@ -713,7 +723,7 @@ mod tests {
         BillableMetric {
             attributed_to_type_id: None,
             attribution_property: None,
-            counts_money: false,
+            measure: Default::default(),
             id: BillableMetricId::new(),
             name: "API calls".to_owned(),
             description: None,

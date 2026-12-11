@@ -11955,6 +11955,14 @@
           }
         }
       },
+      "AmountsIn": {
+        "type": "string",
+        "description": "How events write amounts of money: in whole units (`19.99`), or in the minor unit of the\nsubscription's currency, whatever its number of decimals (`1999` is 19.99 USD, 1999 JPY or\n1.999 BHD).",
+        "enum": [
+          "whole_units",
+          "minor_units"
+        ]
+      },
       "AppCountedEffectiveEntitlementValue": {
         "type": "object",
         "description": "A limit counted by your app: its value and the count reported.",
@@ -14319,15 +14327,22 @@
           "aggregation_type": {
             "$ref": "#/components/schemas/BillingMetricAggregateEnum"
           },
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn",
+                "description": "For a metric of money only: `whole_units` when left out. A metric of money takes no\n`unit_conversion`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributed_to": {
             "$ref": "#/components/schemas/AttributedTo"
           },
           "code": {
             "type": "string"
-          },
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "description": {
             "type": [
@@ -14344,6 +14359,17 @@
               "$ref": "#/components/schemas/MetricFilter"
             },
             "description": "Pre-aggregation property filters. Optional and backward-compatible; omit for none."
+          },
+          "measures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetricMeasure",
+                "description": "`quantity` when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -20330,7 +20356,7 @@
           "aggregation_type",
           "product_family_id",
           "attributed_to",
-          "counts_money",
+          "measures",
           "created_at"
         ],
         "properties": {
@@ -20342,6 +20368,17 @@
           },
           "aggregation_type": {
             "$ref": "#/components/schemas/BillingMetricAggregateEnum"
+          },
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn",
+                "description": "For a metric of money only."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "archived_at": {
             "type": [
@@ -20355,10 +20392,6 @@
           },
           "code": {
             "type": "string"
-          },
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency: in whole units, or in\ncents with a unit conversion factor of 100. The portal and pricing pages show it as money;\nbilling does not read it."
           },
           "created_at": {
             "type": "string",
@@ -20378,6 +20411,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/BillableMetricId"
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure"
           },
           "name": {
             "type": "string"
@@ -20497,7 +20533,7 @@
           "name",
           "code",
           "aggregation_type",
-          "counts_money",
+          "measures",
           "created_at",
           "product_family_id"
         ],
@@ -20511,12 +20547,19 @@
           "aggregation_type": {
             "$ref": "#/components/schemas/BillingMetricAggregateEnum"
           },
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn",
+                "description": "For a metric of money only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "type": "string"
-          },
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its usage is an amount of money in the subscription's currency."
           },
           "created_at": {
             "type": "string",
@@ -20527,6 +20570,9 @@
               "string",
               "null"
             ]
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure"
           },
           "metric_id": {
             "$ref": "#/components/schemas/BillableMetricId"
@@ -20653,6 +20699,14 @@
           }
         }
       },
+      "MetricMeasure": {
+        "type": "string",
+        "description": "What a metric's usage is: a quantity, or an amount of money in the subscription's currency.\nThe portal and pricing pages show money as amounts; a percentage or a price from events bills\nthe sum as an amount either way.",
+        "enum": [
+          "quantity",
+          "money"
+        ]
+      },
       "MetricSegmentationMatrix": {
         "oneOf": [
           {
@@ -20682,7 +20736,7 @@
           "code",
           "aggregation_type",
           "attributed_to",
-          "counts_money",
+          "measures",
           "created_at"
         ],
         "properties": {
@@ -20694,6 +20748,17 @@
           },
           "aggregation_type": {
             "$ref": "#/components/schemas/BillingMetricAggregateEnum"
+          },
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn",
+                "description": "For a metric of money only."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "archived_at": {
             "type": [
@@ -20708,9 +20773,6 @@
           "code": {
             "type": "string"
           },
-          "counts_money": {
-            "type": "boolean"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -20723,6 +20785,9 @@
           },
           "id": {
             "$ref": "#/components/schemas/BillableMetricId"
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure"
           },
           "name": {
             "type": "string"
@@ -25948,6 +26013,17 @@
       "UpdateMetricRequest": {
         "type": "object",
         "properties": {
+          "amounts_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmountsIn",
+                "description": "Absent = unchanged. For a metric of money only; sent alone, the metric stays one of money."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributed_to": {
             "oneOf": [
               {
@@ -25958,13 +26034,6 @@
                 "type": "null"
               }
             ]
-          },
-          "counts_money": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Absent = unchanged. Whether its usage is an amount of money, as on create."
           },
           "description": {
             "type": [
@@ -25981,6 +26050,17 @@
               "$ref": "#/components/schemas/MetricFilter"
             },
             "description": "Absent = leave filters untouched; present (even empty) = replace them."
+          },
+          "measures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetricMeasure",
+                "description": "Absent = unchanged."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": [
@@ -28552,7 +28632,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
-                "counts_money": false,
+                "measures": "quantity",
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"
@@ -28589,7 +28669,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
-                "counts_money": false,
+                "measures": "quantity",
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"
@@ -28626,7 +28706,7 @@
                 "name": "Api Calls",
                 "code": "api_calls",
                 "aggregation_type": "COUNT",
-                "counts_money": false,
+                "measures": "quantity",
                 "created_at": "1970-01-01T00:00:00.000Z",
                 "product_family_id": "pf_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"

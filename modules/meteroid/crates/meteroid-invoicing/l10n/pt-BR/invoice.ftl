@@ -13,6 +13,7 @@ quantity = Quantidade
 unit-price = Preço unitário
 prorated = proporcional
 credits-usage = { $used } usados · { $covered } cobertos pelo saldo de créditos
+rate-of-amount = { $rate }% de { $amount }
 usage-breakdown-others = Outros
 usage-breakdown-by = Por
 tax-rate = Alíquota

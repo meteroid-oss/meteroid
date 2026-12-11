@@ -479,7 +479,7 @@ impl PurchaseLinks {
                 let metric =
                     level_metric(&*component).and_then(|id| metrics.iter().find(|m| m.id == id));
                 component.unit = metric.and_then(|m| m.unit_plural.clone());
-                component.counts_money = metric.is_some_and(|m| m.counts_money);
+                component.counts_money = metric.is_some_and(|m| m.measure.is_money());
             }
         }
         Ok(offered)

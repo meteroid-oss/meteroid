@@ -356,6 +356,10 @@
           #if item.description != none [
             #text(size: 9pt, fill: color.accent, item.description)
           ]
+          #if item.at("rate_of_amount", default: none) != none [
+            #linebreak()
+            #text(size: 8pt, fill: color.accent, item.rate_of_amount)
+          ]
           #if item.at("credit", default: none) != none [
             #linebreak()
             #text(size: 8pt, fill: color.accent, item.credit.usage)

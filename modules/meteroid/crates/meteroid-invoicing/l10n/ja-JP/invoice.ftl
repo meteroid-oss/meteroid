@@ -15,6 +15,7 @@ quantity = 数量
 unit-price = 単価
 prorated = 日割り
 credits-usage = { $used }を使用（うち{ $covered }はクレジット残高から充当）
+rate-of-amount = { $amount }の{ $rate }%
 usage-breakdown-others = その他
 usage-breakdown-by = 内訳
 tax-rate = 税率

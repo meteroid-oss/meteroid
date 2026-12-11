@@ -451,6 +451,8 @@ message LineItem {
   // On a prorated line priced by the unit, what one unit costs for a whole period; `unit_price`
   // is then what each unit bills for the days the line covers.
   optional string list_unit_price = 27;
+  // `unit_price` is a rate of `quantity`, an amount of money: a percentage (0.029 is 2.9%).
+  bool unit_price_is_rate = 28;
 }
 
 message SubLineItem {

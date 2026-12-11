@@ -36,8 +36,10 @@ pub struct BillableMetricRow {
     pub attributed_to_type_id: Option<ResourceTypeId>,
     /// `None`: the first of the type's keys present on the event.
     pub attribution_property: Option<String>,
-    /// Its usage is an amount in the subscription's currency: whole units, or cents at factor 100.
+    /// Its usage is an amount in the subscription's currency.
     pub counts_money: bool,
+    /// Amounts of money in the currency's minor unit, whatever its number of decimals.
+    pub money_in_minor_units: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -66,6 +68,7 @@ pub struct BillableMetricRowNew {
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
     pub counts_money: bool,
+    pub money_in_minor_units: bool,
 }
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
@@ -88,6 +91,7 @@ pub struct BillableMetricMetaRow {
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
     pub counts_money: bool,
+    pub money_in_minor_units: bool,
 }
 
 #[derive(Debug, Clone, diesel::AsChangeset)]
@@ -107,6 +111,7 @@ pub struct BillableMetricRowPatch {
     pub attributed_to_type_id: Option<Option<ResourceTypeId>>,
     pub attribution_property: Option<Option<String>>,
     pub counts_money: Option<bool>,
+    pub money_in_minor_units: Option<bool>,
 }
 
 /// A live price of a charge billing a metric: a plan's, an add-on's or its product's.

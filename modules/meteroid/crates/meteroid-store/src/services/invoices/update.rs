@@ -414,6 +414,7 @@ impl Services {
                     credit_grant_products: existing_line
                         .map(|l| l.credit_grant_products.clone())
                         .unwrap_or_default(),
+                    unit_price_is_rate: existing_line.is_some_and(|l| l.unit_price_is_rate),
                     promotional_credit: None,
                     // An edit never changes which subscription the line bills.
                     subscription_id: existing_line.and_then(|l| l.subscription_id),

@@ -1316,19 +1316,19 @@
         "required": [
           "name",
           "levels",
-          "counts_money"
+          "measures"
         ],
         "properties": {
-          "counts_money": {
-            "type": "boolean",
-            "description": "Its metric counts money: a level is an amount in the page's currency, its overage rate a\nshare of the amount past it."
-          },
           "levels": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardLevel"
             },
             "description": "By the usage they include, smallest first."
+          },
+          "measures": {
+            "$ref": "#/components/schemas/MetricMeasure",
+            "description": "What its metric measures: for money, a level is an amount in the page's currency and its\noverage rate a share of the amount past it."
           },
           "metric_name": {
             "type": [
@@ -3895,6 +3895,14 @@
             "minimum": 0
           }
         }
+      },
+      "MetricMeasure": {
+        "type": "string",
+        "description": "What a metric's usage is: a quantity, or an amount of money in the subscription's currency.\nThe portal and pricing pages show money as amounts; a percentage or a price from events bills\nthe sum as an amount either way.",
+        "enum": [
+          "quantity",
+          "money"
+        ]
       },
       "NeverReset": {
         "type": "object",

@@ -237,8 +237,11 @@ pub struct WebhookOutMetricEventData {
     pub unit_singular: Option<String>,
     /// What several units of the metric are called, e.g. `tokens`.
     pub unit_plural: Option<String>,
-    /// Its usage is an amount of money in the subscription's currency.
-    pub counts_money: bool,
+    #[from(crate::metrics::measure::api_measure(@.measure).0)]
+    pub measures: crate::metrics::measure::MetricMeasure,
+    /// For a metric of money only.
+    #[from(crate::metrics::measure::api_measure(@.measure).1)]
+    pub amounts_in: Option<crate::metrics::measure::AmountsIn>,
     #[from(~.into())]
     pub created_at: ApiDateTime,
     #[serde(serialize_with = "string_serde::serialize")]

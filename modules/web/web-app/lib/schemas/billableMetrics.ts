@@ -97,7 +97,7 @@ const unitLabelText = z
 /** Whether a metric counts a quantity or money, and how its events write amounts. */
 export const measureFields = {
   measures: z.enum(['QUANTITY', 'MONEY']).default('QUANTITY'),
-  amountsIn: z.enum(['WHOLE', 'CENTS']).default('WHOLE'),
+  amountsIn: z.enum(['WHOLE', 'MINOR']).default('WHOLE'),
 }
 
 export const unitLabelFields = {

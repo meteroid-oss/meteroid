@@ -290,6 +290,8 @@ pub struct InvoiceLine {
     pub promotional_credit: Option<Price>,
     /// Currency credit sold, taxed when it is used: stated under its own breakdown row.
     pub prepaid_credit: bool,
+    /// `unit_price` is a rate of `quantity`, itself an amount of money: a percentage.
+    pub unit_price_is_rate: bool,
     /// The line's usage by the values of its metric's breakdown key. Display only: it bills nothing.
     pub usage_breakdown: Option<LineUsageBreakdown>,
 }

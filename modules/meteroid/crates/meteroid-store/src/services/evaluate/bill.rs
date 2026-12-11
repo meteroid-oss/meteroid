@@ -1556,6 +1556,14 @@ pub(super) fn render(
         credit_grant_unit,
         credit_grant_rollover,
         credit_grant_products,
+        unit_price_is_rate: matches!(charge.key.kind, ChargeKind::Usage { .. })
+            && matches!(
+                &fee.fee,
+                SubscriptionFee::Usage {
+                    model: meteroid_domain::price_components::UsagePricingModel::Percentage { .. },
+                    ..
+                }
+            ),
         promotional_credit: None,
         subscription_id: Some(subscription),
         credited_period: None,
