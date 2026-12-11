@@ -426,21 +426,10 @@ impl MandateOps for GoCardlessConnector {
         // so there is no separate off-session charge. Its own metadata slot (a
         // distinct 3-property cap) carries our transaction id so the resulting
         // `payments.*` webhooks resolve straight to the local checkout tx.
-        let payment_request = request.checkout.as_ref().map(|checkout| PaymentRequest {
-            amount: checkout.amount_minor,
-            currency: checkout.currency.clone(),
-            description: Some(format!(
-                "First payment for Meteroid customer {}",
-                connection.customer_id.as_base62()
-            )),
-            metadata: Some(HashMap::from([
-                ("meteroid.tenant_id".to_string(), checkout.tenant_id.clone()),
-                (
-                    "meteroid.transaction_id".to_string(),
-                    checkout.transaction_id.clone(),
-                ),
-            ])),
-        });
+        let payment_request = request
+            .checkout
+            .as_ref()
+            .and_then(|checkout| checkout_payment_request(checkout, connection));
 
         let creditor_id = self.public.creditor_id.clone();
 
@@ -1459,6 +1448,29 @@ fn normalize_billing_request_event(
     })
 }
 
+/// The first payment a hosted checkout collects with the mandate. Nothing due: none, a
+/// mandate-only Billing Request whose fulfillment activates the checkout.
+fn checkout_payment_request(
+    checkout: &super::model::HostedCheckoutContext,
+    connection: &CustomerConnection,
+) -> Option<PaymentRequest> {
+    (checkout.amount_minor > 0).then(|| PaymentRequest {
+        amount: checkout.amount_minor,
+        currency: checkout.currency.clone(),
+        description: Some(format!(
+            "First payment for Meteroid customer {}",
+            connection.customer_id.as_base62()
+        )),
+        metadata: Some(HashMap::from([
+            ("meteroid.tenant_id".to_string(), checkout.tenant_id.clone()),
+            (
+                "meteroid.transaction_id".to_string(),
+                checkout.transaction_id.clone(),
+            ),
+        ])),
+    })
+}
+
 #[cfg(test)]
 mod ownership_tests {
     use super::*;
@@ -2080,5 +2092,37 @@ mod tests {
             RefundOutcome::Pending(ack) => assert_eq!(ack.external_refund_id, "RF_1"),
             other => panic!("expected Pending, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_checkout_with_nothing_due_requests_no_payment() {
+        use super::super::model::HostedCheckoutContext;
+        use common_domain::ids::{ConnectorId, CustomerConnectionId, CustomerId};
+
+        let connection = CustomerConnection {
+            id: CustomerConnectionId::new(),
+            customer_id: CustomerId::new(),
+            connector_id: ConnectorId::new(),
+            external_customer_id: "CU1".into(),
+            supported_payment_types: None,
+        };
+        let checkout = |amount_minor| HostedCheckoutContext {
+            tenant_id: "tenantB62".into(),
+            checkout_session_id: "sessB62".into(),
+            transaction_id: "txB62".into(),
+            amount_minor,
+            currency: "EUR".into(),
+        };
+
+        assert!(checkout_payment_request(&checkout(0), &connection).is_none());
+        let paid = checkout_payment_request(&checkout(4_200), &connection).expect("a payment");
+        assert_eq!(paid.amount, 4_200);
+        assert_eq!(
+            paid.metadata
+                .as_ref()
+                .and_then(|m| m.get("meteroid.transaction_id"))
+                .map(String::as_str),
+            Some("txB62")
+        );
     }
 }

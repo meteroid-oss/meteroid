@@ -3334,9 +3334,11 @@ impl ServicesEdge {
         use crate::services::payment::method::CancelPendingIntentOutcome;
         use meteroid_domain::payment_transactions::PaymentNextAction;
 
-        if amount_minor <= 0 {
+        // Nothing due today (usage-only plan, 100% coupon, trial): the hosted flow only saves the
+        // method, and completion activates the checkout as a zero-amount one.
+        if amount_minor < 0 {
             return Err(Report::new(StoreError::InvalidArgument(
-                "Hosted checkout requires a positive first-payment amount".to_string(),
+                "Hosted checkout requires a non-negative first-payment amount".to_string(),
             )));
         }
 

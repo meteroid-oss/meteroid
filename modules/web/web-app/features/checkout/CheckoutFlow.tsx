@@ -568,6 +568,7 @@ const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                       submitLabel={checkoutSubmitLabel(checkoutType)}
                       currency={currency}
                       totalAmount={formatCurrency(amountDue, currency)}
+                      nothingDue={Number(amountDue) === 0}
                       onPaymentSubmit={handlePaymentSubmit}
                       onHostedCheckout={handleHostedCheckout}
                       onPaymentMethodAttached={refreshCheckout}

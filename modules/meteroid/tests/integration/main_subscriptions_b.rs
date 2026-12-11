@@ -30,6 +30,7 @@ mod subscription {
     mod first_volume_free;
     mod grant_end;
     mod hosted_checkout;
+    mod hosted_checkout_stancer;
     mod included_products;
     mod lifecycle;
     mod lock_customer_first;

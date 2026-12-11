@@ -142,13 +142,20 @@ async fn session(env: &TestEnv, id: CheckoutSessionId) -> CheckoutSession {
 /// A SelfServe checkout session for Uber on the LeetCode plan ($35/mo, EUR), opened on the day it
 /// starts.
 async fn create_selfserve_session(env: &TestEnv) -> CheckoutSession {
+    create_selfserve_session_on(env, PLAN_VERSION_1_LEETCODE_ID).await
+}
+
+async fn create_selfserve_session_on(
+    env: &TestEnv,
+    plan_version_id: common_domain::ids::PlanVersionId,
+) -> CheckoutSession {
     let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
     env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.store()
         .create_checkout_session(CreateCheckoutSession {
             tenant_id: TENANT_ID,
             customer_id: CUST_UBER_ID,
-            plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
+            plan_version_id,
             option: None,
             billing_start_date: Some(start),
             billing_day_anchor: Some(1),
@@ -185,6 +192,15 @@ async fn initiate(
     session_id: CheckoutSessionId,
     amount_minor: i64,
 ) -> (PaymentTransaction, String) {
+    initiate_with_coupon(env, session_id, amount_minor, None).await
+}
+
+async fn initiate_with_coupon(
+    env: &TestEnv,
+    session_id: CheckoutSessionId,
+    amount_minor: i64,
+    coupon_code: Option<&str>,
+) -> (PaymentTransaction, String) {
     let result = env
         .services()
         .initiate_hosted_checkout(
@@ -193,7 +209,7 @@ async fn initiate(
             CUST_UBER_CONNECTION_ID,
             amount_minor,
             "EUR".to_string(),
-            None, // coupon_code
+            coupon_code.map(str::to_string),
             None, // rail
             None, // return_url
         )
@@ -822,4 +838,238 @@ async fn test_combined_billing_request_fulfilled_parses_to_mandate_setup_complet
         }
         other => panic!("expected MandateSetupCompleted, got {other:?}"),
     }
+}
+
+// =============================================================================
+// Nothing due today (a free trial): the hosted flow only sets up the mandate, and
+// fulfillment completes the checkout as a zero-amount one with that method.
+// =============================================================================
+
+#[rstest]
+#[tokio::test]
+async fn test_hosted_checkout_with_nothing_due_activates_on_the_saved_method(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.seed_uber_sepa_payment_method().await;
+
+    let sess = create_selfserve_session_on(&env, PLAN_VERSION_PAID_FREE_TRIAL_ID).await;
+
+    let (tx, url) = initiate(&env, sess.id, 0).await;
+    assert_initiated_and_idempotent(&env, sess.id, &tx, &url, 0).await;
+
+    // A mandate-only fulfillment: no payment was created at the provider.
+    let fulfill_setup_only = || async {
+        env.services()
+            .on_hosted_checkout_fulfilled(TENANT_ID, sess.id, CUST_UBER_SEPA_METHOD_ID, None, None)
+            .await
+            .expect("on_hosted_checkout_fulfilled succeeds");
+    };
+    fulfill_setup_only().await;
+
+    let completed = session(&env, sess.id).await;
+    assert_eq!(completed.status, CheckoutSessionStatus::Completed);
+    let sub_id = completed
+        .subscription_id
+        .expect("the checkout creates the subscription");
+    env.get_subscription(sub_id)
+        .await
+        .assert()
+        .is_trial_active()
+        .has_pending_checkout(false);
+    assert!(
+        env.get_invoices(sub_id)
+            .await
+            .iter()
+            .all(|invoice| invoice.amount_due == 0),
+        "nothing is charged today"
+    );
+
+    // The €0 anchor carried no payment: retired, not swept, never settled.
+    let row = tx_row(&env, tx.id).await;
+    assert_eq!(
+        row.status,
+        diesel_models::enums::PaymentStatusEnum::Cancelled
+    );
+    assert_eq!(row.error_type.as_deref(), Some("setup_only_checkout"));
+    assert_eq!(row.pending_provider_intent_id, None);
+    assert_eq!(row.provider_transaction_id, None);
+    assert_eq!(
+        env.get_transactions_by_checkout_session(sess.id)
+            .await
+            .len(),
+        1,
+        "no charge is made for a checkout with nothing due"
+    );
+
+    let customer = diesel_models::customers::CustomerRow::find_by_id(
+        &mut env.conn().await,
+        &CUST_UBER_ID,
+        &TENANT_ID,
+    )
+    .await
+    .expect("customer");
+    assert_eq!(
+        customer.current_payment_method_id,
+        Some(CUST_UBER_SEPA_METHOD_ID),
+        "the method set up in the hosted flow bills the subscription"
+    );
+
+    // Redelivered fulfillment: a no-op.
+    fulfill_setup_only().await;
+    assert_eq!(session(&env, sess.id).await.subscription_id, Some(sub_id));
+    assert_eq!(
+        env.get_transactions_by_checkout_session(sess.id)
+            .await
+            .len(),
+        1
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_hosted_checkout_refuses_a_negative_amount(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+
+    let sess = create_selfserve_session(&env).await;
+    let refused = env
+        .services()
+        .initiate_hosted_checkout(
+            TENANT_ID,
+            sess.id,
+            CUST_UBER_CONNECTION_ID,
+            -1,
+            "EUR".to_string(),
+            None,
+            None,
+            None,
+        )
+        .await;
+    assert!(refused.is_err());
+    assert!(
+        env.get_transactions_by_checkout_session(sess.id)
+            .await
+            .is_empty()
+    );
+}
+
+/// A mandate-only fulfillment: nothing was due, so the provider created no payment.
+async fn fulfill_setup_only(env: &TestEnv, session_id: CheckoutSessionId) {
+    env.services()
+        .on_hosted_checkout_fulfilled(TENANT_ID, session_id, CUST_UBER_SEPA_METHOD_ID, None, None)
+        .await
+        .expect("on_hosted_checkout_fulfilled succeeds");
+}
+
+/// The €0 anchor carried no payment: retired, and no other transaction was made.
+async fn assert_anchor_retired(
+    env: &TestEnv,
+    session_id: CheckoutSessionId,
+    tx_id: PaymentTransactionId,
+) {
+    let row = tx_row(env, tx_id).await;
+    assert_eq!(
+        row.status,
+        diesel_models::enums::PaymentStatusEnum::Cancelled
+    );
+    assert_eq!(row.error_type.as_deref(), Some("setup_only_checkout"));
+    assert_eq!(row.pending_provider_intent_id, None);
+    let transactions = env.get_transactions_by_checkout_session(session_id).await;
+    assert_eq!(
+        transactions.len(),
+        1,
+        "nothing is charged: {transactions:?}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_hosted_checkout_activation_with_nothing_due(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.seed_uber_sepa_payment_method().await;
+    let free = env.create_percentage_coupon("HOSTED-ACT-100", 100).await;
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 3, 1).unwrap())
+        .on_checkout()
+        .no_trial()
+        .auto_charge()
+        .coupon(free)
+        .create(env.services())
+        .await;
+    let sess = env
+        .store()
+        .get_checkout_session_by_subscription(TENANT_ID, sub_id)
+        .await
+        .expect("activation checkout session auto-created");
+    assert_eq!(sess.checkout_type, CheckoutType::SubscriptionActivation);
+
+    let (tx, url) = initiate(&env, sess.id, 0).await;
+    assert_initiated_and_idempotent(&env, sess.id, &tx, &url, 0).await;
+    env.get_subscription(sub_id)
+        .await
+        .assert()
+        .is_pending_activation();
+
+    fulfill_setup_only(&env, sess.id).await;
+
+    assert_eq!(
+        session(&env, sess.id).await.status,
+        CheckoutSessionStatus::Completed
+    );
+    env.get_subscription(sub_id)
+        .await
+        .assert()
+        .is_active()
+        .has_pending_checkout(false);
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(1);
+    invoices
+        .assert()
+        .invoice_at(0)
+        .is_finalized_paid()
+        .has_amount_due(0);
+    assert_anchor_retired(&env, sess.id, tx.id).await;
+
+    fulfill_setup_only(&env, sess.id).await;
+    env.get_invoices(sub_id).await.assert().has_count(1);
+    assert_anchor_retired(&env, sess.id, tx.id).await;
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_hosted_checkout_with_a_full_coupon_entered_at_payment(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.seed_uber_sepa_payment_method().await;
+    env.create_percentage_coupon("HOSTED-PAY-100", 100).await;
+
+    let sess = create_selfserve_session(&env).await;
+
+    // The code entered on the payment step is kept on the session, and the zero-amount completion
+    // prices the checkout with it.
+    let (tx, _) = initiate_with_coupon(&env, sess.id, 0, Some("HOSTED-PAY-100")).await;
+    assert_eq!(tx.amount, 0);
+
+    fulfill_setup_only(&env, sess.id).await;
+
+    let completed = session(&env, sess.id).await;
+    assert_eq!(completed.status, CheckoutSessionStatus::Completed);
+    let sub_id = completed
+        .subscription_id
+        .expect("the checkout creates the subscription");
+    env.get_subscription(sub_id).await.assert().is_active();
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(1);
+    invoices
+        .assert()
+        .invoice_at(0)
+        .is_finalized_paid()
+        .has_amount_due(0)
+        .has_coupons_count(1);
+    assert_anchor_retired(&env, sess.id, tx.id).await;
 }

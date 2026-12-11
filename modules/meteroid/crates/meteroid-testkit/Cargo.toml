@@ -40,7 +40,7 @@ meteroid-mailer = { workspace = true }
 meteroid-middleware = { workspace = true, features = ["server"] }
 meteroid-oauth = { workspace = true }
 meteroid-seeder = { workspace = true }
-meteroid-store = { workspace = true, features = ["test-faults"] }
+meteroid-store = { workspace = true, features = ["test-faults", "test-provider-urls"] }
 meteroid-domain.workspace = true
 metering = { workspace = true, features = ["clickhouse", "kafka"] }
 metering-grpc = { workspace = true }
@@ -65,4 +65,5 @@ tonic-health.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 uuid = { workspace = true, features = ["v7"] }
+wiremock = "0.6"
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }

@@ -14,6 +14,7 @@ mod mailer;
 mod outbox;
 mod payments;
 pub mod reminders;
+mod stancer;
 mod subscriptions;
 
 pub use assertions::*;
@@ -21,3 +22,4 @@ pub use builders::*;
 pub use env::*;
 pub use mailer::*;
 pub use payments::mock_connector;
+pub use stancer::StancerIntent;

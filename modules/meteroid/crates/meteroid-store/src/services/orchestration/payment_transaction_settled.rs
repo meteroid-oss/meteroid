@@ -1435,6 +1435,25 @@ impl Services {
         use diesel_models::enums::PaymentStatusEnum as DbPaymentStatus;
         use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 
+        // Nothing was due: the hosted flow only set up the method, no payment is bound.
+        let latest = PaymentTransactionRow::get_latest_by_checkout_session_id(
+            &mut self.store.get_conn().await?,
+            checkout_session_id,
+            tenant_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        if let Some(anchor) = latest.filter(|row| row.amount == 0) {
+            return self
+                .activate_setup_only_checkout(
+                    tenant_id,
+                    checkout_session_id,
+                    &anchor,
+                    payment_method_id,
+                )
+                .await;
+        }
+
         // Bind the created payment + method to the checkout tx and read back a
         // settlement-style event. We look the tx up at ANY status (not just
         // Pending/Ready): if `payments.confirmed` raced ahead of this fulfilled

@@ -42,6 +42,8 @@ export interface PaymentPanelProps {
   customer?: Customer
   paymentMethods: CustomerPaymentMethod[]
   totalAmount: string
+  /** Nothing is charged today: a hosted flow only saves the method. */
+  nothingDue?: boolean
   /** The submit button: what paying does here ("Pay invoice", "Buy credit"). */
   submitLabel: string
   currency: string
