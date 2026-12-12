@@ -208,3 +208,8 @@ new tab itself and posts nothing.
   `@md/portal-embed/react`.
 
 See `BillingPortalOptions` for the full option list.
+
+## Demo
+
+`demo.html` is a host page to try an embed by hand: open it in a browser and paste an embed URL
+(`https://<your-app-host>/portal/customer?token=…&embed=invoices`).
