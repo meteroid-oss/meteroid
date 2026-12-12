@@ -10,6 +10,7 @@ name = "meteroid-worker"
 path = "src/main.rs"
 
 [dependencies]
+meteroid-app.workspace = true
 meteroid-workers.workspace = true
 meteroid-edition-oss = { path = "../modules" }
 common-build-info.workspace = true

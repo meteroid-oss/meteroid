@@ -5816,6 +5816,7 @@ version = "0.1.0"
 dependencies = [
  "common-build-info",
  "meteroid",
+ "meteroid-app",
  "meteroid-edition-oss",
  "tokio",
  "workspace-hack",
@@ -5826,6 +5827,7 @@ name = "meteroid-oss-workers"
 version = "0.1.0"
 dependencies = [
  "common-build-info",
+ "meteroid-app",
  "meteroid-edition-oss",
  "meteroid-workers",
  "tokio",

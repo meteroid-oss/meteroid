@@ -1,4 +1,4 @@
-
+# syntax=docker/dockerfile:1
 FROM lukemathwalker/cargo-chef:latest-rust-1.96.0-trixie AS chef
 ARG CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
@@ -49,13 +49,24 @@ RUN GRPC_HEALTH_PROBE_VERSION=v0.4.61 && \
 RUN apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
+# Compiles through sccache when the build is given the GitHub Actions cache (ACTIONS_* secrets),
+# so a commit recompiles only the crates it changed. Without them, plain cargo.
+ARG SCCACHE_VERSION=0.12.0
+RUN name=sccache-v${SCCACHE_VERSION}-$(uname -m)-unknown-linux-musl && \
+    curl -sSfL https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/$name.tar.gz \
+      | tar xz -C /usr/local/bin --strip-components=1 $name/sccache && \
+    printf '%s\n' 'if [ -n "$ACTIONS_RUNTIME_TOKEN" ]; then export RUSTC_WRAPPER=sccache SCCACHE_GHA_ENABLED=true; fi' > /opt/sccache-env
+
 COPY --from=planner /opt/chef /opt/chef
 
 ARG PROFILE
 ARG CI
 # Build dependencies & cache. ee/ is its own workspace: its recipe is cooked over the root
 # skeleton, which holds the path dependencies it reaches outside ee/.
-RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
+RUN --mount=type=secret,id=ACTIONS_RESULTS_URL,env=ACTIONS_RESULTS_URL \
+    --mount=type=secret,id=ACTIONS_RUNTIME_TOKEN,env=ACTIONS_RUNTIME_TOKEN \
+    . /opt/sccache-env && \
+    if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       cargo chef cook --recipe-path /opt/chef/recipe.json --no-build && mkdir -p ee && \
       cd ee && CARGO_TARGET_DIR=/opt/src/target cargo chef cook --recipe-path /opt/chef/recipe-ee.json --profile $PROFILE --package meteroid-enterprise-api; \
     else \
@@ -75,11 +86,15 @@ RUN if [ -n "$LICENSE_PUBLIC_KEY_PEM" ] && [ -d ee/crates/enterprise-license ]; 
 ARG METEROID_VERSION
 
 # The edition the planner chose.
-RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
+RUN --mount=type=secret,id=ACTIONS_RESULTS_URL,env=ACTIONS_RESULTS_URL \
+    --mount=type=secret,id=ACTIONS_RUNTIME_TOKEN,env=ACTIONS_RUNTIME_TOKEN \
+    . /opt/sccache-env && \
+    if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-api --bin meteroid-api --profile $PROFILE; \
     else \
       cargo build --locked -p meteroid-oss-api --bin meteroid-api --profile $PROFILE; \
     fi && \
+    { [ -z "$RUSTC_WRAPPER" ] || sccache --show-stats; } && \
     out=/opt/src/target/$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE") && \
     install -D -t /opt/bin "$out/meteroid-api" && rm -rf /opt/src/target
 

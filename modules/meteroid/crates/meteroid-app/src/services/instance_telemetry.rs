@@ -9,6 +9,7 @@ use meteroid_store::repositories::instance_telemetry::{
     InstanceTelemetry, InstanceTelemetryInterface, InstanceUsage,
 };
 use serde::Serialize;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -16,11 +17,19 @@ pub const DOCS_URL: &str = "https://docs.meteroid.com/self-hosting/telemetry";
 const FIRST_REPORT_AFTER: chrono::Duration = chrono::Duration::hours(1);
 const REPORT_EVERY: chrono::Duration = chrono::Duration::hours(23);
 
-/// The release this binary was built from (`METEROID_VERSION` at build time), `dev` otherwise.
+static RELEASE_VERSION: OnceLock<&'static str> = OnceLock::new();
+
+/// Called by the binary with its `option_env!("METEROID_VERSION")`: read here, the version would
+/// change this crate and every crate above it on each build, and miss the compilation cache.
+pub fn set_release_version(version: Option<&'static str>) {
+    if let Some(version) = version.filter(|v| !v.is_empty()) {
+        let _ = RELEASE_VERSION.set(version);
+    }
+}
+
+/// The release this binary was built from, `dev` otherwise.
 pub fn release_version() -> &'static str {
-    option_env!("METEROID_VERSION")
-        .filter(|v| !v.is_empty())
-        .unwrap_or("dev")
+    RELEASE_VERSION.get().copied().unwrap_or("dev")
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

@@ -10,6 +10,7 @@ name = "standalone"
 path = "src/main.rs"
 
 [dependencies]
+meteroid-app.workspace = true
 meteroid = { path = "../../../modules/meteroid", features = ["workers"] }
 meteroid-edition-oss = { path = "../modules", features = ["api"] }
 common-build-info.workspace = true
