@@ -1,5 +1,5 @@
 use crate::portal::policy::Policies;
-use meteroid_app::features::Entitlements;
+use meteroid_app::portal::self_service::PortalSelfService;
 use meteroid_grpc::meteroid::portal::subscription::v1::portal_subscription_service_server::PortalSubscriptionServiceServer;
 use meteroid_store::{Services, Store};
 use std::sync::Arc;
@@ -10,21 +10,21 @@ mod service;
 pub struct PortalSubscriptionServiceComponents {
     pub store: Store,
     pub services: Services,
-    pub feature_resolver: Arc<dyn Entitlements>,
     pub policies: Policies,
+    pub self_service: Arc<dyn PortalSelfService>,
 }
 
 pub fn service(
     store: Store,
     services: Services,
-    feature_resolver: Arc<dyn Entitlements>,
     policies: Policies,
+    self_service: Arc<dyn PortalSelfService>,
 ) -> PortalSubscriptionServiceServer<PortalSubscriptionServiceComponents> {
     let inner = PortalSubscriptionServiceComponents {
         store,
         services,
-        feature_resolver,
         policies,
+        self_service,
     };
     PortalSubscriptionServiceServer::new(inner)
 }

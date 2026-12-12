@@ -2,8 +2,7 @@
 use meteroid::module::Modules;
 use meteroid_domain::customer_emails::EmailKind as DomainEmailKind;
 use meteroid_grpc::meteroid::api::customeremails::v1::{
-    EmailKind, EmailSettingsData, GetPaymentRemindersEnabledRequest, SetEmailKindEnabledRequest,
-    SetPaymentRemindersEnabledRequest, UpdateEmailSettingsRequest,
+    GetPaymentRemindersEnabledRequest, SetPaymentRemindersEnabledRequest,
 };
 use meteroid_grpc::meteroid::api::paymentreminders::v1::ListPaymentReminderSequencesRequest;
 use meteroid_store::repositories::{CustomerEmailsInterface, PaymentRemindersInterface};
@@ -104,7 +103,7 @@ async fn the_switch_turns_the_default_reminders_on_and_off() {
 }
 
 #[tokio::test]
-async fn oss_does_not_edit_sequences_or_their_schedule() {
+async fn oss_does_not_edit_sequences() {
     let env = env().await;
     let sequences = env
         .clients
@@ -116,31 +115,4 @@ async fn oss_does_not_edit_sequences_or_their_schedule() {
         })
         .await;
     assert_eq!(sequences.unwrap_err().code(), Code::Unimplemented);
-
-    let kind = env
-        .clients
-        .customer_emails
-        .clone()
-        .set_email_kind_enabled(SetEmailKindEnabledRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: EmailKind::PaymentReminder.into(),
-            enabled: true,
-        })
-        .await;
-    assert_eq!(kind.unwrap_err().code(), Code::PermissionDenied);
-
-    let send_hour = env
-        .clients
-        .customer_emails
-        .clone()
-        .update_email_settings(UpdateEmailSettingsRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            data: Some(EmailSettingsData {
-                reminder_send_hour: Some(10),
-                timezone: Some("Europe/Paris".to_string()),
-                ..Default::default()
-            }),
-        })
-        .await;
-    assert_eq!(send_hour.unwrap_err().code(), Code::PermissionDenied);
 }

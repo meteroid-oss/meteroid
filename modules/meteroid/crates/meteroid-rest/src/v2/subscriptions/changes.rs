@@ -2,10 +2,10 @@
 //! amendment and a cancellation, each with a `/preview` taking the same body and writing nothing.
 //! Each runs on the store service the gRPC API runs it on; `when` is checked in `when.rs`.
 use super::model::{
-    AmendmentInput, CancelInput, Cancellation, ChangePreview, ChangeResult, ChangeStatus,
-    Direction, DocumentType, EarlyTermination, LevelChangeInput, Money, PlanChangeInput, PlanRef,
-    PreviewPart, QuantityChangeInput, Schedule, SeatActivation, Subscription, SubscriptionCharge,
-    SubscriptionStatus, WhenType,
+    AmendmentInput, CancelInput, Cancellation, ChangeCheckout, ChangePreview, ChangeResult,
+    ChangeStatus, Direction, DocumentType, EarlyTermination, LevelChangeInput, Money,
+    PlanChangeInput, PlanRef, PreviewPart, QuantityChangeInput, Schedule, SeatActivation,
+    Subscription, SubscriptionCharge, SubscriptionStatus, When, WhenType,
 };
 use super::render::{self, AfterChange, ChargeSource};
 use super::resolve::{
@@ -14,6 +14,9 @@ use super::resolve::{
 };
 use super::when::{self, ChangeKind, Rules, Timing};
 use crate::AppState;
+use crate::checkoutsessions::router::generate_checkout_url;
+use crate::v2::Reader;
+use crate::v2::checkout_sessions::redirect;
 use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed, committed_write};
 use crate::v2::ids;
@@ -24,12 +27,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use chrono::NaiveDate;
+use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CreditNoteId, InvoiceId, ProductId, ScheduledEventId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::ensure_credit_pricing_allowed;
+use meteroid_domain::StoreResult;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
 use meteroid_domain::managed_quantities::{ManagedQuantity, SeatChange};
 use meteroid_domain::plan_options::PlanOptionRef;
@@ -42,7 +46,10 @@ use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges as DomainAddOnChanges, ComponentChanges, ComponentLevels,
     EditComponent, EditSubscriptionAddOn, LevelChangeOutcome, SubscriptionAmendment,
 };
-use meteroid_domain::subscription_changes::{PlanChangeMode, PlanChangePreview, PlanTarget};
+use meteroid_domain::subscription_changes::{
+    CancellationOutcome, ChangeDirection as DomainChangeDirection, PlanChangeMode,
+    PlanChangePreview, PlanTarget,
+};
 use meteroid_domain::subscription_phases::{EarlyTerminationPreview, LockInOverride};
 use meteroid_domain::usage_levels::{LevelPick, plan_change_levels};
 use meteroid_domain::{
@@ -63,12 +70,15 @@ use utoipa_axum::routes;
 
 /// The subscription a path names, read whole.
 async fn target(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<(SubscriptionId, SubscriptionDetails), Problem> {
-    let id = ids::subscription_id(state, tenant_id, raw).await?;
-    let details = state.store.get_subscription_details(tenant_id, id).await?;
+    let id = ids::subscription_id_in(state.store(), tenant_id, raw).await?;
+    let details = state
+        .store()
+        .get_subscription_details(tenant_id, id)
+        .await?;
     Ok((id, details))
 }
 
@@ -85,7 +95,7 @@ pub(super) fn require_key(headers: &HeaderMap, what: &str) -> Result<(), Problem
 /// The subscription once changed, read whole; none when v2 cannot read it back (the change is
 /// made all the same: a write committed never answers an error).
 async fn read_back(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     id: SubscriptionId,
 ) -> Option<Subscription> {
@@ -133,7 +143,7 @@ async fn result(
 /// change is made whatever is read back).
 #[allow(clippy::too_many_arguments)]
 async fn change_result(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     id: SubscriptionId,
     status: ChangeStatus,
@@ -147,7 +157,7 @@ async fn change_result(
         credit_notes: credit_notes.clone(),
         ..ReferenceIds::default()
     };
-    let refs = Refs::load(&state.store, tenant_id, &ids)
+    let refs = Refs::load(state.store(), tenant_id, &ids)
         .await
         .unwrap_or_else(|problem| {
             log::warn!(
@@ -165,6 +175,7 @@ async fn change_result(
             .map(|id| refs.credit_note(id))
             .collect(),
         awaiting_payment: awaiting_payment.map(|id| refs.invoice(id)),
+        checkout: None,
         subscription: read_back(state, tenant_id, id).await,
     }
 }
@@ -256,14 +267,11 @@ async fn ensure_credit_allowed(
     auth: &AuthorizedAsTenant,
     introduces: bool,
 ) -> Result<(), Problem> {
-    ensure_credit_pricing_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        introduces,
-    )
-    .await
-    .map_err(Problem::gated)
+    state
+        .credit_policy
+        .ensure_credit_pricing(auth.organization_id, auth.tenant_id, introduces)
+        .await
+        .map_err(Problem::gated)
 }
 
 // ── Plan change ─────────────────────────────────────────────────────
@@ -425,8 +433,18 @@ async fn plan_change_timing(
             None,
         )
         .await?;
+    // A subscription billing nothing has no period to change at: it leaves its plan now.
+    let leaving_nothing_billed = super::model::When {
+        kind: WhenType::Immediate,
+        date: None,
+    };
+    let asked = body.when.as_ref().or_else(|| {
+        ask.details
+            .bills_nothing()
+            .then_some(&leaving_nothing_billed)
+    });
     let timing = when::timing(
-        body.when.as_ref(),
+        asked,
         ChangeKind::PlanChange,
         Rules {
             direction: Some(preview.change_direction.into()),
@@ -584,12 +602,16 @@ pub async fn preview_plan_change(
 /// plan default to those held. An `Idempotency-Key` is required. Which `when` each direction takes:
 ///
 /// - `upgrade` or `lateral`: `immediate` (prorated) or `period_end`.
-/// - `downgrade` (any fixed fee, credit pack or billing period lower or dropped): `period_end`
-///   only; `immediate` answers 422 `when_refused`.
+/// - `downgrade` (any fixed fee, credit pack or billing period lower or dropped, or a plan billing
+///   nothing): `period_end` only; `immediate` answers 422 `when_refused`. From a plan billing
+///   nothing to one that bills is always an `upgrade`.
 /// - Under a minimum commitment, any direction: `period_end` only.
 /// - On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.
 ///
 /// The preview answers the `direction` before the change is sent.
+///
+/// With `checkout`, an immediate upgrade the customer can pay online is sold at a checkout: the
+/// answer is `checkout_required` with the checkout's `url`, and the change is made once paid.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -613,9 +635,64 @@ pub async fn change_plan(
 ) -> Result<Response, Problem> {
     require_key(&headers, "A plan change")?;
     let tenant_id = auth.tenant_id;
+    if body.checkout.is_some() && !body.prices.is_empty() {
+        return Err(Problem::field(
+            "/checkout",
+            "invalid",
+            "A checkout sells the plan's own prices: leave out `prices`",
+        ));
+    }
+    if let Some(checkout) = &body.checkout {
+        redirect("checkout/success_url", checkout.success_url.as_deref())?;
+        redirect("checkout/cancel_url", checkout.cancel_url.as_deref())?;
+    }
     let ask = plan_change_ask(&state, tenant_id, &id_or_external_id, &body).await?;
-    let (timing, _) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
+    let (timing, preview) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
     let id = ask.id;
+    if let Some(checkout) = &body.checkout
+        && matches!(timing, Timing::Immediate)
+        && preview.change_direction == DomainChangeDirection::Upgrade
+        && state
+            .services
+            .collects_online(
+                tenant_id,
+                ask.details.subscription.payment_methods_config.as_ref(),
+                &ask.details.customer,
+            )
+            .await?
+    {
+        let session = state
+            .services
+            .create_plan_change_checkout_session_with(
+                tenant_id,
+                id,
+                ask.target,
+                ask.params,
+                ask.details.subscription.customer_id,
+                ask.details.subscription.payment_methods_config.clone(),
+                today(),
+                checkout.success_url.clone(),
+                checkout.cancel_url.clone(),
+            )
+            .await?;
+        let url = generate_checkout_url(&state, tenant_id, session.id).await?;
+        let mut result = change_result(
+            &state,
+            tenant_id,
+            id,
+            ChangeStatus::CheckoutRequired,
+            today(),
+            None,
+            (Vec::new(), Vec::new()),
+            None,
+        )
+        .await;
+        result.checkout = Some(ChangeCheckout {
+            id: session.id,
+            url,
+        });
+        return Ok(made(result));
+    }
     match timing {
         Timing::Immediate => {
             let applied = state
@@ -1534,34 +1611,10 @@ pub async fn amend(
 
 // ── Cancellation ────────────────────────────────────────────────────
 
-/// The term ended early that `body` asks, its reason checked at its pointer.
-fn lock_in_override(body: &CancelInput) -> Result<Option<LockInOverride>, Problem> {
-    let Some(early) = &body.end_term_early else {
-        return Ok(None);
-    };
-    let reason = early.reason.trim();
-    if !(1..=500).contains(&reason.chars().count()) {
-        return Err(Problem::field(
-            "/end_term_early/reason",
-            "invalid",
-            "Ending a term early gives its reason, 1 to 500 characters",
-        ));
-    }
-    Ok(Some(LockInOverride {
-        reason: reason.to_owned(),
-        refund_unused: early.refund_unused,
-        waive_charges: early.waive_charges,
-    }))
-}
-
-/// The cancellation's reason, else the reason its term is ended early.
+/// The cancellation's reason; blank reads as none.
 fn cancellation_reason(body: &CancelInput) -> Option<String> {
     body.reason
         .as_deref()
-        .or(body
-            .end_term_early
-            .as_ref()
-            .map(|early| early.reason.as_str()))
         .map(str::trim)
         .filter(|reason| !reason.is_empty())
         .map(str::to_owned)
@@ -1595,7 +1648,7 @@ fn cancellation_at(timing: Timing) -> CancellationEffectiveAt {
 /// in advance after it, each as the facts with the ending laid over them price it. One that
 /// cannot be priced is left out and named in `missing` (`incomplete: true`). A cancellation
 /// ending its contract term early reads what that bills (`early_termination`), its fee and the
-/// milestones it bills on the final invoice; with `end_term_early`, as the operator ends it.
+/// milestones it bills on the final invoice.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -1606,8 +1659,8 @@ fn cancellation_at(timing: Timing) -> CancellationEffectiveAt {
     responses(
         (status = 200, description = "When the cancellation would take effect and what it would issue", body = ChangePreview, example = json!(crate::v2::examples::response("preview_cancellation"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription has ended (`subscription_ended`), or its contract term locks it until a later date (end it early with `end_term_early`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused: a date before today or after the subscription's end (`when_refused`), an `end_term_early` the term does not need", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has ended (`subscription_ended`), or its contract term locks it until a later date", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused: a date before today or after the subscription's end (`when_refused`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1617,27 +1670,39 @@ pub async fn preview_cancel(
     Path(id_or_external_id): Path<String>,
     Body(body): Body<CancelInput>,
 ) -> Result<Json<ChangePreview>, Problem> {
-    let tenant_id = auth.tenant_id;
-    let timing = when::timing(
+    let reason = cancellation_reason(&body);
+    preview_cancellation_answer(
+        &state,
+        &auth,
+        &id_or_external_id,
         body.when.as_ref(),
-        ChangeKind::Cancellation,
-        Rules::default(),
-    )?;
-    let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
+        reason,
+        None,
+    )
+    .await
+}
+
+/// The preview of a cancellation `when`, with `over` laid on its term.
+pub async fn preview_cancellation_answer(
+    state: &impl Reader,
+    auth: &AuthorizedAsTenant,
+    id_or_external_id: &str,
+    when: Option<&When>,
+    reason: Option<String>,
+    over: Option<LockInOverride>,
+) -> Result<Json<ChangePreview>, Problem> {
+    let tenant_id = auth.tenant_id;
+    let timing = when::timing(when, ChangeKind::Cancellation, Rules::default())?;
+    let (id, details) = target(state, tenant_id, id_or_external_id).await?;
     when::cancellation_date(timing, today(), details.subscription.end_date)?;
     let preview = state
-        .services
-        .preview_cancellation(
-            id,
-            tenant_id,
-            cancellation_at(timing),
-            lock_in_override(&body)?,
-        )
+        .services()
+        .preview_cancellation(id, tenant_id, cancellation_at(timing), over)
         .await?;
     let currency = details.subscription.currency.clone();
     let ends_now = preview.aborts || preview.effective_date <= today();
     let subscription_after = render::after_change(
-        &state,
+        state,
         tenant_id,
         &details,
         &details,
@@ -1648,9 +1713,9 @@ pub async fn preview_cancel(
                 SubscriptionStatus::Cancelled
             }),
             mrr: Some(0),
-            cancellation: (!ends_now).then(|| Cancellation {
+            cancellation: (!ends_now).then_some(Cancellation {
                 effective_date: preview.effective_date,
-                reason: cancellation_reason(&body),
+                reason,
                 initiated_by_customer: false,
             }),
             ..AfterChange::default()
@@ -1662,7 +1727,7 @@ pub async fn preview_cancel(
         effective_date: preview.effective_date,
         direction: Direction::Downgrade,
         when: timing.kind(),
-        documents: render::cancellation_documents(&state, tenant_id, &preview, &currency).await?,
+        documents: render::cancellation_documents(state, tenant_id, &preview, &currency).await?,
         incomplete: !missing.is_empty(),
         missing,
         subscription_after,
@@ -1679,7 +1744,7 @@ pub async fn preview_cancel(
 /// later, not after the subscription's end). An immediate cancellation answers the final invoice
 /// and its credit note. A new cancellation replaces a scheduled one; `POST …/cancel/revoke`
 /// revokes it. An ended subscription is refused (`409`). Dated before the day its contract term
-/// lets it end, a lock-in refuses it (`409`) unless `end_term_early` gives the reason; a term
+/// lets it end, a lock-in refuses it (`409`); a term
 /// with an early-termination fee bills it on the final invoice and keeps the period billed in
 /// advance.
 #[utoipa::path(
@@ -1692,8 +1757,8 @@ pub async fn preview_cancel(
     responses(
         (status = 200, description = "Cancelled, or scheduled to be", body = ChangeResult, example = json!(crate::v2::examples::response("cancel_subscription"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription has ended (`subscription_ended`), its contract term locks it until a later date (end it early with `end_term_early`), or a customer's request would move the cancellation the account manager scheduled", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, the subscription cannot be cancelled then, or the term lets it end then without `end_term_early`", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has ended (`subscription_ended`), its contract term locks it until a later date, or a customer's request would move the cancellation the account manager scheduled", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, or the subscription cannot be cancelled then", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1704,48 +1769,47 @@ pub async fn cancel(
     Path(id_or_external_id): Path<String>,
     Body(body): Body<CancelInput>,
 ) -> Result<Response, Problem> {
-    require_key(&headers, "A cancellation")?;
-    let tenant_id = auth.tenant_id;
-    let timing = when::timing(
-        body.when.as_ref(),
-        ChangeKind::Cancellation,
-        Rules::default(),
-    )?;
-    let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
-    when::cancellation_date(timing, today(), details.subscription.end_date)?;
     let reason = cancellation_reason(&body);
+    let services = state.services.clone();
+    cancellation_answer(
+        &state,
+        &auth,
+        &headers,
+        &id_or_external_id,
+        body.when.as_ref(),
+        |actor, id, tenant_id, at| async move {
+            services
+                .cancel_subscription_with_documents(actor, id, tenant_id, reason, at)
+                .await
+        },
+    )
+    .await
+}
+
+/// Cancels `when` through `cancel`, answering the change it made.
+pub async fn cancellation_answer<F, Fut>(
+    state: &impl Reader,
+    auth: &AuthorizedAsTenant,
+    headers: &HeaderMap,
+    id_or_external_id: &str,
+    when: Option<&When>,
+    cancel: F,
+) -> Result<Response, Problem>
+where
+    F: FnOnce(Actor, SubscriptionId, TenantId, CancellationEffectiveAt) -> Fut,
+    Fut: Future<Output = StoreResult<CancellationOutcome>>,
+{
+    require_key(headers, "A cancellation")?;
+    let tenant_id = auth.tenant_id;
+    let timing = when::timing(when, ChangeKind::Cancellation, Rules::default())?;
+    let (id, details) = target(state, tenant_id, id_or_external_id).await?;
+    when::cancellation_date(timing, today(), details.subscription.end_date)?;
     // Committed, the store answers: what follows its commit never fails it (a retry would cancel
     // again), and the documents its ending issued in the request come with it.
-    let outcome = match lock_in_override(&body)? {
-        Some(over) => {
-            state
-                .services
-                .cancel_subscription_overriding_lock_in(
-                    auth.as_actor(),
-                    id,
-                    tenant_id,
-                    reason,
-                    cancellation_at(timing),
-                    over,
-                )
-                .await?
-        }
-        None => {
-            state
-                .services
-                .cancel_subscription_with_documents(
-                    auth.as_actor(),
-                    id,
-                    tenant_id,
-                    reason,
-                    cancellation_at(timing),
-                )
-                .await?
-        }
-    };
+    let outcome = cancel(auth.as_actor(), id, tenant_id, cancellation_at(timing)).await?;
     // Written: from here the change answers what it did, whatever is read back.
     let scheduled = state
-        .store
+        .store()
         .get_subscription_details(tenant_id, id)
         .await
         .ok()
@@ -1763,7 +1827,7 @@ pub async fn cancel(
     };
     Ok(made(
         change_result(
-            &state,
+            state,
             tenant_id,
             id,
             status,

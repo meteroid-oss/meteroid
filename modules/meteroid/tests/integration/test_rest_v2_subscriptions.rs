@@ -2479,8 +2479,8 @@ async fn test_rest_v2_subscription_entitlement_overrides() {
 }
 
 /// A creation's trial is the chosen offer's (the plan's start offer by default), none, or one of
-/// its own terms with its own end action and end without a payment method; a catalog offer and
-/// a switch to a paid plan are Enterprise. Lists carry each trial's status and dates.
+/// its own terms with its own end action and end without a payment method. Lists carry each
+/// trial's status and dates.
 /// Rules: R-153, R-170
 #[tokio::test]
 async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
@@ -2602,33 +2602,6 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
             refused.body
         );
     }
-
-    // Enterprise: a catalog offer named, a trial switching to a paid plan.
-    let named = create(
-        "trial-catalog",
-        "uber",
-        json!({"offer": {"type": "offer", "offer": plan_offer}}),
-    )
-    .await;
-    assert_eq!(named.status, StatusCode::FORBIDDEN, "{:#}", named.body);
-    assert_eq!(named.body["code"], "feature_not_available");
-    assert_eq!(named.body["detail"], "Offers are not included in your plan");
-    let paid_switch = create(
-        "trial-paid-switch",
-        "uber",
-        json!({"trial": {"type": "custom", "days": 7, "at_end": {"type": "switch", "plan": "scale"}}}),
-    )
-    .await;
-    assert_eq!(
-        paid_switch.status,
-        StatusCode::FORBIDDEN,
-        "{:#}",
-        paid_switch.body
-    );
-    assert_eq!(
-        paid_switch.body["detail"],
-        "Switching a trial to a paid plan is not included in your plan"
-    );
 }
 
 /// List items carry their trial's status, days and dates, without what a single read adds.
@@ -2944,5 +2917,147 @@ async fn test_rest_v2_subscriptions_listed_by_their_trial() {
         StatusCode::UNPROCESSABLE_ENTITY,
         "{:#}",
         alone.body
+    );
+}
+
+/// An amendment applied now bills what its preview said and holds the add-on; one at the period's
+/// end is scheduled, revocable from the schedule, the add-on held until then.
+/// Rules: ADR-0013 §10 (amend_subscription)
+#[tokio::test]
+async fn test_rest_v2_amendment_applied_now_then_at_period_end() {
+    let f = fixture().await;
+    seed(&f).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "create-amended",
+            json!({
+                "customer": "comodo",
+                "plan": "studio",
+                "option": "monthly",
+                "external_id": "comodo-amended",
+                "quantities": {"users": "2"},
+                "levels": {"api": "1000"},
+                "invoicing": {"charge_automatically": false}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let base = "/api/v2/subscriptions/comodo-amended";
+    let add = json!({"add_ons": {"add": [{"add_on": "support"}]}, "when": {"type": "immediate"}});
+
+    let unkeyed = f.post(&format!("{base}/amendments"), add.clone()).await;
+    assert_eq!(unkeyed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(unkeyed.body["code"], "idempotency_key_required");
+    let empty = f
+        .post_once(
+            &format!("{base}/amendments"),
+            "amend-nothing",
+            json!({"when": {"type": "immediate"}}),
+        )
+        .await;
+    assert_eq!(
+        empty.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        empty.body
+    );
+    assert_eq!(empty.body["errors"][0]["path"], "/charges");
+
+    let preview = f
+        .post(&format!("{base}/amendments/preview"), add.clone())
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:#}", preview.body);
+    let previewed = documents_with_lines(&preview.body)
+        .iter()
+        .find(|document| document["type"] == "invoice")
+        .unwrap_or_else(|| panic!("an adjustment invoice: {:#}", preview.body));
+
+    let applied = f
+        .post_once(&format!("{base}/amendments"), "amend-support", add.clone())
+        .await;
+    assert_eq!(applied.status, StatusCode::OK, "{:#}", applied.body);
+    assert_eq!(applied.body["status"], "applied");
+    assert_eq!(
+        applied.body["effective_date"],
+        preview.body["effective_date"]
+    );
+    assert_eq!(
+        applied.body["subscription"]["add_ons"][0]["add_on"]["code"],
+        "support"
+    );
+    let invoices = applied.body["invoices"].as_array().unwrap();
+    assert_eq!(invoices.len(), 1, "{:#}", applied.body);
+    let billed = f
+        .get(&format!(
+            "/api/v2/invoices/{}",
+            invoices[0]["id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(billed.status, StatusCode::OK, "{:#}", billed.body);
+    assert_eq!(
+        amount(&billed.body["total"]),
+        amount(&previewed["total"]),
+        "what the preview said: {:#}",
+        billed.body
+    );
+    let lines = billed.body["lines"].as_array().unwrap();
+    assert!(
+        lines
+            .iter()
+            .all(|line| line["product"]["code"] == "support"),
+        "only the add-on's days: {lines:#?}"
+    );
+    let replayed = f
+        .post_once(&format!("{base}/amendments"), "amend-support", add)
+        .await;
+    assert_eq!(replayed.header("Idempotent-Replayed"), Some("true"));
+    assert_eq!(replayed.body, applied.body);
+    let read = f.get(base).await;
+    assert_eq!(charge(&read.body, "support")["origin"], "add_on");
+
+    let removal = f
+        .post_once(
+            &format!("{base}/amendments"),
+            "amend-remove-support",
+            json!({"add_ons": {"remove": ["support"]}, "when": {"type": "period_end"}}),
+        )
+        .await;
+    assert_eq!(removal.status, StatusCode::OK, "{:#}", removal.body);
+    assert_eq!(removal.body["status"], "scheduled");
+    assert_eq!(removal.body["invoices"], json!([]));
+    assert_eq!(
+        removal.body["effective_date"], read.body["current_period"]["end"],
+        "{:#}",
+        read.body
+    );
+    let change_id = removal.body["scheduled_change"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let still = f.get(base).await;
+    assert_eq!(still.body["add_ons"][0]["add_on"]["code"], "support");
+    let schedule = f.get(&format!("{base}/schedule")).await;
+    assert_eq!(schedule.status, StatusCode::OK, "{:#}", schedule.body);
+    assert!(
+        schedule.body["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["id"] == change_id.as_str()),
+        "{:#}",
+        schedule.body
+    );
+    let revoked = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    assert_eq!(revoked.status, StatusCode::OK, "{:#}", revoked.body);
+    let after = f.get(&format!("{base}/schedule")).await;
+    assert!(
+        after.body["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|change| change["id"] != change_id.as_str()),
+        "{:#}",
+        after.body
     );
 }

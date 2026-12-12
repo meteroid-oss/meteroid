@@ -14,14 +14,14 @@ use common_domain::ids::{
 };
 use diesel_models::query::credit_rules::PlanVersionCreditRuleRow;
 use meteroid::module::Modules;
-use meteroid_app::features::CREDIT_LIMITS_NOT_IN_PLAN;
+use meteroid_app::credit_policy::CREDIT_LIMITS_UNAVAILABLE;
 use meteroid_domain::StoreResult;
 use meteroid_domain::add_ons::AddOn;
 use meteroid_domain::credit_exhausted::{CreditExhaustedRule, RuleSetter};
 use meteroid_domain::credit_grants::{
     CreditAmount, CreditGrant, CreditGrantWrite, CreditPeriod, GrantedAmount, NotEditable,
 };
-use meteroid_domain::credit_units::{CreditUnitNew, CreditUnitPatch, PriceCreditUnit};
+use meteroid_domain::credit_units::PriceCreditUnit;
 use meteroid_domain::entitlement_checks::{
     CheckReason, CheckRequest, CheckResponse, ReasonType, SnapshotRead, UsageSource,
 };
@@ -44,9 +44,7 @@ use meteroid_store::repositories::price_components::{
     PriceComponentInterface, PriceComponentInterfaceAuto,
 };
 use meteroid_store::repositories::resources::ResourceTypeNew;
-use meteroid_store::repositories::{
-    CreditUnitsInterface, EntitlementsInterface, ResourcesInterface,
-};
+use meteroid_store::repositories::{EntitlementsInterface, ResourcesInterface};
 use reqwest::StatusCode;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -84,14 +82,17 @@ impl Env {
             modules,
         )
         .await;
-        let unit = setup
-            .store
-            .create_credit_unit(
-                CreditUnitNew::new(TENANT_ID, UNIT, "Email credit", PLURAL, None, 0).unwrap(),
-            )
-            .await
-            .unwrap()
-            .id;
+        let unit = crate::helpers::credit_units::credit_unit(
+            &setup.store,
+            TENANT_ID,
+            UNIT,
+            "Email credit",
+            PLURAL,
+            None,
+            0,
+        )
+        .await
+        .id;
         Self { setup, unit }
     }
 
@@ -384,12 +385,7 @@ async fn test_a_credit_limit_takes_on_or_off_for_the_whole_customer() {
         )
         .await
         .unwrap();
-    env.store()
-        .update_credit_unit(
-            CreditUnitPatch::new(TENANT_ID, env.unit, None, None, None, Some(true)).unwrap(),
-        )
-        .await
-        .unwrap();
+    crate::helpers::credit_units::archive(env.store(), TENANT_ID, env.unit).await;
     assert!(invalid(env.feature("later", None, None, None).await).contains("archived"));
 }
 
@@ -438,7 +434,7 @@ async fn test_a_credit_limit_needs_credit_units() {
         .await
         .expect_err("refused without credit units");
     assert_eq!(refusal.code(), Code::PermissionDenied);
-    assert_eq!(refusal.message(), CREDIT_LIMITS_NOT_IN_PLAN);
+    assert_eq!(refusal.message(), CREDIT_LIMITS_UNAVAILABLE);
 
     clients
         .entitlements
@@ -476,7 +472,7 @@ async fn test_a_credit_limit_needs_credit_units() {
         .await;
     assert_eq!(v1.status, StatusCode::FORBIDDEN, "{:#}", v1.body);
     assert_eq!(
-        v1.body["message"], CREDIT_LIMITS_NOT_IN_PLAN,
+        v1.body["message"], CREDIT_LIMITS_UNAVAILABLE,
         "{:#}",
         v1.body
     );
@@ -490,7 +486,7 @@ async fn test_a_credit_limit_needs_credit_units() {
     assert_eq!(v2.status, StatusCode::FORBIDDEN, "{:#}", v2.body);
     assert_eq!(v2.body["code"], "feature_not_available", "{:#}", v2.body);
     assert_eq!(
-        v2.body["detail"], CREDIT_LIMITS_NOT_IN_PLAN,
+        v2.body["detail"], CREDIT_LIMITS_UNAVAILABLE,
         "{:#}",
         v2.body
     );
@@ -500,14 +496,16 @@ async fn test_a_credit_limit_needs_credit_units() {
 #[tokio::test]
 async fn test_rest_v2_a_credit_limit() {
     let f = fixture().await;
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": UNIT, "name": "Email credit", "plural_name": "Email credits",
-                   "precision": 0}),
-        )
-        .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
+    crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        TENANT_ID,
+        UNIT,
+        "Email credit",
+        "Email credits",
+        None,
+        0,
+    )
+    .await;
 
     let credits = |extra: serde_json::Value| {
         let mut feature = json!({"code": "emails", "name": "Emails",
@@ -1262,10 +1260,8 @@ async fn test_a_plan_version_names_the_feature_setting_its_credit_rule() {
         ),
         ("EUR", Some(dec!(0.02)), false)
     );
-    env.store()
-        .set_credit_unit_price(TENANT_ID, env.unit, "EUR", dec!(0.01))
-        .await
-        .unwrap();
+    crate::helpers::credit_units::set_price(env.store(), TENANT_ID, env.unit, "EUR", dec!(0.01))
+        .await;
     env.usage_in_credits("More calls", Decimal::ZERO).await;
     let differing = env.grant(version_owner(), &emails).await.overage_prices;
     assert_eq!((differing[0].price, differing[0].varies), (None, true));
@@ -1340,15 +1336,17 @@ async fn test_a_credit_limit_allowing_overage_allows_past_the_balance() {
 #[tokio::test]
 async fn test_rest_v2_rows_read_their_credits_from_the_charges() {
     let f = fixture().await;
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": UNIT, "name": "Email credit", "plural_name": "Email credits",
-                   "precision": 0}),
-        )
-        .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
+    let unit = crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        TENANT_ID,
+        UNIT,
+        "Email credit",
+        "Email credits",
+        None,
+        0,
+    )
+    .await;
+    let unit_id = unit.id.to_string();
     for code in ["email-credits", "email-pack"] {
         let product = f
             .post("/api/v2/products", json!({"code": code, "name": code}))
@@ -1530,17 +1528,6 @@ impl Env {
             .await
     }
 
-    async fn unit_value_id(&self) -> common_domain::ids::CreditUnitPriceId {
-        self.store()
-            .list_credit_unit_prices(TENANT_ID, vec![self.unit], false)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|price| price.currency == "EUR")
-            .expect("the unit's EUR value")
-            .id
-    }
-
     async fn set_version_rule(&self, rule: &str) {
         use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
@@ -1576,29 +1563,16 @@ async fn test_credits_past_zero_are_priced_before_a_version_or_a_feature_bills_t
         refused.contains(PLURAL) && refused.contains("EUR"),
         "{refused}"
     );
-    env.store()
-        .set_credit_unit_price(TENANT_ID, env.unit, "EUR", dec!(0.01))
-        .await
-        .unwrap();
-    env.publish().await.expect("billed at the unit's value");
-
-    // The published version now relies on the unit's value: removing it is refused.
-    let value = env.unit_value_id().await;
-    let removal = env
-        .store()
-        .archive_credit_unit_price(TENANT_ID, env.unit, value)
+    crate::helpers::credit_units::set_price(env.store(), TENANT_ID, env.unit, "EUR", dec!(0.01))
         .await;
-    assert!(invalid(removal).contains("need a value in EUR"));
+    env.publish().await.expect("billed at the unit's value");
 
     // Denying access stops usage at zero: the value may go.
     env.store()
         .update_feature(emails.id, TENANT_ID, deny_access())
         .await
         .expect("deny access");
-    env.store()
-        .archive_credit_unit_price(TENANT_ID, env.unit, value)
-        .await
-        .expect("nothing is billed past zero");
+    crate::helpers::credit_units::archive_price(env.store(), TENANT_ID, env.unit, "EUR").await;
 
     // Allowing overage again would bill the published version's credits at nothing.
     let flip = invalid(
@@ -2162,20 +2136,19 @@ async fn test_grpc_credit_grants_and_rules() {
 async fn test_rest_v2_a_version_reads_its_credit_rules_and_overage_prices() {
     // Deny access at zero needs the usage controls: the edition claims them.
     let f = crate::helpers::rest_v2::credit_controls_fixture().await;
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": UNIT, "name": "Email credit", "plural_name": "Email credits",
-                   "precision": 0}),
-        )
+    let unit = crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        TENANT_ID,
+        UNIT,
+        "Email credit",
+        "Email credits",
+        None,
+        0,
+    )
+    .await;
+    let unit_id = unit.id.to_string();
+    crate::helpers::credit_units::set_price(&f.setup.store, TENANT_ID, unit.id, "EUR", dec!(0.01))
         .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
-    f.setup
-        .store
-        .set_credit_unit_price(TENANT_ID, unit_id.parse().unwrap(), "EUR", dec!(0.01))
-        .await
-        .expect("the unit's value");
     for code in ["email-credits", "calls", "more-calls"] {
         let product = f
             .post("/api/v2/products", json!({"code": code, "name": code}))
@@ -2414,47 +2387,6 @@ async fn test_an_add_on_price_in_a_unit_is_priced_before_it_bills() {
     );
 }
 
-/// Rules: ADR 0011 §3.15 (model): a unit a live feature counts from is not archived
-#[tokio::test]
-async fn test_a_credit_unit_a_live_feature_counts_from_is_not_archived() {
-    let env = Env::new().await;
-    let emails = env
-        .credit_feature("emails", AtLimit::DenyNew)
-        .await
-        .unwrap();
-    let archive =
-        || CreditUnitPatch::new(TENANT_ID, env.unit, None, None, None, Some(true)).unwrap();
-    let refused = env
-        .store()
-        .update_credit_unit(archive())
-        .await
-        .expect_err("a live feature counts from it");
-    match refused.current_context() {
-        StoreError::FailedPrecondition(message) => {
-            assert!(
-                message.contains("emails") && message.contains(PLURAL),
-                "{message}"
-            )
-        }
-        other => panic!("expected a failed precondition, got {other:?}"),
-    }
-    env.store()
-        .set_feature_status(
-            Actor::System,
-            emails.id,
-            TENANT_ID,
-            FeatureStatusEnum::Archived,
-        )
-        .await
-        .unwrap();
-    let archived = env
-        .store()
-        .update_credit_unit(archive())
-        .await
-        .expect("no live feature counts from it");
-    assert!(archived.archived_at.is_some());
-}
-
 /// Rules: ADR 0011 §3.15 (the amount is the balance): the `on` row a grant writes on an add-on
 /// is Raise to, however many instances are held
 #[tokio::test]
@@ -2553,14 +2485,17 @@ async fn test_a_disabled_credit_limit_keeps_its_say() {
 #[tokio::test]
 async fn test_rest_v2_a_draft_reads_the_credit_rule_it_publishes_with() {
     let f = crate::helpers::rest_v2::credit_controls_fixture().await;
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "TOKENS", "name": "Token", "plural_name": "Tokens", "precision": 0}),
-        )
-        .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    let unit_id = unit.body["id"].as_str().unwrap().to_owned();
+    let unit = crate::helpers::credit_units::credit_unit(
+        &f.setup.store,
+        TENANT_ID,
+        "TOKENS",
+        "Token",
+        "Tokens",
+        None,
+        0,
+    )
+    .await;
+    let unit_id = unit.id.to_string();
     let product = f
         .post(
             "/api/v2/products",

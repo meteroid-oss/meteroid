@@ -345,6 +345,31 @@ impl CheckoutSessionRow {
             .into_db_result()
     }
 
+    /// Records the billing start the session's payment was quoted with: a plan change's day when
+    /// it starts billing then, none when it does not.
+    pub async fn record_billing_start(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CheckoutSessionId,
+        billing_start_date: Option<chrono::NaiveDate>,
+    ) -> DbResult<()> {
+        use crate::schema::checkout_session::dsl as cs_dsl;
+
+        let query = diesel::update(cs_dsl::checkout_session)
+            .filter(cs_dsl::id.eq(id))
+            .filter(cs_dsl::tenant_id.eq(tenant_id))
+            .set(cs_dsl::billing_start_date.eq(billing_start_date));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while recording the checkout session's billing start")
+            .into_db_result()
+    }
+
     /// Returns the session to `Created` after a failed hosted attempt so it can be retried.
     /// Stays `AwaitingPayment` while any transaction is non-terminal (a retry is in flight).
     /// Checkouts whose payment is still settling and that hold `coupon_id`, optionally of one

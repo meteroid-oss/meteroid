@@ -57,6 +57,22 @@ pub struct SignupPlanSummary {
     pub free: bool,
 }
 
+/// Bills nothing, grants no credit and reads no usage, with no minimum commitment to fill: a
+/// subscription to a plan of `components` writes no document.
+pub(crate) fn writes_no_document(components: &[PriceComponent], has_minimum: bool) -> bool {
+    meteroid_domain::price_components::bills_nothing(components, has_minimum)
+        && !components.iter().any(|component| {
+            component
+                .fee_structure
+                .as_ref()
+                .or(component
+                    .legacy_pricing
+                    .as_ref()
+                    .map(|legacy| &legacy.fee_structure))
+                .is_some_and(|structure| structure.metric_id().is_some())
+        })
+}
+
 /// A product line's sign-up plan, before the currency of the customer it signs up.
 pub(crate) struct SignupPlan {
     pub product_family_id: ProductFamilyId,
@@ -76,17 +92,7 @@ impl SignupPlan {
     /// Bills nothing, grants no credit and reads no usage, in any option and currency, with no
     /// minimum commitment to fill: a subscription to it writes no document.
     pub fn free(&self) -> bool {
-        meteroid_domain::price_components::bills_nothing(&self.components, self.has_minimum)
-            && !self.components.iter().any(|component| {
-                component
-                    .fee_structure
-                    .as_ref()
-                    .or(component
-                        .legacy_pricing
-                        .as_ref()
-                        .map(|legacy| &legacy.fee_structure))
-                    .is_some_and(|structure| structure.metric_id().is_some())
-            })
+        writes_no_document(&self.components, self.has_minimum)
     }
 
     pub fn plan_version_id(&self) -> PlanVersionId {
@@ -457,6 +463,7 @@ impl ServicesEdge {
             SubscriptionActivationCondition::OnStart
         };
         let batch = vec![CreateSubscription {
+            currency: None,
             portal: None,
             option: offer
                 .option

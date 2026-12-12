@@ -522,6 +522,7 @@ impl Halyard {
         start: NaiveDate,
     ) -> CreateSubscription {
         CreateSubscription {
+            currency: None,
             portal: None,
             option: None,
             subscription: SubscriptionNew {
@@ -664,6 +665,7 @@ impl Halyard {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await

@@ -242,5 +242,4 @@
   show_tax_info: true,
   show_legal_info: true,
   show_footer_custom_info: true,
-  whitelabel: false,
 )

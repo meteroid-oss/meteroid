@@ -1,6 +1,6 @@
 //! A one-off invoice written by hand (the dashboard's, API v2's): its lines priced as typed, the
-//! discount spread over them, taxed by their rates, its totals; a draft, issued with the
-//! finalization every draft goes through.
+//! discount spread over them, taxed by their rates (or the customer's tax status), its totals; a
+//! draft, issued with the finalization every draft goes through.
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::invoices::apply_tax_rates_to_priced_lines;
 use crate::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
@@ -14,7 +14,8 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_lines::SubLineItem;
 use meteroid_domain::utils::local_id::{IdType, LocalId};
 use meteroid_domain::{
-    Address, ChargeType, InlineCustomer, InvoiceAnnex, InvoiceNew, InvoicingEntity, LineItem,
+    Address, ChargeType, Customer, CustomerTaxStatus, InlineCustomer, InvoiceAnnex, InvoiceNew,
+    InvoicingEntity, LineItem, TaxBreakdownItem, TaxDetail, TaxExemptionType,
 };
 use rust_decimal::Decimal;
 
@@ -69,6 +70,59 @@ fn invalid(message: impl Into<String>) -> Report<StoreError> {
     Report::new(StoreError::InvalidArgument(message.into()))
 }
 
+/// The customer's tax status over the typed rates, as the tax engine has it: an exempt or
+/// reverse-charge customer pays none, one with custom rates pays those. The exemption, if any.
+pub(in crate::services) fn rate_by_customer(
+    lines: &mut [LineItem],
+    customer: &Customer,
+) -> Option<TaxExemptionType> {
+    let exemption = match customer.tax_status {
+        CustomerTaxStatus::Exempt => Some(TaxExemptionType::TaxExempt),
+        CustomerTaxStatus::ReverseCharge => Some(TaxExemptionType::ReverseCharge),
+        CustomerTaxStatus::Taxable => None,
+    };
+    let details: Vec<TaxDetail> = match exemption {
+        Some(_) => Vec::new(),
+        None if !customer.custom_taxes.is_empty() => customer
+            .custom_taxes
+            .iter()
+            .map(|tax| TaxDetail {
+                tax_rate: tax.rate,
+                tax_name: tax.name.clone(),
+                tax_amount: 0,
+            })
+            .collect(),
+        None => return None,
+    };
+    for line in lines {
+        line.tax_rate = details.iter().map(|detail| detail.tax_rate).sum();
+        line.tax_details = details.clone();
+    }
+    exemption
+}
+
+/// The breakdown stating what [`rate_by_customer`] decided: the exemption with the customer's
+/// legal mention, or the accounting code of each custom rate.
+pub(in crate::services) fn state_customer_tax(
+    breakdown: &mut [TaxBreakdownItem],
+    customer: &Customer,
+    exemption: Option<TaxExemptionType>,
+) {
+    for row in breakdown {
+        if let Some(exemption) = &exemption {
+            row.name = "Exempt".to_string();
+            row.exemption_type = Some(exemption.clone());
+            row.exemption_reason = customer.exemption_reason.clone();
+        } else if let Some(tax) = customer
+            .custom_taxes
+            .iter()
+            .find(|tax| tax.name == row.name && tax.rate == row.tax_rate)
+        {
+            row.tax_reference = Some(tax.tax_code.clone()).filter(|code| !code.is_empty());
+        }
+    }
+}
+
 impl Services {
     /// The draft `invoice` is, priced as written, ready to insert, with the invoicing entity it is
     /// issued by: the customer's.
@@ -103,6 +157,7 @@ impl Services {
                 0
             };
             lines.push(LineItem {
+                charge_kind: None,
                 local_id: LocalId::generate_for(IdType::Other),
                 name: line.name,
                 // Manual one-off invoice line with no subscription component.
@@ -137,6 +192,7 @@ impl Services {
                 credit_grant_unit: None,
                 credit_grant_rollover: None,
                 credit_grant_products: Vec::new(),
+                unit_price_is_rate: false,
                 promotional_credit: None,
                 subscription_id: None,
                 credited_period: None,
@@ -164,8 +220,10 @@ impl Services {
         // When the operator entered tax-included prices, the tax is carved out of them and the
         // lines come back net, so the total stays the figure that was typed.
         let tax_inclusive = invoice.tax_inclusive;
-        let (tax_breakdown, discount_tax) =
+        let exemption = rate_by_customer(&mut lines, &customer);
+        let (mut tax_breakdown, discount_tax) =
             apply_tax_rates_to_priced_lines(&mut lines, tax_inclusive);
+        state_customer_tax(&mut tax_breakdown, &customer, exemption);
 
         let subtotal: i64 = lines.iter().map(|line| line.amount_subtotal).sum();
         let total_tax_amount: i64 = lines.iter().map(|line| line.tax_amount).sum();

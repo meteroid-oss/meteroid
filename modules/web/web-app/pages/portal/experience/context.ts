@@ -38,6 +38,9 @@ export interface PortalNav {
   refetchOverview: () => void
 }
 
+/** The id of the overview's section offering other plans, scrolled to from its alerts. */
+export const UPGRADE_SECTION_ID = 'mtp-upgrade'
+
 export const PortalNavContext = createContext<PortalNav | null>(null)
 
 export const usePortalNav = (): PortalNav => {

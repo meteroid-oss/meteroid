@@ -766,6 +766,28 @@ pub async fn start_meteroid_with_rate_limiter(
     .await
 }
 
+/// Like [`start_meteroid_with_rate_limiter`], serving the edition `modules` too.
+pub async fn start_meteroid_with_rate_limiter_and_modules(
+    database: TestDatabase,
+    seed_level: SeedLevel,
+    rate_limiter: RateLimiter,
+    rate_limit_config: meteroid::config::RateLimitConfig,
+    modules: Modules,
+) -> MeteroidSetup {
+    start_meteroid_holding_listener(
+        database,
+        seed_level,
+        Arc::new(MockUsageClient::noop()),
+        meteroid_mailer::service::mailer_service(MailerConfig::dummy()),
+        rate_limiter,
+        Some(rate_limit_config),
+        None,
+        None,
+        modules,
+    )
+    .await
+}
+
 /// Like [`start_meteroid`], as the given installation and serving the edition `modules`.
 pub async fn start_meteroid_with_modules(
     database: TestDatabase,
@@ -1242,6 +1264,7 @@ async fn seed_subscriptions(services: &Services) {
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription,

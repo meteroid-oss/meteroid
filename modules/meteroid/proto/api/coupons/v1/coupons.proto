@@ -38,7 +38,7 @@ message CreateCouponRequest {
   // What the code gives, fixed once created (R-182).
   oneof terms {
     CouponDiscount discount = 3;
-    // A live catalog offer (Enterprise); the coupon is then scoped to plans only.
+    // A live catalog offer; the coupon is then scoped to plans only.
     string offer_id = 13;
   }
   optional string expires_at = 4;
@@ -49,9 +49,12 @@ message CreateCouponRequest {
   repeated string add_on_ids = 9;
   optional meteroid.api.eligibility.v1.Eligibility eligibility = 10;
   optional string valid_from = 11;
-  // Billing periods starting within this many months of the first paid period, instead of
-  // recurring_value (kept for compatibility).
+  // This many months from the first paid period, instead of recurring_value (kept for
+  // compatibility): a percentage discounts the days within them of each billing period, a fixed
+  // amount comes off once per billing period starting within them.
   optional int32 duration_months = 12;
+  // Unset, or with no scope: every charge. Only on an invoice discount.
+  optional CouponCharges charges = 14;
 }
 
 message CreateCouponResponse {
@@ -70,7 +73,7 @@ message EditCouponRequest {
   // Unset keeps them; a coupon never switches between a discount and an offer.
   oneof terms {
     CouponDiscount discount = 3;
-    // Another catalog offer, for redemptions to come (Enterprise).
+    // Another catalog offer, for redemptions to come.
     string offer_id = 11;
   }
   repeated string plan_ids = 4;
@@ -79,11 +82,13 @@ message EditCouponRequest {
   optional meteroid.api.eligibility.v1.Eligibility eligibility = 6;
   optional string valid_from = 7;
   optional string expires_at = 8;
-  // Billing periods starting within this many months of the first paid period. Unset leaves it
-  // as it is. Existing redemptions keep theirs.
+  // This many months from the first paid period, as `CreateCouponRequest.duration_months` reads
+  // them. Unset leaves it as it is. Existing redemptions keep theirs.
   optional int32 duration_months = 9;
   // Makes it last forever instead of a number of months; not with duration_months.
   bool clear_duration_months = 10;
+  // Unset leaves them as they are; with no scope: every charge. Existing redemptions keep theirs.
+  optional CouponCharges charges = 12;
 }
 
 message EditCouponResponse {

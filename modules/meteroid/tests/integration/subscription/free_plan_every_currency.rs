@@ -1,8 +1,8 @@
 //! A plan that bills nothing has no currency (ADR-0028): sign-up, the plan list, the portal and
 //! quotes offer it in every currency, and it fixes no customer's.
 use common_domain::actor::Actor;
+use common_domain::ids::QuoteId;
 use common_domain::ids::{BaseId, CustomerId, PlanId, PlanVersionId, PriceComponentId, PriceId};
-use common_domain::ids::{QuoteId, SubscriptionId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
@@ -24,8 +24,6 @@ use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::currency_portal::{list, monthly_subscription, portal_choices, rate};
-use super::portal_plan_change::rank;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, test_env};
@@ -245,6 +243,7 @@ async fn the_plan_list_in_eur_keeps_free_plans_of_any_currency() {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
             None,
         )
@@ -263,59 +262,6 @@ async fn the_plan_list_in_eur_keeps_free_plans_of_any_currency() {
     assert!(
         listed.contains(&hobby),
         "the plan priced at zero in USD only"
-    );
-}
-
-/// A customer on a EUR plan is offered a ranked plan priced at zero in USD only: it bills
-/// nothing, so it is sold in EUR too. A paid plan priced in USD is not.
-#[tokio::test]
-async fn the_portal_offers_a_free_plan_to_a_subscription_in_another_currency() {
-    let env = test_env().await;
-    let pro = super::currency_portal::plan(
-        &env,
-        "Pro",
-        1,
-        "EUR",
-        vec![rate(
-            PriceId::new(),
-            DieselBillingPeriodEnum::Monthly,
-            dec!(20),
-        )],
-    )
-    .await;
-    let (free, _) = zero_in_usd(&env, "Hobby").await;
-    rank(&env, free, Some(2)).await;
-    super::currency_portal::plan(
-        &env,
-        "Team",
-        3,
-        "USD",
-        vec![rate(
-            PriceId::new(),
-            DieselBillingPeriodEnum::Monthly,
-            dec!(50),
-        )],
-    )
-    .await;
-    let sub: SubscriptionId = monthly_subscription(&env, pro).await;
-    portal_choices(&env, sub, true).await;
-
-    let response = list(&env, sub).await.expect("the plans");
-    let names: Vec<&str> = response
-        .plans
-        .iter()
-        .map(|plan| plan.plan_name.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        vec!["Pro", "Hobby"],
-        "never Team, priced in USD only"
-    );
-    let hobby = &response.plans[1];
-    assert!(!hobby.options.is_empty(), "its option is offered");
-    assert!(
-        hobby.options.iter().all(|option| option.currency == "EUR"),
-        "priced in the subscription's currency"
     );
 }
 

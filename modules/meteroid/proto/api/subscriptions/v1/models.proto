@@ -9,7 +9,7 @@ import "api/coupons/v1/models.proto";
 import "api/connectors/v1/models.proto";
 import "api/plans/v1/models.proto";
 import "api/billablemetrics/v1/models.proto";
-import "api/subscriptionphases/v1/subscriptionphases.proto";
+import "api/subscriptionphases/v1/models.proto";
 
 package meteroid.api.subscriptions.v1;
 
@@ -112,6 +112,12 @@ message Subscription {
   // It bills nothing and its currency is not fixed (ADR-0028): `currency` follows the
   // customer's, the tenant's while the customer has none. Cleared once it bills.
   bool currency_provisional = 54;
+  // In list responses: an invoice billing it is overdue, or an open one's last payment failed.
+  // Unset when the caller may not read invoices, and outside list responses.
+  optional bool past_due = 55;
+  // Why billing waits on the user, e.g. usage no rate of its rate card prices; it resumes on
+  // its own once fixed. Not a failure: `error_count` stays 0.
+  optional string billing_hold = 56;
 }
 
 message SubscriptionTrialSummary {
@@ -201,7 +207,7 @@ message OfferRequest {
     // The plan's start offer, asked explicitly: refused when the customer already had it.
     bool plan = 1;
     bool none = 2;
-    // A catalog offer in place of the plan's (Enterprise).
+    // A catalog offer in place of the plan's.
     string offer_id = 3;
   }
 }
@@ -397,6 +403,9 @@ message CreateSubscription {
   optional CreationPhases phases = 35;
   // Unset: the plan version's default term, if any.
   optional CreationTerm term = 36;
+  // The currency it is sold in: the customer's, another refused; required for a customer without
+  // one (a plan billing nothing excepted), who adopts it once billed.
+  optional string currency = 37;
 }
 
 // The contract term a subscription is created with, in place of its plan version's default;

@@ -13,6 +13,7 @@ quantity = Aantal
 unit-price = Stukprijs (netto)
 prorated = naar rato
 credits-usage = { $used } gebruikt · { $covered } gedekt door tegoed
+rate-of-amount = { $rate }% van { $amount }
 usage-breakdown-others = Overige
 usage-breakdown-by = Per
 tax-rate = Tarief

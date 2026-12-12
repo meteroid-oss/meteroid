@@ -1770,3 +1770,58 @@ async fn test_plan_change_checkout_off_a_coupons_plans_charges_its_adjustment(
         .has_discount(0)
         .has_subtotal(renewal.subtotal);
 }
+
+/// Starter (29.00 + 10.00 a seat) paid on Jan 1, moved to Pro (99.00 + 25.00) by checkout on Jan
+/// 16, 16 of January's 31 days left: Starter's unused days (2900 × 16/31 = 1497, 1000 × 16/31 =
+/// 516) are credited on a note before the adjustment bills Pro's (5110 + 1290 = 6400), so the
+/// checkout charges 6400 − 2013 = 4387 now, as the adjustment reads it, and nothing is left to
+/// credit on the next invoice.
+/// Rules: R-077, R-078
+#[rstest]
+#[tokio::test]
+async fn test_plan_change_checkout_nets_a_paid_periods_unused_time(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+    let change_date = NaiveDate::from_ymd_opt(2024, 1, 16).unwrap();
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(start_date)
+        .on_checkout()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    let mut conn = env.conn().await;
+    env.services()
+        .complete_subscription_checkout_tx(
+            &mut conn,
+            TENANT_ID,
+            sub_id,
+            CUST_UBER_PAYMENT_METHOD_ID,
+            3900,
+            "EUR".to_string(),
+            None,
+        )
+        .await
+        .expect("Starter paid at checkout");
+    drop(conn);
+
+    let quoted = checked_out(&env, sub_id, PLAN_VERSION_PRO_ID, change_date).await;
+    assert_eq!(
+        (quoted.total, quoted.applied_credits, quoted.amount_due),
+        (6400, 2013, 4387)
+    );
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(2);
+    invoices
+        .assert()
+        .invoice_at(1)
+        .with_context("the upgrade's adjustment")
+        .has_total(6400)
+        .has_applied_credits(2013)
+        .has_amount_due(0)
+        .is_finalized_paid();
+    let customer_id = env.get_subscription(sub_id).await.customer_id;
+    assert_eq!(env.invoice_credit_balance_minor(customer_id).await, 0);
+}

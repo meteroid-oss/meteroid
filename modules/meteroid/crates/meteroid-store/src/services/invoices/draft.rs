@@ -2,6 +2,7 @@ use crate::repositories::SubscriptionInterface;
 use crate::repositories::invoices::insert_invoice_tx;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::services::Services;
+use crate::services::evaluate::pricer::LeaveUnrated;
 use crate::store::PgConn;
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{BaseId, InvoiceId, SubscriptionId, TenantId};
@@ -78,6 +79,7 @@ fn proration_lines_to_invoice_lines(
                 };
 
             LineItem {
+                charge_kind: None,
                 local_id: uuid::Uuid::now_v7().to_string(),
                 name: line.name.clone(),
                 charge_type: line.charge_type,
@@ -120,6 +122,7 @@ fn proration_lines_to_invoice_lines(
                     .as_ref()
                     .map(|pack| pack.products.clone())
                     .unwrap_or_default(),
+                unit_price_is_rate: false,
                 promotional_credit: None,
                 subscription_id: None,
                 credited_period: None,
@@ -142,6 +145,62 @@ pub(crate) enum PeriodBilling {
     Final,
 }
 
+/// The coupons a checkout's own adjustment takes (R-089): the code typed at it, priced on
+/// `plan`, the plan it moves to; `add_ons`, the rows it buys, not written yet. None for every
+/// other adjustment.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AdjustmentCoupons<'a> {
+    pub coupons: &'a [meteroid_domain::AppliedCouponDetailed],
+    pub plan: Option<common_domain::ids::PlanId>,
+    pub add_ons: &'a [diesel_models::subscription_add_ons::SubscriptionAddOnRowNew],
+}
+
+impl Services {
+    /// `lines` discounted by `applicable` as a period invoice assembles them: the add-ons, periods
+    /// and charges each coupon reads, the termination fee never.
+    async fn discount_adjustment_lines(
+        &self,
+        conn: &mut PgConn,
+        subscription: &Subscription,
+        lines: &mut [LineItem],
+        applicable: &[&meteroid_domain::AppliedCouponDetailed],
+        coupons: AdjustmentCoupons<'_>,
+    ) -> meteroid_domain::StoreResult<billing_core::assembly::Assembled> {
+        use crate::services::invoice_lines::discount;
+        let add_on_ids: discount::AddOnIds =
+            diesel_models::subscription_add_ons::SubscriptionAddOnRow::list_all_by_subscriptions(
+                conn,
+                subscription.tenant_id,
+                &[subscription.id],
+            )
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row.add_on_id))
+            .chain(coupons.add_ons.iter().map(|row| (row.id, row.add_on_id)))
+            .collect();
+        let inputs = billing_core::assembly::AssemblyInputs {
+            currency: subscription.currency.clone(),
+            coupons: discount::coupon_inputs(applicable, &subscription.currency, coupons.plan),
+            discount: None,
+            add_ons: discount::add_ons_of(lines.iter(), &add_on_ids),
+            periods: lines
+                .iter()
+                .map(|line| Some((line.start_date, line.end_date)))
+                .collect(),
+            contract: discount::contract_of(lines.iter(), Some(subscription.id)),
+            charges: lines.iter().map(LineItem::charge).collect(),
+        };
+        Ok(crate::services::invoice_lines::invoice_lines::assemble_lines(lines, &inputs))
+    }
+}
+
+/// A subscription period's draft, and the reads its lines were priced from when it was priced in
+/// this transaction (`None` for a draft found already written).
+pub(in crate::services) struct SubscriptionDraft {
+    pub invoice: Invoice,
+    pub usage_reads: Option<Vec<meteroid_domain::usage_snapshots::LineUsageRead>>,
+}
+
 impl Services {
     pub(in crate::services) async fn create_subscription_draft_invoice(
         &self,
@@ -151,6 +210,28 @@ impl Services {
         customer: Customer,
         period_billing: PeriodBilling,
     ) -> Result<Option<Invoice>, StoreErrorReport> {
+        Ok(self
+            .create_subscription_draft_priced(
+                conn,
+                tenant_id,
+                subscription_details,
+                customer,
+                period_billing,
+            )
+            .await?
+            .map(|draft| draft.invoice))
+    }
+
+    /// [`Self::create_subscription_draft_invoice`], with the reads its lines were priced from when
+    /// this call priced them.
+    pub(in crate::services) async fn create_subscription_draft_priced(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_details: &SubscriptionDetails,
+        customer: Customer,
+        period_billing: PeriodBilling,
+    ) -> Result<Option<SubscriptionDraft>, StoreErrorReport> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(self.create_subscription_draft_invoice_unboxed(
             conn,
@@ -169,7 +250,7 @@ impl Services {
         subscription_details: &SubscriptionDetails,
         customer: Customer,
         period_billing: PeriodBilling,
-    ) -> Result<Option<Invoice>, StoreErrorReport> {
+    ) -> Result<Option<SubscriptionDraft>, StoreErrorReport> {
         let subscription = &subscription_details.subscription;
         // A provisional subscription bills nothing and writes no document (R-212): one billing
         // has its currency fixed first.
@@ -210,7 +291,10 @@ impl Services {
                 if let Some(existing) =
                     InvoiceRow::find_final_invoice(conn, tenant_id, subscription.id).await?
                 {
-                    return Ok(Some(existing.try_into()?));
+                    return Ok(Some(SubscriptionDraft {
+                        invoice: existing.try_into()?,
+                        usage_reads: None,
+                    }));
                 }
                 // Its window runs from the period's start to the cancellation instant, or holds
                 // what the ending cut after its day's invoice was written.
@@ -239,7 +323,10 @@ impl Services {
                     let voided =
                         existing_invoice.status == diesel_models::enums::InvoiceStatusEnum::Void;
                     if period_billing == PeriodBilling::Bill {
-                        return Ok(Some(existing_invoice.try_into()?));
+                        return Ok(Some(SubscriptionDraft {
+                            invoice: existing_invoice.try_into()?,
+                            usage_reads: None,
+                        }));
                     }
                     if !voided {
                         bail!(StoreError::InvalidArgument(format!(
@@ -252,22 +339,22 @@ impl Services {
             }
         };
 
-        // Compute invoice lines for the period
-        let invoice_content = self
-            .compute_invoice_from_facts(
-                conn,
-                &invoice_date,
-                subscription_details,
-                None,
-                None,
-                invoice_type.clone(),
-                crate::services::invoice_lines::credit_units::CreditUnitCover::Estimate {
-                    invoice_id: None,
-                },
-                None,
-            )
-            .await
-            .change_context(StoreError::InvoiceComputationError)?;
+        // Compute invoice lines for the period: a draft shows what is rated, its finalization waits
+        // for the rest.
+        let invoice_content = LeaveUnrated::scope(self.compute_invoice_from_facts(
+            conn,
+            &invoice_date,
+            subscription_details,
+            None,
+            None,
+            invoice_type.clone(),
+            crate::services::invoice_lines::credit_units::CreditUnitCover::Estimate {
+                invoice_id: None,
+            },
+            None,
+        ))
+        .await
+        .change_context(StoreError::InvoiceComputationError)?;
 
         let lines = &invoice_content.invoice_lines;
         // R-104: a free plan's period billing nothing is skipped as an empty one is, except a
@@ -384,7 +471,10 @@ impl Services {
 
         let inserted_invoice = insert_invoice_tx(&self.store, conn, invoice_new).await?;
 
-        Ok(Some(inserted_invoice))
+        Ok(Some(SubscriptionDraft {
+            invoice: inserted_invoice,
+            usage_reads: Some(invoice_content.usage_reads),
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -727,6 +817,7 @@ impl Services {
         customer: &Customer,
         proration: &ProrationResult,
         arrears: &[LineItem],
+        coupons: AdjustmentCoupons<'_>,
     ) -> meteroid_domain::StoreResult<AdjustmentInvoiceContent> {
         use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 
@@ -745,6 +836,7 @@ impl Services {
                     tax_amount: 0,
                     amount_due: 0,
                     pool_bases: Vec::new(),
+                    usage_reads: Vec::new(),
                 },
                 invoicing_entity: None,
             });
@@ -787,7 +879,23 @@ impl Services {
             .await?;
 
         // Proration credits and charges are priced off the subscription's own prices, so
-        // they read the way it does. There is no discount here for the netting to restate.
+        // they read the way it does. Only a checkout's own code discounts them (R-089).
+        let applicable =
+            crate::services::invoice_lines::discount::applicable_coupons(coupons.coupons);
+        let discount = if applicable.is_empty() {
+            None
+        } else {
+            Some(
+                self.discount_adjustment_lines(
+                    conn,
+                    subscription,
+                    &mut invoice_lines,
+                    &applicable,
+                    coupons,
+                )
+                .await?,
+            )
+        };
         let taxed = self
             .process_invoice_lines_taxes(
                 conn,
@@ -799,6 +907,18 @@ impl Services {
                 subscription.tax_inclusive,
             )
             .await?;
+        let (applied_coupons, discount_total) = match discount {
+            Some(assembled) => {
+                let mut rows = crate::services::invoice_lines::discount::coupon_rows(
+                    &applicable,
+                    &assembled.coupons,
+                    &subscription.currency,
+                );
+                let total = taxed.net_discount(assembled.discount as i64, &mut rows)?;
+                (rows, total)
+            }
+            None => (vec![], 0),
+        };
         let (mut invoice_lines, mut tax_breakdown) = (taxed.lines, taxed.breakdown);
         let applied_credits = self
             .settle_taxed_lines(
@@ -806,18 +926,21 @@ impl Services {
                 &scope,
                 &mut invoice_lines,
                 &mut tax_breakdown,
-                0,
+                discount_total,
                 subscription.tax_inclusive,
                 0,
             )
             .await?;
-        let totals = crate::services::invoice_lines::invoice_lines::totals_of(&invoice_lines, 0);
+        let totals = crate::services::invoice_lines::invoice_lines::totals_of(
+            &invoice_lines,
+            discount_total,
+        );
 
         Ok(AdjustmentInvoiceContent {
             computed: ComputedInvoiceContent::of(
                 invoice_lines,
                 totals,
-                vec![],
+                applied_coupons,
                 tax_breakdown,
                 0,
                 applied_credits,
@@ -834,6 +957,7 @@ impl Services {
         customer: &Customer,
         proration: &ProrationResult,
         arrears: &[LineItem],
+        coupons: AdjustmentCoupons<'_>,
     ) -> Result<Option<Invoice>, StoreErrorReport> {
         let content = self
             .compute_adjustment_invoice_content(
@@ -843,6 +967,7 @@ impl Services {
                 customer,
                 proration,
                 arrears,
+                coupons,
             )
             .await?;
 
@@ -895,7 +1020,7 @@ impl Services {
             cycle_index: None,
             currency: subscription.currency.clone(),
             line_items: content.computed.invoice_lines,
-            coupons: vec![],
+            coupons: content.computed.applied_coupons,
             data_updated_at: None,
             status: InvoiceStatusEnum::Draft,
             invoice_date,
@@ -919,7 +1044,7 @@ impl Services {
             auto_advance: false,
             // Its account decides once it is issued (R-125).
             payment_status: InvoicePaymentStatus::Unpaid,
-            discount: 0,
+            discount: content.computed.discount,
             tax_breakdown: content.computed.tax_breakdown,
             tax_amount: content.computed.tax_amount,
             manual: false,
@@ -955,6 +1080,7 @@ impl Services {
         subscription_id: SubscriptionId,
         rows: &[diesel_models::subscription_add_ons::SubscriptionAddOnRowNew],
         on: NaiveDate,
+        coupons: &[meteroid_domain::AppliedCouponDetailed],
     ) -> Result<AddonPurchaseInvoiceResult, StoreErrorReport> {
         let details = self
             .store
@@ -1003,7 +1129,18 @@ impl Services {
         )
         .await?;
         let content = self
-            .change_adjustment_content(conn, &subscription, &customer, on, &documents.bills)
+            .change_adjustment_content(
+                conn,
+                &subscription,
+                &customer,
+                on,
+                &documents.bills,
+                AdjustmentCoupons {
+                    coupons,
+                    plan: Some(subscription.plan_id),
+                    add_ons: rows,
+                },
+            )
             .await?;
 
         Ok(AddonPurchaseInvoiceResult {
@@ -1011,6 +1148,76 @@ impl Services {
             customer,
             subscription,
         })
+    }
+
+    /// The add-ons a checkout bought, recorded with the codes it was charged with: redeemed on
+    /// the subscription from `on`, its invoice then priced with them as stored (R-089).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn record_checkout_add_on_purchase_tx(
+        &self,
+        conn: &mut PgConn,
+        actor: &Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        rows: &[diesel_models::subscription_add_ons::SubscriptionAddOnRowNew],
+        on: NaiveDate,
+        priced: Option<AddonPurchaseInvoiceResult>,
+        coupon_ids: &[common_domain::ids::CouponId],
+        use_: crate::services::offers::codes::CodeUse<'_>,
+    ) -> Result<Option<Invoice>, StoreErrorReport> {
+        if coupon_ids.is_empty() {
+            let priced = match priced {
+                Some(priced) => priced,
+                None => {
+                    self.compute_addon_purchase_invoice(
+                        conn,
+                        tenant_id,
+                        subscription_id,
+                        rows,
+                        on,
+                        &[],
+                    )
+                    .await?
+                }
+            };
+            return self
+                .record_addon_purchase_tx(conn, tenant_id, subscription_id, rows, on, priced)
+                .await;
+        }
+        let bought: Vec<common_domain::ids::AddOnId> =
+            rows.iter().map(|row| row.add_on_id).collect();
+        crate::services::offers::running::redeem_on_plan_change_tx(
+            self,
+            conn,
+            actor,
+            tenant_id,
+            subscription_id,
+            coupon_ids,
+            &bought,
+            use_,
+            on,
+        )
+        .await?;
+        let coupons = crate::services::subscriptions::plan_change::applied_coupons_of(
+            conn,
+            subscription_id,
+            coupon_ids,
+        )
+        .await?;
+        let repriced = self
+            .compute_addon_purchase_invoice(conn, tenant_id, subscription_id, rows, on, &coupons)
+            .await?;
+        if let Some(priced) = priced
+            && repriced.invoice_content.amount_due != priced.invoice_content.amount_due
+        {
+            log::warn!(
+                "add-on purchase of subscription {subscription_id} charged {} but bills {} with its coupons as stored",
+                priced.invoice_content.amount_due,
+                repriced.invoice_content.amount_due
+            );
+        }
+        self.record_addon_purchase_tx(conn, tenant_id, subscription_id, rows, on, repriced)
+            .await
     }
 
     /// Writes a purchase of the add-ons `rows` from `on`, priced as `priced`: the rows, written

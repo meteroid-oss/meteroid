@@ -27,6 +27,7 @@ async fn subscription(setup: &MeteroidSetup) -> SubscriptionId {
         .insert_subscription(
             Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

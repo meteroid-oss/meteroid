@@ -105,7 +105,7 @@ impl PinnedPrices {
             .extend(other.0.iter().map(|(key, price)| (key.clone(), *price)));
     }
 
-    pub(crate) fn unit_price(
+    pub fn unit_price(
         &self,
         metric_id: BillableMetricId,
         sub_component_id: Option<SubscriptionPriceComponentId>,
@@ -131,7 +131,7 @@ const MAX_BREAKDOWN_ITEMS: usize = 100;
 /// resolve to, any other line by its quantity; none when no usage of its group was read.
 pub(crate) fn line_breakdown(
     dimensions: Option<&HashMap<String, String>>,
-    metric: &BillableMetric,
+    factor: Option<i32>,
     breakdown_key: &str,
     rated: Option<&pricing::CardRates>,
     usage: &[GroupedUsageData],
@@ -146,7 +146,7 @@ pub(crate) fn line_breakdown(
     );
     let mut totals: HashMap<Option<&str>, (Decimal, Decimal)> = HashMap::new();
     for row in usage {
-        let quantity = unrounded_units(metric.unit_conversion_factor, row.value);
+        let quantity = unrounded_units(factor, row.value);
         if quantity <= Decimal::ZERO {
             continue;
         }
@@ -223,7 +223,11 @@ fn sorted_dimensions<'a>(
 /// A metric's unit conversion, applied to each group's period total after aggregation and before
 /// pricing. Every path that prices usage (invoices, previews, the live credit projection, usage
 /// costs) goes through it so all of them round alike.
-pub(crate) fn convert_usage_units(metric: &BillableMetric, usage: UsageData) -> UsageData {
+pub(crate) fn convert_usage_units(
+    metric: &BillableMetric,
+    precision: u8,
+    usage: UsageData,
+) -> UsageData {
     UsageData {
         period: usage.period,
         data: usage
@@ -231,7 +235,7 @@ pub(crate) fn convert_usage_units(metric: &BillableMetric, usage: UsageData) -> 
             .into_iter()
             .map(|usage| GroupedUsageData {
                 value: converted_units(
-                    metric.unit_conversion_factor,
+                    metric.conversion_factor(precision),
                     metric.unit_conversion_rounding.as_ref(),
                     usage.value,
                 ),
@@ -254,7 +258,7 @@ pub(crate) fn unrounded_units(factor: Option<i32>, units: Decimal) -> Decimal {
 }
 
 /// Whether the metric's conversion rounds, which makes its price a step function of the usage.
-pub(crate) fn rounds_converted_units(metric: &BillableMetric) -> bool {
+pub fn rounds_converted_units(metric: &BillableMetric) -> bool {
     metric
         .unit_conversion_factor
         .is_some_and(|factor| factor != 0)
@@ -266,7 +270,7 @@ pub(crate) fn rounds_converted_units(metric: &BillableMetric) -> bool {
 
 /// What `quantity` units of usage carrying `dimensions` cost at the rate its key resolves to on
 /// `card.on`, unrounded; none when no key rates it.
-pub(crate) fn rated_weight(
+pub fn rated_weight(
     card: &pricing::CardRates,
     dimensions: &HashMap<String, String>,
     quantity: Decimal,
@@ -404,6 +408,7 @@ mod credit_unit_pin_tests {
     ) -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "API calls".to_owned(),
             charge_type: None,
@@ -437,6 +442,7 @@ mod credit_unit_pin_tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,
@@ -557,7 +563,7 @@ mod unit_conversion_tests {
         for line in lines.iter_mut() {
             if let Some(breakdown) = line_breakdown(
                 line.group_by_dimensions.as_ref(),
-                metric,
+                metric.conversion_factor(2),
                 breakdown_key,
                 rated,
                 usage,
@@ -571,6 +577,7 @@ mod unit_conversion_tests {
         BillableMetric {
             attributed_to_type_id: None,
             attribution_property: None,
+            measure: Default::default(),
             id: BillableMetricId::new(),
             name: "Tokens".to_owned(),
             description: None,
@@ -625,6 +632,7 @@ mod unit_conversion_tests {
             let metric = tokens(rounding);
             let invoiced = convert_usage_units(
                 &metric,
+                2,
                 UsageData {
                     data: raw(),
                     period: UsagePeriod {
@@ -906,6 +914,7 @@ mod unit_conversion_tests {
         let model = UsagePricingModel::PerUnit { rate: dec!(12) };
         let usage = convert_usage_units(
             &metric,
+            2,
             UsageData {
                 data: vec![row(dec!(1_500_000), &[])],
                 period: UsagePeriod {

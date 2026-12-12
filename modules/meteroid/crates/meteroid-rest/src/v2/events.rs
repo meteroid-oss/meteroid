@@ -20,9 +20,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(ingest_events))
-        .merge(crate::v2::segment::routes())
+    OpenApiRouter::new().routes(routes!(ingest_events))
 }
 
 /// Events in one request, at most: metering's own limit.

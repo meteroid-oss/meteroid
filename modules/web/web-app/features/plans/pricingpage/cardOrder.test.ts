@@ -81,6 +81,31 @@ describe('orderRows', () => {
     expect(rows[3].hidden).toBe(true)
   })
 
+  it('keeps a charge left off listed, to be put back, when its price still reads its product', () => {
+    // Scale: a level's fee leads the card; its overage, the same product, is left off.
+    const bands = create(PricingCardSchema, {
+      planId: 'scale',
+      price: {
+        amount: '350',
+        period: BillingPeriod.MONTHLY,
+        extras: [{ kind: CardExtra_Kind.BASE, amount: '350', lead: true, productIds: ['band'] }],
+      },
+    })
+    const band = create(PricingChargeSchema, {
+      productId: 'band',
+      name: 'Volume band',
+      kind: PricingCharge_Kind.USAGE,
+      canLead: true,
+      canHide: true,
+    })
+    const rows = orderRows(bands, [band], 'EUR', ['band', 'gone'], L)
+    expect(rows.map(row => [row.id, row.name, row.reading, row.hidden])).toEqual([
+      ['band', 'Base price', '€350 / mo base price', false],
+      ['hidden-band', 'Volume band', 'Not on the card', true],
+      ['gone', 'Charge', 'Not on the card', true],
+    ])
+  })
+
   it('lists the charges by kind before the plan is on the page', () => {
     const rows = orderRows(undefined, charges, 'USD', [], L)
     expect(rows.map(row => [row.name, row.reading])).toEqual([

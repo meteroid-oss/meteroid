@@ -390,6 +390,7 @@ async fn a_rate_card_rates_a_metric_declaring_its_dimension_values() {
                 tenant_id: crate::data::ids::TENANT_ID,
                 product_family_id: crate::data::ids::PRODUCT_FAMILY_ID,
                 product_id: None,
+                measure: Default::default(),
             },
         )
         .await
@@ -415,8 +416,7 @@ async fn a_rate_card_rates_a_metric_declaring_its_dimension_values() {
     assert_eq!(card.dimensions, vec!["model".to_string()]);
 }
 
-/// Cost cards are an Enterprise module's: core's rate card APIs list, read, rate and log price
-/// cards only, and a cost card reads as not found.
+/// Core's rate card APIs list, read, rate and log price cards only: a cost card reads as not found.
 #[tokio::test]
 async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
     use common_domain::actor::Actor;

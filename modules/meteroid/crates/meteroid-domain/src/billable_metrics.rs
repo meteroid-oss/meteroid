@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, o2o)]
 #[try_map_owned(BillableMetricRow, StoreErrorReport)]
+#[ghosts(money_in_minor_units: {@.measure.in_minor_units()})]
 pub struct BillableMetric {
     pub id: BillableMetricId,
     pub name: String,
@@ -43,6 +44,9 @@ pub struct BillableMetric {
     /// `None`: attributed to the customer only; see [`BillableMetric::attribution`].
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    #[from(Measure::from_columns(@.counts_money, @.money_in_minor_units))]
+    #[into(counts_money, ~.is_money())]
+    pub measure: Measure,
     /// The events of the customer the metric counts when read for a subscription.
     #[ghost({crate::usage_attribution::UsageScope::default()})]
     pub usage_scope: crate::usage_attribution::UsageScope,
@@ -61,6 +65,12 @@ pub struct MetricAttribution {
 }
 
 impl BillableMetric {
+    /// The factor dividing its usage into what is priced in a currency of `precision` decimals.
+    pub fn conversion_factor(&self, precision: u8) -> Option<i32> {
+        self.measure
+            .conversion_factor(self.unit_conversion_factor, precision)
+    }
+
     pub fn attribution(&self) -> Option<MetricAttribution> {
         self.attributed_to_type_id.map(|type_id| MetricAttribution {
             type_id,
@@ -266,6 +276,7 @@ pub struct BillableMetricNew {
     pub product_id: Option<ProductId>,
     /// `None`: the customer only.
     pub attributed_to: Option<MetricAttribution>,
+    pub measure: Measure,
 }
 
 #[derive(Clone, Debug)]
@@ -280,11 +291,13 @@ pub struct BillableMetricUpdate {
     pub usage_breakdown_key: Option<Option<String>>,
     /// `Some(None)`: back to the customer only. Applies to unfinalized periods.
     pub attributed_to: Option<Option<MetricAttribution>>,
+    pub measure: Option<Measure>,
 }
 
 #[derive(Clone, Debug, o2o)]
 #[from_owned(BillableMetricMetaRow)]
 #[owned_into(BillableMetricMetaRow)]
+#[ghosts(money_in_minor_units: {@.measure.in_minor_units()})]
 pub struct BillableMetricMeta {
     pub id: BillableMetricId,
     pub name: String,
@@ -306,6 +319,9 @@ pub struct BillableMetricMeta {
     pub archived_at: Option<NaiveDateTime>,
     pub attributed_to_type_id: Option<ResourceTypeId>,
     pub attribution_property: Option<String>,
+    #[from(Measure::from_columns(@.counts_money, @.money_in_minor_units))]
+    #[into(counts_money, ~.is_money())]
+    pub measure: Measure,
 }
 
 impl BillableMetricMeta {
@@ -318,6 +334,92 @@ impl BillableMetricMeta {
 }
 
 pub const MAX_UNIT_LABEL_LEN: usize = 32;
+
+/// What a metric's usage is: a quantity, or an amount of money in the subscription's currency.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Measure {
+    #[default]
+    Quantity,
+    Money(AmountsIn),
+}
+
+/// How events write amounts of money: 19.99, or 1999 in the currency's minor unit (cents, yen,
+/// fils), whatever its number of decimals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AmountsIn {
+    #[default]
+    WholeUnits,
+    MinorUnits,
+}
+
+impl Measure {
+    pub fn from_columns(counts_money: bool, money_in_minor_units: bool) -> Self {
+        match (counts_money, money_in_minor_units) {
+            (false, _) => Measure::Quantity,
+            (true, false) => Measure::Money(AmountsIn::WholeUnits),
+            (true, true) => Measure::Money(AmountsIn::MinorUnits),
+        }
+    }
+
+    /// What a patch leaves: a column it does not name keeps its stored value.
+    pub fn patched(self, counts_money: Option<bool>, minor_units: Option<bool>) -> Self {
+        Self::from_columns(
+            counts_money.unwrap_or(self.is_money()),
+            minor_units.unwrap_or(self.in_minor_units()),
+        )
+    }
+
+    pub fn is_money(self) -> bool {
+        matches!(self, Measure::Money(_))
+    }
+
+    pub fn in_minor_units(self) -> bool {
+        self == Measure::Money(AmountsIn::MinorUnits)
+    }
+
+    /// The factor dividing its usage into what is priced, in a currency of `precision` decimals.
+    pub fn conversion_factor(
+        self,
+        unit_conversion_factor: Option<i32>,
+        precision: u8,
+    ) -> Option<i32> {
+        if self.in_minor_units() {
+            (precision > 0).then(|| 10_i32.pow(u32::from(precision)))
+        } else {
+            unit_conversion_factor
+        }
+    }
+}
+
+/// A metric of money sums, or reads the least, most, mean or latest of, amounts: a count is no
+/// amount. Their unit is the currency's, so they carry no conversion of their own.
+pub fn validate_measure(
+    measure: Measure,
+    aggregation_type: BillingMetricAggregateEnum,
+    unit_conversion_factor: Option<i32>,
+    unit_conversion_rounding: Option<UnitConversionRoundingEnum>,
+) -> Result<(), String> {
+    if !measure.is_money() {
+        return Ok(());
+    }
+    if matches!(
+        aggregation_type,
+        BillingMetricAggregateEnum::Count | BillingMetricAggregateEnum::CountDistinct
+    ) {
+        return Err("a metric of money reads an amount, not a count of events".to_owned());
+    }
+    let rounds = !matches!(
+        unit_conversion_rounding,
+        None | Some(UnitConversionRoundingEnum::None)
+    );
+    match unit_conversion_factor {
+        None | Some(1) if !rounds => Ok(()),
+        _ => Err(
+            "a metric of money reads amounts in whole units or in the currency's minor unit, not with a conversion factor or rounding"
+                .to_owned(),
+        ),
+    }
+}
 
 /// What one unit of a metric is called, e.g. "token" / "tokens".
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,6 +472,63 @@ impl MetricUnitLabel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn money_metrics_read_amounts_without_a_factor_of_their_own() {
+        use BillingMetricAggregateEnum::*;
+        let minor = Measure::Money(AmountsIn::MinorUnits);
+        assert!(
+            validate_measure(
+                Measure::Quantity,
+                Count,
+                Some(1000),
+                Some(UnitConversionRoundingEnum::Up)
+            )
+            .is_ok()
+        );
+        assert!(validate_measure(minor, Sum, None, None).is_ok());
+        assert!(
+            validate_measure(
+                Measure::Money(AmountsIn::WholeUnits),
+                Max,
+                Some(1),
+                Some(UnitConversionRoundingEnum::None)
+            )
+            .is_ok()
+        );
+        assert!(validate_measure(minor, Sum, Some(100), None).is_err());
+        assert!(validate_measure(minor, Count, None, None).is_err());
+        assert!(validate_measure(minor, CountDistinct, None, None).is_err());
+        assert!(
+            validate_measure(minor, Sum, Some(1), Some(UnitConversionRoundingEnum::Up)).is_err()
+        );
+    }
+
+    /// 1999 is 19.99 USD, 1999 JPY, 1.999 BHD and 0.1999 CLF.
+    #[test]
+    fn a_patch_keeps_the_column_it_does_not_name() {
+        let minor = Measure::Money(AmountsIn::MinorUnits);
+        let whole = Measure::Money(AmountsIn::WholeUnits);
+        assert_eq!(whole.patched(None, Some(true)), minor);
+        assert_eq!(minor.patched(Some(true), None), minor);
+        assert_eq!(Measure::Quantity.patched(Some(true), None), whole);
+        assert_eq!(minor.patched(Some(false), None), Measure::Quantity);
+    }
+
+    #[test]
+    fn minor_units_follow_the_currency_decimals() {
+        let minor = Measure::Money(AmountsIn::MinorUnits);
+        assert_eq!(minor.conversion_factor(None, 2), Some(100));
+        assert_eq!(minor.conversion_factor(None, 0), None);
+        assert_eq!(minor.conversion_factor(None, 3), Some(1000));
+        assert_eq!(minor.conversion_factor(None, 4), Some(10_000));
+        let whole = Measure::Money(AmountsIn::WholeUnits);
+        assert_eq!(whole.conversion_factor(None, 3), None);
+        assert_eq!(
+            Measure::Quantity.conversion_factor(Some(1000), 2),
+            Some(1000)
+        );
+    }
 
     #[test]
     fn unit_label_is_both_or_neither_and_trimmed() {

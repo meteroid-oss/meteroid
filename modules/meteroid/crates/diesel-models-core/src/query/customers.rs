@@ -434,6 +434,45 @@ impl CustomerRow {
         // Matched literally: `%`, `_` and `\` in the search are no wildcards.
         let search = crate::extend::like::escape_like(&param_query.unwrap_or_default());
 
+        // MRR and lifecycle are derived from every subscription and quote of a customer: a sort
+        // or filter on them derives the whole tenant's. Any other list reads its page first and
+        // derives those 25 customers only, counting the matches up to a cap.
+        let derives_all =
+            !param_lifecycle.is_empty() || matches!(order.column.as_str(), "mrr" | "lifecycle");
+        let count_limit = crate::extend::pagination::count_limit(offset, pagination.exact_total);
+
+        let matching = r#"
+                FROM customer c
+                WHERE c.tenant_id = $1
+                  AND ($5 = 'all'
+                       OR ($5 = 'active' AND c.archived_at IS NULL)
+                       OR ($5 = 'archived' AND c.archived_at IS NOT NULL))
+                  AND ($2 = '' OR (c.name ILIKE '%' || $2 || '%'
+                                   OR c.alias ILIKE '%' || $2 || '%'
+                                   OR c.billing_email ILIKE '%' || $2 || '%'))
+                  AND (cardinality($3) = 0 OR (c.billing_address ->> 'country') = ANY($3))
+                  AND ($8 = FALSE OR c.id = ANY($9))"#;
+
+        let (base, total) = if derives_all {
+            (
+                format!("SELECT c.* {matching}"),
+                "COUNT(*) OVER()".to_string(),
+            )
+        } else {
+            (
+                format!(
+                    "SELECT c.* {matching} ORDER BY {} LIMIT $6 OFFSET $7",
+                    order_sql.replace("d.", "c.")
+                ),
+                format!("(SELECT count(*) FROM (SELECT 1 {matching} LIMIT $10) n)"),
+            )
+        };
+        let page = if derives_all {
+            "LIMIT $6 OFFSET $7"
+        } else {
+            ""
+        };
+
         let raw_sql = format!(
             r#"
             -- Lifecycle flags are grouped per customer in one pass rather than as a
@@ -444,19 +483,7 @@ impl CustomerRow {
             -- Grouping keeps the estimate low so JIT never engages. See analytics
             -- customer projection for the same pattern. plan_version_id is NOT NULL, so
             -- the inner plan join drops no subscription.
-            WITH base AS (
-                SELECT c.*
-                FROM customer c
-                WHERE c.tenant_id = $1
-                  AND ($5 = 'all'
-                       OR ($5 = 'active' AND c.archived_at IS NULL)
-                       OR ($5 = 'archived' AND c.archived_at IS NOT NULL))
-                  AND ($2 = '' OR (c.name ILIKE '%' || $2 || '%'
-                                   OR c.alias ILIKE '%' || $2 || '%'
-                                   OR c.billing_email ILIKE '%' || $2 || '%'))
-                  AND (cardinality($3) = 0 OR (c.billing_address ->> 'country') = ANY($3))
-                  AND ($8 = FALSE OR c.id = ANY($9))
-            ),
+            WITH base AS ({base}),
             sub_flags AS (
                 SELECT s.customer_id,
                     -- SUM(int8) is numeric in Postgres; cast back to bigint for the i64 mapping.
@@ -478,7 +505,8 @@ impl CustomerRow {
                 FROM subscription s
                 JOIN plan_version pv ON pv.id = s.plan_version_id
                 JOIN plan p          ON p.id  = pv.plan_id
-                WHERE s.customer_id IN (SELECT id FROM base)
+                WHERE s.tenant_id = $1
+                  AND s.customer_id IN (SELECT id FROM base)
                 GROUP BY s.customer_id
             ),
             quote_flags AS (
@@ -487,7 +515,8 @@ impl CustomerRow {
                             AND q.converted_to_subscription_id IS NULL)              AS has_closed_lost_quote,
                     bool_or(q.status IN ('DRAFT', 'PENDING'))                        AS has_open_quote
                 FROM quote q
-                WHERE q.customer_id IN (SELECT id FROM base)
+                WHERE q.tenant_id = $1
+                  AND q.customer_id IN (SELECT id FROM base)
                 GROUP BY q.customer_id
             ),
             derived AS (
@@ -521,11 +550,11 @@ impl CustomerRow {
                 LEFT JOIN sub_flags   sf ON sf.customer_id = b.id
                 LEFT JOIN quote_flags qf ON qf.customer_id = b.id
             )
-            SELECT d.*, COUNT(*) OVER() AS total_count
+            SELECT d.*, {total} AS total_count
             FROM derived d
             WHERE (cardinality($4) = 0 OR d.lifecycle_state = ANY($4))
             ORDER BY {order_sql}
-            LIMIT $6 OFFSET $7
+            {page}
             "#
         );
 
@@ -539,6 +568,7 @@ impl CustomerRow {
             .bind::<sql_types::BigInt, _>(offset)
             .bind::<sql_types::Bool, _>(has_id_filter)
             .bind::<sql_types::Array<sql_types::Uuid>, _>(filter_ids)
+            .bind::<sql_types::Nullable<sql_types::BigInt>, _>(count_limit)
             .get_results::<CustomerWithMetricsRow>(conn)
             .await
             .attach("Error while fetching customers with metrics")
@@ -546,13 +576,18 @@ impl CustomerRow {
 
         // `.iter().next()` (not `.first()`) to avoid colliding with the in-scope
         // diesel_async `RunQueryDsl::first`.
-        let total_results = items.iter().map(|r| r.total_count).next().unwrap_or(0);
-        let total_pages = (total_results as f64 / per_page as f64).ceil() as u32;
+        let counted = items.iter().map(|r| r.total_count).next().unwrap_or(0);
+        let (total_results, total_is_lower_bound) = if derives_all {
+            (counted.max(0) as u64, false)
+        } else {
+            crate::extend::pagination::bounded_total(counted, offset, pagination.exact_total)
+        };
 
         Ok(PaginatedVec {
             items,
-            total_pages,
-            total_results: total_results as u64,
+            total_pages: total_results.div_ceil(per_page as u64) as u32,
+            total_results,
+            total_is_lower_bound,
         })
     }
 

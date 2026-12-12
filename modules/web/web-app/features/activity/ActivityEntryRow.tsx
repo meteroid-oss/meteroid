@@ -227,6 +227,21 @@ function reminderStepSubtitle(md: Record<string, unknown>): string | undefined {
   return parts.join(' · ')
 }
 
+type FieldChange = { field?: string; from?: unknown; to?: unknown }
+
+/** A subscription's portal save: the policy it moved between (none: its plan's), and its own changes. */
+const portalChange = (changes: FieldChange[]) => {
+  if (changes.length === 0 || !changes.every(c => c.field?.startsWith('portal_'))) return undefined
+  const named = (v: unknown) => (typeof v === 'string' ? `“${v}”` : "the plan's")
+  const policy = changes.find(c => c.field === 'portal_policy')
+  return [
+    policy && `${named(policy.from)} → ${named(policy.to)}`,
+    changes.some(c => c.field === 'portal_overrides') && 'its own action changes edited',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 // `rate_card.rates_changed` metadata: "2 rates set, 1 removed from 2026-12-01 · 1 scheduled withdrawn".
 function rateCardChangeSubtitle(md: Record<string, unknown>): string | undefined {
   const changes = Array.isArray(md.changes) ? (md.changes as { to?: unknown }[]) : []
@@ -947,10 +962,18 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
       }
     }
     case 'entity.updated': {
-      const changes = Array.isArray(md.changes) ? (md.changes as { field?: string }[]) : []
+      const changes = Array.isArray(md.changes) ? (md.changes as FieldChange[]) : []
       const fields = changes.map(c => c.field).filter((x): x is string => typeof x === 'string')
       const label = entityTypeLabel(entry.entityType)
       const ref = entityRef(entry, label, label)
+      const portal = portalChange(changes)
+      if (portal) {
+        return {
+          icon: <PencilLine className="h-4 w-4" />,
+          title: <>Changed the portal policy of {ref}</>,
+          subtitle: portal,
+        }
+      }
       return {
         icon: <PencilLine className="h-4 w-4" />,
         title:

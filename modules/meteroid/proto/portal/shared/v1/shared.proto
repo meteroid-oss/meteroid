@@ -54,9 +54,19 @@ message SetDefaultPaymentMethodResponse {
   api.customers.v1.Customer customer = 1;
 }
 
+// Refused while it is the last method an active subscription can be charged on automatically.
+message RemovePaymentMethodRequest {
+  string payment_method_id = 1;
+}
+message RemovePaymentMethodResponse {
+  // With its default repointed when the removed method was the default.
+  api.customers.v1.Customer customer = 1;
+}
+
 service PortalSharedService {
   rpc UpdateCustomer(UpdateCustomerRequest) returns (UpdateCustomerResponse);
   rpc SetupIntent(SetupIntentRequest) returns (SetupIntentResponse);
   rpc AddPaymentMethod(AddPaymentMethodRequest) returns (AddPaymentMethodResponse);
   rpc SetDefaultPaymentMethod(SetDefaultPaymentMethodRequest) returns (SetDefaultPaymentMethodResponse);
+  rpc RemovePaymentMethod(RemovePaymentMethodRequest) returns (RemovePaymentMethodResponse);
 }

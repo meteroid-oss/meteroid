@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use common_domain::ids::{
-    AddOnId, ManagedQuantityId, PlanVersionId, PriceComponentId, ProductId,
+    AddOnId, ManagedQuantityId, PlanOptionId, PlanVersionId, PriceComponentId, ProductId,
     SubscriptionPriceComponentId,
 };
 use meteroid_domain::enums::BillingPeriodEnum;
@@ -164,6 +164,15 @@ fn component_to_proto(component: PhaseComponent) -> proto::PhaseComponent {
         price_entry: component.price_entry.as_ref().map(price_entry_to_proto),
         removed: component.removed,
         start_fee: component.start_fee,
+        cells: component
+            .cells
+            .into_iter()
+            .map(|cell| proto::PhaseCell {
+                option_id: cell.option.as_proto(),
+                currency: cell.currency,
+                price: Some(price_entry_to_proto(&cell.price)),
+            })
+            .collect(),
     }
 }
 
@@ -204,6 +213,20 @@ fn component_from_proto(component: proto::PhaseComponent) -> Result<PhaseCompone
             .transpose()?,
         fee: None,
         list_rate: optional_decimal(component.list_rate.as_deref(), "list rate")?,
+        cells: component
+            .cells
+            .into_iter()
+            .map(|cell| {
+                Ok(meteroid_domain::subscription_phases::PhaseCell {
+                    option: PlanOptionId::from_proto(&cell.option_id)?,
+                    currency: cell.currency.trim().to_ascii_uppercase(),
+                    price: price_entry_from_proto(
+                        cell.price
+                            .ok_or_else(|| Status::invalid_argument("a cell has a price"))?,
+                    )?,
+                })
+            })
+            .collect::<Result<Vec<_>, Status>>()?,
         removed: component.removed,
         name: component.name.filter(|name| !name.trim().is_empty()),
     })

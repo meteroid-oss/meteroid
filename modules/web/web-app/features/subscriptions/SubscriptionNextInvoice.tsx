@@ -6,6 +6,7 @@ import { Slot } from '@/edition'
 import { formatMetricQuantity, rawQuantity } from '@/features/billing/metrics/units'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
 import { IconTile } from '@/features/subscriptions/IconTile'
+import { PaymentMethodLinkButton } from '@/features/subscriptions/PaymentMethodLinkButton'
 import { formatApprox } from '@/features/subscriptions/PeriodUsageBar'
 import { SubscriptionSectionCard } from '@/features/subscriptions/SubscriptionSectionCard'
 import { UsageLineTable } from '@/features/subscriptions/UsageLineTable'
@@ -96,6 +97,7 @@ export const SubscriptionNextInvoice = ({
   components,
   addOns,
   paymentMethod,
+  noPaymentMethod = false,
   wallets,
   hasMinimum,
   hasMeteredFees,
@@ -107,6 +109,8 @@ export const SubscriptionNextInvoice = ({
   components: SubscriptionComponent[]
   addOns: SubscriptionAddOn[]
   paymentMethod?: string
+  /** Charged automatically, something to charge, and no payment method to charge it to. */
+  noPaymentMethod?: boolean
   /** The customer's wallets paying this subscription. */
   wallets: Wallet[]
   hasMinimum: boolean
@@ -154,8 +158,8 @@ export const SubscriptionNextInvoice = ({
   if (hideWhenFree && invoice.amountDue === 0n && invoice.lineItems.length === 0) return null
 
   const { title, after } = nextInvoiceTitle(invoice, trialing)
-  // Nothing is charged when credit or discounts cover the whole invoice.
-  const charged = chargeAutomatically && invoice.amountDue > 0n
+  // Nothing is charged when credit or discounts cover the whole invoice, nor without a method.
+  const charged = chargeAutomatically && invoice.amountDue > 0n && !noPaymentMethod
   const money = (minor: bigint) => formatCurrency(minor, currency)
   const packs: CreditPackFee[] = [
     ...components.map(c => ({ name: c.name, priceComponentId: c.priceComponentId, fee: c.fee })),
@@ -309,15 +313,22 @@ export const SubscriptionNextInvoice = ({
   const noUsageYet = hasMeteredFees && usageLines.length === 0
   const lineKeys = stableLineKeys(invoice.lineItems)
 
-  const subtitle = chargeAutomatically
-    ? `Draft at today's usage · charged automatically${paymentMethod ? ` to ${paymentMethod}` : ''}`
-    : `Draft at today's usage · ${
-        invoice.dueDate
-          ? `due ${formatDateOnly(invoice.dueDate)}`
-          : invoice.netTerms > 0
-            ? `net ${invoice.netTerms}`
-            : 'due on receipt'
-      }`
+  const subtitle: ReactNode = !chargeAutomatically ? (
+    `Draft at today's usage · ${
+      invoice.dueDate
+        ? `due ${formatDateOnly(invoice.dueDate)}`
+        : invoice.netTerms > 0
+          ? `net ${invoice.netTerms}`
+          : 'due on receipt'
+    }`
+  ) : noPaymentMethod ? (
+    <>
+      Draft at today&apos;s usage · not charged: no payment method on file ·{' '}
+      <PaymentMethodLinkButton customerId={subscription.customerId} />
+    </>
+  ) : (
+    `Draft at today's usage · charged automatically${paymentMethod ? ` to ${paymentMethod}` : ''}`
+  )
   // Paid credit applies after tax: the total separates the two only when both are present.
   const showTotal = invoice.appliedCredits > 0n && invoice.taxAmount > 0n
   // Money credit pays money lines: name the wallet only when exactly one could have.

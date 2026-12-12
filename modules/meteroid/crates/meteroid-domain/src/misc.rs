@@ -4,6 +4,8 @@ use uuid::Uuid;
 pub struct PaginationRequest {
     pub per_page: Option<u32>,
     pub page: u32,
+    /// Count every match instead of stopping past the page, for callers that promised exact totals.
+    pub exact_total: bool,
 }
 
 impl From<PaginationRequest> for diesel_models::extend::pagination::PaginationRequest {
@@ -11,6 +13,7 @@ impl From<PaginationRequest> for diesel_models::extend::pagination::PaginationRe
         diesel_models::extend::pagination::PaginationRequest {
             per_page: val.per_page,
             page: val.page,
+            exact_total: val.exact_total,
         }
     }
 }
@@ -19,6 +22,8 @@ pub struct PaginatedVec<T> {
     pub items: Vec<T>,
     pub total_pages: u32,
     pub total_results: u64,
+    /// `total_results` stopped counting: at least that many match.
+    pub total_is_lower_bound: bool,
 }
 
 impl<T> From<diesel_models::extend::pagination::PaginatedVec<T>> for PaginatedVec<T> {
@@ -27,6 +32,7 @@ impl<T> From<diesel_models::extend::pagination::PaginatedVec<T>> for PaginatedVe
             items: val.items.into_iter().collect(),
             total_pages: val.total_pages,
             total_results: val.total_results,
+            total_is_lower_bound: val.total_is_lower_bound,
         }
     }
 }

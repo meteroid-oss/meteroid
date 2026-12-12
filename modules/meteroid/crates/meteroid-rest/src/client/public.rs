@@ -54,7 +54,7 @@ pub async fn get_pricing_page(
 }
 
 /// The JSON answer with its cache headers, or `304` when the caller's `If-None-Match` names it.
-fn cacheable<T: Serialize>(request: &HeaderMap, body: &T) -> Response {
+pub(crate) fn cacheable<T: Serialize>(request: &HeaderMap, body: &T) -> Response {
     let Ok(bytes) = serde_json::to_vec(body) else {
         return Problem::internal().into_response();
     };

@@ -1,4 +1,3 @@
-DELETE /api/v1/credit-units/{id}/prices/{currency}
 DELETE /api/v1/customers/{id_or_alias}
 DELETE /api/v1/entitlements/{entitlement_id}
 DELETE /api/v1/plans/versions/{plan_version_id}/minimum
@@ -17,9 +16,6 @@ GET /api/v1/credit-notes
 GET /api/v1/credit-notes/{credit_note_id}
 GET /api/v1/credit-notes/{credit_note_id}/download
 GET /api/v1/credit-notes/{credit_note_id}/xml
-GET /api/v1/credit-units
-GET /api/v1/credit-units/{id}
-GET /api/v1/credit-units/{id}/prices
 GET /api/v1/custom-property-definitions
 GET /api/v1/custom-property-definitions/{id}
 GET /api/v1/customers
@@ -51,12 +47,8 @@ GET /api/v1/subscriptions/{subscription_id}
 GET /api/v1/subscriptions/{subscription_id}/entitlements
 GET /api/v1/subscriptions/{subscription_id}/summary
 GET /api/v1/usage/customer/{customer_id}
-GET /api/v1/usage/customer/{customer_id}/costs
-GET /api/v1/usage/customer/{customer_id}/events
 GET /api/v1/usage/customer/{customer_id}/unattributed
 GET /api/v1/usage/subscription/{subscription_id}
-GET /api/v1/usage/subscription/{subscription_id}/costs
-GET /api/v1/usage/subscription/{subscription_id}/events
 GET /api/v1/usage/summary
 GET /api/v1/webhooks/endpoints
 GET /api/v1/webhooks/endpoints/{endpoint_id}
@@ -65,7 +57,6 @@ GET /api/v1/webhooks/endpoints/{endpoint_id}/secret
 PATCH /api/v1/addons/{addon_id}
 PATCH /api/v1/coupons/{coupon_id}
 PATCH /api/v1/credit-notes/{credit_note_id}/custom-properties
-PATCH /api/v1/credit-units/{id}
 PATCH /api/v1/customers/{id_or_alias}
 PATCH /api/v1/customers/{id_or_alias}/wallets/{currency}
 PATCH /api/v1/entitlements/{entitlement_id}
@@ -87,7 +78,6 @@ POST /api/v1/coupons/{coupon_id}/archive
 POST /api/v1/coupons/{coupon_id}/disable
 POST /api/v1/coupons/{coupon_id}/enable
 POST /api/v1/coupons/{coupon_id}/unarchive
-POST /api/v1/credit-units
 POST /api/v1/customers
 POST /api/v1/customers/{id_or_alias}/credit-grants
 POST /api/v1/customers/{id_or_alias}/portal-token
@@ -120,7 +110,6 @@ POST /api/v1/subscriptions/{subscription_id}/cancel
 POST /api/v1/webhooks/deliveries/{delivery_id}/resend
 POST /api/v1/webhooks/endpoints
 POST /api/v1/webhooks/endpoints/{endpoint_id}/rotate-secret
-PUT /api/v1/credit-units/{id}/prices/{currency}
 PUT /api/v1/customers/{id_or_alias}
 PUT /api/v1/plans/versions/{plan_version_id}/minimum
 PUT /api/v1/plans/{plan_id}

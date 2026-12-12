@@ -37,7 +37,7 @@ pub(crate) fn quote_milestone_of(row: &QuoteMilestoneRow) -> QuoteMilestone {
     }
 }
 
-fn milestone_of(row: SubscriptionMilestoneRow) -> SubscriptionMilestone {
+pub(crate) fn milestone_of(row: SubscriptionMilestoneRow) -> SubscriptionMilestone {
     let state = match (row.billed_at, row.waived_at) {
         (_, Some(at)) => MilestoneState::Waived {
             at,
@@ -154,7 +154,7 @@ pub(in crate::services) async fn write_quote_milestones_tx(
 
 /// Writes the milestone's fee row from today and settles it as a change of that day: on an
 /// adjustment invoice once the subscription bills, else with its first invoice (R-093).
-async fn bill_milestone_tx(
+pub(in crate::services) async fn bill_milestone_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
@@ -208,7 +208,7 @@ async fn bill_milestone_tx(
     .await
 }
 
-async fn audit_tx(
+pub(in crate::services) async fn audit_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
@@ -278,38 +278,6 @@ impl Services {
         quote_milestones_tx(&mut conn, tenant_id, quote_id).await
     }
 
-    /// Replaces a draft quote's payment schedule, and its document with it: what is signed states
-    /// what is billed.
-    pub(in crate::services) async fn set_quote_milestones(
-        &self,
-        tenant_id: TenantId,
-        quote_id: QuoteId,
-        milestones: Vec<QuoteMilestone>,
-    ) -> StoreResult<Vec<QuoteMilestone>> {
-        self.store
-            .transaction(|conn| {
-                async move {
-                    let quote = db(diesel_models::quotes::QuoteRow::find_by_id_for_update(
-                        conn, tenant_id, quote_id,
-                    )
-                    .await)?;
-                    if quote.status != diesel_models::enums::QuoteStatusEnum::Draft {
-                        return Err(invalid(
-                            "a quote's payment schedule is set while it is a draft: what was sent is signed as it was",
-                        ));
-                    }
-                    replace_quote_milestones_tx(conn, tenant_id, quote_id, &milestones).await?;
-                    crate::repositories::quote_signing::refresh_quote_document_tx(
-                        conn, tenant_id, quote_id,
-                    )
-                    .await?;
-                    quote_milestones_tx(conn, tenant_id, quote_id).await
-                }
-                .scope_boxed()
-            })
-            .await
-    }
-
     pub(in crate::services) async fn list_subscription_milestones(
         &self,
         tenant_id: TenantId,
@@ -324,92 +292,8 @@ impl Services {
         )
     }
 
-    /// Dates a milestone not billed yet: an event reached ("go-live"), or a date moved. A date
-    /// today or past bills it now (R-197).
-    pub(in crate::services) async fn date_subscription_milestone(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        milestone_id: uuid::Uuid,
-        date: NaiveDate,
-    ) -> StoreResult<SubscriptionMilestone> {
-        self.with_pending_milestone(tenant_id, milestone_id, |services, conn, details, row| {
-            let actor = actor.clone();
-            async move {
-                if let Some(term) = diesel_models::subscription_phases::SubscriptionTermRow::find(
-                    conn,
-                    &tenant_id,
-                    details.subscription.id,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?
-                    && !term.auto_renew
-                    && date >= term.term_end
-                {
-                    return Err(invalid(format!(
-                        "the term ends on {}: a milestone is billed before",
-                        term.term_end
-                    )));
-                }
-                db(SubscriptionMilestoneRow::set_due_date(conn, row.id, Some(date)).await)?;
-                audit_tx(
-                    services,
-                    conn,
-                    &actor,
-                    &details,
-                    &row,
-                    serde_json::json!({ "milestone_dated": { "label": row.label, "date": date } }),
-                )
-                .await?;
-                if date <= common_clock::now().date_naive() {
-                    let row = SubscriptionMilestoneRow {
-                        due_date: Some(date),
-                        ..row
-                    };
-                    bill_milestone_tx(services, conn, &actor, &details, &row).await?;
-                }
-                Ok(())
-            }
-            .scope_boxed()
-        })
-        .await
-    }
-
-    /// Waives a milestone not billed yet, with its reason: it is never billed.
-    pub(in crate::services) async fn waive_subscription_milestone(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        milestone_id: uuid::Uuid,
-        reason: String,
-    ) -> StoreResult<SubscriptionMilestone> {
-        let reason = reason.trim().to_string();
-        if !(1..=500).contains(&reason.chars().count()) {
-            return Err(invalid("a waiver gives its reason, at most 500 characters"));
-        }
-        self.with_pending_milestone(tenant_id, milestone_id, |services, conn, details, row| {
-            let actor = actor.clone();
-            let reason = reason.clone();
-            async move {
-                let now = common_clock::now().naive_utc();
-                db(SubscriptionMilestoneRow::waive(conn, row.id, &reason, now).await)?;
-                audit_tx(
-                    services,
-                    conn,
-                    &actor,
-                    &details,
-                    &row,
-                    serde_json::json!({ "milestone_waived": { "label": row.label, "reason": reason } }),
-                )
-                .await
-            }
-            .scope_boxed()
-        })
-        .await
-    }
-
     /// `write` on a milestone still pending, under its customer's lock, then the milestone.
-    async fn with_pending_milestone<'s, W>(
+    pub(crate) async fn with_pending_milestone<'s, W>(
         &'s self,
         tenant_id: TenantId,
         milestone_id: uuid::Uuid,

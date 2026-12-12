@@ -13,6 +13,7 @@ quantity = Quantity
 unit-price = Unit Price
 prorated = prorated
 credits-usage = { $used } used · { $covered } covered by credit balance
+rate-of-amount = { $rate }% of { $amount }
 usage-breakdown-others = Other
 usage-breakdown-by = By
 tax-rate = Tax Rate

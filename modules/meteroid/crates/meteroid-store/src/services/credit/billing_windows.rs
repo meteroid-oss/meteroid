@@ -71,6 +71,13 @@ pub struct MoneyOverage {
 }
 
 impl PlannedWindow {
+    /// The decimals of the subscription's currency, which a metric of money reads amounts in.
+    pub fn money_precision(&self) -> u8 {
+        self.overage
+            .as_ref()
+            .map_or(self.precision, |overage| overage.precision)
+    }
+
     /// Whether the window bills `currency`, in its own denomination or as money overage.
     pub fn bills_money_in(&self, currency: &str) -> bool {
         self.currency == currency
@@ -484,6 +491,7 @@ pub fn price_window_groups(
 ) -> StoreResult<i64> {
     let usage = convert_usage_units(
         &window.metric,
+        window.money_precision(),
         UsageData {
             data: folded(window, groups),
             period: UsagePeriod {

@@ -27,6 +27,7 @@ use meteroid_store::repositories::price_components::{
     PriceComponentInterface, PriceComponentInterfaceAuto,
 };
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -1601,8 +1602,106 @@ async fn a_template_prices_each_currency_by_its_list_price() {
         .expect("in USD");
     assert_eq!(fee_of(&env, eur, "Platform").await.0, dec!(10));
     assert_eq!(fee_of(&env, usd, "Platform").await.0, dec!(11));
-    assert_eq!(later_prices(&env, eur).await, vec![(dec!(20), None)]);
-    assert_eq!(later_prices(&env, usd).await, vec![(dec!(22), None)]);
+    // Each phase in the subscription's own currency, the first listed from its start (R-193).
+    assert_eq!(
+        phase_prices(&env, eur).await,
+        vec![(dec!(10), None), (dec!(20), None)]
+    );
+    assert_eq!(
+        phase_prices(&env, usd).await,
+        vec![(dec!(11), None), (dec!(22), None)]
+    );
+}
+
+/// A promotion is given in every currency the plan sells: credit or a fixed discount with no amount
+/// in USD would refuse a USD subscription on the template, so the template is refused.
+/// Rules: R-189
+#[tokio::test]
+async fn a_template_promotes_in_every_currency_the_plan_sells() {
+    use meteroid_domain::coupons::CouponDiscount;
+    use meteroid_domain::offers::{GrantCredit, GrantDefinition, GrantDiscount};
+    use meteroid_domain::subscription_phases::{PhasePromotion, PhaseTerms};
+    use meteroid_domain::trial_offers::PlanPhaseTemplate;
+
+    let env = test_env().await;
+    let (version, _) = plan(
+        &env,
+        vec![
+            rate("EUR", Monthly, dec!(20)),
+            rate("USD", Monthly, dec!(22)),
+        ],
+    )
+    .await;
+    let promoting = |definition| {
+        vec![PlanPhaseTemplate {
+            offset_months: 3,
+            label: Some("Launch".to_string()),
+            terms: PhaseTerms {
+                promotions: vec![PhasePromotion {
+                    definition,
+                    months: Some(1),
+                }],
+                ..PhaseTerms::default()
+            },
+        }]
+    };
+    let fixed = |fixed_amounts: &[(&str, Decimal)]| {
+        GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Fixed {
+                currency: "EUR".to_string(),
+                amount: dec!(5),
+            },
+            fixed_amounts: fixed_amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), *amount))
+                .collect(),
+            add_on_ids: vec![],
+        })
+    };
+
+    let credit = |amounts: &[(&str, Decimal)]| {
+        GrantDefinition::Credit(GrantCredit {
+            currency: "EUR".to_string(),
+            amount: dec!(25),
+            scope: Default::default(),
+            amounts: amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), *amount))
+                .collect(),
+        })
+    };
+    let euros_only = env
+        .services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(credit(&[])))
+        .await;
+    assert!(
+        refused(
+            &euros_only.expect_err("credit in EUR only on a plan sold in USD too"),
+            "Launch: a promotion gives credit with no amount in USD"
+        ),
+        "credit needs an amount in each currency"
+    );
+    env.services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(credit(&[("USD", dec!(27))])))
+        .await
+        .expect("credit with an amount in each currency");
+
+    let no_dollars = env
+        .services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(fixed(&[])))
+        .await;
+    assert!(
+        refused(
+            &no_dollars.expect_err("no amount in USD"),
+            "no amount in USD"
+        ),
+        "a fixed discount needs an amount in each currency"
+    );
+
+    env.services()
+        .set_plan_version_phases(TENANT_ID, version, promoting(fixed(&[("USD", dec!(6))])))
+        .await
+        .expect("an amount in each currency");
 }
 
 /// A minimum names one currency: on a plan sold in EUR and USD, a template's minimum of 100.00
@@ -1644,14 +1743,27 @@ async fn a_template_on_several_currencies_sets_no_minimum_amount() {
     );
 }
 
-async fn later_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Option<Decimal>)> {
+async fn phase_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Option<Decimal>)> {
     env.services()
         .list_subscription_phases(TENANT_ID, sub)
         .await
         .expect("phases")
         .into_iter()
         .flat_map(|phase| phase.terms.components)
-        .map(|component| (component.price.unwrap_or_default(), component.list_rate))
+        .map(|component| {
+            // A price by option and currency reads as the price of its own it resolved to.
+            let own = match &component.price_entry {
+                Some(PriceEntry::New(input)) => match &input.pricing {
+                    Pricing::Rate { rate } => Some(*rate),
+                    _ => None,
+                },
+                _ => None,
+            };
+            (
+                component.price.or(own).unwrap_or_default(),
+                component.list_rate,
+            )
+        })
         .collect()
 }
 
@@ -2255,4 +2367,735 @@ async fn an_unreadable_v1_fee_leaves_its_version_untouched() {
         .list_price_components_with_conn(&mut env.conn().await, version, TENANT_ID)
         .await;
     assert!(charge.is_err(), "still unreadable, never half converted");
+}
+
+/// A template's shares price each option and currency by its own list price: half the Monthly
+/// fee of 20 EUR or 22 USD for a year, half the Annual fee of 200 EUR or 220 USD for its first
+/// year, then each list price.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_prices_each_option_and_currency_by_its_own_list_price() {
+    let env = test_env().await;
+    let (version, platform, _) = monthly_or_annual(
+        &env,
+        &[("EUR", dec!(20), dec!(200)), ("USD", dec!(22), dec!(220))],
+    )
+    .await;
+    customer_in(&env, CUST_SPOTIFY_ID, "USD").await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, platform, Decimal::ZERO, Some(dec!(0.5))),
+                template_phase(12, platform, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("half the list price for a year");
+
+    for (customer, option, launch, list) in [
+        (CUST_UBER_ID, "monthly", dec!(10), dec!(20)),
+        (CUST_UBER_ID, "annual", dec!(100), dec!(200)),
+        (CUST_SPOTIFY_ID, "monthly", dec!(11), dec!(22)),
+        (CUST_SPOTIFY_ID, "annual", dec!(110), dec!(220)),
+    ] {
+        let sub = subscribe(&env, customer, version, alias(option), None, None)
+            .await
+            .unwrap_or_else(|e| panic!("{option}: {e:?}"));
+        assert_eq!(fee_of(&env, sub, "Platform").await.0, launch, "{option}");
+        assert_eq!(
+            phase_prices(&env, sub).await,
+            vec![(launch, None), (list, None)],
+            "{option}"
+        );
+    }
+}
+
+/// The platform fee bills yearly in one option and monthly in the other: a template phase from
+/// month 3 would change the yearly fee inside its period, so it is refused, whatever the options
+/// are named.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_phase_inside_a_fee_s_period_is_refused() {
+    let env = test_env().await;
+    let (version, platform, _) = monthly_or_annual(&env, &[("EUR", dec!(20), dec!(200))]).await;
+    let inside = env
+        .services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, platform, Decimal::ZERO, Some(dec!(0.5))),
+                template_phase(3, platform, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await;
+    assert!(inside.is_err(), "month 3 is inside the yearly fee's period");
+}
+
+/// A share resolves in the currency's minor units: 49.748744 % of 199.00 USD bills 99.00 USD,
+/// and half of 20.01 EUR rounds once, half up, to 10.01 EUR.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_share_rounds_to_the_currency_s_minor_unit() {
+    let env = test_env().await;
+    customer_in(&env, CUST_SPOTIFY_ID, "USD").await;
+    for (customer, price, share, launch) in [
+        (
+            CUST_SPOTIFY_ID,
+            rate("USD", Monthly, dec!(199)),
+            dec!(0.49748744),
+            dec!(99.00),
+        ),
+        (
+            CUST_UBER_ID,
+            rate("EUR", Monthly, dec!(20.01)),
+            dec!(0.5),
+            dec!(10.01),
+        ),
+    ] {
+        let (version, platform) = plan(&env, vec![price]).await;
+        env.services()
+            .set_plan_version_phases(
+                TENANT_ID,
+                version,
+                vec![
+                    template_phase(0, platform, Decimal::ZERO, Some(share)),
+                    template_phase(3, platform, Decimal::ZERO, Some(Decimal::ONE)),
+                ],
+            )
+            .await
+            .expect("a share of the list price");
+        let sub = subscribe(&env, customer, version, None, None, None)
+            .await
+            .expect("subscribed");
+        assert_eq!(fee_of(&env, sub, "Platform").await.0, launch, "{share}");
+        assert_eq!(phase_prices(&env, sub).await[0].0, launch, "{share}");
+    }
+}
+
+/// A share scales every amount of a price of another model: half a tiered usage price bills each
+/// tier at half its rate, then the list's tiers again.
+/// Rules: R-154, R-191
+#[tokio::test]
+async fn a_template_share_scales_each_tier_of_a_usage_price() {
+    use meteroid_domain::price_components::TierRow;
+    use meteroid_domain::prices::UsageModel;
+    let env = test_env().await;
+    let tier = |first_unit, rate| TierRow {
+        first_unit,
+        rate,
+        flat_fee: None,
+        flat_cap: None,
+    };
+    let tiers = |first: Decimal, then: Decimal| UsagePricingModel::Tiered {
+        tiers: vec![tier(0, first), tier(1000, then)],
+        block_size: None,
+    };
+    let version = draft_version(&env).await;
+    let bandwidth = env
+        .store()
+        .create_price_component_with_prices(
+            PriceComponentNew {
+                name: "Bandwidth".to_string(),
+                product_id: Some(PRODUCT_BANDWIDTH_ID),
+                plan_version_id: version,
+                fee_structure: Some(FeeStructure::Usage {
+                    metric_id: METRIC_BANDWIDTH,
+                    model: UsageModel::Tiered,
+                }),
+            },
+            vec![PriceInput {
+                cadence: Monthly,
+                currency: "EUR".to_string(),
+                pricing: Pricing::Usage(tiers(dec!(0.02), dec!(0.01))),
+                credit_unit: None,
+            }],
+            TENANT_ID,
+        )
+        .await
+        .expect("a tiered usage charge")
+        .id;
+    set_draft(&env, version, false).await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, bandwidth, Decimal::ZERO, Some(dec!(0.5))),
+                template_phase(3, bandwidth, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("half the tiered price");
+    let sub = subscribe(&env, CUST_UBER_ID, version, None, None, None)
+        .await
+        .expect("subscribed");
+
+    let models: Vec<_> = env
+        .services()
+        .list_subscription_phases(TENANT_ID, sub)
+        .await
+        .expect("phases")
+        .into_iter()
+        .flat_map(|phase| phase.terms.components)
+        .map(|component| match component.fee {
+            Some(SubscriptionFee::Usage {
+                model: UsagePricingModel::Tiered { tiers, .. },
+                ..
+            }) => tiers.iter().map(|tier| tier.rate).collect::<Vec<_>>(),
+            other => panic!(
+                "a tiered usage fee, got {other:?} priced {:?}",
+                component.price
+            ),
+        })
+        .collect();
+    assert_eq!(
+        models,
+        vec![vec![dec!(0.01), dec!(0.005)], vec![dec!(0.02), dec!(0.01)]]
+    );
+}
+
+/// A template's amounts name the plan's one currency. A new version sold in EUR as well keeps
+/// them; publishing it must not leave EUR subscriptions billed the USD figure as euros: refused
+/// until each phase prices EUR.
+/// Rules: R-154
+#[tokio::test]
+async fn a_version_adding_a_currency_does_not_bill_a_template_amount_in_it() {
+    use meteroid_store::repositories::PlansInterface;
+    let env = test_env().await;
+    let (version, platform) = plan(&env, vec![rate("USD", Monthly, dec!(199))]).await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, platform, dec!(0), None),
+                template_phase(3, platform, dec!(99), None),
+            ],
+        )
+        .await
+        .expect("amounts on a plan sold in USD only");
+
+    let draft = env
+        .store()
+        .copy_plan_version_to_draft(version, TENANT_ID)
+        .await
+        .expect("a draft");
+    let draft_platform = env
+        .store()
+        .list_price_components(draft.id, TENANT_ID)
+        .await
+        .expect("the draft's components")
+        .into_iter()
+        .find(|component| component.name == "Platform")
+        .expect("the draft's platform fee")
+        .id;
+    let draft_options: Vec<_> = env
+        .store()
+        .list_plan_options(TENANT_ID, draft.id)
+        .await
+        .expect("the draft's options")
+        .into_iter()
+        .map(|option| option.id)
+        .collect();
+    env.store()
+        .set_component_price(
+            TENANT_ID,
+            draft_platform,
+            draft_options,
+            rate("EUR", Monthly, dec!(180)),
+        )
+        .await
+        .expect("an EUR price");
+
+    let published = env
+        .store()
+        .publish_plan_version(Actor::System, draft.id, TENANT_ID)
+        .await;
+    if published.is_ok() {
+        let sub = subscribe(&env, CUST_UBER_ID, draft.id, None, None, None)
+            .await
+            .expect("subscribed in EUR");
+        panic!(
+            "published with the USD amounts: an EUR subscription's phases bill {:?}",
+            phase_prices(&env, sub).await
+        );
+    }
+    assert!(
+        refused(&published.expect_err("refused"), "share of"),
+        "the template must price EUR before the version sells it"
+    );
+}
+
+/// A template is one for every option, and an amount names one figure: on a plan whose platform
+/// fee is 20 EUR a month in one option and 200 EUR a year in the other, an amount of 10 would bill
+/// 10 a month in one and 10 a year in the other, so it is refused; a share bills each its own.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_amount_on_a_fee_sold_at_several_prices_is_refused() {
+    let env = test_env().await;
+    let (version, platform, _) = monthly_or_annual(&env, &[("EUR", dec!(20), dec!(200))]).await;
+    let amounts = env
+        .services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                template_phase(0, platform, dec!(10), None),
+                template_phase(12, platform, dec!(20), None),
+            ],
+        )
+        .await;
+    assert!(
+        refused(
+            &amounts.expect_err("one figure for two prices"),
+            "several prices"
+        ),
+        "an amount names one price"
+    );
+}
+
+/// A template phase pricing `component` by option and currency, each cell its own price.
+fn priced_phase(
+    offset_months: u32,
+    component: PriceComponentId,
+    cells: Vec<(&PlanOption, PriceInput)>,
+) -> meteroid_domain::trial_offers::PlanPhaseTemplate {
+    use meteroid_domain::subscription_phases::{PhaseCell, PhaseComponent, PhaseTerms};
+    meteroid_domain::trial_offers::PlanPhaseTemplate {
+        offset_months,
+        label: None,
+        terms: PhaseTerms {
+            components: vec![PhaseComponent {
+                plan_component: Some(component),
+                cells: cells
+                    .into_iter()
+                    .map(|(option, price)| PhaseCell {
+                        option: option.id,
+                        currency: price.currency.clone(),
+                        price: PriceEntry::New(price),
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            ..PhaseTerms::default()
+        },
+    }
+}
+
+/// A template phase pricing the platform fee by option and currency at a rate each, on the
+/// cadence each option bills it (the first option monthly, the second annually).
+fn cells_phase(
+    offset_months: u32,
+    component: PriceComponentId,
+    cells: &[(&PlanOption, &str, Decimal)],
+) -> meteroid_domain::trial_offers::PlanPhaseTemplate {
+    priced_phase(
+        offset_months,
+        component,
+        cells
+            .iter()
+            .map(|(option, currency, price)| {
+                let cadence = if option.position == 0 {
+                    Monthly
+                } else {
+                    Annual
+                };
+                (*option, rate(currency, cadence, *price))
+            })
+            .collect(),
+    )
+}
+
+/// A template prices a fee in each option and currency by an amount of its own, as the list
+/// does: a launch at 9 EUR or 10 USD a month, 99 EUR or 110 USD a year, then each list price; a
+/// subscription takes its own option's and currency's.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_prices_each_option_and_currency_by_its_own_amount() {
+    let env = test_env().await;
+    let (version, platform, options) = monthly_or_annual(
+        &env,
+        &[("EUR", dec!(20), dec!(200)), ("USD", dec!(22), dec!(220))],
+    )
+    .await;
+    let (monthly, annual) = (&options[0], &options[1]);
+    customer_in(&env, CUST_SPOTIFY_ID, "USD").await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                cells_phase(
+                    0,
+                    platform,
+                    &[
+                        (monthly, "EUR", dec!(9)),
+                        (annual, "EUR", dec!(99)),
+                        (monthly, "USD", dec!(10)),
+                        (annual, "usd", dec!(110)),
+                    ],
+                ),
+                template_phase(12, platform, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("an amount in each option and currency");
+
+    for (customer, option, launch, list) in [
+        (CUST_UBER_ID, "monthly", dec!(9), dec!(20)),
+        (CUST_UBER_ID, "annual", dec!(99), dec!(200)),
+        (CUST_SPOTIFY_ID, "monthly", dec!(10), dec!(22)),
+        (CUST_SPOTIFY_ID, "annual", dec!(110), dec!(220)),
+    ] {
+        let sub = subscribe(&env, customer, version, alias(option), None, None)
+            .await
+            .unwrap_or_else(|e| panic!("{option}: {e:?}"));
+        assert_eq!(fee_of(&env, sub, "Platform").await.0, launch, "{option}");
+        assert_eq!(
+            phase_prices(&env, sub).await,
+            vec![(launch, None), (list, None)],
+            "{option}"
+        );
+    }
+}
+
+/// Prices by option and currency cover each the plan sells the fee in, and none it does not:
+/// one missing (USD for Annual) or one more (CHF) is refused, as is a fee priced two ways.
+/// Rules: R-154
+#[tokio::test]
+async fn a_template_prices_every_option_and_currency_once() {
+    let env = test_env().await;
+    let (version, platform, options) = monthly_or_annual(
+        &env,
+        &[("EUR", dec!(20), dec!(200)), ("USD", dec!(22), dec!(220))],
+    )
+    .await;
+    let (monthly, annual) = (&options[0], &options[1]);
+    let save = |first| {
+        let env = &env;
+        async move {
+            env.services()
+                .set_plan_version_phases(
+                    TENANT_ID,
+                    version,
+                    vec![
+                        first,
+                        template_phase(12, platform, Decimal::ZERO, Some(Decimal::ONE)),
+                    ],
+                )
+                .await
+        }
+    };
+    let missing = save(cells_phase(
+        0,
+        platform,
+        &[
+            (monthly, "EUR", dec!(9)),
+            (annual, "EUR", dec!(99)),
+            (monthly, "USD", dec!(10)),
+        ],
+    ))
+    .await;
+    assert!(
+        refused(&missing.expect_err("USD for Annual"), "no price in USD"),
+        "every cell sold"
+    );
+    let extra = save(cells_phase(
+        0,
+        platform,
+        &[
+            (monthly, "EUR", dec!(9)),
+            (annual, "EUR", dec!(99)),
+            (monthly, "USD", dec!(10)),
+            (annual, "USD", dec!(110)),
+            (monthly, "CHF", dec!(9)),
+        ],
+    ))
+    .await;
+    assert!(
+        refused(&extra.expect_err("CHF"), "does not sell it in"),
+        "no cell unsold"
+    );
+    let mut two_ways = cells_phase(
+        0,
+        platform,
+        &[
+            (monthly, "EUR", dec!(9)),
+            (annual, "EUR", dec!(99)),
+            (monthly, "USD", dec!(10)),
+            (annual, "USD", dec!(110)),
+        ],
+    );
+    two_ways.terms.components[0].list_rate = Some(dec!(0.5));
+    let both = save(two_ways).await;
+    assert!(
+        refused(&both.expect_err("two ways"), "one way"),
+        "a fee priced one way"
+    );
+}
+
+/// A new version selling the fee in USD as well keeps the template's EUR amounts: publishing it
+/// is refused until the template prices USD.
+/// Rules: R-154
+#[tokio::test]
+async fn a_version_adding_a_currency_prices_it_in_its_template_first() {
+    use meteroid_store::repositories::PlansInterface;
+    let env = test_env().await;
+    let (version, platform, options) =
+        monthly_or_annual(&env, &[("EUR", dec!(20), dec!(200))]).await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                cells_phase(
+                    0,
+                    platform,
+                    &[
+                        (&options[0], "EUR", dec!(9)),
+                        (&options[1], "EUR", dec!(99)),
+                    ],
+                ),
+                template_phase(12, platform, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("EUR amounts");
+    let draft = env
+        .store()
+        .copy_plan_version_to_draft(version, TENANT_ID)
+        .await
+        .expect("a draft");
+    let draft_platform = env
+        .store()
+        .list_price_components(draft.id, TENANT_ID)
+        .await
+        .expect("the draft's components")
+        .into_iter()
+        .find(|component| component.name == "Platform")
+        .expect("the draft's platform fee")
+        .id;
+    let draft_options = env
+        .store()
+        .list_plan_options(TENANT_ID, draft.id)
+        .await
+        .expect("the draft's options");
+    for (option, cadence, amount) in [(0, Monthly, dec!(22)), (1, Annual, dec!(220))] {
+        cell(
+            &env,
+            draft_platform,
+            &draft_options[option],
+            rate("USD", cadence, amount),
+        )
+        .await;
+    }
+    let published = env
+        .store()
+        .publish_plan_version(Actor::System, draft.id, TENANT_ID)
+        .await;
+    assert!(
+        refused(&published.expect_err("USD unpriced"), "no price in USD"),
+        "the template prices USD before the version sells it"
+    );
+}
+
+/// A template prices a tiered usage fee in each currency by tiers of its own, as the plan lists
+/// one: half the list's rates in EUR, other rates in USD, then the list; a subscription bills its
+/// own currency's tiers from its start.
+/// Rules: R-154, R-191
+#[tokio::test]
+async fn a_template_prices_a_usage_fee_by_tiers_in_each_currency() {
+    use meteroid_domain::price_components::TierRow;
+    use meteroid_domain::prices::UsageModel;
+    let env = test_env().await;
+    customer_in(&env, CUST_SPOTIFY_ID, "USD").await;
+    let tier = |first_unit, rate| TierRow {
+        first_unit,
+        rate,
+        flat_fee: None,
+        flat_cap: None,
+    };
+    let tiered = |currency: &str, first: Decimal, then: Decimal| PriceInput {
+        cadence: Monthly,
+        currency: currency.to_string(),
+        pricing: Pricing::Usage(UsagePricingModel::Tiered {
+            tiers: vec![tier(0, first), tier(1000, then)],
+            block_size: None,
+        }),
+        credit_unit: None,
+    };
+    let version = draft_version(&env).await;
+    let bandwidth = env
+        .store()
+        .create_price_component_with_prices(
+            PriceComponentNew {
+                name: "Bandwidth".to_string(),
+                product_id: Some(PRODUCT_BANDWIDTH_ID),
+                plan_version_id: version,
+                fee_structure: Some(FeeStructure::Usage {
+                    metric_id: METRIC_BANDWIDTH,
+                    model: UsageModel::Tiered,
+                }),
+            },
+            vec![
+                tiered("EUR", dec!(0.02), dec!(0.01)),
+                tiered("USD", dec!(0.022), dec!(0.011)),
+            ],
+            TENANT_ID,
+        )
+        .await
+        .expect("a tiered usage charge in EUR and USD")
+        .id;
+    let option = env
+        .store()
+        .list_plan_options(TENANT_ID, version)
+        .await
+        .expect("the options")
+        .remove(0);
+    set_draft(&env, version, false).await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                priced_phase(
+                    0,
+                    bandwidth,
+                    vec![
+                        (&option, tiered("EUR", dec!(0.01), dec!(0.005))),
+                        (&option, tiered("USD", dec!(0.015), dec!(0.0075))),
+                    ],
+                ),
+                template_phase(3, bandwidth, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("tiers of its own in each currency");
+
+    for (customer, rates) in [
+        (CUST_UBER_ID, vec![dec!(0.01), dec!(0.005)]),
+        (CUST_SPOTIFY_ID, vec![dec!(0.015), dec!(0.0075)]),
+    ] {
+        let sub = subscribe(&env, customer, version, None, None, None)
+            .await
+            .expect("subscribed");
+        let details = env
+            .store()
+            .get_subscription_details(TENANT_ID, sub)
+            .await
+            .expect("details");
+        let fee = &details
+            .price_components
+            .iter()
+            .find(|c| c.name == "Bandwidth")
+            .expect("the usage fee")
+            .fee;
+        match fee {
+            SubscriptionFee::Usage {
+                model: UsagePricingModel::Tiered { tiers, .. },
+                ..
+            } => assert_eq!(
+                tiers.iter().map(|t| t.rate).collect::<Vec<_>>(),
+                rates,
+                "its own currency's tiers from its start"
+            ),
+            other => panic!("a tiered usage fee, got {other:?}"),
+        }
+    }
+}
+
+/// A single-currency template's first phase priced by tiers of its own (not one amount) bills
+/// them from the subscription's start, as one amount or a share does.
+/// Rules: R-154, R-191
+#[tokio::test]
+async fn a_template_first_phase_priced_by_tiers_bills_them_from_the_start() {
+    use meteroid_domain::price_components::TierRow;
+    use meteroid_domain::prices::UsageModel;
+    use meteroid_domain::subscription_phases::{PhaseComponent, PhaseTerms};
+    let env = test_env().await;
+    let tier = |first_unit, rate| TierRow {
+        first_unit,
+        rate,
+        flat_fee: None,
+        flat_cap: None,
+    };
+    let tiered = |first: Decimal, then: Decimal| PriceInput {
+        cadence: Monthly,
+        currency: "EUR".to_string(),
+        pricing: Pricing::Usage(UsagePricingModel::Tiered {
+            tiers: vec![tier(0, first), tier(1000, then)],
+            block_size: None,
+        }),
+        credit_unit: None,
+    };
+    let version = draft_version(&env).await;
+    let bandwidth = env
+        .store()
+        .create_price_component_with_prices(
+            PriceComponentNew {
+                name: "Bandwidth".to_string(),
+                product_id: Some(PRODUCT_BANDWIDTH_ID),
+                plan_version_id: version,
+                fee_structure: Some(FeeStructure::Usage {
+                    metric_id: METRIC_BANDWIDTH,
+                    model: UsageModel::Tiered,
+                }),
+            },
+            vec![tiered(dec!(0.02), dec!(0.01))],
+            TENANT_ID,
+        )
+        .await
+        .expect("a tiered usage charge")
+        .id;
+    set_draft(&env, version, false).await;
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            version,
+            vec![
+                meteroid_domain::trial_offers::PlanPhaseTemplate {
+                    offset_months: 0,
+                    label: None,
+                    terms: PhaseTerms {
+                        components: vec![PhaseComponent {
+                            plan_component: Some(bandwidth),
+                            price_entry: Some(PriceEntry::New(tiered(dec!(0.01), dec!(0.005)))),
+                            ..Default::default()
+                        }],
+                        ..PhaseTerms::default()
+                    },
+                },
+                template_phase(3, bandwidth, Decimal::ZERO, Some(Decimal::ONE)),
+            ],
+        )
+        .await
+        .expect("tiers of its own");
+    let sub = subscribe(&env, CUST_UBER_ID, version, None, None, None)
+        .await
+        .expect("subscribed");
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub)
+        .await
+        .expect("details");
+    match &details
+        .price_components
+        .iter()
+        .find(|c| c.name == "Bandwidth")
+        .expect("the usage fee")
+        .fee
+    {
+        SubscriptionFee::Usage {
+            model: UsagePricingModel::Tiered { tiers, .. },
+            ..
+        } => assert_eq!(
+            tiers.iter().map(|t| t.rate).collect::<Vec<_>>(),
+            vec![dec!(0.01), dec!(0.005)],
+            "the first phase's tiers from the start"
+        ),
+        other => panic!("a tiered usage fee, got {other:?}"),
+    }
 }

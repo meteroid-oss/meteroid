@@ -811,7 +811,7 @@ async fn test_rest_v2_custom_property_definitions_read_in_core() {
     );
     assert_eq!(bad_type.body["errors"][0]["path"], "entity_type");
 
-    // Writing them is the Enterprise module's: core serves no such route.
+    // Core serves no such route.
     let create = f
         .post(
             path,
@@ -871,4 +871,60 @@ async fn test_rest_v2_customer_payment_methods() {
         ))
         .await;
     assert_eq!(elsewhere.status, StatusCode::NOT_FOUND);
+}
+
+/// Rules: the tenant's currencies are read and replaced through v2; a customer in a currency
+/// only once it is added
+#[tokio::test]
+async fn test_rest_v2_tenant_currencies() {
+    let f = fixture().await;
+    let tenant = f.get("/api/v2/tenant").await;
+    assert_eq!(tenant.status, StatusCode::OK, "{:#}", tenant.body);
+    assert_eq!(tenant.body["id"], TENANT_ID.to_string());
+    assert_eq!(tenant.body["available_currencies"], json!(["EUR", "USD"]));
+
+    let gbp = json!({"external_id": "london", "name": "London Ltd", "currency": "GBP"});
+    let refused = f
+        .post_once("/api/v2/customers", "gbp-early", gbp.clone())
+        .await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        refused.body
+    );
+
+    for (body, path) in [
+        (json!({"available_currencies": []}), "/available_currencies"),
+        (
+            json!({"available_currencies": ["EUR", "EURO"]}),
+            "/available_currencies/1",
+        ),
+    ] {
+        let invalid = patch(&f, "/api/v2/tenant", body).await;
+        assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+        assert_eq!(invalid.body["errors"][0]["path"], path);
+    }
+    let unknown = patch(&f, "/api/v2/tenant", json!({"name": "Renamed"})).await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+
+    let updated = patch(
+        &f,
+        "/api/v2/tenant",
+        json!({"available_currencies": ["EUR", "usd", "GBP", "EUR"]}),
+    )
+    .await;
+    assert_eq!(updated.status, StatusCode::OK, "{:#}", updated.body);
+    assert_eq!(
+        updated.body["available_currencies"],
+        json!(["EUR", "USD", "GBP"])
+    );
+    let read = f.get("/api/v2/tenant").await;
+    assert_eq!(
+        read.body["available_currencies"],
+        updated.body["available_currencies"]
+    );
+    let created = f.post_once("/api/v2/customers", "gbp-later", gbp).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(created.body["currency"], "GBP");
 }

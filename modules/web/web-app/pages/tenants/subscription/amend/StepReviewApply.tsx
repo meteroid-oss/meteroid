@@ -566,7 +566,7 @@ export const StepReviewApply = () => {
           {isImmediate && preview?.proration && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Proration Summary</CardTitle>
+                <CardTitle className="text-base">Proration summary</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-2 text-sm">
@@ -745,7 +745,7 @@ const LevelChangeRow = ({
   to: bigint
   now: boolean
 }) => {
-  const unit = useLevelUnit(fee, currency)
+  const unit = useLevelUnit(fee)
   return (
     <ChangeRow
       kind="edit"

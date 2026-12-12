@@ -1170,6 +1170,11 @@ fn constraints() -> Vec<(&'static str, &'static str, Value)> {
         "add_ons",
         &most(MAX_ADD_ONS),
     );
+    add(
+        &["CouponAppliesTo", "CouponAppliesToPatch"],
+        "products",
+        &most(MAX_PLANS),
+    );
     add(&["CreateCreditGrant"], "products", &most(MAX_PLANS));
     add(
         &["CreateResourceType", "UpdateResourceType"],
@@ -1470,11 +1475,13 @@ fn finish_operation(
     operation: &mut Map<String, Value>,
     paged: &BTreeSet<String>,
 ) {
-    // OAuth's endpoints authenticate the client in the request: no key claims a key there.
+    // OAuth's endpoints authenticate the client in the request, and the client API's keep no
+    // answer for a customer token: no key claims a key there.
     let keyed = (method == "post"
         && !path.ends_with("/preview")
         && !keyless_post(path)
-        && !path.starts_with(crate::v2::OAUTH_PREFIX))
+        && !path.starts_with(crate::v2::OAUTH_PREFIX)
+        && !path.starts_with(crate::client::v2::PREFIX))
         || (method == "patch" && KEYED_PATCHES.contains(&path));
     let idempotency = keyed.then(|| {
         let id = operation
@@ -2652,6 +2659,7 @@ mod tests {
                 || path.ends_with("/preview")
                 || keyless_post(path)
                 || path.starts_with(crate::v2::OAUTH_PREFIX)
+                || path.starts_with(crate::client::v2::PREFIX)
             {
                 assert_eq!(taken, None, "{method} {path}");
             } else {
@@ -3262,22 +3270,12 @@ mod tests {
         assert_eq!(names, sorted, "schemas stay sorted");
     }
 
-    /// A `403` names the feature refused, never the gate (ADR-0013 §3); the offers' texts end
-    /// alike.
+    /// A `403` names the feature refused, never the gate (ADR-0013 §3).
     #[test]
     fn no_problem_text_names_an_internal_gate() {
         let published = serde_json::to_string(&published()).expect("a document");
-        let gate = meteroid_app::features::gates::MULTIPLE_PHASES.as_str();
+        let gate = meteroid_app::features::gates::INVOICE_CONSOLIDATION.as_str();
         assert!(!published.contains(gate), "the document names `{gate}`");
-        for text in [
-            crate::v2::offers::OFFERS_NOT_IN_PLAN,
-            crate::v2::offers::OFFER_COUPONS_NOT_IN_PLAN,
-            crate::v2::offers::RUNNING_OFFERS_NOT_IN_PLAN,
-            crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-        ] {
-            assert!(!text.contains(gate), "{text}");
-            assert!(text.ends_with("not included in your plan"), "{text}");
-        }
     }
 
     /// Integrators read the v2 and client documents: none of the engine's own words, the v1

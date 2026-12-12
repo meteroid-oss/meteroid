@@ -29,11 +29,41 @@ message Coupon {
   // Who may redeem it; unset: anyone with the code.
   optional meteroid.api.eligibility.v1.Eligibility eligibility = 17;
   optional string valid_from = 18;
-  // Billing periods starting within this many months of the first paid period. Unset with
-  // recurring_value set: the first invoices, as older coupons count; neither: forever.
+  // This many months from the first paid period: a percentage discounts the days within them of
+  // each billing period, a fixed amount comes off once per billing period starting within them.
+  // Unset with recurring_value set: the first invoices, as older coupons count; neither: forever.
   optional int32 duration_months = 19;
-  // The catalog offer its code gives, in place of a discount of its own (Enterprise).
+  // The catalog offer its code gives, in place of a discount of its own.
   optional meteroid.api.offers.v1.OfferRef offer = 21;
+  // The charges the discount is limited to, within its add-ons (R-214); unset: every charge.
+  optional CouponCharges charges = 22;
+}
+
+// The charges a discount takes off: those of some kinds, or of some products. Its redemptions
+// keep the scope they were made with.
+message CouponCharges {
+  oneof scope {
+    Kinds kinds = 1;
+    Products products = 2;
+  }
+  message Kinds {
+    repeated ChargeKind kinds = 1;
+  }
+  message Products {
+    repeated string product_ids = 1;
+  }
+}
+
+// What a charge bills for, as the plan editor names it.
+enum ChargeKind {
+  CHARGE_KIND_UNSPECIFIED = 0;
+  // A fixed fee, every period or once.
+  CHARGE_KIND_FIXED = 1;
+  CHARGE_KIND_SEATS = 2;
+  // Usage, its levels and included amounts too.
+  CHARGE_KIND_USAGE = 3;
+  // A credit pack.
+  CHARGE_KIND_CREDIT = 4;
 }
 
 message CouponDiscount {
@@ -65,6 +95,9 @@ message CouponDiscount {
     // Unset: the credit never expires.
     optional uint32 expires_in_days = 3;
     CreditScope scope = 4;
+    // The same credit in other currencies; a subscription in a currency with no amount here (nor
+    // `currency`) cannot redeem the coupon.
+    repeated CurrencyAmount amounts = 5;
   }
   enum CreditScope {
     // Read as CUSTOMER.

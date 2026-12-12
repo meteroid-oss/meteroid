@@ -35,6 +35,22 @@ impl UserRowNew {
 }
 
 impl UserRow {
+    /// Serializes changes to a user's second factors until the transaction ends.
+    pub async fn lock_second_factors(conn: &mut PgConn, id: UserId) -> DbResult<()> {
+        use crate::schema::user::dsl as u_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        u_dsl::user
+            .filter(u_dsl::id.eq(id))
+            .select(u_dsl::id)
+            .for_no_key_update()
+            .first::<UserId>(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while locking user")
+            .into_db_result()
+    }
+
     pub async fn find_by_id(conn: &mut PgConn, id: UserId) -> DbResult<UserRow> {
         use crate::schema::user::dsl as u_dsl;
         use diesel_models_core::run::RunQueryDsl;

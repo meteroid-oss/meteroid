@@ -58,10 +58,11 @@ pub(crate) mod quotes;
 pub mod renewals;
 pub mod rollouts;
 pub mod sandbox_replay;
-pub mod schedule_value;
+pub(crate) mod schedule_support;
 pub(crate) mod served_usage;
 pub mod signup;
 pub mod signup_backfill;
+mod signup_return;
 #[cfg(all(feature = "test-faults", debug_assertions))]
 pub mod step_faults;
 pub mod subscription_receivables;
@@ -73,9 +74,9 @@ pub(crate) use subscriptions::effective_plan::effective_plan_versions;
 mod unattributed_usage;
 mod usage_attribution;
 pub(crate) mod usage_controls_support;
-pub mod usage_costs;
 pub(crate) mod usage_grouping;
 pub mod volume_agreements;
+pub mod wallet_daily_usage;
 pub mod webhooks;
 
 use crate::store::PgConn;
@@ -88,7 +89,7 @@ pub use credit::unit_wallets::{CreditSaleQuote, UnitPriceSource, UnitSale};
 pub use credit::wallet_purchase::{ReplayedTopUp, TopUpWalletReceipt};
 pub use credit_paid_features::{CreditPaidFeature, CreditPayer};
 pub use customer_emails::PaymentMethodRequest;
-pub use edge::CheckoutPaymentOutcome;
+pub use edge::{CheckoutPaymentOutcome, PlanChangeCheckoutQuote};
 pub use invoices::{
     InvoiceBillingMode, InvoiceDelivery, IssueAt, ManualInvoice, ManualInvoiceCustomer,
     ManualInvoiceLine,

@@ -22,11 +22,15 @@ const SNAPSHOT_TERMS: &str = "
         fixed_currency = CASE WHEN t.amount IS NULL THEN NULL ELSE t.currency END,
         add_on_ids = t.add_on_ids,
         off_plan_add_on_ids = t.off_plan_add_on_ids,
-        duration_months = t.duration_months
+        duration_months = t.duration_months,
+        charge_kinds = t.charge_kinds,
+        charge_product_ids = t.charge_product_ids
     FROM (
         SELECT a.id,
                s.currency,
                c.duration_months,
+               c.charge_kinds,
+               c.charge_product_ids,
                CASE
                    WHEN c.discount -> 'Fixed' IS NULL THEN NULL
                    WHEN c.discount -> 'Fixed' ->> 'currency' = s.currency
@@ -140,30 +144,6 @@ impl AppliedCouponRow {
             .attach("Error while recording the terms of applied coupons")
             .into_db_result()?;
         Ok(())
-    }
-
-    /// The currencies of the subscriptions on which `coupon_id` is actively redeemed.
-    pub async fn active_currencies_of_coupon(
-        conn: &mut PgConn,
-        coupon_id: CouponId,
-    ) -> DbResult<Vec<String>> {
-        use crate::schema::applied_coupon::dsl as ac_dsl;
-        use crate::schema::subscription::dsl as s_dsl;
-
-        let query = ac_dsl::applied_coupon
-            .inner_join(s_dsl::subscription.on(s_dsl::id.eq(ac_dsl::subscription_id)))
-            .filter(ac_dsl::coupon_id.eq(coupon_id))
-            .filter(ac_dsl::is_active.eq(true))
-            .select(s_dsl::currency)
-            .distinct();
-
-        let query = crate::debug_sql(query);
-
-        query
-            .get_results(conn)
-            .await
-            .attach("Error while listing the currencies a coupon is redeemed in")
-            .into_db_result()
     }
 
     /// Updates applied coupon state after an invoice is finalized.

@@ -148,3 +148,15 @@ describe('chipParts', () => {
     expect(chipParts('by rate card')).toEqual({ strong: 'by rate card', quiet: '' })
   })
 })
+
+describe('a price in credits', () => {
+  it('says one credit, and credits for any other count', () => {
+    const tiered = create(PriceSchema, {
+      currency: 'USD',
+      cadence: MONTHLY,
+      pricing: usage({ case: 'tiered', value: { rows: rows([0n, '2'], [100n, '1']) } }) as never,
+      creditUnit: { creditUnitId: 'cu', rate: '0.99' },
+    })
+    expect(rowWords([tiered], 'USD')?.amount).toContain('2 credits, then 1 credit')
+  })
+})

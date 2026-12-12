@@ -161,6 +161,7 @@ const CATALOG: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["offer_id"],
+        mapped_arrays: &["charge_product_ids"],
         set: &[("redemption_count", "0"), ("last_redemption_at", "NULL")],
         ..table("coupon", OF_TENANT)
     },
@@ -258,10 +259,6 @@ const INVOICING: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["invoicing_entity_id"],
-        ..table("email_kind_audience", OF_TENANT)
-    },
-    CopiedTable {
-        mapped: &["invoicing_entity_id"],
         ..table("payment_reminder_sequence", OF_TENANT)
     },
     CopiedTable {
@@ -332,6 +329,9 @@ pub const NOT_COPIED: &[&str] = &[
     // Why a draft could not be issued: the drafts are not copied.
     "invoice_finalize_failure",
     "invoice_payment_reminder",
+    // What finalized invoices billed of usage: the invoices are not copied.
+    "invoice_usage_not_captured",
+    "invoice_usage_snapshot",
     "payment_reversal_movement",
     "payment_transaction",
     "portal_token",

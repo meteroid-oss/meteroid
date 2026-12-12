@@ -1,5 +1,5 @@
 import { skipToken } from '@connectrpc/connect-query'
-import { addDays, differenceInCalendarDays, format } from 'date-fns'
+import { addDays, format } from 'date-fns'
 import { useAtom } from 'jotai'
 import { useEffect, useState } from 'react'
 
@@ -17,6 +17,7 @@ import {
   ownTrialChoice,
   pickStartOffer,
   sourceTrial,
+  trialDaysOf,
   trialEndNote,
   trialEndOf,
 } from './trial'
@@ -115,15 +116,7 @@ export const useSubscriptionTrial = ({
       trialEnd: undefined,
     }))
 
-  // Its days: the offer's, its own, or up to its end date.
-  const days =
-    state.trialMode === 'plan'
-      ? (offerTrial?.durationDays ?? 0)
-      : state.trialMode === 'custom'
-        ? state.trialUntil
-          ? Math.max(1, differenceInCalendarDays(state.trialUntil, state.startDate))
-          : (state.trialDuration ?? 0)
-        : 0
+  const days = trialDaysOf(state, state.startDate, offerTrial)
   const hasTrial = state.trialMode !== 'none' && days > 0
   const length =
     state.trialMode === 'custom' && state.trialUntil
@@ -135,6 +128,8 @@ export const useSubscriptionTrial = ({
 
   const custom = state.trialMode === 'custom'
   const end = custom ? (state.trialEnd ?? baseEnd) : baseEnd
+  // A free plan's trial stays on it at its end.
+  const note = isFreePlan ? undefined : trialEndNote(end, namePlan, optionName)
   const own: OwnTrial = {
     days,
     until: custom ? state.trialUntil : undefined,
@@ -161,6 +156,9 @@ export const useSubscriptionTrial = ({
   return {
     hasTrial,
     days,
+    billingStarts,
+    /** What its end does, in words, as its card says it. */
+    note,
     card: hasTrial ? (
       <>
         <TrialCard
@@ -174,7 +172,7 @@ export const useSubscriptionTrial = ({
           subject="subscription"
           billingStarts={billingStarts}
           onEdit={() => setEditing(true)}
-          note={isFreePlan ? undefined : trialEndNote(end, namePlan, optionName)}
+          note={note}
           offer={offer && { name: offer.name, gives: offer.gives }}
           onRemove={offer ? onRemoveOffer : undefined}
         />

@@ -39,7 +39,7 @@ message QuotePortalDetails {
   // The invoicing entity's portal branding, as the customer portal applies it.
   optional string theme_mode = 24;
   optional string roundness = 25;
-  bool show_powered_by = 26;
+  reserved 26;
   optional api.quotes.v1.QuoteTotals totals = 27;
   // The quote's PDF, signed once accepted (Enterprise, quote-documents module).
   optional string pdf_url = 28;

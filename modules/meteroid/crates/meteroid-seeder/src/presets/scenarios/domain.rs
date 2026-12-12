@@ -126,6 +126,8 @@ pub struct PricingPageCopy {
     /// Sold by contacting sales at `contact_url`: on the page, never self-serve.
     pub sales_led: bool,
     pub hide_price: bool,
+    /// Left off pricing pages, still on the self-serve ladder.
+    pub unlisted: bool,
     pub contact_url: Option<&'static str>,
 }
 
@@ -723,6 +725,7 @@ pub struct BillableMetric {
     pub usage_group_key: Option<String>,
     /// How one unit and many units of the metric read, e.g. "token" / "tokens".
     pub unit_label: Option<UnitLabel>,
+    pub measure: meteroid_domain::Measure,
     /// What the sandbox's generated events carry; `None`: the default sample.
     pub usage: Option<UsageSample>,
 }

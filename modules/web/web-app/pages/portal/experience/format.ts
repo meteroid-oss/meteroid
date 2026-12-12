@@ -1,5 +1,4 @@
 import { paymentMethodLabel } from '@/features/credit/paymentMethods'
-import { formatPackLineCredit } from '@/features/subscriptions/planChangePackLines'
 import { currencyPrecision } from '@/lib/data/currency-precision'
 import { parseMinor, toMinor } from '@/lib/utils/numbers'
 import {
@@ -9,21 +8,15 @@ import {
 import { InvoicePaymentStatus, InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
 import {
-  PlanChangePackLine_Kind,
   SubscriptionFeeBillingPeriod,
   SubscriptionStatus,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import type {
-  PlanChangePackLine,
-  SubscriptionFee_FeeCreditUnit,
-} from '@/rpc/api/subscriptions/v1/models_pb'
 import type { InvoiceSummary, SubscriptionSummary } from '@/rpc/portal/customer/v1/models_pb'
 import type {
   ComponentFee,
   PendingEvent,
   PriceChangeLine,
-  ProrationSummary,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 
 /** Format an integer amount of minor units in its currency, at the currency's own precision. */
@@ -339,59 +332,6 @@ export const invoiceCharge = (invoice: InvoiceSummary) => {
 export const clampPct = (value: number, total: number) => {
   if (!total || total <= 0) return 0
   return Math.max(0, Math.min(100, Math.round((value / total) * 100)))
-}
-
-// The portal never shows a unit code: the server sets the unit's names on each line.
-const portalUnitNames = (unit: SubscriptionFee_FeeCreditUnit) => ({
-  name: unit.name || 'credit',
-  pluralName: unit.pluralName || 'credits',
-  precision: unit.precision,
-})
-
-/**
- * What confirming a plan change bills now, in minor units: the server's quote of its invoice, as
- * the checkout charges it. `credit` is the unused time credited back on a credit note.
- */
-export const planChangeDue = (
-  proration: Pick<ProrationSummary, 'creditsTotalCents' | 'chargesTotalCents' | 'dueNow'> | undefined
-) => {
-  const due = proration?.dueNow
-  const credit = proration ? Math.max(0, -Number(proration.creditsTotalCents)) : 0
-  if (!due) {
-    const charges = proration ? Math.max(0, Number(proration.chargesTotalCents)) : 0
-    return { charges, discount: 0, tax: 0, appliedCredits: 0, dueToday: charges, credit }
-  }
-  return {
-    charges: Number(due.subtotalCents),
-    discount: Number(due.discountCents + due.promotionalCreditsCents),
-    tax: Number(due.taxCents),
-    appliedCredits: Number(due.appliedCreditsCents),
-    dueToday: Math.max(0, Number(due.amountDueCents)),
-    credit,
-  }
-}
-
-/** A plan-change credit pack line, in the customer's words. */
-export const packLineView = (line: PlanChangePackLine, currency: string) => {
-  const credit = () => formatPackLineCredit(line, currency, portalUnitNames)
-  switch (line.kind) {
-    case PlanChangePackLine_Kind.CHARGE:
-      return {
-        label: `Credit included now · ${credit()}`,
-        value: `+${money(line.amountCents, currency)}`,
-      }
-    case PlanChangePackLine_Kind.CREDIT_REMOVED:
-      return {
-        label: line.promotional
-          ? 'Unused bonus or included credit removed'
-          : 'Unused credit removed',
-        value: `−${credit()}`,
-      }
-    case PlanChangePackLine_Kind.FEE_CREDIT:
-      return { label: 'Refund for unused credit pack', value: money(line.amountCents, currency) }
-    default:
-      return undefined
-  }
 }
 
 /**

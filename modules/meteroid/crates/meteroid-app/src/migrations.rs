@@ -104,6 +104,7 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS sold_via TEXT;
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS currency_provisional BOOLEAN NOT NULL
         DEFAULT FALSE;
+    ALTER TABLE subscription ADD COLUMN IF NOT EXISTS usage_from TIMESTAMP;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS trial_offer_id UUID;
     ALTER TABLE subscription_trial ADD COLUMN IF NOT EXISTS trial_plan_id UUID,
         ADD COLUMN IF NOT EXISTS trial_offer_id UUID,
@@ -124,11 +125,21 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE quote ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS sold_for_resource_type_id UUID;
+    ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_unlisted BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_custom_prices JSONB NOT NULL DEFAULT '[]';
     ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS attributed_to_type_id UUID,
         ADD COLUMN IF NOT EXISTS attribution_property TEXT;
+    ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS counts_money BOOLEAN NOT NULL
+        DEFAULT FALSE;
+    ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS money_in_minor_units BOOLEAN NOT NULL
+        DEFAULT FALSE;
     ALTER TABLE subscription_component ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE subscription_add_on ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
     ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS discounts_until DATE;
+    ALTER TABLE coupon ADD COLUMN IF NOT EXISTS charge_kinds TEXT[],
+        ADD COLUMN IF NOT EXISTS charge_product_ids UUID[];
+    ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS charge_kinds TEXT[],
+        ADD COLUMN IF NOT EXISTS charge_product_ids UUID[];
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL
         DEFAULT clock_timestamp();
     ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL

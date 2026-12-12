@@ -1,5 +1,5 @@
 use chrono::NaiveDateTime;
-use common_domain::ids::{CouponId, OfferId, TenantId};
+use common_domain::ids::{CouponId, OfferId, ProductId, TenantId};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
@@ -34,6 +34,10 @@ pub struct CouponRow {
     pub offer_id: Option<OfferId>,
     /// Trigger-maintained analytics ingestion marker; never written by app code.
     pub store_committed_at: chrono::NaiveDateTime,
+    /// The kinds of charge alone it discounts (`FIXED`, `SEATS`, `USAGE`, `CREDIT`); NULL: all.
+    pub charge_kinds: Option<Vec<Option<String>>>,
+    /// The products whose charges alone it discounts; NULL: all. Never with `charge_kinds`.
+    pub charge_product_ids: Option<Vec<Option<ProductId>>>,
 }
 
 #[derive(Debug, Default, Insertable)]
@@ -55,6 +59,8 @@ pub struct CouponRowNew {
     pub duration_months: Option<i32>,
     /// Set at insert for a code giving a catalog offer; a discount coupon is wrapped after.
     pub offer_id: Option<OfferId>,
+    pub charge_kinds: Option<Vec<Option<String>>>,
+    pub charge_product_ids: Option<Vec<Option<ProductId>>>,
 }
 
 #[derive(AsChangeset)]
@@ -75,6 +81,9 @@ pub struct CouponRowPatch {
     pub duration_months: Option<Option<i32>>,
     /// The catalog offer a code giving an offer gives from its next redemption; never cleared.
     pub offer_id: Option<OfferId>,
+    /// Both set together: `Some(None)` clears that limit.
+    pub charge_kinds: Option<Option<Vec<Option<String>>>>,
+    pub charge_product_ids: Option<Option<Vec<Option<ProductId>>>>,
 }
 
 #[derive(AsChangeset)]

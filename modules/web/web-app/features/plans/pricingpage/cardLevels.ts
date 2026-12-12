@@ -4,7 +4,7 @@ import {
   rawQuantity,
   unitNoun,
 } from '@/features/billing/metrics/units'
-import { percentOf, unitIsCurrency } from '@/features/plans/charges/kinds'
+import { percentOf } from '@/features/plans/charges/kinds'
 import {
   type PriceDisplay,
   formatAmount,
@@ -52,11 +52,6 @@ const shownUnit = (levels: CardLevels): MetricUnit => {
   return { ...unit, singular: name, plural: name }
 }
 
-/** Whether the levels count money in `currency`, by the plan editor's strict rule: their usage
- * then reads as an amount, their overage as a share of it. */
-export const levelsCountMoney = (levels: CardLevels, currency: string): boolean =>
-  unitIsCurrency(metricUnit(levels), currency)
-
 /** "Managed revenue" → "managed revenue"; an acronym ("MRR", "API calls") keeps its case. */
 const lowerFirst = (name: string) =>
   name.length > 1 && name[1] === name[1].toLowerCase()
@@ -87,6 +82,11 @@ const compact = (value: number, locale?: string, currency?: string): string => {
 const rawIncluded = (levels: CardLevels, level: CardLevel): number =>
   rawQuantity(level.included, metricUnit(levels)) ?? Number(level.included)
 
+/** What a level includes as the card reads it: an amount of the currency when the levels count
+ * money (in whole units, cents scaled), else raw units. */
+const shownIncluded = (levels: CardLevels, level: CardLevel, money: boolean): number =>
+  money ? Number(level.included) : rawIncluded(levels, level)
+
 /** "€125K managed revenue", "50K events": what a level includes. */
 const includedLabel = (
   levels: CardLevels,
@@ -94,19 +94,19 @@ const includedLabel = (
   currency: string,
   locale?: string
 ): string => {
-  const raw = rawIncluded(levels, level)
-  if (levelsCountMoney(levels, currency)) {
-    const amount = compact(raw, locale, currency)
+  if (levels.countsMoney) {
+    const amount = compact(shownIncluded(levels, level, true), locale, currency)
     return levels.metricName ? `${amount} ${lowerFirst(levels.metricName)}` : amount
   }
+  const raw = rawIncluded(levels, level)
   return `${compact(raw, locale)} ${unitNoun(raw, shownUnit(levels))}`
 }
 
 /** The stops a visitor moves between: each level, smallest first, then "More" when offered. */
 export const levelStops = (levels: CardLevels, currency: string, locale?: string): LevelStop[] => {
-  const money = levelsCountMoney(levels, currency)
+  const money = levels.countsMoney
   const stops: LevelStop[] = levels.levels.map((level, index) => ({
-    label: compact(rawIncluded(levels, level), locale, money ? currency : undefined),
+    label: compact(shownIncluded(levels, level, money), locale, money ? currency : undefined),
     level: index,
   }))
   return levels.more && stops.length > 0 ? [...stops, { label: 'More' }] : stops
@@ -122,7 +122,7 @@ export const overageLabel = (
 ): string | undefined => {
   const rate = level.overageRate
   if (!rate || !(Number(rate) > 0)) return undefined
-  if (levelsCountMoney(levels, currency)) {
+  if (levels.countsMoney) {
     const what = levels.metricName ? lowerFirst(levels.metricName) : 'usage'
     return `${percentOf(rate)} overage on ${what} above your plan limit`
   }
@@ -146,7 +146,8 @@ export const cardAtLevel = <
     price: {
       ...price,
       amount: level.amount,
-      monthlyEquivalent: level.monthlyEquivalent,
+      // On the period its limit reads ("€3,500 / year, up to €600K per year"), never a month's.
+      monthlyEquivalent: undefined,
       savingPercent: level.amount === price.amount ? price.savingPercent : undefined,
       fromLowest: false,
       extras: price.extras
@@ -193,14 +194,23 @@ export const signupParams = (
 export const levelReading = (
   card: Pick<
     PricingCard,
-    'planId' | 'options' | 'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed' | 'contactUrl'
+    | 'planId'
+    | 'options'
+    | 'free'
+    | 'price'
+    | 'hidePrice'
+    | 'optionNote'
+    | 'salesLed'
+    | 'contactUrl'
+    | 'customPrice'
   >,
   stop: number,
   page: { currency: string; option?: string },
   locale?: string
 ): LevelReading | undefined => {
   const levels = card.price?.levels
-  if (!levels || levels.levels.length === 0) return undefined
+  // A price written in place of the computed one offers no levels.
+  if (!levels || levels.levels.length === 0 || card.customPrice) return undefined
   const { currency } = page
   const period = card.price?.period
   const per = period === undefined ? '' : ` per ${PER[period]}`

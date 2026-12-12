@@ -20,6 +20,7 @@ members = [
   "modules/meteroid/crates/meteroid-workers",
   "modules/meteroid/crates/meteroid-grpc",
   "modules/meteroid/crates/meteroid-tax",
+  "modules/meteroid/crates/meteroid-tax-core",
   "modules/meteroid/crates/stripe-client",
   "modules/meteroid/crates/gocardless-client",
   "modules/meteroid/crates/stancer-client",
@@ -337,6 +338,7 @@ meteroid-workers = { path = "modules/meteroid/crates/meteroid-workers" }
 hubspot-client = { path = "modules/meteroid/crates/hubspot-client" }
 pennylane-client = { path = "modules/meteroid/crates/pennylane-client" }
 meteroid-tax = { path = "modules/meteroid/crates/meteroid-tax" }
+meteroid-tax-core = { path = "modules/meteroid/crates/meteroid-tax-core" }
 meteroid-rs-dogfooding = { package = "meteroid-rs", version = "0.29.0" }
 rate-limiter = { path = "crates/rate-limiter" }
 redis-rate-limiter = { path = "crates/redis-rate-limiter" }

@@ -6,7 +6,6 @@ use meteroid_domain::customer_emails::EmailKind;
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::quotes::QuoteSignatureNew;
 use meteroid_grpc::meteroid::api;
-use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use meteroid_store::repositories::{EntitlementsInterface, QuotesInterface};
 use std::error::Error;
@@ -605,17 +604,14 @@ async fn test_send_quote_requires_quote_ready_email() {
     };
     assert_eq!(get_email_enabled().await, Some(true));
 
-    setup
-        .store
-        .set_email_kind_enabled(
-            common_domain::actor::Actor::System,
-            ids::TENANT_ID,
-            entity_id,
-            EmailKind::QuoteReady,
-            false,
-        )
-        .await
-        .unwrap();
+    crate::harness::customer_emails::set_email_kind(
+        &setup.store,
+        ids::TENANT_ID,
+        entity_id,
+        EmailKind::QuoteReady,
+        false,
+    )
+    .await;
     assert_eq!(get_email_enabled().await, Some(false));
 
     let err = clients

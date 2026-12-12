@@ -101,6 +101,8 @@ pub struct InvoiceRow {
     /// Debts carried in from earlier invoices less the debt carried to a later one, owed on top
     /// of the total. The parts are `invoice_carry_forward` rows.
     pub carried_balance: i64,
+    /// false: no automatic charge is made for it, neither its first nor a retry.
+    pub auto_collection: bool,
 }
 
 impl InvoiceRow {

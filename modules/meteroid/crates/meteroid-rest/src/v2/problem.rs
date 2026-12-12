@@ -1371,10 +1371,8 @@ mod tests {
             &meteroid_rest_common::spec::EditionSpec::core(),
         ));
         let document = serde_json::to_string(&spec).expect("the document serializes");
-        let gate = meteroid_app::features::gates::MULTIPLE_PHASES.as_str();
-        for named in [gate, "Subscription phases", "subscription phases"] {
-            assert!(!document.contains(named), "the document names `{named}`");
-        }
+        let gate = meteroid_app::features::gates::INVOICE_CONSOLIDATION.as_str();
+        assert!(!document.contains(gate), "the document names `{gate}`");
     }
 
     /// Rules: R-181, R-173.

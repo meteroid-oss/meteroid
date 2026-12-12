@@ -60,11 +60,8 @@ pub mod coupons {
                 }
             });
         let mut coupon_discount = value.discount.as_ref().map(discount::to_server);
-        if let Some(server::coupon_discount::DiscountType::Fixed(fixed)) = coupon_discount
-            .as_mut()
-            .and_then(|discount| discount.discount_type.as_mut())
-        {
-            fixed.amounts = value
+        let amounts = || {
+            value
                 .fixed_amounts
                 .iter()
                 .map(
@@ -73,7 +70,17 @@ pub mod coupons {
                         amount: amount.as_proto(),
                     },
                 )
-                .collect();
+                .collect()
+        };
+        match coupon_discount
+            .as_mut()
+            .and_then(|discount| discount.discount_type.as_mut())
+        {
+            Some(server::coupon_discount::DiscountType::Fixed(fixed)) => fixed.amounts = amounts(),
+            Some(server::coupon_discount::DiscountType::Credit(credit)) => {
+                credit.amounts = amounts();
+            }
+            _ => {}
         }
         server::Coupon {
             id: value.id.as_proto(),
@@ -100,6 +107,7 @@ pub mod coupons {
             valid_from: value.valid_from.as_proto(),
             duration_months: value.duration_months,
             offer,
+            charges: charges::to_server(&value.charges),
         }
     }
 
@@ -116,6 +124,71 @@ pub mod coupons {
 
     pub fn to_server(value: domain::coupons::Coupon) -> server::Coupon {
         CouponWrapper::from(value).0
+    }
+
+    pub mod charges {
+        use common_domain::ids::ProductId;
+        use meteroid_domain::ChargeKind;
+        use meteroid_domain::coupons::CouponCharges;
+        use meteroid_grpc::meteroid::api::coupons::v1 as server;
+        use server::coupon_charges::{Kinds, Products, Scope};
+        use tonic::Status;
+
+        fn kind_to_server(kind: ChargeKind) -> server::ChargeKind {
+            match kind {
+                ChargeKind::Fixed => server::ChargeKind::Fixed,
+                ChargeKind::Seats => server::ChargeKind::Seats,
+                ChargeKind::Usage => server::ChargeKind::Usage,
+                ChargeKind::Credit => server::ChargeKind::Credit,
+            }
+        }
+
+        fn kind_from_server(kind: i32) -> Result<ChargeKind, Status> {
+            match server::ChargeKind::try_from(kind) {
+                Ok(server::ChargeKind::Fixed) => Ok(ChargeKind::Fixed),
+                Ok(server::ChargeKind::Seats) => Ok(ChargeKind::Seats),
+                Ok(server::ChargeKind::Usage) => Ok(ChargeKind::Usage),
+                Ok(server::ChargeKind::Credit) => Ok(ChargeKind::Credit),
+                _ => Err(Status::invalid_argument("unknown charge kind")),
+            }
+        }
+
+        pub fn to_server(value: &CouponCharges) -> Option<server::CouponCharges> {
+            let scope = match value {
+                CouponCharges::All => return None,
+                CouponCharges::Kinds(kinds) => Scope::Kinds(Kinds {
+                    kinds: kinds
+                        .iter()
+                        .map(|kind| kind_to_server(*kind) as i32)
+                        .collect(),
+                }),
+                CouponCharges::Products(products) => Scope::Products(Products {
+                    product_ids: products.iter().map(|id| id.as_proto()).collect(),
+                }),
+            };
+            Some(server::CouponCharges { scope: Some(scope) })
+        }
+
+        pub fn to_domain(value: server::CouponCharges) -> Result<CouponCharges, Status> {
+            Ok(match value.scope {
+                None => CouponCharges::All,
+                Some(Scope::Kinds(kinds)) => CouponCharges::Kinds(
+                    kinds
+                        .kinds
+                        .into_iter()
+                        .map(kind_from_server)
+                        .collect::<Result<_, _>>()?,
+                ),
+                Some(Scope::Products(products)) => CouponCharges::Products(
+                    products
+                        .product_ids
+                        .iter()
+                        .map(ProductId::from_proto)
+                        .collect::<Result<_, _>>()?,
+                ),
+            }
+            .normalized())
+        }
     }
 
     pub mod filter {
@@ -179,27 +252,33 @@ pub mod coupons {
                                 }
                             }
                             .into(),
+                            amounts: vec![],
                         },
                     )),
                 },
             }
         }
 
-        /// A fixed discount's amounts in currencies other than its own; one repeating its own
-        /// amount is dropped.
+        /// A fixed discount's or credit's amounts in currencies other than its own; one repeating
+        /// its own amount is dropped.
         pub fn fixed_amounts_to_domain(
             value: Option<&server::CouponDiscount>,
         ) -> Result<std::collections::BTreeMap<String, Decimal>, Status> {
             let mut amounts = std::collections::BTreeMap::new();
-            let Some(server::coupon_discount::DiscountType::Fixed(fixed)) =
-                value.and_then(|x| x.discount_type.as_ref())
-            else {
-                return Ok(amounts);
-            };
-            let own = Decimal::from_proto_ref(&fixed.amount)?;
-            for entry in &fixed.amounts {
+            let (own_currency, own_amount, entries) =
+                match value.and_then(|x| x.discount_type.as_ref()) {
+                    Some(server::coupon_discount::DiscountType::Fixed(fixed)) => {
+                        (&fixed.currency, &fixed.amount, &fixed.amounts)
+                    }
+                    Some(server::coupon_discount::DiscountType::Credit(credit)) => {
+                        (&credit.currency, &credit.amount, &credit.amounts)
+                    }
+                    _ => return Ok(amounts),
+                };
+            let own = Decimal::from_proto_ref(own_amount)?;
+            for entry in entries {
                 let amount = Decimal::from_proto_ref(&entry.amount)?;
-                if entry.currency == fixed.currency && amount == own {
+                if entry.currency == *own_currency && amount == own {
                     continue;
                 }
                 if amounts.insert(entry.currency.clone(), amount).is_some() {

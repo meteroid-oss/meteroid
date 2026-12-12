@@ -85,6 +85,11 @@ pub struct CardExtra {
     /// `price` is per this many units.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_size: Option<u64>,
+    /// A share of the amount the usage sums, a decimal string: `"0.7"` for 0.7% of it. `price`
+    /// is then absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub percent: Option<Decimal>,
     /// What a unit is called ("seat", "request").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -143,6 +148,9 @@ pub struct CardLevels {
     /// The metric's unit, for several ("tokens").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_plural: Option<String>,
+    /// What its metric measures: for money, a level is an amount in the page's currency and its
+    /// overage rate a share of the amount past it.
+    pub measures: crate::metrics::measure::MetricMeasure,
     /// A last stop past the largest level, sold by contacting sales; none when the ladder sells
     /// nothing so.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,6 +242,25 @@ pub struct PricingCard {
     /// Under the price when the plan does not sell the option shown ("Billed monthly").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub option_note: Option<String>,
+    /// The price as the operator wrote it, to show in place of `price` (and of "Custom pricing"
+    /// when the price is hidden).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_price: Option<CustomCardPrice>,
+}
+
+/// A card's price as written: "0.7%", "of what you invoice".
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct CustomCardPrice {
+    /// The big figure: "0.7%", "€15,000", "Custom".
+    pub amount: String,
+    /// The line under it: "per year · up to €3M a year".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// A tooltip on `detail`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail_hint: Option<String>,
+    /// The lines below, in place of the computed extras.
+    pub lines: Vec<String>,
 }
 
 /// A product family's pricing page: its self-serve ladder, one card per plan, priced in one
@@ -253,7 +280,8 @@ pub struct PricingPage {
     pub options: Vec<PageOption>,
     /// The currencies a visitor switches between: those the ladder is sold in.
     pub currencies: Vec<String>,
-    /// One per plan of the ladder sold in the currency or by contacting sales, in ladder order.
+    /// One per plan of the ladder sold in the currency or by contacting sales, in ladder order;
+    /// none for an unlisted plan (`listing.unlisted`).
     pub cards: Vec<PricingCard>,
 }
 
@@ -351,6 +379,7 @@ fn card(
                     from_lowest: extra.from_lowest,
                     included: extra.included,
                     block_size: extra.block_size,
+                    percent: extra.percent,
                     unit: extra.unit,
                     period: extra.period.map(Into::into),
                     lead: extra.lead,
@@ -371,6 +400,11 @@ fn card(
                 metric_name: levels.metric_name,
                 unit_singular: levels.unit_singular,
                 unit_plural: levels.unit_plural,
+                measures: if levels.counts_money {
+                    crate::metrics::measure::MetricMeasure::Money
+                } else {
+                    crate::metrics::measure::MetricMeasure::Quantity
+                },
                 more: levels.more.map(|more| LevelsMore {
                     contact_url: more.contact_url,
                     plan_name: more.plan_name,
@@ -390,6 +424,12 @@ fn card(
         hide_price: card.hide_price,
         contact_url: card.contact_url,
         option_note: card.option_note,
+        custom_price: card.custom_price.map(|custom| CustomCardPrice {
+            amount: custom.amount,
+            detail: custom.detail,
+            detail_hint: custom.detail_hint,
+            lines: custom.lines,
+        }),
     }
 }
 

@@ -25,7 +25,7 @@ use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
     MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
 };
-use meteroid_domain::customer_emails::{EmailContext, EmailKind, EmailSettingsPatch};
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::payment_reminders::{
@@ -2145,18 +2145,10 @@ async fn candidate_scan_is_bounded_and_keyset_survives_a_backlog(#[future] test_
 async fn send_window_fires_at_entity_local_hour_and_dst(#[future] test_env: TestEnv) {
     let env = test_env.await;
     default_with_steps(&env, &[0]).await;
-    env.store()
-        .update_email_settings(
-            ACTOR,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            EmailSettingsPatch {
-                timezone: Some(Some("Europe/Paris".to_string())),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.timezone = Some("Europe/Paris".to_string());
+    })
+    .await;
     let d = |m: u32, day: u32, h: u32, min: u32| {
         NaiveDate::from_ymd_opt(2026, m, day)
             .expect("date")
@@ -2195,62 +2187,6 @@ async fn send_window_fires_at_entity_local_hour_and_dst(#[future] test_env: Test
         .await
         .expect("state");
     assert_eq!(state.send_window.to_string(), "09:00 Europe/Paris");
-}
-
-#[rstest]
-#[tokio::test]
-async fn timezone_change_restamps_next_reminder(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    default_with_steps(&env, &[0, 7]).await;
-    let today = Utc::now().date_naive();
-    let day = |d: i64, h: u32| {
-        (today + Duration::days(d))
-            .and_hms_opt(h, 0, 0)
-            .expect("time")
-    };
-    let invoice = env
-        .finalized_invoice_with_pdf(
-            FinalizedInvoice::one_off(CUST_UBER_ID).dates(day(20, 0), day(-1, 8)),
-        )
-        .await;
-    env.run_sweep(day(0, 10)).await;
-    assert_eq!(row(&env, invoice).await.next_reminder_at, Some(day(20, 9)));
-
-    env.store()
-        .update_email_settings(
-            ACTOR,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            EmailSettingsPatch {
-                timezone: Some(Some("Asia/Tokyo".to_string())),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
-    assert_eq!(
-        row(&env, invoice).await.next_reminder_at,
-        Some(day(20, 0)),
-        "09:00 JST"
-    );
-    env.store()
-        .update_email_settings(
-            ACTOR,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            EmailSettingsPatch {
-                reminder_send_hour: Some(14),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
-    assert_eq!(
-        row(&env, invoice).await.next_reminder_at,
-        Some(day(20, 5)),
-        "14:00 JST"
-    );
-    assert_eq!(row(&env, invoice).await.last_offset_days, None);
 }
 
 // ---- worker --------------------------------------------------------------------------------

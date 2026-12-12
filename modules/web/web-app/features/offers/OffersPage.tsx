@@ -1,7 +1,7 @@
 import { Badge, Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { EmptyState } from '@/components/empty-state/EmptyState'
@@ -9,8 +9,7 @@ import { AddIcon } from '@/components/icons/AppIcons'
 import { ListPageLayout, RefreshButton } from '@/components/layouts'
 import { StandardTable } from '@/components/table/StandardTable'
 import { Slot, hasSlot } from '@/edition'
-import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
+import { useBasePath } from '@/hooks/useBasePath'
 import { useQueryState } from '@/hooks/useQueryState'
 import { useListPagination, useResetPageOnChange } from '@/hooks/useTablePreferences'
 import { useQuery } from '@/lib/connectrpc'
@@ -26,6 +25,16 @@ import type { Offer } from '@/rpc/api/offers/v1/offers_pb'
 
 const NEW = 'new'
 
+/** Catalog offers are made in a module's editor: without it, Offers opens on its coupons. */
+export const OffersRoute = () => {
+  const basePath = useBasePath()
+  return hasSlot('offers.editor') ? (
+    <OffersPage />
+  ) : (
+    <Navigate to={`${basePath}/offers/coupons`} replace />
+  )
+}
+
 /** The catalog's offers; a module edits them (`offers.editor`), Core reads them. */
 export const OffersPage = () => {
   const navigate = useNavigate()
@@ -34,8 +43,6 @@ export const OffersPage = () => {
   const [view, setView] = useQueryState<string>('view', 'active')
   const [pagination, setPagination] = useListPagination()
   useResetPageOnChange(setPagination, [view])
-  const gate = useGate(entitlementCodes.OFFERS)
-  const entitled = gate === 'open'
   const editable = hasSlot('offers.editor')
 
   const offersQuery = useQuery(listOffers, { includeArchived: view === 'all' })
@@ -126,25 +133,18 @@ export const OffersPage = () => {
   )
   const closeEditor = () => navigate({ pathname: '.', search })
 
-  const actions =
-    gate === 'hidden' ? undefined : editable ? (
-      <Gate perm="catalog:manage">
-        <span className="flex items-center gap-2">
-          {!entitled && <PlanLockChip />}
-          <Button
-            variant="primary"
-            size="sm"
-            hasIcon
-            disabled={!entitled}
-            onClick={() => navigate({ pathname: NEW, search })}
-          >
-            <AddIcon /> New offer
-          </Button>
-        </span>
-      </Gate>
-    ) : (
-      <PlanLockChip />
-    )
+  const actions = editable ? (
+    <Gate perm="catalog:manage">
+      <Button
+        variant="primary"
+        size="sm"
+        hasIcon
+        onClick={() => navigate({ pathname: NEW, search })}
+      >
+        <AddIcon /> New offer
+      </Button>
+    </Gate>
+  ) : undefined
 
   return (
     <>

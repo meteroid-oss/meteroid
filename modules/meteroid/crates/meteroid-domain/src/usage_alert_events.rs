@@ -311,11 +311,14 @@ pub struct OfferAppliedEvent {
     pub offer_id: common_domain::ids::OfferId,
     pub application_id: common_domain::ids::OfferApplicationId,
     pub coupon_id: Option<common_domain::ids::CouponId>,
-    /// `OfferSource::as_str`.
+    /// `OfferSource::as_str`, or [`PHASE_OFFER_SOURCE`] for a phase's promotions.
     pub source: String,
     pub grant_ids: Vec<common_domain::ids::OfferGrantId>,
     pub applied_at: NaiveDateTime,
 }
+
+/// The source an [`OfferAppliedEvent`] names for an application giving a phase's promotions.
+pub const PHASE_OFFER_SOURCE: &str = "PHASE";
 
 impl OfferAppliedEvent {
     pub const ROUTING_KEY: &'static str = "offer.applied";

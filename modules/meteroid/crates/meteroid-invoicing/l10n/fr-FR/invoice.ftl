@@ -13,6 +13,7 @@ quantity = Quantité
 unit-price = Prix unitaire HT
 prorated = au prorata
 credits-usage = { $used } utilisés · { $covered } couverts par le solde de crédits
+rate-of-amount = { $rate } % de { $amount }
 usage-breakdown-others = Autres
 usage-breakdown-by = Par
 tax-rate = Taux

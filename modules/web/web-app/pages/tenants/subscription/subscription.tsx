@@ -44,7 +44,7 @@ import { EntityActivityTimeline } from '@/features/activity/EntityActivityTimeli
 import { AddCreditDialog } from '@/features/credit/AddCreditDialog'
 import { WalletSettingsDialog } from '@/features/credit/WalletSettingsDialog'
 import { walletTitle } from '@/features/credit/format'
-import { paymentMethodLabel } from '@/features/credit/paymentMethods'
+import { chargedMethodLabel } from '@/features/credit/paymentMethods'
 import { CustomPropertyValue } from '@/features/customproperties/CustomPropertyValue'
 import { useCustomPropertyRows } from '@/features/customproperties/useCustomPropertyRows'
 import { useResourceTypes } from '@/features/resources/hooks'
@@ -341,12 +341,15 @@ export const Subscription = () => {
   )
   const minimumSubunit = details?.minimumCommitment?.commitment?.amountSubunit
   const customer = customerQuery.data?.customer
-  const currentPaymentMethod = customer?.paymentMethods.find(
-    m => m.id === customer.currentPaymentMethodId
-  )
-  const paymentMethod = currentPaymentMethod ? paymentMethodLabel(currentPaymentMethod) : undefined
-  const others = (othersQuery.data?.subscriptions ?? []).filter(s => s.id !== data?.id)
   const receivables = receivablesQuery.data?.receivables
+  const paymentMethod = customer
+    ? chargedMethodLabel(
+        customer.paymentMethods,
+        customer.currentPaymentMethodId,
+        (receivables?.processingCount ?? 0) > 0
+      )
+    : undefined
+  const others = (othersQuery.data?.subscriptions ?? []).filter(s => s.id !== data?.id)
 
   const canCancelSubscription =
     !!data &&
@@ -880,7 +883,9 @@ export const Subscription = () => {
                 seatUnits={slotUnits}
                 wallets={wallets}
                 firstInvoiceAmount={trialing ? upcoming?.amountDue : undefined}
-                hasPaymentMethod={Boolean(currentPaymentMethod)}
+                hasPaymentMethod={Boolean(
+                  customer?.paymentMethods.some(m => m.id === customer.currentPaymentMethodId)
+                )}
                 canManageSubscription={canManageSubscriptions && canAct}
                 canManageWallets={canManageWallets}
                 onAddCredit={wallet => setWalletAction({ action: 'add', wallet })}
@@ -937,6 +942,12 @@ export const Subscription = () => {
                 components={details.priceComponents}
                 addOns={details.addOns}
                 paymentMethod={paymentMethod}
+                noPaymentMethod={
+                  data.chargeAutomatically &&
+                  !paymentMethod &&
+                  !nothingDue &&
+                  !customerQuery.isLoading
+                }
                 wallets={wallets}
                 hasMinimum={Boolean(details.minimumCommitment)}
                 hasMeteredFees={metricIds.length > 0}

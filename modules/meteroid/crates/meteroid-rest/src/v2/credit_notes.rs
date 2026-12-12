@@ -18,7 +18,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
-use common_domain::ids::{BaseId, CreditNoteId, InvoiceId, TenantId};
+use common_domain::ids::{BaseId, CreditNoteId, InvoiceId, PaymentTransactionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_domain::CreditNote as DomainCreditNote;
@@ -27,12 +27,16 @@ use meteroid_domain::enums::{
     CreditNoteOrigin as DomainOrigin, CreditNoteStatus as DomainStatus, CreditType,
     OperatorNoteKind,
 };
+use meteroid_domain::enums::{PaymentStatusEnum, PaymentTypeEnum};
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditSubLineItem,
 };
 use meteroid_store::repositories::document_pages::CreditNotePageFilter;
+use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::{CreditNoteInterface, DocumentPagesInterface, InvoiceInterface};
+use meteroid_store::services::{OfflineRefundCommand, RefundCommand};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -43,6 +47,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_credit_notes, create_credit_note))
         .routes(routes!(get_credit_note, update_credit_note))
+        .routes(routes!(finalize_credit_note))
+        .routes(routes!(void_credit_note))
         .routes(routes!(download_credit_note_pdf))
         .routes(routes!(download_credit_note_xml))
 }
@@ -184,8 +190,13 @@ pub struct CreditNote {
     pub tax: i64,
     /// `subtotal + tax`.
     pub total: i64,
-    /// Of the total, what was refunded in money (positive).
+    /// Of the total, what is to be refunded in money (positive): `refund_status` says whether
+    /// the money moved.
     pub refunded: i64,
+    /// Where the money of a refund note stands; read on a single note, absent from lists and on
+    /// other notes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refund_status: Option<RefundStatus>,
     /// Of the total, what went to the customer's credit balance (positive).
     pub credited: i64,
     /// Of the total, the invoice's debt it cancelled (positive).
@@ -223,6 +234,43 @@ pub struct CreditNote {
 }
 
 crate::v2_list!(CreditNoteList, CreditNote);
+
+/// Where the money of a refund note stands: `not_started`, no refund was made (the note was
+/// issued without `refund`, or its refund was refused); `pending`, on its way through the
+/// payment provider; `succeeded`, all of `refunded` given back; `failed`, the provider refused
+/// it. A provider's webhook moves it from `pending`; `refund.*` webhooks follow each step.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RefundStatus {
+    NotStarted,
+    Pending,
+    Succeeded,
+    Failed,
+}
+
+/// How a refund note's money goes back: `payment_method`, refunded by the payment provider on the
+/// payment it was collected by; `external`, given back outside Meteroid (a transfer), recorded
+/// as done.
+#[derive(Deserialize, Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RefundMethod {
+    PaymentMethod,
+    External,
+}
+
+/// The refund a `type: refund` note makes as it is issued.
+#[derive(Deserialize, Serialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct RefundInput {
+    pub method: RefundMethod,
+    /// The invoice's payment refunded (`pay_…`, from the invoice's `payments`); by default its
+    /// only settled payment the method can refund. Required when it has several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment: Option<String>,
+    /// For `external`: the transfer's reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
 
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
@@ -334,6 +382,11 @@ pub struct IssueCreditNote {
     /// `finalized` by default.
     #[serde(default)]
     pub status: IssuedStatus,
+    /// With `type: refund` and `status: finalized`: the note's `refunded` amount given back as
+    /// it is issued. Without it, no money moves (`refund_status: not_started`) until it is
+    /// refunded from the dashboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refund: Option<RefundInput>,
     /// Validated against the tenant's credit note custom property definitions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<HashMap<String, Value>>)]
@@ -473,6 +526,7 @@ fn summary(note: &DomainCreditNote, refs: &Refs) -> CreditNote {
         tax: note.tax_amount,
         total: note.total,
         refunded: note.refunded_amount_cents,
+        refund_status: None,
         credited: note.credited_amount_cents,
         debt_cancelled: note.debt_cancelled_amount_cents,
         lines: None,
@@ -498,7 +552,159 @@ pub(crate) async fn detailed(
     let refs = Refs::load(state.store(), tenant_id, &reference_ids([note])).await?;
     let mut out = summary(note, &refs);
     out.lines = Some(documents::lines(&note.line_items, &products));
+    if note.credit_type == CreditType::Refund && note.status == DomainStatus::Finalized {
+        let refunds: Vec<PaymentTransaction> = state
+            .store()
+            .list_payment_tx_by_invoice_id(tenant_id, note.invoice_id)
+            .await?
+            .into_iter()
+            .map(|row| row.transaction)
+            .filter(|tx| {
+                tx.payment_type == PaymentTypeEnum::Refund && tx.credit_note_id == Some(note.id)
+            })
+            .collect();
+        out.refund_status = Some(refund_status(note.refunded_amount_cents, &refunds));
+    }
     Ok(out)
+}
+
+fn refund_status(owed: i64, refunds: &[PaymentTransaction]) -> RefundStatus {
+    let settled: i64 = refunds
+        .iter()
+        .filter(|tx| tx.status == PaymentStatusEnum::Settled)
+        .map(|tx| tx.amount)
+        .sum();
+    if refunds.iter().any(|tx| {
+        matches!(
+            tx.status,
+            PaymentStatusEnum::Ready | PaymentStatusEnum::Pending
+        )
+    }) {
+        RefundStatus::Pending
+    } else if settled > 0 && settled >= owed {
+        RefundStatus::Succeeded
+    } else if refunds
+        .iter()
+        .any(|tx| tx.status == PaymentStatusEnum::Failed)
+    {
+        RefundStatus::Failed
+    } else {
+        RefundStatus::NotStarted
+    }
+}
+
+/// The invoice's settled payment `refund` gives back from, checked before the note is issued.
+async fn refunded_payment(
+    state: &AppState,
+    tenant_id: TenantId,
+    invoice_id: InvoiceId,
+    refund: &RefundInput,
+) -> Result<PaymentTransaction, Problem> {
+    let asked = refund
+        .payment
+        .as_deref()
+        .map(|raw| ids::plain_id::<PaymentTransactionId>(raw, "payment"))
+        .transpose()
+        .map_err(|_| Problem::field("/refund/payment", "invalid", "Not a payment id"))?;
+    let by_method = |tx: &PaymentTransaction| {
+        refund.method == RefundMethod::External || tx.payment_method_id.is_some()
+    };
+    let settled: Vec<PaymentTransaction> = state
+        .store
+        .list_payment_tx_by_invoice_id(tenant_id, invoice_id)
+        .await?
+        .into_iter()
+        .map(|row| row.transaction)
+        .filter(|tx| tx.payment_type.is_collection() && tx.status == PaymentStatusEnum::Settled)
+        .collect();
+    match asked {
+        Some(id) => {
+            let payment = settled.into_iter().find(|tx| tx.id == id).ok_or_else(|| {
+                Problem::field(
+                    "/refund/payment",
+                    "not_found",
+                    "Not a settled payment of the invoice",
+                )
+            })?;
+            if !by_method(&payment) {
+                return Err(Problem::field(
+                    "/refund/method",
+                    "invalid",
+                    "The payment was recorded by hand: no provider can refund it, refund it `external`",
+                ));
+            }
+            Ok(payment)
+        }
+        None => {
+            let mut candidates: Vec<PaymentTransaction> =
+                settled.into_iter().filter(by_method).collect();
+            match candidates.len() {
+                1 => Ok(candidates.remove(0)),
+                0 => Err(Problem::field(
+                    "/refund",
+                    "invalid",
+                    "The invoice has no settled payment this method can refund",
+                )),
+                _ => Err(Problem::field(
+                    "/refund/payment",
+                    "required",
+                    "The invoice has several payments: name the one refunded",
+                )),
+            }
+        }
+    }
+}
+
+/// Gives the note's refund back from `payment`. The note is issued whatever happens here: a refusal
+/// is logged and read back as its `refund_status`.
+async fn make_refund(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    note: &DomainCreditNote,
+    payment: &PaymentTransaction,
+    refund: &RefundInput,
+) {
+    let amount = note.refunded_amount_cents;
+    if amount <= 0 {
+        return;
+    }
+    let outcome = match refund.method {
+        RefundMethod::PaymentMethod => {
+            state
+                .services
+                .refund_transaction(
+                    auth.as_actor(),
+                    auth.tenant_id,
+                    RefundCommand {
+                        parent_transaction_id: payment.id,
+                        amount,
+                        credit_note_id: Some(note.id),
+                        reason: note.reason.clone(),
+                    },
+                )
+                .await
+        }
+        RefundMethod::External => {
+            state
+                .services
+                .record_offline_refund(
+                    auth.as_actor(),
+                    auth.tenant_id,
+                    OfflineRefundCommand {
+                        parent_transaction_id: payment.id,
+                        amount,
+                        credit_note_id: Some(note.id),
+                        refund_date: common_clock::now().naive_utc(),
+                        reference: refund.reference.clone(),
+                        reason: note.reason.clone(),
+                    },
+                )
+                .await
+        }
+    };
+    if let Err(error) = outcome {
+        log::warn!("Refund of credit note {} not made: {error:?}", note.id);
+    }
 }
 
 async fn credit_note_of(
@@ -616,7 +822,9 @@ pub async fn list_credit_notes(
 /// Credits a finalized invoice, by line (`lines`, each by its id on the invoice) or in full, as
 /// the dashboard does: the credit goes back as `type` says (to the customer's
 /// balance, refunded, or the invoice's debt cancelled), its tax reversed as it was charged.
-/// Finalized at once unless `status: draft`. An `Idempotency-Key` is required: a retry never
+/// Finalized at once unless `status: draft`. A refund note gives its money back as it is issued
+/// when `refund` says how: through the payment provider, or recorded as refunded outside
+/// Meteroid; its `refund_status` follows. An `Idempotency-Key` is required: a retry never
 /// credits twice.
 #[utoipa::path(
     post,
@@ -627,7 +835,7 @@ pub async fn list_credit_notes(
         (status = 201, description = "Issued", body = CreditNote),
         (status = 404, description = "No such invoice", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The invoice's state refuses it: not finalized (`invoice_not_finalized`), or a payment of it in progress", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A line or an amount refused (more than what is left of a line…)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A line or an amount refused (more than what is left of a line…), or a `refund` refused (no settled payment its method can refund, several and none named)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -671,6 +879,19 @@ pub async fn create_credit_note(
         ));
     }
     let line_items = credited_lines(&body.lines, &invoice.line_items)?;
+    let refunded_from = match &body.refund {
+        Some(_)
+            if body.kind != CreditNoteType::Refund || body.status != IssuedStatus::Finalized =>
+        {
+            return Err(Problem::field(
+                "/refund",
+                "invalid",
+                "Only a `type: refund` note issued `finalized` refunds",
+            ));
+        }
+        Some(refund) => Some(refunded_payment(&state, tenant_id, invoice_id, refund).await?),
+        None => None,
+    };
     let blank = |text: &Option<String>| {
         text.as_deref()
             .map(str::trim)
@@ -700,6 +921,9 @@ pub async fn create_credit_note(
             body.status == IssuedStatus::Finalized,
         )
         .await?;
+    if let (Some(refund), Some(payment)) = (&body.refund, &refunded_from) {
+        make_refund(&state, &auth, &note, payment, refund).await;
+    }
     // Written: from here the request answers what it issued, whatever is read back.
     let read = detailed(&state, tenant_id, &note).await;
     Ok(committed_write(StatusCode::CREATED, read, || {
@@ -764,6 +988,91 @@ pub async fn update_credit_note(
     Ok(committed_write(StatusCode::OK, read, || {
         summary(&note, &Refs::default())
     }))
+}
+
+/// Finalize a draft credit note
+///
+/// Issues it now: numbered and dated, its credit applied as its `type` says (to the customer's
+/// balance, refunded, or the invoice's debt cancelled), as the dashboard issues a draft.
+#[utoipa::path(
+    post,
+    tag = "Credit notes",
+    path = "/api/v2/credit-notes/{id}/finalize",
+    params(("id" = String, Path, description = "Credit note id")),
+    responses(
+        (status = 200, description = "Issued", body = CreditNote),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not a draft (`conflict`), or a payment of its invoice in progress", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Its credit is refused as its invoice now stands (more than what is left to credit…)", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn finalize_credit_note(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, Problem> {
+    let note = credit_note_of(&state, auth.tenant_id, &id).await?;
+    if note.status != DomainStatus::Draft {
+        return Err(not_in_status(&note, "only a draft is finalized"));
+    }
+    let note = state
+        .store
+        .finalize_credit_note(auth.as_actor(), auth.tenant_id, note.id)
+        .await?;
+    let read = detailed(&state, auth.tenant_id, &note).await;
+    Ok(committed_write(StatusCode::OK, read, || {
+        summary(&note, &Refs::default())
+    }))
+}
+
+/// Void a credit note
+///
+/// Cancels a finalized credit note: the credit it returned to the customer's balance is taken
+/// back and its invoice owes again what the note credited. A `credit_note.voided` webhook follows.
+/// Refused for the note of a voided invoice, and for one whose money was refunded or whose
+/// cancelled debt was carried to a later invoice.
+#[utoipa::path(
+    post,
+    tag = "Credit notes",
+    path = "/api/v2/credit-notes/{id}/void",
+    params(("id" = String, Path, description = "Credit note id")),
+    responses(
+        (status = 200, description = "Voided", body = CreditNote),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not finalized (`conflict`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Its invoice's account refuses it: the note of a voided invoice, its money refunded, its cancelled debt carried to a later invoice", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn void_credit_note(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, Problem> {
+    let note = credit_note_of(&state, auth.tenant_id, &id).await?;
+    if note.status != DomainStatus::Finalized {
+        return Err(not_in_status(&note, "only a finalized one is voided"));
+    }
+    let note = state
+        .store
+        .void_credit_note(auth.as_actor(), auth.tenant_id, note.id)
+        .await?;
+    let read = detailed(&state, auth.tenant_id, &note).await;
+    Ok(committed_write(StatusCode::OK, read, || {
+        summary(&note, &Refs::default())
+    }))
+}
+
+fn not_in_status(note: &DomainCreditNote, rule: &str) -> Problem {
+    let status = serde_json::to_value(CreditNoteStatus::from(note.status.clone()))
+        .ok()
+        .and_then(|status| status.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    Problem::conflict(
+        ProblemCode::Conflict,
+        format!("The credit note is {status}: {rule}"),
+    )
 }
 
 /// Download a credit note's PDF

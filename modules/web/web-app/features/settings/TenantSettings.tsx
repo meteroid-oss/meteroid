@@ -2,13 +2,12 @@ import { Dialog, DialogContent, DialogTitle, cn } from '@md/ui'
 import {
   AppWindow,
   Blocks,
+  BookOpenCheck,
   Boxes,
   Briefcase,
   Building2,
   CalendarClock,
-  Coins,
   CreditCard,
-  FileText,
   Landmark,
   Layers,
   Mail,
@@ -28,13 +27,12 @@ import { editionId, placeAfter, slotItems, useVisibleItems } from '@/edition'
 import { BatchJobsTab } from '@/features/batch-jobs/BatchJobsTab'
 import { CustomerEmailsTab } from '@/features/customer-emails/CustomerEmailsTab'
 import { DeliveryModeBadge } from '@/features/customer-emails/DeliveryView'
+import { AccountingSection, useAccountingTabs } from '@/features/settings/AccountingSection'
 import { SecuritySection } from '@/features/settings/SecuritySection'
 import { SettingsSearch } from '@/features/settings/SettingsSearch'
 import { findSettingsText, type SettingsSearchEntry } from '@/features/settings/settingsSearchIndex'
-import { ApiDocsTab } from '@/features/settings/tabs/ApiDocsTab'
 import { BrandingTab } from '@/features/settings/tabs/BrandingTab'
 import { CompanyTab } from '@/features/settings/tabs/CompanyTab'
-import { CreditTab } from '@/features/settings/tabs/CreditTab'
 import { CustomerPortalTab } from '@/features/settings/tabs/CustomerPortalTab'
 import { EnterpriseTab } from '@/features/settings/tabs/EnterpriseTab'
 import { GeneralTab } from '@/features/settings/tabs/GeneralTab'
@@ -88,11 +86,18 @@ export const SettingsIndexRedirect: FunctionComponent = () => {
   return <Navigate to={{ pathname: tab, search: query && `?${query}`, hash }} replace />
 }
 
-// Renamed tabs: bookmarks and older links land on the new path.
-const RENAMED_TABS = new Map([['upgrade', 'enterprise']])
+// Renamed or merged tabs: bookmarks and older links land on the new path.
+const RENAMED_TABS = new Map([
+  ['upgrade', 'enterprise'],
+  ['platform-settings', 'connect'],
+  ['oauth-apps', 'connect?connect=oauth-apps'],
+  ['connected-accounts', 'connect?connect=connected-accounts'],
+  ['datev', 'accounting?accounting=datev'],
+])
 // Tabs that became pages of Developers; their subpages (`webhooks/endpoints/x`) follow them.
 const MOVED_TABS = new Map([
   ['api-keys', 'developers/api-keys'],
+  ['api-docs', 'developers/api-keys'],
   ['webhooks', 'developers/webhooks'],
 ])
 
@@ -131,6 +136,7 @@ export const TenantSettings: FunctionComponent = () => {
 
   const moduleTabs = slotItems('settings.tabs')
   const visibleModuleTabs = useVisibleItems(moduleTabs, undefined)
+  const accountingTabs = useAccountingTabs()
   const { has, isLoading: permissionsLoading } = usePermissions()
   // While permissions load, the tabs show, as the nav does.
   const canView = (permission: string | null) =>
@@ -141,47 +147,56 @@ export const TenantSettings: FunctionComponent = () => {
       title: 'Workspace',
       items: [
         { value: 'general', label: 'General', icon: Settings2, permission: 'settings:read', show: !isExpress, content: <GeneralTab /> },
+        { value: 'merchant', label: 'Business details', icon: Building2, permission: 'billing:settings:read', show: true, content: <CompanyTab /> },
+        { value: 'branding', label: 'Branding', icon: Palette, permission: 'billing:settings:read', show: true, content: <BrandingTab /> },
+        { value: 'users', label: 'Members', icon: Users, permission: null, show: !isExpress, content: <UsersTab /> },
         { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, permission: null, show: editionId() === 'oss', content: <EnterpriseTab /> },
       ],
     },
     {
-      title: 'Invoicing',
+      title: 'Billing',
       items: [
-        { value: 'merchant', label: 'Merchant', icon: Building2, permission: 'billing:settings:read', show: true, content: <CompanyTab /> },
-        { value: 'branding', label: 'Branding', icon: Palette, permission: 'billing:settings:read', show: true, content: <BrandingTab /> },
-        { value: 'portal', label: 'Customer portal', icon: AppWindow, permission: 'policies:read', show: !isExpress, content: <CustomerPortalTab /> },
         { value: 'invoices', label: 'Invoices', icon: ReceiptText, permission: 'billing:settings:read', show: true, content: <InvoiceTab /> },
         { value: 'taxes', label: 'Taxes', icon: Landmark, permission: 'billing:settings:read', show: true, content: <TaxesTab /> },
         { value: 'payments', label: 'Payment methods', icon: CreditCard, permission: 'billing:settings:read', show: true, content: <PaymentMethodsTab /> },
-        { value: 'emails', label: 'Customer emails', icon: Mail, permission: 'settings:read', show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
         { value: 'renewals', label: 'Renewals', icon: CalendarClock, permission: 'policies:read', show: editionId() !== 'oss', content: <RenewalsTab /> },
+      ],
+    },
+    {
+      title: 'Customer experience',
+      items: [
+        { value: 'portal', label: 'Customer portal', icon: AppWindow, permission: 'policies:read', show: !isExpress, content: <CustomerPortalTab /> },
+        { value: 'emails', label: 'Customer emails', icon: Mail, permission: 'settings:read', show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
       ],
     },
     {
       title: 'Finance',
       items: [
-        { value: 'credit-units', label: 'Credit', icon: Coins, permission: 'billing:settings:read', show: !isExpress, content: <CreditTab /> },
+        { value: 'accounting', label: 'Accounting', icon: BookOpenCheck, permission: 'accounting:read', show: accountingTabs.length > 0, content: <AccountingSection /> },
       ],
     },
     {
-      title: 'Platform',
+      title: 'Integrations',
       items: [
         { value: 'integrations', label: 'Integrations', icon: Blocks, permission: 'developers:read', show: true, content: <IntegrationsTab /> },
-        { value: 'batch-jobs', label: 'Batch jobs', icon: Layers, permission: 'developers:read', show: true, content: <BatchJobsTab /> },
+      ],
+    },
+    {
+      title: 'Data model',
+      items: [
         { value: 'resource-types', label: 'Resource types', icon: Boxes, permission: 'catalog:read', show: !isExpress, content: <ResourceTypesTab /> },
       ],
     },
     {
       title: 'Organization',
       items: [
-        { value: 'users', label: 'Members', icon: Users, permission: null, show: !isExpress, content: <UsersTab /> },
         { value: 'security', label: 'Security', icon: ShieldCheck, permission: null, show: !isExpress, content: <SecuritySection /> },
       ],
     },
     {
-      title: 'Developers',
+      title: 'Advanced',
       items: [
-        { value: 'api-docs', label: 'API docs', icon: FileText, permission: null, show: true, content: <ApiDocsTab /> },
+        { value: 'batch-jobs', label: 'Batch jobs', icon: Layers, permission: 'developers:read', show: true, content: <BatchJobsTab /> },
       ],
     },
   ]

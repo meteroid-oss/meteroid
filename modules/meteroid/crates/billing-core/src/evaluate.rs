@@ -1655,6 +1655,15 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         }
     }
 
+    /// Where `row` reads its usage of `day` from: its morning, else its floor (R-143) or when the
+    /// subscription's usage counts from (R-215), whichever is later.
+    fn read_from(&self, row: &FeeFact<F>, day: NaiveDate) -> DateTime<Utc> {
+        [row.usage_from, self.facts.start.usage_from]
+            .into_iter()
+            .flatten()
+            .fold(midnight(day), DateTime::max)
+    }
+
     /// The usage windows of `billed`: one per row billing in it, ending at the ending's instant
     /// when it cut the window (R-016).
     fn usage_window(
@@ -1693,10 +1702,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 (true, Some(ending)) => ending.at,
                 _ => midnight(until),
             };
-            let read_from = interval
-                .row
-                .usage_from
-                .map_or(midnight(from), |floor| floor.max(midnight(from)));
+            let read_from = self.read_from(interval.row, from);
             pieces.push(UsagePiece {
                 row: interval.row,
                 from,
@@ -1819,10 +1825,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 until: end,
                 period,
                 read: UsageWindow {
-                    from: row
-                        .usage_from
-                        .map_or(midnight(end), |floor| floor.max(midnight(end)))
-                        .min(ending.at),
+                    from: self.read_from(row, end).min(ending.at),
                     until: ending.at,
                 },
                 cut: true,

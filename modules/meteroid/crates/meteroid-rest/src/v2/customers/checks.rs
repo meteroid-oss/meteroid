@@ -1,7 +1,6 @@
 //! The entitlement check (ADR-0013 §25), core in every edition (ADR-0011 §3.14): whether the
 //! customer may use `requested` more of a feature now, at every level. Core answers from the
-//! usage read at check time; the Enterprise edition answers from the usage it keeps live and adds
-//! credit denials, through the store's `live_check` hook, and reports reached spend limits.
+//! usage read at check time, or from the store's `live_check` hook when one is installed.
 use super::resources::{ResourceName, query_resource, resource_input};
 use crate::AppState;
 use crate::entitlements::mapping::bracketed_params;
@@ -457,7 +456,7 @@ pub struct EntitlementCheck {
     pub spend_limits_reached: Vec<SpendLimitReached>,
 }
 
-/// A spend limit whose usage charges reached its amount (Enterprise edition).
+/// A spend limit whose usage charges reached its amount.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct SpendLimitReached {
     #[schema(value_type = String)]

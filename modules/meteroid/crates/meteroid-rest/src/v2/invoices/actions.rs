@@ -71,8 +71,10 @@ fn invoice_id(raw: &str) -> Result<InvoiceId, Problem> {
 /// Refresh a draft
 ///
 /// Prices the draft again against the usage, credits, coupons and tax as they are now (drafts are
-/// also refreshed in the background; this forces it, after late events for instance). Refused
-/// while a payment of it is in progress, or once it is merged into a consolidated invoice.
+/// also refreshed in the background; this forces it, after late events for instance). A one-off
+/// draft keeps its lines as written: its customer details (unless overridden), its tax (by the
+/// customer's tax status) and its totals are computed again. Refused while a payment of it is in
+/// progress, or once it is merged into a consolidated invoice.
 #[utoipa::path(
     post,
     tag = "Invoices",
@@ -81,7 +83,8 @@ fn invoice_id(raw: &str) -> Result<InvoiceId, Problem> {
     responses(
         (status = 200, description = "Refreshed", body = Invoice, example = json!(crate::v2::examples::response("refresh_invoice"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not a draft that can be refreshed (`invoice_not_draft`)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not a draft (`invoice_not_draft`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A payment of it is in progress, or it is merged into a consolidated invoice", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -189,7 +192,7 @@ pub async fn mark_invoice_uncollectible(
 /// Mark an invoice paid
 ///
 /// Records the whole amount due as received outside Meteroid (a transfer, a check): the invoice
-/// is paid. A part of it is recorded with `POST …/payments`.
+/// is paid, a written-off one `finalized` again. A part of it is recorded with `POST …/payments`.
 #[utoipa::path(
     post,
     tag = "Invoices",
@@ -199,7 +202,7 @@ pub async fn mark_invoice_uncollectible(
     responses(
         (status = 200, description = "Paid", body = Invoice, example = json!(crate::v2::examples::response("mark_invoice_paid"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one; a written-off one is taken), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "No amount due, or a date more than a day ahead", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -242,7 +245,8 @@ pub async fn mark_invoice_paid(
 /// Record a payment
 ///
 /// Records a payment received outside Meteroid, in part or in whole: paying what is due makes
-/// the invoice paid. An `Idempotency-Key` is required: a retry never records it twice.
+/// the invoice paid. A written-off invoice takes it too: it is `finalized` again, collected as
+/// before it was written off. An `Idempotency-Key` is required: a retry never records it twice.
 #[utoipa::path(
     post,
     tag = "Invoices",
@@ -252,7 +256,7 @@ pub async fn mark_invoice_paid(
     responses(
         (status = 200, description = "Recorded: the invoice with its payments", body = Invoice, example = json!(crate::v2::examples::response("record_invoice_payment"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`: a draft or a void one; a written-off one is taken), or the key was used for another payment", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "An amount or a date refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

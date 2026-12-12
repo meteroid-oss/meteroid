@@ -1,9 +1,9 @@
-use crate::CouponLineItem;
 use crate::eligibility::Eligibility;
 use crate::errors::{StoreError, StoreErrorReport};
 use crate::json_value_serde;
+use crate::{ChargeKind, CouponLineItem};
 use chrono::{Months, NaiveDate, NaiveDateTime};
-use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, TenantId};
+use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, ProductId, TenantId};
 use diesel_models::coupons::{
     CouponFilter as CouponFilterDb, CouponRow, CouponRowNew, CouponRowPatch, CouponStatusRowPatch,
 };
@@ -42,11 +42,111 @@ pub struct Coupon {
     pub eligibility: Option<Eligibility>,
     /// Not redeemable before.
     pub valid_from: Option<NaiveDateTime>,
-    /// A fixed discount in currencies other than its own, by ISO 4217 code.
+    /// A fixed discount or credit in currencies other than its own, by ISO 4217 code.
     pub fixed_amounts: BTreeMap<String, Decimal>,
     /// The offer the code gives (ADR 0019): its own wrapper, or the catalog offer of a code
     /// without a discount; `None` for a grant's definition, or one not wrapped yet.
     pub offer_id: Option<OfferId>,
+    /// The charges it discounts, within its add-ons and periods (R-214).
+    pub charges: CouponCharges,
+}
+
+/// The charges a coupon discounts (R-214): every one, those of some kinds ("fixed fees only"),
+/// or those of some products. Its redemptions keep the scope they were made with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CouponCharges {
+    #[default]
+    All,
+    Kinds(Vec<ChargeKind>),
+    Products(Vec<ProductId>),
+}
+
+type ChargeColumns = (Option<Vec<Option<String>>>, Option<Vec<Option<ProductId>>>);
+
+impl CouponCharges {
+    /// Sorted, without repeats; an empty list is every charge.
+    pub fn normalized(self) -> Self {
+        match self {
+            CouponCharges::Kinds(mut kinds) => {
+                kinds.sort();
+                kinds.dedup();
+                if kinds.is_empty() {
+                    CouponCharges::All
+                } else {
+                    CouponCharges::Kinds(kinds)
+                }
+            }
+            CouponCharges::Products(mut products) => {
+                products.sort();
+                products.dedup();
+                if products.is_empty() {
+                    CouponCharges::All
+                } else {
+                    CouponCharges::Products(products)
+                }
+            }
+            CouponCharges::All => CouponCharges::All,
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        *self == CouponCharges::All
+    }
+
+    pub fn from_columns(
+        kinds: Option<Vec<Option<String>>>,
+        products: Option<Vec<Option<ProductId>>>,
+    ) -> Result<Self, Report<StoreError>> {
+        if let Some(kinds) = kinds {
+            let kinds = kinds
+                .into_iter()
+                .flatten()
+                .map(|kind| {
+                    ChargeKind::from_db(&kind).ok_or_else(|| {
+                        Report::new(StoreError::InvalidArgument(format!(
+                            "unknown charge kind {kind}"
+                        )))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(CouponCharges::Kinds(kinds).normalized());
+        }
+        Ok(match products {
+            Some(products) => {
+                CouponCharges::Products(products.into_iter().flatten().collect()).normalized()
+            }
+            None => CouponCharges::All,
+        })
+    }
+
+    pub fn to_columns(&self) -> ChargeColumns {
+        match self {
+            CouponCharges::All => (None, None),
+            CouponCharges::Kinds(kinds) => (
+                Some(
+                    kinds
+                        .iter()
+                        .map(|kind| Some(kind.as_db().to_owned()))
+                        .collect(),
+                ),
+                None,
+            ),
+            CouponCharges::Products(products) => {
+                (None, Some(products.iter().copied().map(Some).collect()))
+            }
+        }
+    }
+
+    pub fn to_core(&self) -> billing_core::assembly::discount::Charges {
+        use billing_core::assembly::discount::Charges;
+        match self {
+            CouponCharges::All => Charges::All,
+            CouponCharges::Kinds(kinds) => {
+                Charges::Kinds(kinds.iter().copied().map(Into::into).collect())
+            }
+            CouponCharges::Products(products) => Charges::Products(products.clone()),
+        }
+    }
 }
 
 /// What a coupon row is (ADR 0019 §4).
@@ -210,27 +310,49 @@ impl Coupon {
         self.valid_from.is_none_or(|from| from <= now)
     }
 
-    /// The amount a fixed discount takes off in `currency`, if it has one there.
-    pub fn fixed_amount_in(&self, currency: &str) -> Option<Decimal> {
+    /// The amount a fixed discount takes off, or credit funds, in `currency`, if it has one there.
+    pub fn amount_in(&self, currency: &str) -> Option<Decimal> {
         match &self.discount {
-            Some(CouponDiscount::Fixed {
-                currency: own,
-                amount,
-            }) if own == currency => Some(*amount),
-            Some(CouponDiscount::Fixed { .. }) => self.fixed_amounts.get(currency).copied(),
+            Some(
+                CouponDiscount::Fixed {
+                    currency: own,
+                    amount,
+                }
+                | CouponDiscount::Credit {
+                    currency: own,
+                    amount,
+                    ..
+                },
+            ) if own == currency => Some(*amount),
+            Some(CouponDiscount::Fixed { .. } | CouponDiscount::Credit { .. }) => {
+                self.fixed_amounts.get(currency).copied()
+            }
             _ => None,
         }
     }
 
-    /// The discount as a subscription in `currency` gets it: a fixed one in its amount there.
-    /// One with no amount there is left as it is, in a currency no invoice of it bills in.
+    /// The discount as a subscription in `currency` gets it: a fixed one or credit in its amount
+    /// there. One with no amount there is left as it is, in a currency no invoice of it bills in.
     /// `None` for a code giving an offer.
     pub fn discount_in(&self, currency: &str) -> Option<CouponDiscount> {
         let discount = self.discount.as_ref()?;
-        Some(match (discount, self.fixed_amount_in(currency)) {
+        Some(match (discount, self.amount_in(currency)) {
             (CouponDiscount::Fixed { .. }, Some(amount)) => CouponDiscount::Fixed {
                 currency: currency.to_owned(),
                 amount,
+            },
+            (
+                CouponDiscount::Credit {
+                    expires_in_days,
+                    scope,
+                    ..
+                },
+                Some(amount),
+            ) => CouponDiscount::Credit {
+                currency: currency.to_owned(),
+                amount,
+                expires_in_days: *expires_in_days,
+                scope: *scope,
             },
             (discount, _) => discount.clone(),
         })
@@ -252,12 +374,14 @@ impl Coupon {
         (!self.add_on_ids.is_empty() && !on_its_plan).then_some(self.add_on_ids.as_slice())
     }
 
-    /// The coupon as a redemption bills it: the fixed amount and the add-ons it discounts as
-    /// they were when it was redeemed (`None` amount: read the coupon; `None` add-ons: all).
+    /// The coupon as a redemption bills it: the fixed amount, the add-ons and the charges it
+    /// discounts as they were when it was redeemed (`None` amount: read the coupon; `None`
+    /// add-ons: all).
     pub fn as_redeemed(
         mut self,
         fixed: Option<(String, Decimal)>,
         add_on_ids: Option<Vec<AddOnId>>,
+        charges: CouponCharges,
     ) -> Self {
         if let Some((currency, amount)) = fixed
             && self.discount.as_ref().is_some_and(|d| !d.is_credit())
@@ -267,6 +391,7 @@ impl Coupon {
         }
         self.plan_ids = Vec::new();
         self.add_on_ids = add_on_ids.unwrap_or_default();
+        self.charges = charges;
         self
     }
 
@@ -318,13 +443,13 @@ impl Coupon {
         }
 
         if matches!(self.discount, Some(CouponDiscount::Fixed { .. })) {
-            if self.fixed_amount_in(subscription_currency).is_none() {
+            if self.amount_in(subscription_currency).is_none() {
                 return Err(CouponValidationError::NoAmountIn(
                     subscription_currency.to_string(),
                 ));
             }
         } else if let Some(coupon_currency) = self.currency()
-            && coupon_currency != subscription_currency
+            && self.amount_in(subscription_currency).is_none()
         {
             return Err(CouponValidationError::CurrencyMismatch {
                 coupon_currency: coupon_currency.to_string(),
@@ -488,6 +613,7 @@ impl TryInto<Coupon> for CouponRow {
             valid_from: self.valid_from,
             fixed_amounts: fixed_amounts_from_row(self.fixed_amounts)?,
             offer_id: self.offer_id,
+            charges: CouponCharges::from_columns(self.charge_kinds, self.charge_product_ids)?,
         })
     }
 }
@@ -496,7 +622,7 @@ impl TryInto<Coupon> for CouponRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CouponTerms {
     Discount(CouponDiscount),
-    /// A catalog offer (Enterprise): no discount of its own.
+    /// A catalog offer: no discount of its own.
     Offer(OfferId),
 }
 
@@ -559,12 +685,15 @@ impl TryInto<CouponRowNew> for CouponNew {
             fixed_amounts: None,
             duration_months: None,
             offer_id,
+            charge_kinds: None,
+            charge_product_ids: None,
         })
     }
 }
 
 /// What a coupon is, beyond `CouponNew`: who may redeem it, from when, with what add-ons, a
-/// fixed discount's amounts in other currencies, and the months it lasts (instead of invoices).
+/// fixed discount's amounts in other currencies, the months it lasts (instead of invoices), and
+/// the charges it discounts.
 #[derive(Debug, Clone, Default)]
 pub struct CouponOptions {
     pub add_on_ids: Vec<AddOnId>,
@@ -572,6 +701,7 @@ pub struct CouponOptions {
     pub valid_from: Option<NaiveDateTime>,
     pub fixed_amounts: BTreeMap<String, Decimal>,
     pub duration_months: Option<i32>,
+    pub charges: CouponCharges,
 }
 
 /// Longest a coupon lasts in months: ten years.
@@ -633,8 +763,12 @@ pub fn validate_fixed_amounts(
     if amounts.is_empty() {
         return Ok(());
     }
-    let CouponDiscount::Fixed { currency: own, .. } = discount else {
-        return invalid("only a fixed discount has amounts in other currencies".to_owned());
+    let (CouponDiscount::Fixed { currency: own, .. }
+    | CouponDiscount::Credit { currency: own, .. }) = discount
+    else {
+        return invalid(
+            "only a fixed discount or credit has amounts in other currencies".to_owned(),
+        );
     };
     for (currency, amount) in amounts {
         let Some(precision) = crate::constants::Currencies::resolve_currency_precision(currency)
@@ -645,7 +779,7 @@ pub fn validate_fixed_amounts(
             return invalid(format!("{currency} must be an uppercase ISO 4217 code"));
         }
         if currency == own {
-            return invalid(format!("the discount is already in {currency}"));
+            return invalid(format!("it is already in {currency}"));
         }
         if *amount <= Decimal::ZERO {
             return invalid(format!("the amount in {currency} must be positive"));
@@ -676,6 +810,8 @@ pub struct CouponPatch {
     pub duration_months: Option<Option<i32>>,
     /// For a code giving an offer: the catalog offer it gives from its next redemption (R-182).
     pub offer_id: Option<OfferId>,
+    /// Redemptions made before keep theirs.
+    pub charges: Option<CouponCharges>,
 }
 
 #[derive(Clone, Debug, o2o)]
@@ -691,6 +827,7 @@ impl TryInto<CouponRowPatch> for CouponPatch {
     type Error = StoreErrorReport;
 
     fn try_into(self) -> Result<CouponRowPatch, Self::Error> {
+        let charges = self.charges.as_ref().map(CouponCharges::to_columns);
         let json_discount = self
             .discount
             .map(std::convert::TryInto::try_into)
@@ -714,6 +851,8 @@ impl TryInto<CouponRowPatch> for CouponPatch {
                 .transpose()?,
             duration_months: self.duration_months,
             offer_id: self.offer_id,
+            charge_kinds: charges.as_ref().map(|columns| columns.0.clone()),
+            charge_product_ids: charges.map(|columns| columns.1),
         })
     }
 }
@@ -783,6 +922,7 @@ mod tests {
             valid_from: None,
             fixed_amounts: BTreeMap::new(),
             offer_id: None,
+            charges: CouponCharges::All,
         }
     }
 
@@ -867,8 +1007,12 @@ mod tests {
             currency: "USD".to_owned(),
             amount: Decimal::from(10),
         });
-        assert_eq!(edited.fixed_amount_in("EUR"), None);
-        let redeemed = edited.as_redeemed(Some(("EUR".to_owned(), Decimal::from(9))), None);
+        assert_eq!(edited.amount_in("EUR"), None);
+        let redeemed = edited.as_redeemed(
+            Some(("EUR".to_owned(), Decimal::from(9))),
+            None,
+            CouponCharges::All,
+        );
         assert_eq!(
             redeemed.discount_in("EUR"),
             Some(CouponDiscount::Fixed {
@@ -879,7 +1023,7 @@ mod tests {
 
         let percentage = coupon(CouponDiscount::Percentage(Decimal::from(20)));
         let support = AddOnId::new();
-        let redeemed = percentage.as_redeemed(None, Some(vec![support]));
+        let redeemed = percentage.as_redeemed(None, Some(vec![support]), CouponCharges::All);
         assert_eq!(
             redeemed.discount,
             Some(CouponDiscount::Percentage(Decimal::from(20)))
@@ -891,6 +1035,33 @@ mod tests {
     }
 
     /// A row without a discount is a code giving its offer: no discount in any currency.
+    #[test]
+    fn credit_is_funded_in_its_amount_in_the_subscription_s_currency() {
+        let mut credit = coupon(CouponDiscount::Credit {
+            currency: "USD".to_owned(),
+            amount: Decimal::from(27),
+            expires_in_days: Some(30),
+            scope: CouponCreditScope::Subscription,
+        });
+        credit
+            .fixed_amounts
+            .insert("EUR".to_owned(), Decimal::from(25));
+        assert_eq!(
+            credit.discount_in("EUR"),
+            Some(CouponDiscount::Credit {
+                currency: "EUR".to_owned(),
+                amount: Decimal::from(25),
+                expires_in_days: Some(30),
+                scope: CouponCreditScope::Subscription,
+            })
+        );
+        assert_eq!(credit.amount_in("GBP"), None);
+        assert!(
+            validate_fixed_amounts(credit.discount.as_ref().unwrap(), &credit.fixed_amounts)
+                .is_ok()
+        );
+    }
+
     #[test]
     fn a_coupon_row_without_discount_decodes_as_an_offer_coupon() {
         let now = common_clock::now().naive_utc();
@@ -917,6 +1088,8 @@ mod tests {
             fixed_amounts: None,
             duration_months: None,
             offer_id: Some(offer_id),
+            charge_kinds: None,
+            charge_product_ids: None,
         };
         let coupon: Coupon = row.try_into().expect("an offer coupon decodes");
         assert_eq!(coupon.shape(), CouponShape::Offer);
@@ -930,6 +1103,37 @@ mod tests {
         assert_eq!(discount.shape(), CouponShape::Discount);
         discount.code = grant_code(discount.id);
         assert_eq!(discount.shape(), CouponShape::GrantDefinition);
+    }
+
+    /// Stored as kinds or products, sorted and without repeats; an empty list is every charge.
+    /// Rules: R-214
+    #[test]
+    fn a_coupon_s_charges_read_back_as_stored() {
+        let kinds = CouponCharges::Kinds(vec![
+            ChargeKind::Usage,
+            ChargeKind::Fixed,
+            ChargeKind::Usage,
+        ])
+        .normalized();
+        assert_eq!(
+            kinds,
+            CouponCharges::Kinds(vec![ChargeKind::Fixed, ChargeKind::Usage])
+        );
+        let (k, p) = kinds.to_columns();
+        assert_eq!(
+            k,
+            Some(vec![Some("FIXED".to_owned()), Some("USAGE".to_owned())])
+        );
+        assert_eq!(CouponCharges::from_columns(k, p).unwrap(), kinds);
+
+        let analytics = ProductId::new();
+        let products = CouponCharges::Products(vec![analytics]);
+        let (k, p) = products.to_columns();
+        assert_eq!(CouponCharges::from_columns(k, p).unwrap(), products);
+
+        assert!(CouponCharges::Kinds(vec![]).normalized().is_all());
+        assert_eq!(CouponCharges::All.to_columns(), (None, None));
+        assert!(CouponCharges::from_columns(Some(vec![Some("SETUP".to_owned())]), None).is_err());
     }
 
     /// Rules: R-001

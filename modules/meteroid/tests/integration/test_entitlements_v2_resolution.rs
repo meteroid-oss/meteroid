@@ -573,45 +573,56 @@ async fn a_default_across_all_sites_caps_a_feature_held_through_its_product() {
     assert_eq!(checked.reason, Some(CheckReason::LimitReached));
 }
 
+/// §3.3: an on/off feature per site has rows on its own level only. A row without a resource
+/// applies to each site, and a site's own row wins over it.
 #[tokio::test]
-async fn the_customer_level_answers_when_the_own_level_is_empty() {
+async fn an_on_off_feature_has_rows_on_its_own_level_only() {
     let env = Env::new().await;
     let site = env.site_type().await;
     let sso = env
         .feature("sso", FeatureKind::Boolean, Some(&site), None)
         .await;
+    let customer = EntitlementEntityId::Customer(CUST_SPOTIFY_ID);
+    assert!(
+        invalid(
+            env.row(
+                customer,
+                None,
+                EntitlementSpec {
+                    level: RowLevel::Customer,
+                    effect: Some(Effect::Set),
+                    ..spec(&sso, GrantValue::Boolean(true))
+                },
+            )
+            .await
+        )
+        .contains("on/off feature")
+    );
+
+    let s1 = env.site(CUST_SPOTIFY_ID, "s1").await;
     env.row(
-        EntitlementEntityId::Customer(CUST_UBER_ID),
+        customer,
         None,
         EntitlementSpec {
-            level: RowLevel::Customer,
             effect: Some(Effect::Set),
             ..spec(&sso, GrantValue::Boolean(true))
         },
     )
     .await
     .unwrap();
-    let checked = env.check(CUST_UBER_ID, &sso, &[], &[], None).await;
-    assert!(checked.allowed, "no resource is required: {checked:?}");
+    for key in ["s1", "s9"] {
+        let checked = env
+            .check(CUST_SPOTIFY_ID, &sso, &[("site_id", key)], &[], None)
+            .await;
+        assert!(checked.allowed, "{key}: {checked:?}");
+    }
+    let unscoped = env.check(CUST_SPOTIFY_ID, &sso, &[], &[], None).await;
+    assert_eq!(unscoped.reason, Some(CheckReason::ResourceRequired));
 
-    // A customer-level off denies even when the site says on.
-    let s1 = env.site(CUST_SPOTIFY_ID, "s1").await;
-    let customer = EntitlementEntityId::Customer(CUST_SPOTIFY_ID);
     env.row(
         customer,
         Some(s1),
         EntitlementSpec {
-            effect: Some(Effect::Set),
-            ..spec(&sso, GrantValue::Boolean(true))
-        },
-    )
-    .await
-    .unwrap();
-    env.row(
-        customer,
-        None,
-        EntitlementSpec {
-            level: RowLevel::Customer,
             effect: Some(Effect::Set),
             ..spec(&sso, GrantValue::Boolean(false))
         },
@@ -622,7 +633,10 @@ async fn the_customer_level_answers_when_the_own_level_is_empty() {
         .check(CUST_SPOTIFY_ID, &sso, &[("site_id", "s1")], &[], None)
         .await;
     assert_eq!(denied.reason, Some(CheckReason::NotEntitled));
-    assert_eq!(denied.levels[0].value, Some(GrantValue::Boolean(true)));
+    let other = env
+        .check(CUST_SPOTIFY_ID, &sso, &[("site_id", "s9")], &[], None)
+        .await;
+    assert!(other.allowed, "{other:?}");
 }
 
 #[tokio::test]

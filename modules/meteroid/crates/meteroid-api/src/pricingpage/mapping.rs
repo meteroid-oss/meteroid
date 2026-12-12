@@ -32,6 +32,15 @@ pub fn switches_from_proto(
     })
 }
 
+fn card_custom_price_to_proto(price: domain::CardCustomPrice) -> proto::CardCustomPrice {
+    proto::CardCustomPrice {
+        amount: price.amount,
+        detail: price.detail,
+        detail_hint: price.detail_hint,
+        lines: price.lines,
+    }
+}
+
 pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPage {
     proto::PlanPricingPage {
         plan_id: page.plan_id.as_proto(),
@@ -40,12 +49,28 @@ pub fn plan_page_to_proto(page: domain::PlanPricingPage) -> proto::PlanPricingPa
         cta_label: page.cta_label,
         sales_led: page.sales_led,
         hide_price: page.hide_price,
+        unlisted: page.unlisted,
         contact_url: page.contact_url,
         product_order: page.product_order.iter().map(|id| id.as_proto()).collect(),
         hidden_product_ids: page
             .hidden_product_ids
             .iter()
             .map(|id| id.as_proto())
+            .collect(),
+        custom_prices: page
+            .custom_prices
+            .into_iter()
+            .map(|custom| {
+                let price = card_custom_price_to_proto(custom.price);
+                proto::CustomPrice {
+                    option: custom.option,
+                    currency: custom.currency,
+                    amount: price.amount,
+                    detail: price.detail,
+                    detail_hint: price.detail_hint,
+                    lines: price.lines,
+                }
+            })
             .collect(),
         highlights: page
             .highlights
@@ -72,6 +97,7 @@ pub fn plan_page_from_proto(
         cta_label: page.cta_label,
         sales_led: page.sales_led,
         hide_price: page.hide_price,
+        unlisted: page.unlisted,
         contact_url: page.contact_url,
         product_order: page
             .product_order
@@ -83,6 +109,20 @@ pub fn plan_page_from_proto(
             .iter()
             .map(ProductId::from_proto)
             .collect::<Result<_, Status>>()?,
+        custom_prices: page
+            .custom_prices
+            .into_iter()
+            .map(|custom| domain::CustomPrice {
+                option: custom.option,
+                currency: custom.currency,
+                price: domain::CardCustomPrice {
+                    amount: custom.amount,
+                    detail: custom.detail,
+                    detail_hint: custom.detail_hint,
+                    lines: custom.lines,
+                },
+            })
+            .collect(),
         highlights: page
             .highlights
             .into_iter()
@@ -131,6 +171,7 @@ fn extra_to_proto(extra: domain::CardExtra) -> proto::CardExtra {
         included: extra.included,
         block_size: extra.block_size,
         product_ids: extra.product_ids.iter().map(|id| id.as_proto()).collect(),
+        percent: extra.percent.map(|percent| percent.normalize().to_string()),
     }
 }
 
@@ -155,6 +196,7 @@ fn levels_to_proto(levels: domain::CardLevels) -> proto::CardLevels {
         unit_singular: levels.unit_singular,
         unit_plural: levels.unit_plural,
         unit_conversion_factor: levels.unit_conversion_factor,
+        counts_money: levels.counts_money,
         more,
         more_contact_url,
         more_plan_name,
@@ -233,6 +275,7 @@ fn card_to_proto(card: domain::PricingCard) -> proto::PricingCard {
         contact_url: card.contact_url,
         option_note: card.option_note,
         cta_url: card.cta_url,
+        custom_price: card.custom_price.map(card_custom_price_to_proto),
     }
 }
 

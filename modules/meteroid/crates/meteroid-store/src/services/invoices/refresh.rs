@@ -13,6 +13,13 @@ use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 use meteroid_domain::{Invoice, InvoiceLinesPatch, SubscriptionDetails};
 use scoped_futures::ScopedFutureExt;
 
+/// What a draft's lines were priced from: the volume agreement bases and the metering reads.
+#[derive(Default)]
+pub(in crate::services) struct PricedFrom {
+    pub pool_bases: Vec<meteroid_domain::invoice_lines::PricedBasis>,
+    pub usage_reads: Vec<meteroid_domain::usage_snapshots::LineUsageRead>,
+}
+
 impl Services {
     /// [`Self::refresh_invoice_data`] as the outermost transaction: the metering the refresh
     /// prices (the draft's usage, the earlier drafts priced again) is read before the draft and
@@ -23,14 +30,16 @@ impl Services {
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<Invoice> {
-        self.transaction_reading_usage_first(conn, |services, conn| {
-            async move {
-                services
-                    .refresh_invoice_data(conn, id, tenant_id, &None, true)
-                    .await
-            }
-            .scope_boxed()
-        })
+        crate::services::evaluate::pricer::LeaveUnrated::scope(
+            self.transaction_reading_usage_first(conn, |services, conn| {
+                async move {
+                    services
+                        .refresh_invoice_data(conn, id, tenant_id, &None, true)
+                        .await
+                }
+                .scope_boxed()
+            }),
+        )
         .await
     }
 
@@ -61,7 +70,7 @@ impl Services {
         tenant_id: TenantId,
         subscription_details_cache: &Option<SubscriptionDetails>,
         refresh_invoice_lines: bool,
-    ) -> StoreResult<(Invoice, Vec<meteroid_domain::invoice_lines::PricedBasis>)> {
+    ) -> StoreResult<(Invoice, PricedFrom)> {
         let invoice_details = self
             .store
             .transaction_with(conn, |conn| {
@@ -73,7 +82,7 @@ impl Services {
                     let invoice: Invoice = invoice_lock.invoice.try_into()?;
                     // A draft merged into a consolidated invoice is its: it rewrites it.
                     if invoice.consolidated_into_invoice_id.is_some() {
-                        return Ok((invoice, Vec::new()));
+                        return Ok((invoice, PricedFrom::default()));
                     }
 
                     // An operator who edited the billing content owns these lines: recomputing
@@ -83,10 +92,12 @@ impl Services {
                     // patch carries no discount. Mirrors the routing in `finalize_invoice` and
                     // `consolidate`. Everything else still refreshes (credits, coupons, tax,
                     // annexes) and the row is stamped, so the sweep does not retry it hourly.
-                    let refresh_invoice_lines =
-                        refresh_invoice_lines && invoice.manually_edited_at.is_none();
+                    // A one-off written by hand has no subscription to recompute its lines from.
+                    let refresh_invoice_lines = refresh_invoice_lines
+                        && invoice.manually_edited_at.is_none()
+                        && !(invoice.manual && invoice.subscription_id.is_none());
 
-                    let (patch, pool_bases) = self
+                    let (patch, priced) = self
                         .build_invoice_lines_patch_priced(
                             conn,
                             &invoice,
@@ -127,7 +138,7 @@ impl Services {
                         claims_settled(conn, tenant_id, id).await?;
                     }
 
-                    Ok::<_, StoreErrorReport>((invoice, pool_bases))
+                    Ok::<_, StoreErrorReport>((invoice, priced))
                 }
                 .scope_boxed()
             })
@@ -166,10 +177,7 @@ impl Services {
         subscription_details_cache: &Option<SubscriptionDetails>,
         refresh_invoice_lines: bool,
         cover: CreditUnitCover,
-    ) -> StoreResult<(
-        InvoiceLinesPatch,
-        Vec<meteroid_domain::invoice_lines::PricedBasis>,
-    )> {
+    ) -> StoreResult<(InvoiceLinesPatch, PricedFrom)> {
         if !invoice.can_edit() {
             return Err(
                 meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
@@ -198,7 +206,10 @@ impl Services {
                 earlier.as_ref(),
             )
             .await?;
-        let pool_bases = std::mem::take(&mut content.pool_bases);
+        let priced = PricedFrom {
+            pool_bases: std::mem::take(&mut content.pool_bases),
+            usage_reads: std::mem::take(&mut content.usage_reads),
+        };
 
         // Annexes are a projection of the raw event stream, so they are re-resolved against the
         // (possibly recomputed) lines and frozen when this patch is applied at finalization.
@@ -242,7 +253,7 @@ impl Services {
                 tax_breakdown: content.tax_breakdown,
                 annexes,
             },
-            pool_bases,
+            priced,
         ))
     }
 

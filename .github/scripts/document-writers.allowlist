@@ -6,6 +6,7 @@
 # Primitives: each builds one kind of document; their callers are checked.
 modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_subscription_draft_invoice_unboxed | primitive | a subscription period's or final draft
 modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_subscription_draft_invoice | primitive | boxes the period's or final draft
+modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_subscription_draft_priced | primitive | boxes the period's or final draft, with the reads it was priced from
 modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_adjustment_invoice_from_content | primitive | a change's adjustment invoice
 modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_adjustment_invoice | primitive | prices then builds a change's adjustment invoice
 modules/meteroid/crates/meteroid-store/src/services/invoices/draft.rs::Services::create_oneoff_draft_invoice | primitive | an operator's one-off invoice

@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
-use common_domain::ids::{AddOnId, AppliedCouponId, InvoiceId, PlanId, SubscriptionAddOnId};
+use common_domain::ids::{
+    AddOnId, AppliedCouponId, InvoiceId, PlanId, SubscriptionAddOnId, SubscriptionId,
+};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use error_stack::Report;
@@ -45,6 +47,7 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
         until: coupon.lasts_until(),
         from: coupon.applied_coupon.discounts_from,
         off_plan: off_plan(coupon),
+        charges: coupon.coupon.charges.to_core(),
         value: match &coupon.coupon.discount_in(currency) {
             Some(CouponDiscount::Percentage(percentage)) => {
                 core::CouponValue::Percentage(*percentage)
@@ -134,6 +137,19 @@ pub fn add_ons_of<'a>(
         .collect()
 }
 
+/// Whether each of `lines` bills the termination fee of `subscription_id`: billed at its signed
+/// amount, no coupon discounts it (R-020, R-196).
+pub fn contract_of<'a>(
+    lines: impl IntoIterator<Item = &'a LineItem>,
+    subscription_id: Option<SubscriptionId>,
+) -> Vec<bool> {
+    let fee = subscription_id.map(crate::services::subscriptions::lock_in::termination_fee_row_id);
+    lines
+        .into_iter()
+        .map(|line| fee.is_some() && line.sub_component_id == fee)
+        .collect()
+}
+
 /// The coupon rows of what `applied` took off, `applied` indexing `applicable`.
 pub fn coupon_rows(
     applicable: &[&AppliedCouponDetailed],
@@ -183,24 +199,54 @@ pub fn calculate_coupons_discount(
 }
 
 /// `list_minor` after the coupons, with what each took off, as an invoice takes them (R-020):
-/// percentages first, then fixed amounts in `currency`; none takes the amount below zero.
+/// percentages first, then fixed amounts in `currency`; none takes the amount below zero. Billed
+/// for `period`, a percentage whose months end within it takes their days alone (R-089), shown
+/// as the amount it takes.
 pub fn apply_discounts(
     list_minor: i64,
     currency: &str,
     coupons: &[AppliedCouponDetailed],
+    period: Option<(NaiveDate, NaiveDate)>,
 ) -> (i64, Vec<PortalDiscount>) {
-    let applied = calculate_coupons_discount(list_minor, currency, None, coupons);
+    let whole = calculate_coupons_discount(list_minor, currency, None, coupons);
+    let applied = match period {
+        Some((start, end)) => {
+            let applicable = applicable_coupons(coupons);
+            let part = core::Part {
+                subtotal: list_minor,
+                add_on: None,
+                start: Some(start),
+                end: Some(end),
+                contract: false,
+                charge: core::Charge::default(),
+            };
+            let inputs = coupon_inputs(&applicable, currency, None);
+            let taken = core::discount_parts(&[part], currency, &inputs).0;
+            let rows = coupon_rows(&applicable, &taken, currency);
+            AppliedCouponsDiscount {
+                discount_subunit: rows.iter().map(|x| x.value).sum(),
+                applied_coupons: rows,
+            }
+        }
+        None => calculate_coupons_discount(list_minor, currency, None, coupons),
+    };
     let discounts = applied
         .applied_coupons
         .iter()
-        .map(|line| PortalDiscount {
-            code: line.code.clone(),
-            percentage: match &line.discount {
-                CouponDiscount::Percentage(pct) => Some(*pct),
-                _ => None,
-            },
-            amount_minor: matches!(line.discount, CouponDiscount::Fixed { .. })
-                .then_some(line.value),
+        .map(|line| {
+            let prorated = !whole
+                .applied_coupons
+                .iter()
+                .any(|w| w.applied_coupon_id == line.applied_coupon_id && w.value == line.value);
+            PortalDiscount {
+                code: line.code.clone(),
+                percentage: match &line.discount {
+                    CouponDiscount::Percentage(pct) if !prorated => Some(*pct),
+                    _ => None,
+                },
+                amount_minor: (prorated || matches!(line.discount, CouponDiscount::Fixed { .. }))
+                    .then_some(line.value),
+            }
         })
         .collect();
     (list_minor - applied.discount_subunit, discounts)
@@ -218,6 +264,8 @@ pub struct Queue {
     plan: Option<PlanId>,
     /// The add-on each line of the subscription bills, which a coupon's scope reads.
     add_on_ids: AddOnIds,
+    /// The subscription, whose termination fee no coupon discounts.
+    subscription: Option<SubscriptionId>,
 }
 
 impl Queue {
@@ -253,7 +301,7 @@ impl Queue {
             entries.push((
                 Some(draft.id),
                 draft.billing_period_start,
-                parts(&draft.line_items, &add_on_ids),
+                parts(&draft.line_items, &add_on_ids, Some(sub.id)),
             ));
         }
         let at = place.or(later).unwrap_or(entries.len());
@@ -262,6 +310,7 @@ impl Queue {
             entries,
             plan: Some(sub.plan_id),
             add_on_ids,
+            subscription: Some(sub.id),
         })
     }
 
@@ -271,6 +320,11 @@ impl Queue {
         lines: impl IntoIterator<Item = &'a LineItem>,
     ) -> Vec<Option<AddOnId>> {
         add_ons_of(lines, &self.add_on_ids)
+    }
+
+    /// Whether each of `lines` is a contract charge (see [`contract_of`]).
+    pub fn contract_of<'a>(&self, lines: impl IntoIterator<Item = &'a LineItem>) -> Vec<bool> {
+        contract_of(lines, self.subscription)
     }
 
     /// `applicable` as `billing_core` reads them on an invoice of the subscription.
@@ -365,7 +419,7 @@ pub(in crate::services) async fn shows_owed_coupons(
     let owed = queue.owed(&details.applied_coupons, currency);
     let applicable = applicable_coupons(&owed);
     let takes: Vec<AppliedCouponId> = core::discount_parts(
-        &parts(&invoice.line_items, &queue.add_on_ids),
+        &parts(&invoice.line_items, &queue.add_on_ids, queue.subscription),
         currency,
         &queue.inputs(&applicable, currency),
     )
@@ -381,20 +435,30 @@ pub(in crate::services) async fn shows_owed_coupons(
 }
 
 /// What a draft's coupons discount: its lines but a true-up, which no coupon discounts (R-023),
-/// each with the service period it charges, which a coupon lasting months reads.
-fn parts(lines: &[LineItem], add_on_ids: &AddOnIds) -> Vec<core::Part> {
+/// each with the service period it charges, which a coupon lasting months reads, and what it
+/// charges for, which a coupon limited to some charges reads (R-214).
+fn parts(
+    lines: &[LineItem],
+    add_on_ids: &AddOnIds,
+    subscription_id: Option<SubscriptionId>,
+) -> Vec<core::Part> {
     let discounted: Vec<&LineItem> = lines
         .iter()
         .filter(|line| line.kind != LineItemKind::MinimumShortfall)
         .collect();
     let add_ons = add_ons_of(discounted.iter().copied(), add_on_ids);
+    let contract = contract_of(discounted.iter().copied(), subscription_id);
     discounted
         .iter()
         .zip(add_ons)
-        .map(|(line, add_on)| core::Part {
+        .zip(contract)
+        .map(|((line, add_on), contract)| core::Part {
             subtotal: line.amount_subtotal,
             add_on,
             start: Some(line.start_date),
+            end: Some(line.end_date),
+            contract,
+            charge: line.charge(),
         })
         .collect()
 }
@@ -477,6 +541,9 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            end: None,
+            contract: false,
+            charge: core::Charge::default(),
         }]
     }
 
@@ -486,6 +553,9 @@ mod tests {
             subtotal,
             add_on: None,
             start: Some(start),
+            end: None,
+            contract: false,
+            charge: core::Charge::default(),
         }]
     }
 
@@ -516,6 +586,7 @@ mod tests {
                 valid_from: None,
                 fixed_amounts: Default::default(),
                 offer_id: None,
+                charges: Default::default(),
             },
             applied_coupon: AppliedCoupon {
                 id: AppliedCouponId::new(),
@@ -544,6 +615,7 @@ mod tests {
             let queue = Queue {
                 plan: None,
                 add_on_ids: AddOnIds::new(),
+                subscription: None,
                 entries: vec![(None, *start, vec![])],
             };
             let owed = queue.owed(std::slice::from_ref(&coupon), "USD");
@@ -593,6 +665,7 @@ mod tests {
                 let queue = Queue {
                     plan: None,
                     add_on_ids: AddOnIds::new(),
+                    subscription: None,
                     entries: vec![(None, day(month + 1), vec![])],
                 };
                 let owed = queue.owed(std::slice::from_ref(&year), "USD");
@@ -627,6 +700,7 @@ mod tests {
         let queue = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (None, day(2), vec![]),
                 (Some(march), day(3), dated(day(3), 1_000)),
@@ -688,7 +762,7 @@ mod tests {
         );
         let ten = applied_coupon("TEN", CouponDiscount::Percentage(Decimal::from(10)));
         let coupons = [fixed, ten];
-        let (net, discounts) = super::apply_discounts(10_000, "USD", &coupons);
+        let (net, discounts) = super::apply_discounts(10_000, "USD", &coupons, None);
         assert_eq!(net, 7_000);
         assert_eq!(
             calculate_coupons_discount(10_000, "USD", None, &coupons).discount_subunit,
@@ -706,7 +780,33 @@ mod tests {
         );
 
         let third = applied_coupon("THIRD", CouponDiscount::Percentage(Decimal::new(3333, 2)));
-        assert_eq!(super::apply_discounts(1_000, "USD", &[third]).0, 667);
+        assert_eq!(super::apply_discounts(1_000, "USD", &[third], None).0, 667);
+    }
+
+    /// "50% for 3 months" from Jan 1 on the portal's price: a month's 50 %, a year's 50 % of its
+    /// 90 of 365 days, shown as the amount, as the invoice takes it. Rules: R-089
+    #[test]
+    fn the_portal_prorates_a_percentage_lasting_months_over_the_period() {
+        let mut half = applied_coupon("HALF", CouponDiscount::Percentage(Decimal::from(50)));
+        half.coupon.duration_months = Some(3);
+        let coupons = [half];
+        let shown = |list, until| {
+            let (net, discounts) =
+                super::apply_discounts(list, "USD", &coupons, Some((day(1), until)));
+            let shown: Vec<_> = discounts
+                .iter()
+                .map(|d| (d.percentage, d.amount_minor))
+                .collect();
+            (net, shown)
+        };
+        assert_eq!(
+            shown(1_200, day(2)),
+            (600, vec![(Some(Decimal::from(50)), None)])
+        );
+        assert_eq!(
+            shown(12_000, day(13)),
+            (12_000 - 1_479, vec![(None, Some(1_479))])
+        );
     }
 
     #[test]
@@ -742,6 +842,7 @@ mod tests {
         let last = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(2_500)),
                 (Some(february), day(2), whole(49_597)),
@@ -753,6 +854,7 @@ mod tests {
         let closing = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(2_500)),
                 (None, day(2), vec![]),
@@ -768,6 +870,7 @@ mod tests {
         let empty = Queue {
             plan: None,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(january), day(1), whole(0)),
                 (None, day(2), vec![]),
@@ -793,6 +896,9 @@ mod tests {
             subtotal,
             add_on,
             start: None,
+            end: None,
+            contract: false,
+            charge: core::Charge::default(),
         };
 
         let with_support = [
@@ -810,6 +916,7 @@ mod tests {
         let queue = Queue {
             plan: pro,
             add_on_ids: AddOnIds::new(),
+            subscription: None,
             entries: vec![
                 (Some(InvoiceId::new()), day(1), removed.to_vec()),
                 (None, day(2), vec![]),
@@ -835,9 +942,11 @@ mod tests {
                 .discount_subunit,
             0
         );
-        fixed.coupon = fixed
-            .coupon
-            .as_redeemed(Some(("EUR".to_owned(), Decimal::from(9))), None);
+        fixed.coupon = fixed.coupon.as_redeemed(
+            Some(("EUR".to_owned(), Decimal::from(9))),
+            None,
+            Default::default(),
+        );
         assert_eq!(
             calculate_coupons_discount(5_000, "EUR", None, &[fixed]).discount_subunit,
             900
@@ -923,6 +1032,7 @@ mod tests {
 
     fn new_line_item(amount_subtotal: i64) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "test".to_string(),
             name: "test".to_string(),
             charge_type: None,
@@ -956,6 +1066,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

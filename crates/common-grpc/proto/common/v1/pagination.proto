@@ -23,6 +23,8 @@ message PaginationResponse {
   uint32 per_page = 2;
   uint32 total_pages = 3;
   uint32 total_items = 4;
+  // The count stopped: at least total_items match.
+  bool total_is_lower_bound = 5;
 }
 
 

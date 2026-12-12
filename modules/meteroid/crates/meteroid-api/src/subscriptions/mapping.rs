@@ -165,6 +165,7 @@ pub mod subscriptions {
             error_count: s.error_count,
             last_error: s.last_error,
             next_retry: s.next_retry.as_proto(),
+            billing_hold: s.billing_hold,
             quote_id: s.quote_id.map(|id| id.as_proto()),
             payment_methods_config: domain_payment_methods_config_to_proto(
                 s.payment_methods_config,
@@ -178,6 +179,7 @@ pub mod subscriptions {
             sold_via: sold_via_to_proto(s.sold_via.as_deref()).map(Into::into),
             contract: None,
             currency_provisional: s.currency_provisional,
+            past_due: None,
         })
     }
 
@@ -297,6 +299,11 @@ pub mod subscriptions {
             .map_err(Status::invalid_argument)?;
 
         let res = domain::CreateSubscription {
+            currency: param
+                .currency
+                .clone()
+                .map(|c| c.trim().to_ascii_uppercase())
+                .filter(|c| !c.is_empty()),
             portal: None,
             subscription: subscription_new,
             price_components: param
@@ -480,8 +487,10 @@ pub mod subscriptions {
         }
     }
 
+    /// `checkout_url` is the hosted checkout of a subscription awaiting one (`pending_checkout_url`).
     pub(crate) fn details_domain_to_proto(
         details: domain::SubscriptionDetails,
+        checkout_url: Option<String>,
     ) -> Result<proto2::SubscriptionDetails, Status> {
         let sub = details.subscription;
         let status = map_subscription_status(sub.status) as i32;
@@ -510,7 +519,7 @@ pub mod subscriptions {
                 activated_at: sub.activated_at.as_proto(),
                 mrr_cents: sub.mrr_cents,
                 status,
-                checkout_url: details.checkout_url,
+                checkout_url,
                 connection_metadata: sub.conn_meta.as_ref().map(connection_metadata_to_server),
                 purchase_order: sub.purchase_order,
                 auto_advance_invoices: sub.auto_advance_invoices,
@@ -523,6 +532,7 @@ pub mod subscriptions {
                 error_count: sub.error_count,
                 last_error: sub.last_error,
                 next_retry: sub.next_retry.as_proto(),
+                billing_hold: sub.billing_hold,
                 quote_id: sub.quote_id.map(|id| id.as_proto()),
                 payment_methods_config: domain_payment_methods_config_to_proto(
                     sub.payment_methods_config,
@@ -536,6 +546,7 @@ pub mod subscriptions {
                 sold_via: sold_via_to_proto(sub.sold_via.as_deref()).map(Into::into),
                 contract: None,
                 currency_provisional: sub.currency_provisional,
+                past_due: None,
             }),
             price_components: details
                 .price_components

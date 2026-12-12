@@ -41,10 +41,11 @@ use crate::webhooks::out_model::{
     WebhookOutCustomerEvent, WebhookOutCustomerEventData, WebhookOutEInvoicingFinding,
     WebhookOutEventGroupEnum, WebhookOutEventTypeEnum, WebhookOutInvoiceDocumentsEvent,
     WebhookOutInvoiceDocumentsEventData, WebhookOutInvoiceEvent, WebhookOutInvoiceEventData,
-    WebhookOutMetricEvent, WebhookOutMetricEventData, WebhookOutPaymentEvent, WebhookOutPlanEvent,
-    WebhookOutPlanEventData, WebhookOutProductEvent, WebhookOutProductEventData,
-    WebhookOutQuoteEvent, WebhookOutQuoteEventData, WebhookOutRefundEventData,
-    WebhookOutSubscriptionEvent, WebhookOutSubscriptionEventData,
+    WebhookOutInvoiceFinalizeFailedEvent, WebhookOutInvoiceFinalizeFailedEventData,
+    WebhookOutInvoiceFinalizeFailureReason, WebhookOutMetricEvent, WebhookOutMetricEventData,
+    WebhookOutPaymentEvent, WebhookOutPlanEvent, WebhookOutPlanEventData, WebhookOutProductEvent,
+    WebhookOutProductEventData, WebhookOutQuoteEvent, WebhookOutQuoteEventData,
+    WebhookOutRefundEventData, WebhookOutSubscriptionEvent, WebhookOutSubscriptionEventData,
 };
 use crate::{AppState, api_routes};
 use common_domain::ids::{
@@ -270,6 +271,16 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
         .expect("Failed to serialize the v2 OpenAPI"),
     );
 
+    let client_v2_path = format!("{dir}/client/v2/openapi.json");
+    println!("Generating OpenAPI spec {client_v2_path:?}");
+    let (_router, client_v2_api) = crate::client::v2::client_api_v2(edition.client_v2.clone());
+    std::fs::create_dir_all(format!("{dir}/client/v2")).expect("Unable to create spec/client/v2");
+    write_if_changed(
+        &client_v2_path,
+        &serde_json::to_string_pretty(&crate::client::v2::spec_json(&client_v2_api))
+            .expect("Failed to serialize the client v2 OpenAPI"),
+    );
+
     let client_path = format!("{dir}/client/v1/openapi.json");
     println!("Generating OpenAPI spec {client_path:?}");
     let (_router, client_api) = crate::client::client_api(edition.client);
@@ -330,6 +341,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutSqlScheduledRunEvent,
         WebhookOutAlertTriggeredEvent,
         WebhookOutRenewalUpcomingEvent,
+        WebhookOutInvoiceFinalizeFailedEvent,
         WebhookOutOverrideEndingEvent,
         WebhookOutTrialEndingEvent,
         crate::webhooks::out_model::WebhookOutWorkflowRunEvent,
@@ -343,8 +355,7 @@ fn write_if_changed(path: &str, contents: &str) {
     ),
     tags(
         (name = "Webhook Endpoints", description = "Manage outbound webhook endpoints and inspect their deliveries"),
-        (name = "Credits", description = "Prepaid credit: a customer's wallets, credit grants, ledger and top-ups. Promotional credit applies before tax like a discount; paid credit applies after tax like a payment."),
-        (name = "Credit units", description = "Custom denominations, such as \"credits\", that usage can be priced in and credit granted or sold in, instead of money.")
+        (name = "Credits", description = "Prepaid credit: a customer's wallets, credit grants, ledger and top-ups. Promotional credit applies before tax like a discount; paid credit applies after tax like a payment.")
     )
 )]
 pub struct ApiDoc;
@@ -428,8 +439,8 @@ impl Modify for ClientSecurityAddon {
 }
 
 /// Tags of routes published as beta, with their tag description: their shape may still change,
-/// so each operation says so and carries `x-beta: true` for SDK generators. Their webhooks stay
-/// out of the spec (`WebhookOutEventGroupEnum::is_beta`).
+/// so each operation says so and carries `x-beta: true` for SDK generators. A module's own tag is
+/// beta when its description starts with `BETA_TAG_PREFIX`.
 const BETA_TAGS: &[(&str, &str)] = &[
     (
         "Checks",
@@ -439,11 +450,9 @@ const BETA_TAGS: &[(&str, &str)] = &[
         "Rate cards",
         "Beta: may change before general availability. The rates of a metric's usage by its dimensions (model, token type), a rate per currency for each key, that usage prices name with a multiplier.",
     ),
-    (
-        "Usage costs",
-        "Beta: may change before general availability. A customer's or a subscription's usage events and usage over time, with what they cost.",
-    ),
 ];
+
+pub const BETA_TAG_PREFIX: &str = "Beta:";
 
 const BETA_NOTICE: &str = "Beta: the request and response shapes of this endpoint may change before general availability.";
 
@@ -451,9 +460,25 @@ fn is_beta_tag(name: &str) -> bool {
     BETA_TAGS.iter().any(|(beta, _)| *beta == name)
 }
 
+fn beta_tags<'a>(described: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> Vec<String> {
+    described
+        .filter(|(name, description)| {
+            is_beta_tag(name) || description.is_some_and(|d| d.starts_with(BETA_TAG_PREFIX))
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 /// Says in each beta operation's description, and in its tag's, that its shape may change. Runs
 /// after `apply_sorted_tags`, which lists the tags the operations use.
 pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
+    let beta_tags = beta_tags(
+        openapi
+            .tags
+            .iter()
+            .flatten()
+            .map(|tag| (tag.name.as_str(), tag.description.as_deref())),
+    );
     for item in openapi.paths.paths.values_mut() {
         for op in [
             item.get.as_mut(),
@@ -471,7 +496,7 @@ pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
             let beta = op
                 .tags
                 .as_ref()
-                .is_some_and(|tags| tags.iter().any(|tag| is_beta_tag(tag)));
+                .is_some_and(|tags| tags.iter().any(|tag| beta_tags.contains(tag)));
             if beta
                 && !op
                     .description
@@ -497,10 +522,21 @@ pub fn label_beta_operations(openapi: &mut utoipa::openapi::OpenApi) {
 
 /// Marks every beta operation, and its tag, with the `x-beta: true` extension.
 fn mark_beta_operations(root: &mut serde_json::Map<String, serde_json::Value>) {
+    let beta_tags = beta_tags(
+        root.get("tags")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|tag| {
+                let name = tag.get("name")?.as_str()?;
+                Some((name, tag.get("description").and_then(|d| d.as_str())))
+            }),
+    );
+    let beta_tag = |name: &str| beta_tags.iter().any(|tag| tag == name);
     let is_beta = |op: &serde_json::Map<String, serde_json::Value>| {
         op.get("tags")
             .and_then(|tags| tags.as_array())
-            .is_some_and(|tags| tags.iter().filter_map(|t| t.as_str()).any(is_beta_tag))
+            .is_some_and(|tags| tags.iter().filter_map(|t| t.as_str()).any(beta_tag))
     };
     if let Some(paths) = root.get_mut("paths").and_then(|p| p.as_object_mut()) {
         for item in paths.values_mut().filter_map(|item| item.as_object_mut()) {
@@ -516,7 +552,7 @@ fn mark_beta_operations(root: &mut serde_json::Map<String, serde_json::Value>) {
             if tag
                 .get("name")
                 .and_then(|n| n.as_str())
-                .is_some_and(is_beta_tag)
+                .is_some_and(beta_tag)
             {
                 tag.insert("x-beta".to_owned(), serde_json::Value::Bool(true));
             }
@@ -1184,6 +1220,24 @@ impl Modify for WebhooksAddon {
                     };
                     serde_json::to_value(&event).expect("Failed to serialize webhook example")
                 }
+                WebhookOutEventGroupEnum::Invoice
+                    if event == WebhookOutEventTypeEnum::InvoiceFinalizeFailed =>
+                {
+                    serde_json::to_value(WebhookOutInvoiceFinalizeFailedEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: WebhookOutInvoiceFinalizeFailedEventData {
+                            invoice_id: InvoiceId::default(),
+                            customer_id: CustomerId::default(),
+                            subscription_id: Some(SubscriptionId::default()),
+                            reason: WebhookOutInvoiceFinalizeFailureReason::Unrated,
+                            error: "Tokens: no rate prices usage with model=gpt-5. Add a rate for it, or set the rate card to leave unmatched usage unbilled: billing resumes as soon as you do.".to_string(),
+                            failed_at: Default::default(),
+                        },
+                        timestamp: Default::default(),
+                    })
+                    .expect("Failed to serialize webhook example")
+                }
                 WebhookOutEventGroupEnum::Invoice => {
                     let event = WebhookOutInvoiceEvent {
                         id: EventId::default(),
@@ -1251,6 +1305,8 @@ impl Modify for WebhooksAddon {
                             usage_breakdown_key: None,
                             unit_singular: None,
                             unit_plural: None,
+                            measures: crate::metrics::measure::MetricMeasure::Quantity,
+                            amounts_in: None,
                             created_at: Default::default(),
                             product_family_id: Default::default(),
                             product_id: None,
@@ -2083,11 +2139,6 @@ mod tests {
                 Some(untagged::<coupons::model::CouponDiscount>),
             ),
             (
-                "CreateFeatureRequestItem",
-                "type",
-                Some(untagged::<crate::v2::feature_requests::CreateFeatureRequestItem>),
-            ),
-            (
                 "CreditExhaustedRule",
                 "type",
                 Some(untagged::<plans::model::CreditExhaustedRule>),
@@ -2098,7 +2149,6 @@ mod tests {
                 "type",
                 Some(untagged::<entitlements::model::EntitlementValue>),
             ),
-            ("FeatureRequestItem", "type", None),
             (
                 "FeatureType",
                 "type",
@@ -2358,13 +2408,6 @@ mod tests {
             ),
             ("/api/v1/customers/{id_or_alias}/credit-ledger", &["get"]),
             ("/api/v1/customers/{id_or_alias}/top-ups", &["post"]),
-            ("/api/v1/credit-units", &["get", "post"]),
-            ("/api/v1/credit-units/{id}", &["get", "patch"]),
-            ("/api/v1/credit-units/{id}/prices", &["get"]),
-            (
-                "/api/v1/credit-units/{id}/prices/{currency}",
-                &["put", "delete"],
-            ),
         ] {
             for method in methods {
                 assert!(
@@ -2399,17 +2442,6 @@ mod tests {
         ] {
             assert!(paths.get(path).is_none(), "{path} is API v2's");
         }
-        for (path, method) in [
-            ("/api/v1/usage/customer/{customer_id}/costs", "get"),
-            ("/api/v1/usage/customer/{customer_id}/events", "get"),
-            ("/api/v1/usage/subscription/{subscription_id}/costs", "get"),
-            ("/api/v1/usage/subscription/{subscription_id}/events", "get"),
-        ] {
-            assert_eq!(
-                paths[path][method]["x-beta"], true,
-                "{method} {path} must be published as beta"
-            );
-        }
         for (path, item) in paths {
             for (method, op) in item.as_object().into_iter().flatten() {
                 let Some(tags) = op.get("tags").and_then(|tags| tags.as_array()) else {
@@ -2431,21 +2463,6 @@ mod tests {
                 }
             }
         }
-        let tags = root["tags"].as_array().expect("tags");
-        for (name, _) in BETA_TAGS.iter().filter(|(name, _)| *name == "Usage costs") {
-            let tag = tags
-                .iter()
-                .find(|tag| tag["name"] == *name)
-                .unwrap_or_else(|| panic!("tag {name}"));
-            assert!(
-                tag["description"]
-                    .as_str()
-                    .is_some_and(|d| d.starts_with("Beta")),
-                "{name}"
-            );
-            assert_eq!(tag["x-beta"], true, "{name}");
-        }
-
         let client = spec_json(&crate::client::client_api(EditionSpec::core().client).1);
         for (path, method) in [
             ("/api/client/v1/entitlements", "get"),

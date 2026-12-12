@@ -8,7 +8,7 @@ import {
   cn,
   getSliderTickPosition,
 } from '@md/ui'
-import { CheckIcon } from 'lucide-react'
+import { CheckIcon, InfoIcon } from 'lucide-react'
 import { ReactNode, useState } from 'react'
 
 import {
@@ -67,7 +67,10 @@ export const PricingCardView = ({ card, currency, option, footer, size = 'md' }:
                   'border-brand bg-[hsl(var(--card-spot,var(--card)))]'
                 : 'border-foreground/15 group-hover/card:border-foreground/30'
             )
-          : cn('rounded-[var(--mtp-r-card,0.75rem)] border p-5', card.popular ? 'border-brand ring-1 ring-brand' : 'border-border')
+          : cn(
+              'rounded-[var(--mtp-r-card,0.75rem)] border p-5',
+              card.popular ? 'border-brand ring-1 ring-brand' : 'border-border'
+            )
       )}
     >
       {/* Denser beside other content: "Most popular" sits on the frame, as a tag. */}
@@ -136,7 +139,9 @@ export const PricingCardView = ({ card, currency, option, footer, size = 'md' }:
       <div
         className={cn(
           'border-t',
-          sm ? 'mt-3.5 space-y-1.5 border-t-[0.5px] border-foreground/10 pt-3' : 'mt-5 space-y-3 border-border pt-4'
+          sm
+            ? 'mt-3.5 space-y-1.5 border-t-[0.5px] border-foreground/10 pt-3'
+            : 'mt-5 space-y-3 border-border pt-4'
         )}
       >
         {(card.includesPlanName || card.highlights.length > 0) && (
@@ -147,7 +152,10 @@ export const PricingCardView = ({ card, currency, option, footer, size = 'md' }:
         {card.highlights.length > 0 ? (
           <ul className={cn(sm ? 'space-y-1 text-xs' : 'space-y-2 text-sm')}>
             {card.highlights.map((highlight, index) => (
-              <li key={`${index}-${highlight.text}`} className={cn('flex', sm ? 'gap-1.5' : 'gap-2')}>
+              <li
+                key={`${index}-${highlight.text}`}
+                className={cn('flex', sm ? 'gap-1.5' : 'gap-2')}
+              >
                 <CheckIcon
                   size={sm ? 12 : 14}
                   className={cn('shrink-0 text-success', sm ? 'mt-px' : 'mt-0.5')}
@@ -246,6 +254,33 @@ export const CardPriceBlock = ({
       )}
       {price.kind === 'custom' && (
         <div className="text-2xl font-semibold tracking-tight">Custom pricing</div>
+      )}
+      {price.kind === 'written' && (
+        <>
+          <div className={cn(big, 'font-semibold tracking-tight tabular-nums')}>{price.amount}</div>
+          {price.detail && (
+            <p className={cn(per, 'mt-1 flex items-center gap-1 text-muted-foreground')}>
+              {price.detail}
+              {price.hint && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button type="button" aria-label={price.hint} className="hover:text-foreground">
+                      <InfoIcon size={13} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-64 text-xs">{price.hint}</TooltipContent>
+                </Tooltip>
+              )}
+            </p>
+          )}
+          {price.lines.length > 0 && (
+            <ul className={cn('space-y-1', size === 'md' ? 'mt-4 text-sm' : 'mt-2 text-xs')}>
+              {price.lines.map((line, index) => (
+                <li key={`${index}-${line}`}>{line}</li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {price.kind === 'unavailable' && (
         <div className="py-2 text-sm text-muted-foreground">{price.label}</div>

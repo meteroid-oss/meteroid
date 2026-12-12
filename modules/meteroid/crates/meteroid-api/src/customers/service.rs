@@ -7,12 +7,14 @@ use crate::customers::mapping::customer::{
 use crate::customers::mapping::summary as summary_mapping;
 use common_domain::ids::{
     AliasOr, BaseId, ConnectedAccountId, ConnectorId, CustomerConnectionId, CustomerId,
-    InvoicingEntityId, OrganizationId, ProductFamilyId, ProductId, TenantId, UserId,
+    CustomerPaymentMethodId, InvoicingEntityId, OrganizationId, ProductFamilyId, ProductId,
+    TenantId, UserId,
 };
 use common_domain::rbac::{Permission, RolePermissions};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::{gates, tenant_gate_open};
+use meteroid_app::portal::self_service::{SIGNUP_UNAVAILABLE, SignupRefusal};
 use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::customer_signals::OpenSignals;
 use meteroid_domain::customer_summary::SummaryParts;
@@ -29,7 +31,8 @@ use meteroid_grpc::meteroid::api::customers::v1::{
     GetCustomerSummaryResponse, ListCustomerCountriesRequest, ListCustomerCountriesResponse,
     ListCustomerRequest, ListCustomerResponse, ListCustomersByIdsRequest,
     ListCustomersByIdsResponse, RefreshVatValidationRequest, RefreshVatValidationResponse,
-    SyncToHubspotRequest, SyncToHubspotResponse, SyncToPennylaneRequest, SyncToPennylaneResponse,
+    RemoveCustomerPaymentMethodRequest, RemoveCustomerPaymentMethodResponse, SyncToHubspotRequest,
+    SyncToHubspotResponse, SyncToPennylaneRequest, SyncToPennylaneResponse,
     UnarchiveCustomerRequest, UnarchiveCustomerResponse, UpdateCustomerRequest,
     UpdateCustomerResponse, UpsertCustomerConnectionRequest, UpsertCustomerConnectionResponse,
     customers_service_server::CustomersService,
@@ -107,6 +110,7 @@ impl CustomersService for CustomerServiceComponents {
         request: Request<CreateCustomerRequest>,
     ) -> Result<Response<CreateCustomerResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let actor_typed = request.actor_typed()?;
         // Starting the customer on the sign-up plan subscribes it, as the backfill does.
         if request.get_ref().subscribe_to_signup_plan
@@ -191,24 +195,22 @@ impl CustomersService for CustomerServiceComponents {
 
         // The sign-up plan is resolved before the customer exists: a wrong setting creates nothing.
         let signup_offer = if signup {
-            meteroid_app::features::ensure_portal_self_service(
-                self.feature_resolver.as_ref(),
-                &self.store,
-                tenant_id,
-            )
-            .await?;
             let currency = customer_new.currency.clone();
-            Some(
-                self.service
-                    .signup_offer_for(
-                        tenant_id,
-                        signup_family,
-                        currency.as_deref(),
-                        &signup_levels,
-                    )
-                    .await
-                    .map_err(Into::<CustomerApiError>::into)?,
-            )
+            let offer = self
+                .self_service
+                .signup_offer(
+                    organization_id,
+                    tenant_id,
+                    signup_family,
+                    currency.as_deref(),
+                    &signup_levels,
+                )
+                .await
+                .map_err(|refusal| match refusal {
+                    SignupRefusal::Unavailable => Status::permission_denied(SIGNUP_UNAVAILABLE),
+                    SignupRefusal::Store(report) => CustomerApiError::from(report).into(),
+                })?;
+            Some(offer)
         } else {
             None
         };
@@ -398,9 +400,11 @@ impl CustomersService for CustomerServiceComponents {
         }
 
         let response = ListCustomerResponse {
-            pagination_meta: inner
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: inner.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             customers,
         };
 
@@ -811,6 +815,25 @@ impl CustomersService for CustomerServiceComponents {
             .map_err(Into::<CustomerApiError>::into)?;
 
         Ok(Response::new(DeleteCustomerConnectionResponse {}))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn remove_customer_payment_method(
+        &self,
+        request: Request<RemoveCustomerPaymentMethodRequest>,
+    ) -> Result<Response<RemoveCustomerPaymentMethodResponse>, Status> {
+        let actor = request.actor_typed()?;
+        let tenant_id = request.tenant()?;
+        let req = request.into_inner();
+        let customer_id = CustomerId::from_proto(&req.customer_id)?;
+        let payment_method_id = CustomerPaymentMethodId::from_proto(&req.payment_method_id)?;
+
+        self.store
+            .remove_payment_method(actor, tenant_id, customer_id, payment_method_id, false)
+            .await
+            .map_err(Into::<CustomerApiError>::into)?;
+
+        Ok(Response::new(RemoveCustomerPaymentMethodResponse {}))
     }
 
     #[tracing::instrument(skip_all)]

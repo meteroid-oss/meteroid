@@ -4,12 +4,9 @@
 //! agreement and purchase order. A quote read and written back is unchanged, what v2 does not
 //! write (set in the dashboard) kept.
 use crate::data::ids::TENANT_ID;
-use crate::helpers::rest_v2::{
-    Fixture, fixture, fixture_with, open_fixture, seed, seed_seat_add_on,
-};
+use crate::helpers::rest_v2::{Fixture, fixture, open_fixture, seed, seed_seat_add_on};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, ProductId, QuoteId, VolumeAgreementId};
-use meteroid_app::features::{FeatureGate, gates};
 use meteroid_domain::SubscriptionFee;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
 use meteroid_domain::quote_document::discount_fee;
@@ -21,13 +18,11 @@ use meteroid_domain::subscription_phases::{
 };
 use meteroid_domain::subscriptions::PaymentMethodsConfig;
 use meteroid_store::repositories::QuotesInterface;
-use meteroid_testkit::editions::core_test_modules_with;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use reqwest::StatusCode;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
 use std::str::FromStr;
-
-static CONTRACT_TERMS: [FeatureGate; 1] = [FeatureGate::bundled(gates::CONTRACT_TERMS)];
 
 /// Studio for Spotify: three users, the higher API level, the support add-on.
 fn studio(extra: Value) -> Value {
@@ -270,37 +265,6 @@ async fn test_rest_v2_quote_states_its_trial_end_term_and_payment() {
         .await;
     assert_eq!(declined.status, StatusCode::CREATED, "{:#}", declined.body);
     assert_eq!(declined.body["create_subscription_on_acceptance"], false);
-}
-
-/// A lock-in or an early-termination fee on a quote needs full contract terms; a term
-/// cancellable anytime does not.
-/// Rules: ADR-0022 §7
-#[tokio::test]
-async fn test_rest_v2_quote_lock_in_needs_full_contract_terms() {
-    let f = fixture_with(core_test_modules_with(&CONTRACT_TERMS)).await;
-    seed(&f).await;
-    let anytime = f
-        .post(
-            "/api/v2/quotes",
-            studio(json!({"term": {"term_months": 12}})),
-        )
-        .await;
-    assert_eq!(anytime.status, StatusCode::CREATED, "{:#}", anytime.body);
-    assert_eq!(
-        anytime.body["term"]["cancellation"],
-        json!({"type": "anytime"})
-    );
-    let refused = f
-        .post(
-            "/api/v2/quotes",
-            studio(json!({"term": {"term_months": 12, "cancellation": {"type": "at_term_end"}}})),
-        )
-        .await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
-    assert_eq!(
-        refused.body["detail"],
-        "Lock-ins and early-termination fees are not available for your plan"
-    );
 }
 
 /// A quote read whole and written back is unchanged, and keeps what v2 does not write: the

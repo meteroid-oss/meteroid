@@ -464,6 +464,14 @@ impl MandateOps for MockConnector {
             payment_request_payment: None,
         })
     }
+
+    async fn detach_payment_method(
+        &self,
+        _external_payment_method_id: &str,
+        _external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        Ok(())
+    }
 }
 
 #[async_trait]

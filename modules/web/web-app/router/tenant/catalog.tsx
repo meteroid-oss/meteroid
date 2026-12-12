@@ -2,7 +2,7 @@ import { Navigate, RouteObject } from 'react-router'
 
 import { LegacyRedirect } from '@/components/LegacyRedirect'
 import { StandardOnly } from '@/components/StandardOnly'
-import { OffersPage } from '@/features/offers/OffersPage'
+import { OffersRoute } from '@/features/offers/OffersPage'
 import { PlanCreateInitModal } from '@/features/plans/PlanCreateInitModal'
 import { DetailsFormModal } from '@/features/plans/create/details/DetailsFormModal'
 import { useBasePath } from '@/hooks/useBasePath'
@@ -180,7 +180,7 @@ export const productCatalogRoutes: RouteObject = {
             },
             {
               path: 'offers',
-              element: <OffersPage />,
+              element: <OffersRoute />,
               handle: { title: 'Offers' },
               children: [
                 {

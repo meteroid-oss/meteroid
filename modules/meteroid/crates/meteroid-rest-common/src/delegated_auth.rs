@@ -2,6 +2,7 @@ use axum::http::StatusCode;
 use common_domain::ids::{ApiTokenId, ConnectedAccountId, OAuthAppId, OrganizationId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::request::Parts;
+use meteroid_domain::api_key_permissions::ApiKeyPermissions;
 use meteroid_store::Store;
 
 pub const CONNECT_ACCOUNT_HEADER: &str = "x-meteroid-connect-account";
@@ -18,7 +19,16 @@ pub struct DelegatedAuthError {
 pub struct Delegated {
     pub authorized: AuthorizedAsTenant,
     pub reach: DelegatedReach,
+    /// What the credentials grant, when the module works it out itself; otherwise the REST API
+    /// derives it from the Connect scopes of `reach`.
+    pub permissions: Option<ApiKeyPermissions>,
+    /// Whether the credentials may run SQL queries (`DelegatedSqlAccess`).
+    pub sql: bool,
 }
+
+/// In the request extensions of delegated credentials that may run SQL queries.
+#[derive(Debug, Clone, Copy)]
+pub struct DelegatedSqlAccess;
 
 /// What delegated credentials may reach, as the module honouring them grants it; in the request
 /// extensions beside `DelegatedCredentials`. They reach API v1 only. The routes that charge,
@@ -55,13 +65,23 @@ pub trait RestDelegatedAuth: Send + Sync {
         req: &Parts,
     ) -> Result<Delegated, DelegatedAuthError>;
 
+    /// Whether the module resolves [`CONNECT_ACCOUNT_HEADER`] (`act_for_account`).
+    fn acts_for_accounts(&self) -> bool {
+        false
+    }
+
     /// Finds the tenant a platform's API key is acting as, from [`CONNECT_ACCOUNT_HEADER`], and
     /// what it may reach there. Fails if the account's scopes don't cover the request.
     async fn act_for_account(
         &self,
-        store: &Store,
-        platform_org_id: OrganizationId,
-        actor_id: ApiTokenId,
-        req: &Parts,
-    ) -> Result<Delegated, DelegatedAuthError>;
+        _store: &Store,
+        _platform_org_id: OrganizationId,
+        _actor_id: ApiTokenId,
+        _req: &Parts,
+    ) -> Result<Delegated, DelegatedAuthError> {
+        Err(DelegatedAuthError {
+            status: StatusCode::FORBIDDEN,
+            message: "Acting for a connected account is not available".to_string(),
+        })
+    }
 }

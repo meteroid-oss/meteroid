@@ -22,6 +22,7 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
+use meteroid_app::portal::self_service::{SIGNUP_UNAVAILABLE, SignupRefusal};
 use meteroid_domain::api_key_permissions::ApiResource;
 use meteroid_domain::customer_acquisition::{
     AcquisitionCapture, AcquisitionInput, Arrival, FirstTouch,
@@ -303,7 +304,7 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
     request_body(content = CustomerInput, example = json!(crate::v2::examples::request("create_customer"))),
     responses(
         (status = 201, description = "Created", body = Customer, example = json!(crate::v2::examples::response("create_customer"))),
-        (status = 403, description = "`signup` without the portal self-service feature (`feature_not_available`), or with a restricted key that cannot write subscriptions (`forbidden`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`signup` when sign-up plans are not available (`feature_not_available`), or with a restricted key that cannot write subscriptions (`forbidden`)", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id names another customer (`code_taken`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused, or the sign-up plan cannot sign the customer up", body = Problem, content_type = "application/problem+json"),
     ),
@@ -381,11 +382,8 @@ pub async fn create_customer(
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
 }
 
-const SIGNUP_NOT_IN_PLAN: &str = "Sign-up plans are not included in your plan";
-
 /// The sign-up offer `signup` asks for a customer in `currency`, checked as v1 checks it: the
-/// subscriptions write permission of a restricted key, the portal self-service feature. A
-/// refusal of the family's plan is at `/signup/product_family`, of a level at `/signup/levels`.
+/// subscriptions write permission of a restricted key, then the edition. A refusal of the family's plan is at `/signup/product_family`, of a level at `/signup/levels`.
 async fn signup_offer(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -403,14 +401,6 @@ async fn signup_offer(
             ProblemCode::Forbidden,
             "A customer subscribed to a sign-up plan needs the subscriptions write permission",
         ));
-    }
-    if !state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(meteroid_app::features::gates::PORTAL_SELF_SERVICE)
-    {
-        return Err(Problem::feature_not_available(SIGNUP_NOT_IN_PLAN));
     }
     let family = match signup.product_family.as_deref() {
         Some(raw) => Some(
@@ -438,20 +428,27 @@ async fn signup_offer(
             included,
         });
     }
-    let offer = state
-        .services
-        .signup_offer_for(auth.tenant_id, family, currency, &[])
-        .await
-        .map_err(|error| Problem::at("/signup/product_family", error))?;
+    let offer = |pointer: &'static str, chosen: Vec<ChosenLevel>| async move {
+        state
+            .portal_self_service
+            .signup_offer(
+                auth.organization_id,
+                auth.tenant_id,
+                family,
+                currency,
+                &chosen,
+            )
+            .await
+            .map_err(|refusal| match refusal {
+                SignupRefusal::Unavailable => Problem::feature_not_available(SIGNUP_UNAVAILABLE),
+                SignupRefusal::Store(error) => Problem::at(pointer, error),
+            })
+    };
+    let plain = offer("/signup/product_family", Vec::new()).await?;
     if levels.is_empty() {
-        return Ok(Some(offer));
+        return Ok(Some(plain));
     }
-    state
-        .services
-        .signup_offer_for(auth.tenant_id, family, currency, &levels)
-        .await
-        .map(Some)
-        .map_err(|error| Problem::at("/signup/levels", error))
+    offer("/signup/levels", levels).await.map(Some)
 }
 
 /// Update a customer

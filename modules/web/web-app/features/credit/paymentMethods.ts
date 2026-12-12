@@ -33,3 +33,24 @@ export const paymentMethodLabel = (method: PaymentMethodFields) => {
   const { name, digits } = paymentMethodParts(method)
   return digits ? `${name} ${digits}` : name
 }
+
+const DIRECT_DEBITS = [PmType.DIRECT_DEBIT_SEPA, PmType.DIRECT_DEBIT_ACH, PmType.DIRECT_DEBIT_BACS]
+
+/**
+ * The method a customer is charged with: the default, else, while a first payment is in flight,
+ * the direct debit when it is the only method on file (its mandate becomes the default once that
+ * payment settles), else unnamed: which method the payment is drawn on is not known here.
+ */
+export const chargedMethodLabel = <M extends PaymentMethodFields & { id: string }>(
+  methods: M[],
+  currentId: string | undefined,
+  processing: boolean
+): string | undefined => {
+  const current = methods.find(m => m.id === currentId)
+  if (current) return paymentMethodLabel(current)
+  if (!processing) return undefined
+  const debits = methods.filter(m => DIRECT_DEBITS.includes(m.paymentMethodType))
+  return debits.length === 1 && methods.length === 1
+    ? `${paymentMethodLabel(debits[0])} · first payment processing`
+    : 'the method on file · first payment processing'
+}

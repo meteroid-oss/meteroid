@@ -204,6 +204,8 @@ pub struct Subscription {
     pub error_count: i32,
     pub last_error: Option<String>,
     pub next_retry: Option<NaiveDateTime>,
+    /// Why billing waits on the user (usage no rate prices), shown at once: no failure counted.
+    pub billing_hold: Option<String>,
     // Quote to subscription linking
     pub quote_id: Option<QuoteId>,
     pub payment_methods_config: Option<PaymentMethodsConfig>,
@@ -306,12 +308,15 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
             // A billing failure shows once it repeats: the first ones retry within the hour.
             error_count: failures,
             last_error: (failures > 0)
-                .then_some(val.subscription.billing_last_error)
+                .then(|| val.subscription.billing_last_error.clone())
                 .flatten(),
             next_retry: (failures > 0)
                 .then_some(val.subscription.billing_retry_at)
                 .flatten()
                 .map(|at| at.naive_utc()),
+            billing_hold: (val.subscription.billing_failures == 0)
+                .then_some(val.subscription.billing_last_error)
+                .flatten(),
             quote_id: val.subscription.quote_id,
             payment_methods_config: val
                 .subscription
@@ -431,6 +436,7 @@ impl SubscriptionNewEnriched<'_> {
                 StoreError::SerdeError("Failed to serialize payment_methods_config".to_string(), e)
             })?;
 
+        let created_at = common_clock::now().naive_utc();
         Ok(SubscriptionRowNew {
             id: self.subscription_id,
             customer_id: sub.customer_id,
@@ -440,7 +446,7 @@ impl SubscriptionNewEnriched<'_> {
             billing_start_date: Some(self.billing_start_date),
             end_date: sub.end_date,
             plan_version_id: sub.plan_version_id,
-            created_at: common_clock::now().naive_utc(),
+            created_at,
             net_terms: self.net_terms as i32,
             invoice_memo: sub.invoice_memo.clone(),
             activated_at: self.activated_at,
@@ -480,6 +486,7 @@ impl SubscriptionNewEnriched<'_> {
                 None
             },
             currency_provisional: self.currency_provisional,
+            usage_from: (sub.start_date == created_at.date()).then_some(created_at),
         })
     }
 }
@@ -487,6 +494,9 @@ impl SubscriptionNewEnriched<'_> {
 #[derive(Debug, Clone)]
 pub struct CreateSubscription {
     pub subscription: SubscriptionNew,
+    /// The currency it is sold in: its customer's (another refused), else for a customer without
+    /// one the one asked, which an entry point may require (the app's, API v2's).
+    pub currency: Option<String>,
     /// The plan option bought; none: the first sold in the subscription's currency, or the one
     /// whose cells bill the cadences `price_components` asks (as before options).
     pub option: Option<crate::plan_options::PlanOptionRef>,
@@ -600,7 +610,6 @@ pub struct SubscriptionDetails {
     /// Scoped by `usage_scopes`, as are metrics loaded later for the subscription.
     pub metrics: Vec<BillableMetric>,
     pub usage_scopes: SubscriptionUsageScopes,
-    pub checkout_url: Option<String>,
     pub trial_config: Option<TrialConfig>,
     pub pending_events: Vec<PendingScheduledEvent>,
     pub entitlements: Vec<Entitlement>,
@@ -702,6 +711,18 @@ impl SubscriptionDetails {
                 .pending_events
                 .iter()
                 .any(|event| event.timeline || event.new_plan_version_id.is_some())
+    }
+
+    /// No minimum, and no fee or add-on that charges or includes credit: nothing runs on its
+    /// billing cycle, whatever its trial or pending changes. Included credit counts here, unlike
+    /// in [`Self::bills_nothing`]: it is minted per period (ADR-0028).
+    pub fn cycle_bills_nothing(&self) -> bool {
+        self.minimum.is_none()
+            && !self
+                .price_components
+                .iter()
+                .any(|c| c.fee.bills_on_its_cycle())
+            && !self.add_ons.iter().any(|a| a.fee.bills_on_its_cycle())
     }
 
     /// Its checkout may start it without a payment method: free, or a trial asking no card.

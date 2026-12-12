@@ -10,7 +10,6 @@ use meteroid_domain::InvoicingEntityPatch;
 use meteroid_domain::customer_emails::EmailKind;
 use meteroid_domain::entity_activity::Actor;
 use meteroid_mailer::model::Email;
-use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 
@@ -79,16 +78,8 @@ async fn a_card_expiring_soon_is_notified_once_when_the_tenant_opts_in(
     env.drain_email_queue().await;
 
     assert_eq!(sweep(&env, at(2030, 11, 20)).await, 0, "off by default");
-    env.store()
-        .set_email_kind_enabled(
-            Actor::System,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            EmailKind::PaymentMethodExpiring,
-            true,
-        )
-        .await
-        .expect("turn the email on");
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::PaymentMethodExpiring, true)
+        .await;
     assert_eq!(
         sweep(&env, at(2030, 11, 20)).await,
         0,

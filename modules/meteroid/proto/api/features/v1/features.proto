@@ -49,6 +49,8 @@ message GetFeaturesResponse {
   optional uint32 invoicing_entity_limit = 2;
   // Production tenants the organization may hold. Unset when uncapped.
   optional uint32 production_tenant_limit = 3;
+  // Live product lines the requesting tenant may hold. Unset when uncapped.
+  optional uint32 product_line_limit = 4;
 }
 
 // The feature gates of the current organization, as the edition resolves them.

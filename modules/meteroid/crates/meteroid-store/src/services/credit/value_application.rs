@@ -172,6 +172,7 @@ mod tests {
     fn line(amount: i64, usage: bool, kind: LineItemKind) -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "line".to_owned(),
             charge_type: None,
@@ -205,6 +206,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

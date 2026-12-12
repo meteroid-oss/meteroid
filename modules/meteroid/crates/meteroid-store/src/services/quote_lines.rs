@@ -63,7 +63,7 @@ pub struct QuoteLines {
     pub add_ons: Vec<QuoteAddOnNew>,
     pub pending_addon_materializations: Vec<PendingMaterialization>,
     pub net_terms: i32,
-    /// An added charge sells credit (the `credit_pricing` gate).
+    /// An added charge sells credit.
     pub creates_credit_product: bool,
 }
 

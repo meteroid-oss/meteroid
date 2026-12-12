@@ -17,10 +17,14 @@ pub(crate) fn pricing_error(error: pricing::PricingError) -> Report<StoreError> 
             "a package must hold at least one unit, and no two tiers may start on the same unit"
                 .to_owned(),
         )),
-        pricing::PricingError::Unrated => Report::new(StoreError::FailedPrecondition(
-            "usage no rate of its price or rate card rates: add a rate for it, then billing resumes"
-                .to_owned(),
-        )),
+        pricing::PricingError::Unrated(unrated) => {
+            let hold = meteroid_domain::rate_cards::UsageUnrated::new(&unrated);
+            Report::new(StoreError::FailedPrecondition(hold.0.clone()))
+                .attach_opaque(hold)
+                .attach_opaque(
+                    meteroid_domain::invoice_finalize_failures::InvoiceFinalizeFailureReason::Unrated,
+                )
+        }
     }
 }
 
@@ -191,7 +195,13 @@ mod tests {
                 2,
                 |_| None
             ),
-            Err(pricing::PricingError::Unrated)
+            Err(pricing::PricingError::Unrated(pricing::Unrated {
+                charge: None,
+                keys: vec![vec![
+                    ("model".to_owned(), "claude".to_owned()),
+                    ("token_type".to_owned(), "input".to_owned()),
+                ]],
+            }))
         );
         let ignored = meteroid_domain::price_components::DimensionRates {
             on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,

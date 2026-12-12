@@ -3,10 +3,7 @@ use common_domain::ids::{
     SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::{
-    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed, gates,
-    minimum_commitments_open, minimum_commitments_refused,
-};
+use meteroid_app::features::{minimum_commitments_open, minimum_commitments_refused};
 use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
@@ -163,89 +160,39 @@ impl SubscriptionServiceComponents {
                 })
             })
         });
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            credit_products,
-        )
-        .await
+        self.credit_policy
+            .ensure_credit_pricing(organization_id, tenant_id, credit_products)
+            .await
     }
 
-    /// A catalog offer named at creation is Enterprise; the plan's, or none, is Core.
-    async fn ensure_offers_allowed(
+    /// A creation's own phases and term are asked of the schedule port; the plan version's
+    /// template and default term stay open.
+    async fn ensure_schedule_allowed(
         &self,
         organization_id: OrganizationId,
         tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
-        crate::offers::ensure_offers_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            creates.iter().any(|c| {
-                matches!(
-                    c.subscription.offer,
-                    meteroid_domain::offers::OfferRequest::Offer(_)
-                )
-            }),
-        )
-        .await
-    }
-
-    /// A trial of its own switching to a paid plan, at its end or without a payment method, is
-    /// gated as on a plan's trial (`offers`); switching to a free plan is Core.
-    async fn ensure_trial_switches_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        creates: &[meteroid_domain::CreateSubscription],
-    ) -> Result<(), Status> {
-        let mut switches_to_paid = false;
-        for create in creates {
-            if self
-                .store
-                .trial_request_switches_to_paid(tenant_id, &create.subscription.trial)
-                .await
-                .map_err(Into::<SubscriptionApiError>::into)?
-            {
-                switches_to_paid = true;
-                break;
-            }
-        }
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            gates::OFFERS,
-            switches_to_paid,
-            meteroid_app::features::TRIAL_PAID_SWITCH_NOT_IN_PLAN,
-        )
-        .await
-    }
-
-    /// A creation's own phases are Enterprise's, as setting phases is (`multiple_phases`).
-    async fn ensure_phases_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        creates: &[meteroid_domain::CreateSubscription],
-    ) -> Result<(), Status> {
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::MULTIPLE_PHASES,
-            creates
+        let own = || {
+            creates.iter().filter_map(|c| match &c.term {
+                meteroid_domain::CreationTerm::Own(term) => Some(term),
+                _ => None,
+            })
+        };
+        let ask = meteroid_app::schedule_writes::ScheduleAsk {
+            phases: creates
                 .iter()
                 .any(|c| c.phases.as_ref().is_some_and(|phases| !phases.is_empty())),
-            meteroid_app::features::MULTIPLE_PHASES_NOT_IN_PLAN,
-        )
-        .await
+            term: own().next().is_some(),
+            enforced: own().any(|term| !term.cancellation.is_anytime()),
+        };
+        self.schedule_writes
+            .ensure_schedule(organization_id, tenant_id, ask)
+            .await
     }
 
     /// A creation's own term is gated as setting one is (`contract_terms`, a lock-in or fee
-    /// `contract_terms_full`); the plan's default, or none, stays open.
+    /// `enforced_terms`); the plan's default, or none, stays open.
     async fn ensure_starts_allowed(
         &self,
         organization_id: OrganizationId,
@@ -262,36 +209,37 @@ impl SubscriptionServiceComponents {
         .map_err(Status::invalid_argument)
     }
 
-    async fn ensure_terms_allowed(
+    /// A customer without a currency buys in the one named: the app asks it, the plan selling
+    /// several (a plan billing nothing excepted, ADR-0028). The customer's own needs no naming,
+    /// and another is refused by the store.
+    async fn ensure_currency_named(
         &self,
-        organization_id: OrganizationId,
         tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
-        let own = || {
-            creates.iter().filter_map(|c| match &c.term {
-                meteroid_domain::CreationTerm::Own(term) => Some(term),
-                _ => None,
-            })
-        };
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::CONTRACT_TERMS,
-            own().next().is_some(),
-            "Contract terms are not available for your plan",
-        )
-        .await?;
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::CONTRACT_TERMS_FULL,
-            own().any(|term| !term.cancellation.is_anytime()),
-            "Lock-ins and early-termination fees are not available for your plan",
-        )
-        .await
+        use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+        for create in creates.iter().filter(|c| c.currency.is_none()) {
+            let customer = self
+                .store
+                .find_customer_by_id(create.subscription.customer_id, tenant_id)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+            if customer.currency.is_some() {
+                continue;
+            }
+            let free = self
+                .store
+                .plan_version_bills_nothing(create.subscription.plan_version_id, tenant_id)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+            if !free {
+                return Err(Status::invalid_argument(format!(
+                    "{} has no currency yet: name the one this subscription is sold in",
+                    customer.name
+                )));
+            }
+        }
+        Ok(())
     }
 
     async fn ensure_amendment_allowed(
@@ -300,16 +248,16 @@ impl SubscriptionServiceComponents {
         tenant_id: TenantId,
         amendment: &meteroid_domain::subscription_amendment::SubscriptionAmendment,
     ) -> Result<(), Status> {
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            amendment.component_changes.added.iter().any(|a| {
-                a.fee_structure.as_ref().is_some_and(|fs| fs.is_credit())
-                    || a.product.creates_credit_product()
-            }),
-        )
-        .await
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                amendment.component_changes.added.iter().any(|a| {
+                    a.fee_structure.as_ref().is_some_and(|fs| fs.is_credit())
+                        || a.product.creates_credit_product()
+                }),
+            )
+            .await
     }
 }
 
@@ -335,15 +283,9 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .map(|portal| meteroid_grpc_mapping::portal_policy::assignment_from_proto(Some(portal)))
             .transpose()?;
         if let Some(portal) = &portal {
-            ensure_change_allowed(
-                self.feature_resolver.as_ref(),
-                organization_id,
-                tenant_id,
-                gates::PORTAL_SELF_SERVICE,
-                true,
-                PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-            )
-            .await?;
+            self.self_service
+                .ensure_restrictions(organization_id, tenant_id, true)
+                .await?;
             self.store
                 .check_portal_assignment(tenant_id, portal)
                 .await
@@ -358,31 +300,15 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             std::slice::from_ref(&subscription),
         )
         .await?;
+        self.ensure_currency_named(tenant_id, std::slice::from_ref(&subscription))
+            .await?;
         self.ensure_minimum_overrides_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&subscription),
         )
         .await?;
-        self.ensure_offers_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
-        self.ensure_trial_switches_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
-        self.ensure_phases_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&subscription),
-        )
-        .await?;
-        self.ensure_terms_allowed(
+        self.ensure_schedule_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&subscription),
@@ -429,15 +355,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .collect::<Result<Vec<_>, _>>()?;
         self.ensure_starts_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
+        self.ensure_currency_named(tenant_id, &subscriptions)
+            .await?;
         self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
-        self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
-        self.ensure_trial_switches_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
-        self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
-            .await?;
-        self.ensure_terms_allowed(organization_id, tenant_id, &subscriptions)
+        self.ensure_schedule_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
 
         let inserted = self
@@ -478,15 +400,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
 
         let create = mapping::subscriptions::create_proto_to_domain(subscription)?;
         // The preview answers what the create would, refusal included.
-        self.ensure_minimum_overrides_allowed(
-            organization_id,
-            tenant_id,
-            std::slice::from_ref(&create),
-        )
-        .await?;
-        self.ensure_offers_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
+        self.ensure_starts_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
             .await?;
-        self.ensure_trial_switches_allowed(
+        self.ensure_currency_named(tenant_id, std::slice::from_ref(&create))
+            .await?;
+        self.ensure_minimum_overrides_allowed(
             organization_id,
             tenant_id,
             std::slice::from_ref(&create),
@@ -608,7 +526,13 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .plan_change_offer_currency(&subscription.subscription)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
-        let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        let checkout_url = self
+            .store
+            .pending_checkout_url(&subscription.subscription)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
+        let mut subscription =
+            mapping::subscriptions::details_domain_to_proto(subscription, checkout_url)?;
         subscription.plan_change_currency = plan_change_currency;
         for event in &mut subscription.pending_events {
             if let Some((_, amounts)) = moves.iter().find(|(id, _)| id.as_proto() == event.id) {
@@ -668,6 +592,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         request: Request<ListSubscriptionsRequest>,
     ) -> Result<Response<ListSubscriptionsResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let reads_invoices = caller_permissions(&request).contains(Permission::InvoicesRead);
         let inner = request.into_inner();
 
         use meteroid_domain::trials::TrialListFilter;
@@ -728,15 +653,28 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         )
         .await
         .map_err(Into::<SubscriptionApiError>::into)?;
+        // Invoice state follows the invoices area, as the receivables do.
+        let past_due: std::collections::HashSet<SubscriptionId> = if reads_invoices {
+            self.services
+                .past_due_subscriptions(tenant_id, &ids, common_clock::now().date_naive())
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?
+                .into_iter()
+                .collect()
+        } else {
+            Default::default()
+        };
         let subscriptions: Vec<meteroid_grpc::meteroid::api::subscriptions::v1::Subscription> = res
             .items
             .into_iter()
             .map(|subscription| {
                 let trial = trials.remove(&subscription.id);
                 let contract = contracts.get(&subscription.id);
+                let past_due = reads_invoices.then(|| past_due.contains(&subscription.id));
                 mapping::subscriptions::domain_to_proto(subscription).map(|mut proto| {
                     proto.trial = trial.map(mapping::subscriptions::trial_summary_to_proto);
                     proto.contract = contract.map(mapping::subscriptions::contract_to_proto);
+                    proto.past_due = past_due;
                     proto
                 })
             })
@@ -744,9 +682,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
 
         Ok(Response::new(ListSubscriptionsResponse {
             subscriptions,
-            pagination_meta: inner
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: inner.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
         }))
     }
 
@@ -1108,7 +1048,10 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 Ok(Response::new(SchedulePlanChangeResponse {
                     event_id: None,
                     effective_date: result.effective_date.to_string(),
-                    invoice_id: result.adjustment_invoice_id.map(|id| id.to_string()),
+                    invoice_id: result
+                        .adjustment_invoice_id
+                        .or(result.first_invoice_id)
+                        .map(|id| id.to_string()),
                 }))
             }
             meteroid_domain::subscription_changes::PlanChangeMode::EndOfPeriod => {

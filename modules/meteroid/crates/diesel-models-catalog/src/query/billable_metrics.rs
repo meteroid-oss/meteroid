@@ -1,4 +1,6 @@
-use crate::billable_metrics::{BillableMetricMetaRow, BillableMetricRow, BillableMetricRowNew};
+use crate::billable_metrics::{
+    BillableMetricMetaRow, BillableMetricRow, BillableMetricRowNew, MetricPriceRow,
+};
 use crate::errors::IntoDbResult;
 use crate::extend::order::{OrderByParam, OrderDirection};
 
@@ -313,5 +315,38 @@ impl BillableMetricRow {
             .await
             .attach("Error while updating billable metric")
             .into_db_result()
+    }
+}
+
+impl MetricPriceRow {
+    pub async fn list_for_metric(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        metric_id: BillableMetricId,
+    ) -> DbResult<Vec<MetricPriceRow>> {
+        use diesel::sql_types;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::sql_query(
+            "SELECT p.currency, p.pricing FROM price p
+             WHERE p.tenant_id = $1 AND p.archived_at IS NULL
+               AND (EXISTS (SELECT 1 FROM product pr
+                            WHERE pr.id = p.product_id
+                              AND pr.fee_structure ->> 'metric_id' = $2::text)
+                    OR EXISTS (SELECT 1 FROM plan_component_price pcp
+                               JOIN price_component pc ON pc.id = pcp.plan_component_id
+                               WHERE pcp.price_id = p.id
+                                 AND pc.fee_structure ->> 'metric_id' = $2::text)
+                    OR EXISTS (SELECT 1 FROM add_on_price ap
+                               JOIN add_on a ON a.id = ap.add_on_id
+                               WHERE ap.price_id = p.id
+                                 AND a.fee_structure ->> 'metric_id' = $2::text))",
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(metric_id)
+        .load::<MetricPriceRow>(conn)
+        .await
+        .attach("Error while listing the prices of a metric")
+        .into_db_result()
     }
 }

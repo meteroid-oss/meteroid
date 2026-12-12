@@ -127,6 +127,11 @@ export const PlanEntitlementsSection = ({
         metricLabels={creditPaid}
         canEdit={canManage && isDraft}
         canEditRow={row => canManage && (isDraft || row.entity?.EntityId.case === 'planId')}
+        addAs={
+          canManage && !isDraft
+            ? { owner: { case: 'planId', value: plan.id }, label: 'Add for all versions' }
+            : undefined
+        }
         heading={
           <div className="flex flex-1 items-center justify-between gap-2">
             <h2 id="plan-entitlements" className="text-lg font-semibold">

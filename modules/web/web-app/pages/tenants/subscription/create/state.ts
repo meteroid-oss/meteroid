@@ -1,7 +1,9 @@
+import { isToday } from 'date-fns'
 import { atom } from 'jotai'
 import { atomWithReset } from 'jotai/utils'
 
 import { formDataToPrice } from '@/features/pricing'
+import { trialInDays } from '@/pages/tenants/subscription/create/trial'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -13,10 +15,7 @@ import type { StartOfferMode, TrialEnd, TrialMode } from '@/pages/tenants/subscr
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
 import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
-import type {
-  PlanPhaseTemplateSchema,
-  QuoteTerm,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type { PlanPhaseTemplateSchema, QuoteTerm } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export type PaymentMethodsConfigType = 'online' | 'bankTransfer' | 'external'
@@ -180,6 +179,8 @@ export interface CreateSubscriptionState {
   planVersionId?: string
   // The plan option bought (its alias); unset: the default one sold in the customer's currency.
   option?: string
+  /** For a customer without a currency: the one chosen, which it adopts once billed. */
+  currency?: string
 
   // Timing & billing
   startDate: Date
@@ -188,7 +189,7 @@ export interface CreateSubscriptionState {
   endDate?: Date
   // The day of the month periods start on (1-31); unset: the billing start's anniversary.
   billingDayAnchor?: number
-  /** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
+  /** The plan's start offer, none, or a catalog offer in its place. */
   startOfferMode: StartOfferMode
   startOfferId?: string
   /** The start offer's trial, none, or one of its own (days or an end date). */
@@ -256,6 +257,7 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   customerId: undefined,
   planVersionId: undefined,
   option: undefined,
+  currency: undefined,
 
   startDate: new Date(),
   startsToday: true,
@@ -310,6 +312,24 @@ export const resourceFor = (
 ): string | undefined => {
   if (state.customerId && customerId === state.customerId) return state.resourceId
   return customerId === customerIdFromUrl ? (resourceIdFromUrl ?? undefined) : undefined
+}
+
+/**
+ * When it starts, as picked. Off its start date it starts once paid or activated: a trial of its
+ * own keeps the days it had up to its end date, counted from that day.
+ */
+export const withStart = (
+  prev: CreateSubscriptionState,
+  patch: { startDate?: Date; activationCondition: ActivationCondition }
+): CreateSubscriptionState => {
+  const next = {
+    ...prev,
+    ...patch,
+    startsToday: patch.startDate ? isToday(patch.startDate) : prev.startsToday,
+  }
+  return patch.activationCondition === ActivationCondition.ON_START
+    ? next
+    : trialInDays(next, prev.startDate)
 }
 
 /** What each phase bills a month, as the phases module reads them; none without it. */

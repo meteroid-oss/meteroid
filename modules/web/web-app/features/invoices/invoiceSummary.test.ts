@@ -1,7 +1,8 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { invoiceSummary } from '@/features/invoices/invoiceSummary'
+import { invoiceSummary, lineRateOfAmount } from '@/features/invoices/invoiceSummary'
+import { formatMajor } from '@/lib/utils/numbers'
 import {
   DetailedInvoiceSchema,
   LineItemSchema,
@@ -52,5 +53,23 @@ describe('invoiceSummary', () => {
     expect(summary.totalExclTax).toBeUndefined()
     const reduced = summary.reductions.reduce((sum, row) => sum + row.amount, 0n)
     expect(summary.subtotal - reduced + invoice.taxAmount).toBe(invoice.total)
+  })
+
+  it('words a percentage line as a rate of an amount, on the unit price it shows', () => {
+    const line = create(LineItemSchema, {
+      quantity: '1234.56',
+      unitPrice: '0.029',
+      unitPriceIsRate: true,
+    })
+    expect(lineRateOfAmount(line, 'EUR')).toBe(`2.9% of ${formatMajor('1234.56', 'EUR')}`)
+    expect(lineRateOfAmount({ ...line, quantity: '12.345' }, 'KWD')).toContain('12.345')
+
+    const quoted = create(LineItemSchema, {
+      ...line,
+      unitPrice: '0.024167',
+      taxInclusiveQuote: create(LineItem_TaxInclusiveQuoteSchema, { unitPrice: '0.029' }),
+    })
+    expect(lineRateOfAmount(quoted, 'EUR')).toMatch(/^2\.9% of /)
+    expect(lineRateOfAmount({ ...line, unitPriceIsRate: false }, 'EUR')).toBeUndefined()
   })
 })

@@ -171,6 +171,7 @@ impl BillableMetricInterface for Store {
                 .collect(),
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         };
 
         Ok(res)
@@ -218,6 +219,13 @@ impl BillableMetricInterface for Store {
             usage_breakdown_key.as_deref(),
             billable_metric.usage_group_key.as_deref(),
             billable_metric.segmentation_matrix.as_ref(),
+        )
+        .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+        meteroid_domain::billable_metrics::validate_measure(
+            billable_metric.measure,
+            billable_metric.aggregation_type,
+            billable_metric.unit_conversion_factor,
+            billable_metric.unit_conversion_rounding.clone(),
         )
         .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
 
@@ -280,6 +288,8 @@ impl BillableMetricInterface for Store {
             catalog_code: billable_metric.catalog_code,
             attributed_to_type_id,
             attribution_property,
+            counts_money: billable_metric.measure.is_money(),
+            money_in_minor_units: billable_metric.measure.in_minor_units(),
         };
 
         let tenant_id = insertable_entity.tenant_id;
@@ -465,7 +475,13 @@ impl BillableMetricInterface for Store {
             updated_at: Some(common_clock::now().naive_utc()),
             attributed_to_type_id,
             attribution_property,
+            counts_money: update.measure.map(|measure| measure.is_money()),
+            money_in_minor_units: update.measure.map(|measure| measure.in_minor_units()),
         };
+        let reads_amounts_anew = patch.counts_money.is_some()
+            || patch.money_in_minor_units.is_some()
+            || patch.unit_conversion_factor.is_some()
+            || patch.unit_conversion_rounding.is_some();
 
         self.transaction_bumping_tenant(tenant_id, |conn| {
             let actor = &actor;
@@ -498,6 +514,9 @@ impl BillableMetricInterface for Store {
                     metric.segmentation_matrix.as_ref(),
                 )
                 .map_err(|e| Report::new(StoreError::InvalidArgument(e)))?;
+                if reads_amounts_anew {
+                    validate_measure_of(&metric)?;
+                }
 
                 self.internal
                     .record_outbox_batch_tx(
@@ -514,6 +533,17 @@ impl BillableMetricInterface for Store {
         })
         .await
     }
+}
+
+/// What a metric measures still fits how it aggregates, once either changes.
+fn validate_measure_of(metric: &BillableMetric) -> StoreResult<()> {
+    meteroid_domain::billable_metrics::validate_measure(
+        metric.measure,
+        metric.aggregation_type,
+        metric.unit_conversion_factor,
+        metric.unit_conversion_rounding.clone(),
+    )
+    .map_err(|e| Report::new(StoreError::InvalidArgument(e)))
 }
 
 fn attribution_columns(

@@ -806,6 +806,22 @@ impl crate::subscriptions::SubscriptionRow {
             .into_db_result()
     }
 
+    /// From when its usage counts, when not its start date's midnight (R-215).
+    pub async fn usage_from(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+    ) -> DbResult<Option<chrono::NaiveDateTime>> {
+        use crate::schema::subscription::dsl as s;
+
+        s::subscription
+            .filter(s::id.eq(subscription_id))
+            .select(s::usage_from)
+            .first(conn)
+            .await
+            .attach("Error while reading when usage counts from")
+            .into_db_result()
+    }
+
     /// Sets the reconcile watermarks.
     pub async fn set_reconcile_from(
         conn: &mut PgConn,

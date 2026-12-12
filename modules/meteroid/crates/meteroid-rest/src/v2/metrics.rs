@@ -5,6 +5,7 @@
 //! and dimension rates pricing it, not declared on it (v1's segmentation matrix is left as
 //! stored).
 use crate::AppState;
+use crate::metrics::measure::{AmountsIn, MetricMeasure, api_measure, requested_measure};
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
@@ -22,7 +23,7 @@ use http::StatusCode;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::features::ensure_usage_breakdown_allowed;
 use meteroid_domain::billable_metrics::{
-    MetricFilter as DomainFilter, MetricFilterOp, MetricFilters,
+    Measure, MetricFilter as DomainFilter, MetricFilterOp, MetricFilters,
 };
 use meteroid_domain::enums::{BillingMetricAggregateEnum, UnitConversionRoundingEnum};
 use meteroid_domain::{
@@ -240,6 +241,10 @@ pub struct Metric {
     pub product: Option<ProductRef>,
     /// Whose subscriptions bill its events.
     pub attributed_to: AttributedTo,
+    pub measures: MetricMeasure,
+    /// For a metric of money only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amounts_in: Option<AmountsIn>,
     /// Archived: off the catalog for new uses; what already names it keeps billing.
     pub archived: bool,
     pub created_at: ApiDateTime,
@@ -309,6 +314,13 @@ pub struct CreateMetric {
     /// The customer's own subscriptions when left out.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// `quantity` when left out.
+    #[serde(default)]
+    pub measures: Option<MetricMeasure>,
+    /// For a metric of money only: `whole_units` when left out. A metric of money takes no
+    /// `unit_conversion`.
+    #[serde(default)]
+    pub amounts_in: Option<AmountsIn>,
 }
 
 /// A merge patch. The code, event code, aggregation, group, family and product never change.
@@ -344,6 +356,12 @@ pub struct UpdateMetric {
     /// once a subscription for a resource has invoiced the metric, refused while one is live.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// Applies to the periods not yet finalized, as `unit_conversion` does.
+    #[serde(default)]
+    pub measures: Option<MetricMeasure>,
+    /// For a metric of money only; sent alone, the metric stays one of money.
+    #[serde(default)]
+    pub amounts_in: Option<AmountsIn>,
 }
 
 /// An attribution to preview, as an update would set it.
@@ -461,6 +479,7 @@ fn attributed_to(m: &BillableMetric, types: &HashMap<ResourceTypeId, String>) ->
 
 fn to_api(m: BillableMetric, refs: &Refs, types: &HashMap<ResourceTypeId, String>) -> Metric {
     let attributed_to = attributed_to(&m, types);
+    let (measures, amounts_in) = api_measure(m.measure);
     let unit_conversion = m.unit_conversion_factor.map(|factor| UnitConversion {
         factor,
         rounding: m
@@ -488,6 +507,8 @@ fn to_api(m: BillableMetric, refs: &Refs, types: &HashMap<ResourceTypeId, String
         family: refs.product_family(m.product_family_id),
         product: m.product_id.map(|id| refs.product(id)),
         attributed_to,
+        measures,
+        amounts_in,
         archived: m.archived_at.is_some(),
         created_at: m.created_at.into(),
     }
@@ -789,6 +810,9 @@ pub async fn create_metric(
         )?),
         None => None,
     };
+    let measure = requested_measure(body.measures, body.amounts_in, Measure::Quantity)
+        .map_err(|message| Problem::field("/amounts_in", "invalid", message))?
+        .unwrap_or_default();
     let attribution = match &body.attributed_to {
         Some(asked) => attribution_of(&state, tenant_id, asked, "/attributed_to").await?,
         None => None,
@@ -823,6 +847,7 @@ pub async fn create_metric(
                 product_family_id: family_id,
                 product_id,
                 attributed_to: attribution.clone(),
+                measure,
             },
         )
         .await
@@ -920,6 +945,8 @@ pub async fn update_metric(
         .await
         .map_err(breakdown_refused)?;
     }
+    let measure = requested_measure(body.measures, body.amounts_in, stored.measure)
+        .map_err(|message| Problem::field("/amounts_in", "invalid", message))?;
     let attribution = match &body.attributed_to {
         Some(asked) => Some(attribution_of(&state, auth.tenant_id, asked, "/attributed_to").await?),
         None => None,
@@ -946,6 +973,7 @@ pub async fn update_metric(
                 unit_label,
                 usage_breakdown_key: body.breakdown_by,
                 attributed_to: attribution,
+                measure,
             },
         )
         .await

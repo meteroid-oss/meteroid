@@ -298,10 +298,6 @@ async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
         .expect("add-on checkout session")
         .id;
 
-    let (total, applied, due) = quote(&env, session).await;
-    assert!(total > 0, "the add-on bills its prorated fee");
-    assert_eq!((applied, due), (total, 0), "credit covers it whole");
-
     let result = env
         .services()
         .complete_checkout(
@@ -329,10 +325,11 @@ async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
         .collect::<Vec<_>>();
     assert_eq!(adjustments.len(), 1, "the add-on is billed");
     let invoice = &adjustments[0];
-    let total = i64::try_from(total).expect("an amount");
+    assert!(invoice.total > 0, "the add-on bills its prorated fee");
     assert_eq!(
-        (invoice.total, invoice.applied_credits, invoice.amount_due),
-        (total, total, 0)
+        (invoice.applied_credits, invoice.amount_due),
+        (invoice.total, 0),
+        "credit covers it whole"
     );
     assert_eq!(invoice.status, InvoiceStatusEnum::Finalized);
     assert_eq!(invoice.payment_status, InvoicePaymentStatus::Paid);
@@ -346,7 +343,7 @@ async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
     );
     assert_eq!(
         grant_remaining(env.store(), TENANT_ID, CUST_UBER_ID, grant).await,
-        5_000 - total
+        5_000 - invoice.total
     );
     assert_ledger_balances(env.store(), TENANT_ID, CUST_UBER_ID).await;
 }

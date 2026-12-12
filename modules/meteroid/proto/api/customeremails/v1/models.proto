@@ -64,17 +64,6 @@ message EmailKindInfo {
   bool customer_level_audience = 6;
 }
 
-// Scope: the entity's newest 5,000 finalized invoices, or its customers for QUOTE_READY
-// (invoice counts are then 0). "Receiving" applies the requested mode.
-message EmailKindAudiencePreview {
-  uint32 scanned_invoices = 1;
-  uint32 scanned_customers = 2;
-  uint32 matched_invoices = 3;
-  uint32 matched_customers = 4;
-  uint32 receiving_invoices = 5;
-  uint32 receiving_customers = 6;
-}
-
 // Per-invoicing-entity sender configuration. An entity without a stored row reports the defaults.
 message EmailSettings {
   string invoicing_entity_id = 1;
@@ -93,22 +82,6 @@ message EmailSettings {
   repeated string extra_locales = 10;
 }
 
-message StringList {
-  repeated string values = 1;
-}
-
-// Patch: absent = unchanged; an empty string clears a scalar; bcc replaces the whole list.
-message EmailSettingsData {
-  optional string sender_name = 1;
-  optional string reply_to = 2;
-  optional StringList bcc = 3;
-  optional string timezone = 4;
-  optional uint32 reminder_send_hour = 5;
-  // Was extra_locales: the locales now live on the invoicing entity (customer_extra_locales).
-  reserved 6;
-  reserved "extra_locales";
-}
-
 // Operator copy: subject is plain text, body is restricted Markdown, both may use {{variable}}.
 message EmailCopy {
   string subject = 1;
@@ -118,13 +91,6 @@ message EmailCopy {
 // Template locale ("fr-FR", "en-US") -> copy. Absent = unchanged, present = replaces the set.
 message EmailCopyByLocale {
   map<string, EmailCopy> by_locale = 1;
-}
-
-message EmailVariable {
-  string name = 1;
-  // "text" | "date" | "money" | "int"
-  string kind = 2;
-  string example = 3;
 }
 
 message RenderedEmail {

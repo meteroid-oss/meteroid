@@ -828,6 +828,7 @@ fn the_reference_bills_a_cancelled_month_by_its_days() {
             date: start,
             settled: Some(midnight(start)),
             checkout: false,
+            usage_from: None,
         },
         trial: None,
         plan_windows: vec![PlanWindow {

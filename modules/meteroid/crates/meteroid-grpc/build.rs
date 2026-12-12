@@ -32,7 +32,6 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "quantities",
         "ratecards",
         "pricingpage",
-        "selfserve",
         "entitlements",
         "customers",
         "customerhierarchy",
@@ -43,7 +42,6 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "domains",
         "events",
         "eventinsights",
-        "featurerequests",
         "features",
         "financeexports",
         "instance",
@@ -84,7 +82,6 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "stats",
         "spendlimits",
         "subscriptions",
-        "subscriptionphases",
         "targets",
         "taxes",
         "taxreports",
@@ -108,7 +105,11 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         }
     }
     // Models-only packages, compiled through the protos importing them
-    for models_only in ["eligibility/v1/models.proto", "selfserve/v1/policy.proto"] {
+    for models_only in [
+        "eligibility/v1/models.proto",
+        "selfserve/v1/policy.proto",
+        "subscriptionphases/v1/models.proto",
+    ] {
         println!(
             "cargo:rerun-if-changed={}",
             root.join("proto/api").join(models_only).display()

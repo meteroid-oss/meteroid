@@ -11,6 +11,7 @@ use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_changes::PlanTarget;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -45,7 +46,7 @@ async fn set_draft(env: &TestEnv, version: PlanVersionId, draft: bool) {
 }
 
 /// A typed Free plan of an included product, its column in USD.
-async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
+pub(super) async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
     let version = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), name, version)
         .currency("USD")
@@ -62,7 +63,7 @@ async fn free_plan(env: &TestEnv, name: &'static str) -> PlanVersionId {
 }
 
 /// A published plan, its column in USD, its platform fee priced monthly at `prices`.
-async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
+pub(super) async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
     let version = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Pro", version)
         .currency("USD")
@@ -96,7 +97,7 @@ async fn paid_plan(env: &TestEnv, prices: &[(&str, Decimal)]) -> PlanVersionId {
 }
 
 /// A new customer without a currency.
-async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
+pub(super) async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
     use meteroid_store::repositories::customers::CustomersInterface;
     env.store()
         .insert_customer(
@@ -134,7 +135,7 @@ async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
 }
 
 /// Sets `customer`'s currency as a merchant does while it is still changeable.
-async fn set_currency(env: &TestEnv, customer: CustomerId, currency: &str) {
+pub(super) async fn set_currency(env: &TestEnv, customer: CustomerId, currency: &str) {
     use meteroid_store::repositories::customers::CustomersInterface;
     env.store()
         .patch_customer(
@@ -180,7 +181,7 @@ async fn customer_currency(env: &TestEnv, customer: CustomerId) -> Option<String
         .currency
 }
 
-async fn subscribe(
+pub(super) async fn subscribe(
     env: &TestEnv,
     customer: CustomerId,
     version: PlanVersionId,
@@ -672,8 +673,8 @@ async fn a_checkout_add_on_not_priced_in_the_provisional_currency_is_refused() {
 /// Rules: R-212
 #[tokio::test]
 async fn the_portal_target_currency_is_the_stores_choice() {
-    use super::currency_portal::{plan, rate};
     use crate::data::plans::option_id;
+    use crate::helpers::ladder::{plan, rate};
     use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
     use diesel_models::prices::PriceRowNew;
     use meteroid_domain::plan_options::PlanOptionRef;

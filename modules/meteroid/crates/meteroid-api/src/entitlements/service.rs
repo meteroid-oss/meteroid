@@ -5,8 +5,6 @@ use common_domain::ids::{
     ResourceTypeId, SubscriptionId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::ensure_credit_limits_allowed;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_domain::entitlement_checks::effective_usage_warnings;
 use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::resources::ResourceInput;
@@ -51,13 +49,9 @@ impl EntitlementsService for EntitlementsComponents {
         let inner = request.into_inner();
 
         let kind = mapping::kind_from_proto(inner.kind, inner.value, inner.limit)?;
-        ensure_credit_limits_allowed(
-            self.feature_resolver.as_ref(),
-            organization,
-            tenant_id,
-            kind.credit_unit_id().is_some(),
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_limits(organization, tenant_id, kind.credit_unit_id().is_some())
+            .await?;
         let product_id = mapping::product_id_from_proto(inner.product_id)?;
 
         let code = validate_feature_code(&inner.code)?;
@@ -175,9 +169,11 @@ impl EntitlementsService for EntitlementsComponents {
                 .into_iter()
                 .map(mapping::feature_to_proto)
                 .collect(),
-            pagination_meta: inner
-                .pagination
-                .into_response(result.total_pages, result.total_results),
+            pagination_meta: inner.pagination.into_response(
+                result.total_pages,
+                result.total_results,
+                result.total_is_lower_bound,
+            ),
         }))
     }
 
@@ -438,13 +434,9 @@ impl EntitlementsService for EntitlementsComponents {
         let inner = request.into_inner();
 
         // Setting credits writes credit charges.
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization,
-            tenant_id,
-            true,
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(organization, tenant_id, true)
+            .await?;
         let owner = mapping::entity_from_proto(inner.owner.as_ref())?;
         let feature_id = FeatureId::from_proto(&inner.feature_id)?;
         let period = mapping::credit_grant_period_from_proto(inner.period)?;

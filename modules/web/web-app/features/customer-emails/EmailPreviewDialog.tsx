@@ -23,8 +23,8 @@ import {
 import { parseAndFormatDateTime } from '@/utils/date'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
-import { emailKindLabel } from './EmailKindsView'
-import { localeLabel } from './EmailPreviewPanel'
+import { emailKindLabel } from './kinds'
+import { localeLabel } from './locales'
 
 interface EmailPreviewDialogProps {
   // Sent emails share their id with the `entity.email_sent` activity row.

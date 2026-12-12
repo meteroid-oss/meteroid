@@ -36,6 +36,7 @@ export const DeliveryTable = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
 }: {
   rows: DeliveryRow[]
   isLoading: boolean
@@ -48,6 +49,7 @@ export const DeliveryTable = ({
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  totalIsLowerBound?: boolean
 }) => (
   <>
     {!isLoading && rows.length === 0 ? (
@@ -110,6 +112,7 @@ export const DeliveryTable = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
     />
   </>

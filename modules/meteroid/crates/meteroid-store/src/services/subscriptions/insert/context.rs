@@ -1413,6 +1413,7 @@ fn currencies_of(
             });
             SubscriptionCurrency::for_new_subscription(
                 customer.currency.as_deref(),
+                create.currency.as_deref(),
                 &plan.currency,
                 options
                     .get(&sub.plan_version_id)

@@ -147,11 +147,17 @@ impl RateCardsInterface for Store {
         self.transaction(|conn| {
             let (actor, name) = (&actor, name.clone());
             async move {
-                let cost = RateCardRow::find_for_update(conn, tenant_id, id)
-                    .await?
+                let current = RateCardRow::find_for_update(conn, tenant_id, id).await?;
+                let cost = current
+                    .as_ref()
                     .is_some_and(|card| card.purpose == RateCardPurpose::Cost.into());
                 // A cost card's unrated usage stays ignored: it never holds an invoice.
                 let on_unmatched = on_unmatched.filter(|_| !cost);
+                let unmatched_changed = on_unmatched.is_some_and(|new| {
+                    current
+                        .as_ref()
+                        .is_some_and(|card| card.on_unmatched != new.into())
+                });
                 let row = RateCardRow::update_terms(
                     conn,
                     tenant_id,
@@ -162,6 +168,12 @@ impl RateCardsInterface for Store {
                 .await?
                 .ok_or_else(|| not_found(id))?;
                 let card: RateCard = row.try_into()?;
+                if unmatched_changed {
+                    diesel_models::billing_controller::BillingControllerRow::retry_failing(
+                        conn, tenant_id,
+                    )
+                    .await?;
+                }
                 let activity = Activity::new(
                     ActivityType::EntityUpdated,
                     EntityType::RateCard,

@@ -112,6 +112,10 @@ pub struct UpdateSlotsResult {
     pub prorated_amount: Option<Decimal>,
     /// false if waiting payment
     pub slots_active: bool,
+    /// The day the change takes effect: the period's end when it waits for it, else its own day.
+    pub effective_date: NaiveDate,
+    /// It waits for the period's end, as its quantity's policies say.
+    pub deferred: bool,
 }
 
 /// The seats a change writes to: the quantity they count, its label, and the bounds every
@@ -135,6 +139,8 @@ pub struct SlotUpdatePreview {
     pub days_remaining: i32,
     pub days_total: i32,
     pub effective_at: chrono::NaiveDate,
+    /// It waits for the period's end, as its quantity's policies say.
+    pub deferred: bool,
     pub current_period_end: chrono::NaiveDate,
     pub next_invoice_delta: Decimal,
     /// The taxed prorated invoice charged now for an increase, computed by the

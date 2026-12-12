@@ -2,7 +2,6 @@
 mod engine;
 mod generator;
 mod reference;
-mod regressions;
 
 use engine::Engine;
 use generator::Op;

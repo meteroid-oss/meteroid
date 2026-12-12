@@ -181,6 +181,7 @@ fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
             date: start,
             settled: Some(midnight(start)),
             checkout: false,
+            usage_from: None,
         },
         trial: None,
         plan_windows: vec![plan(100, start, cadence, start)],
@@ -1134,6 +1135,102 @@ fn an_ending_on_its_own_boundary_reads_the_window_keyed_on_a_longer_period_to_mi
                 DocumentSlot::Final
             ),
         ]
+    );
+}
+
+fn read_windows(evaluation: &Evaluation, fee: u128) -> Vec<Option<UsageWindow>> {
+    of(evaluation, fee)
+        .iter()
+        .map(|charge| charge.usage)
+        .collect()
+}
+
+/// Created at 09:00 on its start date, the first period reads usage from 09:00: the morning is
+/// not the subscription's.
+/// Rules: R-215
+#[test]
+fn a_subscription_created_on_its_start_date_reads_usage_from_its_creation() {
+    let mut facts = subscription(d(2024, 1, 1), 1, 1);
+    facts.start.usage_from = Some(at(2024, 1, 1, 9));
+    facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
+    let usage = reads(&[(read(at(2024, 1, 1, 9), at(2024, 2, 1, 0)), 5)]);
+    let evaluation = evaluate(&facts, at(2024, 2, 1, 1), Some(&usage), &TestPricer).unwrap();
+    let first = of(&evaluation, 1)[0];
+    assert_eq!(
+        first.usage,
+        Some(UsageWindow {
+            from: at(2024, 1, 1, 9),
+            until: at(2024, 2, 1, 0)
+        })
+    );
+    assert_eq!(first.amount, 50);
+}
+
+/// A checkout created at 08:00 on Jan 1 and paid on Jan 2 still reads from 08:00: paying later
+/// bills no more of the day.
+/// Rules: R-102, R-215
+#[test]
+fn a_checkout_paid_the_next_day_reads_usage_from_its_creation() {
+    let mut facts = subscription(d(2024, 1, 1), 1, 1);
+    facts.start.settled = Some(at(2024, 1, 2, 0) + chrono::Duration::minutes(30));
+    facts.start.usage_from = Some(at(2024, 1, 1, 8));
+    facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
+    let usage = reads(&[(read(at(2024, 1, 1, 8), at(2024, 2, 1, 0)), 5)]);
+    let evaluation = evaluate(&facts, at(2024, 2, 1, 1), Some(&usage), &TestPricer).unwrap();
+    assert_eq!(
+        read_windows(&evaluation, 1)[0],
+        Some(UsageWindow {
+            from: at(2024, 1, 1, 8),
+            until: at(2024, 2, 1, 0)
+        })
+    );
+}
+
+/// Settled at 15:00 on its start date but with no recorded usage start (created before R-215):
+/// it reads from midnight, as it always has.
+/// Rules: R-215
+#[test]
+fn a_start_settled_during_its_date_without_a_usage_start_reads_from_midnight() {
+    let mut facts = subscription(d(2024, 1, 1), 1, 1);
+    facts.start.settled = Some(at(2024, 1, 1, 15));
+    facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
+    let usage = reads(&[(read(at(2024, 1, 1, 0), at(2024, 2, 1, 0)), 5)]);
+    let evaluation = evaluate(&facts, at(2024, 2, 1, 1), Some(&usage), &TestPricer).unwrap();
+    assert_eq!(
+        read_windows(&evaluation, 1)[0],
+        Some(UsageWindow {
+            from: at(2024, 1, 1, 0),
+            until: at(2024, 2, 1, 0)
+        })
+    );
+}
+
+/// Created at 09:00 and cancelled at 14:00 the same day: its usage is that of 09:00 to 14:00.
+/// Rules: R-016, R-215
+#[test]
+fn a_creation_and_cancellation_on_one_day_read_usage_between_their_instants() {
+    let mut facts = subscription(d(2024, 1, 1), 1, 1);
+    facts.start.usage_from = Some(at(2024, 1, 1, 9));
+    facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
+    facts.ending = Some(Ending {
+        at: at(2024, 1, 1, 14),
+        kind: EndingKind::Cancel,
+    });
+    let usage = reads(&[(read(at(2024, 1, 1, 9), at(2024, 1, 1, 14)), 5)]);
+    let evaluation = evaluate(&facts, at(2024, 1, 1, 15), Some(&usage), &TestPricer).unwrap();
+    let charges: Vec<_> = of(&evaluation, 1)
+        .iter()
+        .map(|c| (c.usage, c.amount))
+        .collect();
+    assert_eq!(
+        charges,
+        vec![(
+            Some(UsageWindow {
+                from: at(2024, 1, 1, 9),
+                until: at(2024, 1, 1, 14)
+            }),
+            50
+        )]
     );
 }
 

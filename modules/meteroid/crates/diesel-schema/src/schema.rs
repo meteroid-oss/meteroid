@@ -678,6 +678,8 @@ diesel::table! {
         off_plan_add_on_ids -> Nullable<Array<Nullable<Uuid>>>,
         store_committed_at -> Timestamptz,
         discounts_until -> Nullable<Date>,
+        charge_kinds -> Nullable<Array<Nullable<Text>>>,
+        charge_product_ids -> Nullable<Array<Nullable<Uuid>>>,
     }
 }
 
@@ -824,6 +826,8 @@ diesel::table! {
         catalog_code -> Text,
         attributed_to_type_id -> Nullable<Uuid>,
         attribution_property -> Nullable<Text>,
+        counts_money -> Bool,
+        money_in_minor_units -> Bool,
     }
 }
 
@@ -1106,6 +1110,8 @@ diesel::table! {
         duration_months -> Nullable<Int4>,
         offer_id -> Nullable<Uuid>,
         store_committed_at -> Timestamptz,
+        charge_kinds -> Nullable<Array<Nullable<Text>>>,
+        charge_product_ids -> Nullable<Array<Nullable<Uuid>>>,
     }
 }
 
@@ -2184,6 +2190,7 @@ diesel::table! {
         next_payment_attempt_at -> Nullable<Timestamp>,
         waived_at -> Nullable<Timestamp>,
         carried_balance -> Int8,
+        auto_collection -> Bool,
     }
 }
 
@@ -2272,6 +2279,39 @@ diesel::table! {
         stop_reason -> Nullable<ReminderStopReasonEnum>,
         completed_at -> Nullable<Timestamp>,
         ended_at -> Nullable<Timestamp>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    invoice_usage_not_captured (tenant_id, invoice_id, line_id) {
+        tenant_id -> Uuid,
+        invoice_id -> Uuid,
+        line_id -> Text,
+        metric_id -> Uuid,
+        reason -> Text,
+        recorded_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    invoice_usage_snapshot (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        invoice_id -> Uuid,
+        line_id -> Text,
+        metric_id -> Uuid,
+        definition_hash -> Text,
+        rated_dimensions -> Jsonb,
+        usage_scope -> Jsonb,
+        window_start -> Timestamp,
+        window_end -> Timestamp,
+        group_key -> Jsonb,
+        aggregate -> Numeric,
+        read_at -> Timestamptz,
     }
 }
 
@@ -2928,6 +2968,67 @@ diesel::table! {
 }
 
 diesel::table! {
+    oauth_authorization_code (id) {
+        id -> Uuid,
+        code_hash -> Text,
+        grant_id -> Uuid,
+        redirect_uri -> Text,
+        code_challenge -> Text,
+        scopes -> Array<Nullable<Text>>,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    oauth_client (id) {
+        id -> Uuid,
+        client_id -> Text,
+        client_secret_hash -> Nullable<Text>,
+        client_name -> Text,
+        client_uri -> Nullable<Text>,
+        logo_uri -> Nullable<Text>,
+        redirect_uris -> Array<Nullable<Text>>,
+        registration -> Text,
+        created_at -> Timestamptz,
+        refreshed_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    oauth_grant (id) {
+        id -> Uuid,
+        client_id -> Uuid,
+        user_id -> Uuid,
+        organization_id -> Uuid,
+        tenant_id -> Uuid,
+        resource -> Text,
+        scopes -> Array<Nullable<Text>>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+        revoked_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    oauth_token (id) {
+        id -> Uuid,
+        grant_id -> Uuid,
+        kind -> Text,
+        token_hash -> Text,
+        family_id -> Uuid,
+        scopes -> Array<Nullable<Text>>,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        revoked_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     oauth_verifier (id) {
         id -> Uuid,
         csrf_token -> Text,
@@ -3302,6 +3403,8 @@ diesel::table! {
         code -> Text,
         sold_for_resource_type_id -> Nullable<Uuid>,
         trial_offer_id -> Nullable<Uuid>,
+        pricing_unlisted -> Bool,
+        pricing_custom_prices -> Jsonb,
     }
 }
 
@@ -3639,6 +3742,7 @@ diesel::table! {
         checkout_cancel_url -> Nullable<Text>,
         page_options -> Nullable<Array<Nullable<Text>>>,
         page_currencies -> Nullable<Array<Nullable<Text>>>,
+        cancelled_return_since -> Nullable<Timestamptz>,
     }
 }
 
@@ -4754,6 +4858,7 @@ diesel::table! {
         sold_via -> Nullable<Text>,
         store_committed_at -> Timestamptz,
         currency_provisional -> Bool,
+        usage_from -> Nullable<Timestamp>,
     }
 }
 
@@ -5781,6 +5886,10 @@ diesel::joinable!(invoice_finalize_failure -> tenant (tenant_id));
 diesel::joinable!(invoice_payment_reminder -> invoice (invoice_id));
 diesel::joinable!(invoice_payment_reminder -> payment_reminder_sequence (sequence_id));
 diesel::joinable!(invoice_payment_reminder -> tenant (tenant_id));
+diesel::joinable!(invoice_usage_not_captured -> invoice (invoice_id));
+diesel::joinable!(invoice_usage_not_captured -> tenant (tenant_id));
+diesel::joinable!(invoice_usage_snapshot -> invoice (invoice_id));
+diesel::joinable!(invoice_usage_snapshot -> tenant (tenant_id));
 diesel::joinable!(invoicing_entity -> bank_account (bank_account_id));
 diesel::joinable!(invoicing_entity -> tax_category (default_tax_category_id));
 diesel::joinable!(invoicing_entity -> tenant (tenant_id));
@@ -5844,6 +5953,12 @@ diesel::joinable!(named_portal_policy -> tenant (tenant_id));
 diesel::joinable!(notification_channel -> tenant (tenant_id));
 diesel::joinable!(notification_delivery -> notification_channel (channel_id));
 diesel::joinable!(notification_delivery -> tenant (tenant_id));
+diesel::joinable!(oauth_authorization_code -> oauth_grant (grant_id));
+diesel::joinable!(oauth_grant -> oauth_client (client_id));
+diesel::joinable!(oauth_grant -> organization (organization_id));
+diesel::joinable!(oauth_grant -> tenant (tenant_id));
+diesel::joinable!(oauth_grant -> user (user_id));
+diesel::joinable!(oauth_token -> oauth_grant (grant_id));
 diesel::joinable!(offer_application -> coupon (coupon_id));
 diesel::joinable!(offer_application -> customer (customer_id));
 diesel::joinable!(offer_application -> subscription (subscription_id));

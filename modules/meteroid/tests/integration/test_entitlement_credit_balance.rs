@@ -8,7 +8,6 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::actor::Actor;
 use common_domain::ids::{AliasOr, EntitlementEntityId, ProductId, SubscriptionId};
 use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
-use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_domain::entitlement_checks::{CheckRequest, CheckResponse, SnapshotRead, UsageSource};
 use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlement_policy::AtLimit;
@@ -17,10 +16,10 @@ use meteroid_domain::entitlements::{
 };
 use meteroid_domain::resources::ResourceInput;
 use meteroid_domain::{CreateSubscription, SubscriptionActivationCondition, SubscriptionNew};
+use meteroid_store::repositories::EntitlementsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
-use meteroid_store::repositories::{CreditUnitsInterface, EntitlementsInterface};
 use rust_decimal::Decimal;
 
 const UNIT: &str = "EMAILS";
@@ -35,15 +34,17 @@ impl Env {
         crate::helpers::init::logging();
         let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
         let setup = meteroid_it::container::start_meteroid(database, SeedLevel::PLANS).await;
-        let unit = setup
-            .store
-            .create_credit_unit(
-                CreditUnitNew::new(TENANT_ID, UNIT, "Email credit", "Email credits", None, 0)
-                    .unwrap(),
-            )
-            .await
-            .unwrap()
-            .id;
+        let unit = crate::helpers::credit_units::credit_unit(
+            &setup.store,
+            TENANT_ID,
+            UNIT,
+            "Email credit",
+            "Email credits",
+            None,
+            0,
+        )
+        .await
+        .id;
         Self { setup, unit }
     }
 
@@ -80,6 +81,7 @@ impl Env {
             .insert_subscription(
                 Actor::System,
                 CreateSubscription {
+                    currency: None,
                     portal: None,
                     option: None,
                     subscription: SubscriptionNew {

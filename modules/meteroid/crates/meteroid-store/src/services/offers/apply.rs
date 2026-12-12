@@ -256,7 +256,10 @@ pub(super) fn applied_event(application: &OfferApplicationRow) -> OutboxEvent {
         offer_id: application.offer_id,
         application_id: application.id,
         coupon_id: application.coupon_id,
-        source: application.source.clone(),
+        source: match application.phase_id {
+            Some(_) => meteroid_domain::usage_alert_events::PHASE_OFFER_SOURCE.to_string(),
+            None => application.source.clone(),
+        },
         grant_ids: application.grant_ids.iter().flatten().copied().collect(),
         applied_at: application.applied_at,
     }))
@@ -567,12 +570,12 @@ async fn materialize_tx(
                         }
                         continue;
                     }
-                    if subscription.currency != definition.currency {
+                    let currency = subscription.currency.clone();
+                    let Some(amount) = definition.amount_in(&currency) else {
                         return Err(invalid(format!(
-                            "the offer grants {} credit, but the subscription is billed in {}",
-                            definition.currency, subscription.currency
+                            "the offer grants credit with no amount in {currency}, the subscription's currency"
                         )));
-                    }
+                    };
                     let effective_at = match grant.window.anchor {
                         GrantAnchor::Start => at,
                         GrantAnchor::BillingStart => midnight(application.billing_start_on).max(at),
@@ -589,8 +592,8 @@ async fn materialize_tx(
                         clipped(expires_at.map(|at| at.naive_utc()), application.ends_on)
                             .map(|at| at.and_utc());
                     let amount_minor = meteroid_domain::coupons::CouponDiscount::Credit {
-                        currency: definition.currency.clone(),
-                        amount: definition.amount,
+                        currency: currency.clone(),
+                        amount,
                         expires_in_days: None,
                         scope: definition.scope,
                     }
@@ -606,7 +609,7 @@ async fn materialize_tx(
                         CreditFunding {
                             tenant_id,
                             customer_id: application.customer_id,
-                            currency: definition.currency.clone(),
+                            currency: currency.clone(),
                             scope: match definition.scope {
                                 CouponCreditScope::Customer => GrantScope::customer_wide(),
                                 CouponCreditScope::Subscription => GrantScope {
@@ -623,7 +626,7 @@ async fn materialize_tx(
                             now: at,
                             source_kind: source::COUPON,
                             source_id: applied_coupon,
-                            cost: Some(CreditCost::given(&definition.currency)),
+                            cost: Some(CreditCost::given(&currency)),
                             rollover: None,
                             invoice_id: None,
                             line_local_id: None,

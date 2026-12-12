@@ -12,8 +12,8 @@ use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 use meteroid_domain::PaginationRequest;
 use meteroid_domain::enums::SubscriptionStatusEnum;
 use meteroid_domain::feature_requests::{
-    FeatureRequest, FeatureRequestItemNew, FeatureRequestListFilter, FeatureRequestNew,
-    FeatureRequestSource, FeatureRequestStatus, RequestTarget,
+    FeatureRequest, FeatureRequestItemNew, FeatureRequestNew, FeatureRequestSource,
+    FeatureRequestStatus, RequestTarget,
 };
 use meteroid_domain::portal_credit::{PortalLimitOrigin, PortalPlanInputs};
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_server::PortalCustomerService;
@@ -65,6 +65,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await
@@ -114,6 +115,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 let plan_price = subscription_plan_price(
                     &s.currency,
                     s.period,
+                    s.current_period_start,
                     plan_inputs
                         .get(&s.id)
                         .unwrap_or(&PortalPlanInputs::default()),
@@ -158,6 +160,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(5),
+                    exact_total: false,
                 },
             )
             .await
@@ -259,23 +262,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .as_ref()
             .map(|logo_id| format!("{}/files/v1/logo/{}", self.rest_api_external_url, logo_id));
 
-        let show_powered_by = !meteroid_app::features::is_whitelabel(
-            self.feature_resolver.as_ref(),
-            &self.store,
-            tenant,
-        )
-        .await;
-        let gate = |code| async move {
-            meteroid_app::features::portal_gate_open(
-                self.feature_resolver.as_ref(),
-                &self.store,
-                tenant,
-                code,
-            )
-            .await
-            .map_err(Into::<PortalCustomerApiError>::into)
-        };
-        let self_service = gate(meteroid_app::features::gates::PORTAL_SELF_SERVICE).await?;
+        let self_service = self.self_service.open(tenant).await?;
         let embed_origins = self
             .store
             .get_portal_embed_origins(tenant)
@@ -302,7 +289,6 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 invoicing_entity_brand_color: branding.brand_color,
                 invoicing_entity_theme_mode: branding.theme_mode,
                 invoicing_entity_roundness: branding.roundness,
-                show_powered_by,
                 self_service,
                 embed_origins,
                 test_mode,
@@ -354,9 +340,11 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .map_err(Into::<PortalCustomerApiError>::into)?;
 
         Ok(Response::new(ListInvoicesResponse {
-            pagination_meta: inner
-                .pagination
-                .into_response(invoices.total_pages, invoices.total_results),
+            pagination_meta: inner.pagination.into_response(
+                invoices.total_pages,
+                invoices.total_results,
+                invoices.total_is_lower_bound,
+            ),
             invoices: invoices
                 .items
                 .into_iter()
@@ -518,8 +506,8 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             })
             .collect::<Result<Vec<_>, Status>>()?;
         let created = self
-            .store
-            .create_feature_request(
+            .feature_requests
+            .create(
                 &Actor::Customer { id: customer_id },
                 tenant,
                 FeatureRequestNew {
@@ -549,15 +537,8 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
         let tenant = request.tenant()?;
         let customer_id = request.portal_resource()?.customer()?;
         let listed = self
-            .store
-            .list_feature_requests(
-                tenant,
-                FeatureRequestListFilter {
-                    customer_id: Some(customer_id),
-                    ..FeatureRequestListFilter::default()
-                },
-                20,
-            )
+            .feature_requests
+            .list_for_customer(tenant, customer_id, 20)
             .await
             .map_err(Into::<PortalCustomerApiError>::into)?;
         Ok(Response::new(ListFeatureRequestsResponse {

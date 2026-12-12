@@ -4,13 +4,14 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel_models::customer_credit::CustomerCreditAccountRow;
 use rust_decimal::Decimal;
 
 use crate::Store;
 use crate::services::clients::usage::UsageClient;
+use crate::services::credit::billing_windows::PlannedWindow;
 use crate::services::credit::forecast::{CustomerCreditForecast, ForecastUntil};
 use crate::services::credit::unit_wallets::UnitSale;
 use crate::services::{Services, ServicesEdge};
@@ -83,4 +84,28 @@ pub async fn once<T>(
 /// transaction; attempts left in flight are resumed by the wallet purchase executor.
 pub async fn charge_queued_automatic_top_ups(services: &ServicesEdge) -> StoreResult<()> {
     services.services.charge_queued_automatic_top_ups().await
+}
+
+/// The usage windows of the subscription's next invoice, as its preview computes them.
+pub async fn next_invoice_windows(
+    services: &ServicesEdge,
+    conn: &mut PgConn,
+    details: &SubscriptionDetails,
+) -> StoreResult<Vec<PlannedWindow>> {
+    services.next_invoice_windows(conn, details).await
+}
+
+/// The usage windows of the customer's upcoming invoices and of its recurring invoices dated in
+/// `[anchor_from, anchor_before + one billing period)`.
+pub async fn customer_windows(
+    services: &ServicesEdge,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    anchor_from: NaiveDate,
+    anchor_before: NaiveDate,
+) -> StoreResult<Vec<PlannedWindow>> {
+    services
+        .customer_windows(conn, tenant_id, customer_id, anchor_from, anchor_before)
+        .await
 }

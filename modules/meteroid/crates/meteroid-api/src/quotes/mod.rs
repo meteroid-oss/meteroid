@@ -1,3 +1,4 @@
+use meteroid_app::credit_policy::CreditPolicy;
 use std::sync::Arc;
 
 use common_domain::ids::{QuoteAttachmentId, QuoteId, StoredDocumentId, TenantId};
@@ -44,6 +45,8 @@ pub struct QuoteServiceComponents {
     pub store: Store,
     pub services: Services,
     pub feature_resolver: Arc<dyn Entitlements>,
+    pub credit_policy: Arc<dyn CreditPolicy>,
+    pub schedule_writes: Arc<dyn meteroid_app::schedule_writes::ScheduleWrites>,
     pub quote_documents: Arc<dyn QuoteDocuments>,
     pub links: QuoteFileLinks,
 }
@@ -52,6 +55,8 @@ pub fn service(
     store: Store,
     services: Services,
     feature_resolver: Arc<dyn Entitlements>,
+    credit_policy: Arc<dyn CreditPolicy>,
+    schedule_writes: Arc<dyn meteroid_app::schedule_writes::ScheduleWrites>,
     quote_documents: Arc<dyn QuoteDocuments>,
     links: QuoteFileLinks,
 ) -> QuotesServiceServer<QuoteServiceComponents> {
@@ -59,6 +64,8 @@ pub fn service(
         store,
         services,
         feature_resolver,
+        credit_policy,
+        schedule_writes,
         quote_documents,
         links,
     };

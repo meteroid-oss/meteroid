@@ -27,6 +27,8 @@ message PlanChangeCheckoutContext {
   optional int64 net_amount_cents = 4;
   optional int64 credits_total_cents = 5;
   optional int64 charges_total_cents = 6;
+  // A change starting billing (from a free plan or trial) takes promotion codes.
+  bool accepts_coupon_codes = 7;
 }
 
 message AddOnPurchaseCheckoutContext {

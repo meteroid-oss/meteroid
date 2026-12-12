@@ -152,6 +152,7 @@ impl CustomerPaymentMethodRow {
             .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
             .filter(cpm_dsl::archived_at.is_null())
             .filter(cc_dsl::connector_id.eq_any(provider_ids))
+            .order((cpm_dsl::created_at.desc(), cpm_dsl::id.desc()))
             .select(CustomerPaymentMethodWithConnector::as_select());
         let query = crate::debug_sql(query);
 
@@ -159,6 +160,39 @@ impl CustomerPaymentMethodRow {
             .get_results(conn)
             .await
             .attach("Error while listing customer payment methods by providers")
+            .into_db_result()
+    }
+
+    /// The customer's live methods that may become their default, newest first: on an active
+    /// connector, and not waiting on the payment they were saved for.
+    pub async fn list_promotable_by_customer(
+        conn: &mut PgConn,
+        tenant_id_param: TenantId,
+        customer_id_param: CustomerId,
+    ) -> DbResult<Vec<CustomerPaymentMethodRow>> {
+        use crate::enums::ConnectorStatusEnum;
+        use crate::schema::connector::dsl as k_dsl;
+        use crate::schema::customer_connection::dsl as cc_dsl;
+        use crate::schema::customer_payment_method::dsl as cpm_dsl;
+        use diesel::JoinOnDsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = cpm_dsl::customer_payment_method
+            .inner_join(cc_dsl::customer_connection)
+            .inner_join(k_dsl::connector.on(k_dsl::id.eq(cc_dsl::connector_id)))
+            .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
+            .filter(cpm_dsl::customer_id.eq(customer_id_param))
+            .filter(cpm_dsl::archived_at.is_null())
+            .filter(cpm_dsl::saved_for_payment_at.is_null())
+            .filter(k_dsl::status.eq(ConnectorStatusEnum::Active))
+            .order((cpm_dsl::created_at.desc(), cpm_dsl::id.desc()))
+            .select(CustomerPaymentMethodRow::as_select());
+        let query = crate::debug_sql(query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while listing the customer's promotable payment methods")
             .into_db_result()
     }
 

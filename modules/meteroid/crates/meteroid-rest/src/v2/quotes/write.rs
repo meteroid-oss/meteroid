@@ -11,7 +11,6 @@ use crate::auth::DelegatedCredentials;
 use crate::v2::extract::{Body, Path, read_optional_body as optional};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::offers::OFFERS_NOT_IN_PLAN;
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::subscriptions::create::{
     PurchaseAsked, Terms, check_terms, phases_in, resolve_purchase,
@@ -30,6 +29,7 @@ use meteroid_app::features::{
     QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, ensure_change_allowed, ensure_phase_minimums_allowed, gates,
     minimum_commitments_open,
 };
+use meteroid_app::schedule_writes::ScheduleAsk;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
@@ -37,8 +37,7 @@ use meteroid_domain::plan_options::PlanOptionRef;
 use meteroid_domain::quote_document::{discount_fee, takes_discount};
 use meteroid_domain::quotes::{
     DetailedQuote, QuoteAddOnNew, QuoteContractParts, QuoteCountersigner, QuoteCouponNew, QuoteNew,
-    QuoteOfferAsk, QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd,
-    RecipientDetails,
+    QuotePriceComponentNew, QuoteSchedule, QuoteSection, QuoteTrialEnd, RecipientDetails,
 };
 use meteroid_domain::subscription_phases::PhaseTerms;
 use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents, SubscriptionFee};
@@ -48,10 +47,18 @@ use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_signing::{QuoteAcceptanceNew, QuoteSigningInterface};
 use meteroid_store::services::quote_lines::{QuoteLines, QuoteLinesAsked, changes_quotes_full};
 
-const PHASES_NOT_IN_PLAN: &str = "Quote phases are not available for your plan";
-const TERMS_NOT_IN_PLAN: &str = "Contract terms are not available for your plan";
-const FULL_TERMS_NOT_IN_PLAN: &str =
-    "Lock-ins and early-termination fees are not available for your plan";
+/// `403 feature_not_available` when the schedule port refuses what the quote introduces.
+async fn schedule_allowed(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    ask: ScheduleAsk,
+) -> Result<(), Problem> {
+    state
+        .schedule_writes
+        .ensure_schedule(auth.organization_id, auth.tenant_id, ask)
+        .await
+        .map_err(Problem::gated)
+}
 
 /// A quote prepared like the dashboard's, nothing written.
 struct Prepared {
@@ -140,22 +147,17 @@ async fn prepare(
         billing_day_anchor: body.billing_day_anchor,
         net_terms: body.invoicing.net_terms,
     })?;
-    gated(
+    schedule_allowed(
         state,
         auth,
-        gates::MULTIPLE_PHASES,
-        body.phases
-            .as_ref()
-            .is_some_and(|phases| !phases.is_empty()),
-        PHASES_NOT_IN_PLAN,
-    )
-    .await?;
-    gated(
-        state,
-        auth,
-        gates::CONTRACT_TERMS,
-        body.term.is_some(),
-        TERMS_NOT_IN_PLAN,
+        ScheduleAsk {
+            phases: body
+                .phases
+                .as_ref()
+                .is_some_and(|phases| !phases.is_empty()),
+            term: body.term.is_some(),
+            enforced: false,
+        },
     )
     .await?;
     if body.term.is_some() && body.end_date.is_some() {
@@ -593,12 +595,13 @@ async fn gates_on(
                 .and_then(|stored| stored.term.as_ref())
                 .is_none_or(|kept| kept.cancellation != term.cancellation)
     });
-    gated(
+    schedule_allowed(
         state,
         auth,
-        gates::CONTRACT_TERMS_FULL,
-        full_terms,
-        FULL_TERMS_NOT_IN_PLAN,
+        ScheduleAsk {
+            enforced: full_terms,
+            ..ScheduleAsk::default()
+        },
     )
     .await?;
     // Keeping or clearing the stored agreement or order number stays open.
@@ -1346,14 +1349,6 @@ pub async fn duplicate_quote(
         .await?;
     let actor = auth.as_actor();
     let copy = source.copy_as(QuoteId::new(), customer_id, owner(&actor));
-    gated(
-        &state,
-        &auth,
-        gates::OFFERS,
-        matches!(copy.quote.offer, Some(QuoteOfferAsk::Offer(_))),
-        OFFERS_NOT_IN_PLAN,
-    )
-    .await?;
     gates_on(
         &state,
         &auth,
@@ -1369,7 +1364,8 @@ pub async fn duplicate_quote(
         None,
     )
     .await?;
-    meteroid_app::features::ensure_schedule_allowed(
+    meteroid_app::schedule_writes::ensure_quote_schedule(
+        state.schedule_writes.as_ref(),
         state.feature_resolver.as_ref(),
         auth.organization_id,
         auth.tenant_id,

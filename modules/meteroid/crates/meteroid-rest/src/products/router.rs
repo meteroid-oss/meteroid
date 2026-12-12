@@ -14,7 +14,6 @@ use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
 use crate::products::mapping;
 use crate::products::model::*;
 use meteroid_app::errors::RestApiError;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
@@ -177,13 +176,14 @@ pub async fn create_product(
 ) -> Result<impl IntoResponse, RestApiError> {
     // `fee_structure` is kept for v1 to show back; billing reads the charges' own. A credit
     // structure is still refused where credit pricing is not enabled.
-    ensure_credit_pricing_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        authorized_state.tenant_id,
-        matches!(payload.fee_structure, Some(ProductFeeStructure::Credit(_))),
-    )
-    .await?;
+    app_state
+        .credit_policy
+        .ensure_credit_pricing(
+            authorized_state.organization_id,
+            authorized_state.tenant_id,
+            matches!(payload.fee_structure, Some(ProductFeeStructure::Credit(_))),
+        )
+        .await?;
     let product = app_state
         .store
         .create_product_with_legacy_structure(
@@ -246,13 +246,14 @@ pub async fn update_product(
             .await?
             .iter()
             .any(meteroid_domain::prices::FeeStructure::is_credit);
-        ensure_credit_pricing_allowed(
-            app_state.feature_resolver.as_ref(),
-            authorized_state.organization_id,
-            authorized_state.tenant_id,
-            !sells_credit,
-        )
-        .await?;
+        app_state
+            .credit_policy
+            .ensure_credit_pricing(
+                authorized_state.organization_id,
+                authorized_state.tenant_id,
+                !sells_credit,
+            )
+            .await?;
     }
     let product = app_state
         .store

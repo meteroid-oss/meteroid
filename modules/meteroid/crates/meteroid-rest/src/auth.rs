@@ -25,13 +25,13 @@ use tracing::{error, log};
 
 /// Header of a platform's API key acting for one of its connected accounts.
 pub use meteroid_rest_common::delegated_auth::{
-    CONNECT_ACCOUNT_HEADER, DelegatedAuthError, RestDelegatedAuth,
+    CONNECT_ACCOUNT_HEADER, DelegatedAuthError, DelegatedSqlAccess, RestDelegatedAuth,
 };
 
 #[derive(Clone)]
 pub struct AuthState {
     pub store: Store,
-    pub delegated: Option<std::sync::Arc<dyn RestDelegatedAuth>>,
+    pub delegated: Vec<std::sync::Arc<dyn RestDelegatedAuth>>,
 }
 
 fn delegated_error(err: DelegatedAuthError) -> Response {
@@ -125,7 +125,7 @@ pub async fn auth_middleware(
     }
 
     let (mut parts, body) = req.into_parts();
-    authenticate(&store, delegated.as_deref(), &mut parts)
+    authenticate(&store, &delegated, &mut parts)
         .await
         .map_err(challenged)?;
     Ok(next.run(Request::from_parts(parts, body)).await)
@@ -150,7 +150,7 @@ pub fn challenged(mut response: Response) -> Response {
 /// Checks the credentials and stores who the caller is acting as in the request extensions.
 async fn authenticate(
     store: &Store,
-    delegated: Option<&dyn RestDelegatedAuth>,
+    delegated: &[std::sync::Arc<dyn RestDelegatedAuth>],
     req: &mut Parts,
 ) -> Result<(), Response> {
     let path = req.uri.path();
@@ -161,8 +161,8 @@ async fn authenticate(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .map(str::to_string);
-    if let (Some(token), Some(delegated)) = (bearer, delegated)
-        && delegated.claims_token(&token)
+    if let Some(token) = bearer
+        && let Some(delegated) = delegated.iter().find(|d| d.claims_token(&token))
     {
         delegated.check_token_path(path).map_err(delegated_error)?;
         if is_restricted_money_route(&req.method, path) {
@@ -175,8 +175,14 @@ async fn authenticate(
                 log::debug!("Failed to validate a delegated token: {err:?}");
                 delegated_error(err)
             })?;
-        if let Some(scoped) = scope_permissions(granted.reach.scopes.as_deref()) {
+        let scoped = granted
+            .permissions
+            .or_else(|| scope_permissions(granted.reach.scopes.as_deref()));
+        if let Some(scoped) = scoped {
             req.extensions.insert(RestrictedKeyPermissions(scoped));
+        }
+        if granted.sql {
+            req.extensions.insert(DelegatedSqlAccess);
         }
         req.extensions.insert(granted.authorized);
         req.extensions.insert(granted.reach);
@@ -223,7 +229,7 @@ async fn authenticate(
         if is_restricted_money_route(&req.method, path) {
             return Err(money_route_forbidden());
         }
-        let Some(delegated) = delegated else {
+        let Some(delegated) = delegated.iter().find(|d| d.acts_for_accounts()) else {
             return Err(delegated_error(DelegatedAuthError {
                 status: StatusCode::FORBIDDEN,
                 message: "Acting for a connected account is not available".to_string(),
@@ -237,7 +243,10 @@ async fn authenticate(
                 delegated_error(err)
             })?;
 
-        if let Some(scoped) = scope_permissions(granted.reach.scopes.as_deref()) {
+        let scoped = granted
+            .permissions
+            .or_else(|| scope_permissions(granted.reach.scopes.as_deref()));
+        if let Some(scoped) = scoped {
             let narrowed = match &permissions {
                 Some(key) => narrowest(key, &scoped),
                 None => scoped,

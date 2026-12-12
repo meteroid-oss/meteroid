@@ -61,19 +61,30 @@ pub fn caller_permissions<T>(request: &Request<T>) -> RolePermissions {
 
 pub trait PaginationExt {
     #[allow(clippy::wrong_self_convention)]
-    fn into_response(&self, total_pages: u32, total_items: u64) -> Option<PaginationResponse>;
+    fn into_response(
+        &self,
+        total_pages: u32,
+        total_items: u64,
+        total_is_lower_bound: bool,
+    ) -> Option<PaginationResponse>;
 
     #[allow(clippy::wrong_self_convention)]
     fn into_domain(&self) -> meteroid_domain::PaginationRequest;
 }
 
 impl PaginationExt for Option<Pagination> {
-    fn into_response(&self, total_pages: u32, total_items: u64) -> Option<PaginationResponse> {
+    fn into_response(
+        &self,
+        total_pages: u32,
+        total_items: u64,
+        total_is_lower_bound: bool,
+    ) -> Option<PaginationResponse> {
         self.as_ref().map(|p| PaginationResponse {
             page: p.page,
             per_page: p.per_page.unwrap_or(10),
             total_items: total_items as u32,
             total_pages,
+            total_is_lower_bound,
         })
     }
 
@@ -81,6 +92,7 @@ impl PaginationExt for Option<Pagination> {
         meteroid_domain::PaginationRequest {
             page: self.as_ref().map_or(0, |p| p.page),
             per_page: self.as_ref().and_then(|p| p.per_page),
+            exact_total: false,
         }
     }
 }

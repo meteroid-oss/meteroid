@@ -37,6 +37,9 @@ import {
 import { CouponStatusChip } from '@/features/productCatalog/coupons/CouponsTable'
 import {
   couponDate,
+  chargesFormOf,
+  chargesSummary,
+  couponChargesOf,
   couponDiscountOf,
   hasCouponTerms,
   otherAmountsOf,
@@ -139,6 +142,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       otherAmounts: [],
       duration: undefined,
       durationMonths: undefined,
+      ...chargesFormOf(undefined),
     },
   })
   const termsControl = methods.control as unknown as Control<CouponTermsFormFields>
@@ -186,6 +190,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         ...months,
         terms: { case: 'discount' as const, value: couponDiscountOf(data) },
         addOnIds: data.addOnIds ?? [],
+        charges: data.discountType === 'credit' ? undefined : couponChargesOf(data),
       })
       .then(saved, () => undefined)
   }
@@ -197,6 +202,8 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   const coupon = query.data?.coupon
   // The server rejects switching a coupon between promotional credit and a discount.
   const isCreditCoupon = coupon?.discount?.discountType?.case === 'credit'
+  // Redeemed: its discount stays as it is, as a redemption reads it off the coupon.
+  const redeemed = (coupon?.redemptionCount ?? 0) > 0
 
   // The form from the coupon: when it loads or changes, and on Cancel.
   const resetFromCoupon = () => {
@@ -207,6 +214,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
     setSavedEligibility(loaded)
     const terms = {
       addOnIds: coupon.addOnIds ?? [],
+      ...chargesFormOf(coupon.charges),
       validFrom: parseCouponDate(coupon.validFrom),
       expiresAt: parseCouponDate(coupon.expiresAt),
     }
@@ -232,6 +240,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         currency: kind.value.currency,
         creditExpiresInDays: kind.value.expiresInDays,
         creditSubscriptionOnly: kind.value.scope === CouponDiscount_CreditScope.SUBSCRIPTION,
+        otherAmounts: otherAmountsOf(kind.value),
         planIds: coupon.planIds ?? [],
       })
       return
@@ -277,13 +286,16 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   const kind = coupon.discount?.discountType
   const fixed = kind?.case === 'fixed' ? kind.value : undefined
   const credit = kind?.case === 'credit' ? kind.value : undefined
+  const amountsOf = fixed ?? credit
+  const otherAmounts = amountsOf ? otherAmountsOf(amountsOf) : []
   const termsSet = hasCouponTerms({
     validFrom: parseCouponDate(coupon.validFrom),
     expiresAt: parseCouponDate(coupon.expiresAt),
-    otherAmounts: fixed ? otherAmountsOf(fixed) : [],
+    otherAmounts,
     creditExpiresInDays: credit?.expiresInDays,
     creditSubscriptionOnly: credit?.scope === CouponDiscount_CreditScope.SUBSCRIPTION,
     addOnCount: coupon.addOnIds.length,
+    charges: chargesFormOf(coupon.charges),
     eligibility: isOpen(coupon.eligibility) ? undefined : coupon.eligibility,
   })
 
@@ -296,6 +308,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       ? [
           planNames.join(', '),
           coupon.addOnIds.length && couponAppliesTo({ planIds: [], addOnIds: coupon.addOnIds }),
+          chargesSummary(chargesFormOf(coupon.charges)),
         ]
           .filter(Boolean)
           .join(' · ')
@@ -430,10 +443,18 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             <CouponOfferField control={termsControl} current={coupon.offer} />
           ) : (
             <>
-              <CouponDiscountField
-                control={termsControl}
-                locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
-              />
+              <fieldset disabled={redeemed} className="space-y-1">
+                <CouponDiscountField
+                  control={termsControl}
+                  locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
+                />
+                {redeemed && (
+                  <p className="text-xs text-muted-foreground">
+                    Redeemed, so its discount can no longer change. Create a new coupon to offer
+                    another.
+                  </p>
+                )}
+              </fieldset>
               {discountType !== 'credit' && duration !== undefined && (
                 <CouponDurationField
                   control={termsControl}
@@ -464,6 +485,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             eligibility={eligibility}
             onEligibilityChange={setEligibility}
             defaultOpen={termsSet}
+            redeemedAmounts={redeemed ? otherAmounts.length : undefined}
           />
         </form>
       </Form>

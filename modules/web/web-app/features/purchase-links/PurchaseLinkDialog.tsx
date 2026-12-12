@@ -34,7 +34,6 @@ import {
   offerValue,
 } from '@/features/purchase-links/appliedAtPurchase'
 import { invalidatePurchaseLinks } from '@/features/purchase-links/utils'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
@@ -149,8 +148,7 @@ export const PurchaseLinkDialog = ({
       ? (options.find(o => o.alias === chosenOption)?.name ?? chosenOption)
       : undefined
 
-  const offersGate = useGate(entitlementCodes.OFFERS)
-  const offersQuery = useQuery(listOffers, {}, { enabled: offersGate === 'open' })
+  const offersQuery = useQuery(listOffers, {})
   const offers = useMemo(
     () => (offersQuery.data?.offers ?? []).filter(offer => offer.standalone && !offer.archived),
     [offersQuery.data?.offers]

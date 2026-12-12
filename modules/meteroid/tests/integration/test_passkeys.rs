@@ -281,10 +281,22 @@ async fn test_passkey_registration_and_sign_in() {
         .unwrap();
     assert_eq!(renamed.name, "Work laptop");
 
+    let wrong_password = user
+        .users
+        .clone()
+        .delete_passkey(users::DeletePasskeyRequest {
+            id: passkey.id.clone(),
+            password: "not-the-password".to_string(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(wrong_password.code(), Code::InvalidArgument);
+
     user.users
         .clone()
         .delete_passkey(users::DeletePasskeyRequest {
             id: passkey.id.clone(),
+            password: SEED_PASSWORD.to_string(),
         })
         .await
         .unwrap();
@@ -462,19 +474,40 @@ async fn test_passkey_as_second_factor() {
         .unwrap_err();
     assert_eq!(reused.code(), Code::Unauthenticated);
 
-    // Removing the last second factor brings back password-only sign-in and the org's demand.
+    // The organization enforcing MFA keeps its member from removing their last second factor.
+    let passkey_id = registered.passkey.unwrap().id;
+    let delete_last = || users::DeletePasskeyRequest {
+        id: passkey_id.clone(),
+        password: SEED_PASSWORD.to_string(),
+    };
+    let refused = user
+        .users
+        .clone()
+        .delete_passkey(delete_last())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert!(
+        refused
+            .message()
+            .contains("requires two-factor authentication")
+    );
+    assert!(me(&user).await.user.unwrap().mfa_enabled);
+
+    // Without the policy, removing it brings back password-only sign-in.
+    setup
+        .store
+        .set_organization_mfa_required(seed_user_id, ORGANIZATION_ID, false, Default::default())
+        .await
+        .unwrap();
     user.users
         .clone()
-        .delete_passkey(users::DeletePasskeyRequest {
-            id: registered.passkey.unwrap().id,
-        })
+        .delete_passkey(delete_last())
         .await
         .unwrap();
     let login = password_login(&anonymous).await;
     assert!(login.mfa_challenge_token.is_none() && !login.token.is_empty());
-    let me_after = me(&user).await;
-    assert!(!me_after.user.unwrap().mfa_enabled);
-    assert!(me_after.mfa_enrollment_required);
+    assert!(!me(&user).await.user.unwrap().mfa_enabled);
 }
 
 #[tokio::test]
@@ -574,6 +607,7 @@ async fn test_passkeys_under_enforced_sso() {
         .clone()
         .delete_passkey(users::DeletePasskeyRequest {
             id: passkeys[0].id.clone(),
+            password: SEED_PASSWORD.to_string(),
         })
         .await
         .unwrap();

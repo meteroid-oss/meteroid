@@ -9,21 +9,20 @@ use crate::AppState;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-mod changes;
-pub(crate) mod create;
+pub mod changes;
+pub mod create;
 mod entitlements;
 mod grants;
 pub mod model;
 mod patch;
 mod read;
-pub(crate) mod render;
+pub mod render;
 pub(crate) mod resolve;
 mod trial;
 mod upcoming;
 mod when;
 
-/// A subscription read whole, as `GET /subscriptions/{id}` answers it: the Enterprise modules'
-/// writes on a subscription answer it too.
+/// A subscription read whole, as `GET /subscriptions/{id}` answers it.
 pub use render::subscription as read_subscription;
 
 pub fn routes() -> OpenApiRouter<AppState> {

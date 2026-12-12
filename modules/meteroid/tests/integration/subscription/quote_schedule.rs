@@ -224,6 +224,17 @@ async fn a_quote_starting_later_converts_with_its_ramp(#[future] test_env: TestE
         .expect("converted before its start")
         .subscription
         .id;
+    // Both phases listed, the first from the start though its price is in the rows (R-193).
+    assert_eq!(
+        env.services()
+            .list_subscription_phases(TENANT_ID, sub_id)
+            .await
+            .expect("phases")
+            .iter()
+            .map(|phase| (phase.start_date, phase.end_date))
+            .collect::<Vec<_>>(),
+        vec![(day(2, 1), Some(day(5, 1))), (day(5, 1), None)]
+    );
     env.run_until(day(5, 2)).await;
     let mut invoices = env.get_invoices(sub_id).await;
     invoices.sort_by_key(|invoice| invoice.billing_period_start);

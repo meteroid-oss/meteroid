@@ -771,7 +771,7 @@ pub struct CreateQuote {
     #[serde(default)]
     pub number: Option<String>,
     /// The offer it gives with its subscription: its plan's start offer when left out; `none`
-    /// for none; a catalog offer by id (Enterprise).
+    /// for none; a catalog offer by id.
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,
     /// The starting count of each managed quantity its seat charges count, by code.

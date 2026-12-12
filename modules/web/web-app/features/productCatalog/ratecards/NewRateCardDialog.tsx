@@ -58,7 +58,21 @@ const schema = z.object({
     .min(1, 'At least one dimension')
     .max(4, 'At most four dimensions'),
   unitSize: z.string(),
+  onUnmatched: z.enum(['hold', 'ignore']),
 })
+
+export const UNMATCHED_OPTIONS = [
+  {
+    value: 'hold',
+    label: 'Hold the invoice',
+    description: 'Its invoice waits until you add a rate, then bills it.',
+  },
+  {
+    value: 'ignore',
+    label: 'Leave it unbilled',
+    description: 'Usage no rate matches is not billed.',
+  },
+] as const
 
 /** The metric's event properties a card can rate by: those it already names, then the seen. */
 function useMetricKeys(metricId: string) {
@@ -134,6 +148,7 @@ export const NewRateCardDialog = ({
       code: '',
       dimensions: from?.dimensions.map(d => d.trim()) ?? [],
       unitSize: from?.unitSize ?? '1',
+      onUnmatched: from?.onUnmatched ?? 'hold',
     },
   })
   const listed = () =>
@@ -160,7 +175,7 @@ export const NewRateCardDialog = ({
               ...fields,
               creditUnitId,
               onUnmatched:
-                from?.onUnmatched === 'ignore' ? RateCardUnmatched.IGNORE : RateCardUnmatched.HOLD,
+                data.onUnmatched === 'ignore' ? RateCardUnmatched.IGNORE : RateCardUnmatched.HOLD,
             })
             .then(created => created.card)
     ).catch(error => {
@@ -291,6 +306,28 @@ export const NewRateCardDialog = ({
                   ))}
                 </SelectFormField>
               </>
+            )}
+            {!createCard && (
+              <div className="space-y-1">
+                <SelectFormField
+                  name="onUnmatched"
+                  label="Usage no rate matches"
+                  control={methods.control}
+                  containerClassName="max-w-[16rem]"
+                >
+                  {UNMATCHED_OPTIONS.map(option => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectFormField>
+                <p className="text-xs text-muted-foreground">
+                  {
+                    UNMATCHED_OPTIONS.find(o => o.value === methods.watch('onUnmatched'))
+                      ?.description
+                  }
+                </p>
+              </div>
             )}
             {creditUnit && (
               <p className="text-xs text-muted-foreground">

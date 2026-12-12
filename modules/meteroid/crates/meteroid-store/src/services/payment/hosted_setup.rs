@@ -39,6 +39,9 @@ use std::time::Duration;
 
 const PAYMENT_PROVIDER_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// Why the €0 anchor of a checkout with nothing due is cancelled: no payment was ever made on it.
+pub(crate) const SETUP_ONLY_CHECKOUT: &str = "setup_only_checkout";
+
 /// The customer's redirect can beat the intent's own `.card` update — retry
 /// briefly before surfacing "processing" (no webhook catches up later).
 pub(crate) const COMPLETE_ATTEMPTS: u32 = 3;
@@ -816,6 +819,23 @@ impl Services {
         };
         drop(conn);
 
+        if row.amount == 0 {
+            if let Some(payment_id) = &captured_payment_id {
+                log::warn!(
+                    "hosted checkout session {checkout_session_id}: setup-only intent reported \
+                     captured payment {payment_id}; nothing was due, not recording it"
+                );
+            }
+            self.activate_setup_only_checkout(
+                tenant_id,
+                checkout_session_id,
+                &row,
+                payment_method.id,
+            )
+            .await?;
+            return Ok(HostedSetupOutcome::CheckoutActivated(payment_method));
+        }
+
         // Duplicate visit: already materialized, or already terminal.
         if row.invoice_id.is_some()
             || row.status == diesel_models::enums::PaymentStatusEnum::Settled
@@ -987,6 +1007,72 @@ impl Services {
                     self.release_hosted_intent_marker(tenant_id, &row).await?;
                 }
                 Ok(HostedSetupOutcome::CheckoutActivated(payment_method))
+            }
+        }
+    }
+
+    /// A checkout with nothing due today: its hosted flow only saved the method. The €0 anchor is
+    /// retired and the checkout completed as any zero-amount one, with that method. Idempotent.
+    pub(crate) async fn activate_setup_only_checkout(
+        &self,
+        tenant_id: TenantId,
+        checkout_session_id: CheckoutSessionId,
+        anchor: &diesel_models::payments::PaymentTransactionRow,
+        payment_method_id: CustomerPaymentMethodId,
+    ) -> StoreResult<()> {
+        use diesel_models::payments::PaymentTransactionRow;
+        use meteroid_domain::CheckoutSessionStatus;
+        use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+
+        let session = self
+            .store
+            .get_checkout_session(tenant_id, checkout_session_id)
+            .await?;
+        if session.status == CheckoutSessionStatus::Completed {
+            return Ok(());
+        }
+
+        let mut conn = self.store.get_conn().await?;
+        PaymentTransactionRow::cancel_if_awaiting(
+            &mut conn,
+            tenant_id,
+            anchor.id,
+            SETUP_ONLY_CHECKOUT,
+        )
+        .await
+        .map_err(|err| StoreError::DatabaseError(err.error))?;
+        drop(conn);
+
+        let edge = crate::services::ServicesEdge {
+            store: self.store.clone(),
+            services: self.clone(),
+        };
+        let completed = edge
+            .complete_checkout(
+                tenant_id,
+                checkout_session_id,
+                payment_method_id,
+                0,
+                anchor.currency.clone(),
+                session.coupon_code.clone(),
+            )
+            .await;
+        match completed {
+            Ok(CheckoutCompletionResult::Completed { .. }) => Ok(()),
+            Ok(other) => Err(Report::new(StoreError::CheckoutError).attach(format!(
+                "setup-only checkout {checkout_session_id} did not complete: {other:?}"
+            ))),
+            Err(error) => {
+                // A concurrent completion (return, webhook, sweeper) won the session.
+                let session = self
+                    .store
+                    .get_checkout_session(tenant_id, checkout_session_id)
+                    .await?;
+                if session.status == CheckoutSessionStatus::Completed {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
             }
         }
     }

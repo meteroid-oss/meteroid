@@ -2,6 +2,7 @@
 //! reconciled against what the documents billed (R-080). Owed goes on an adjustment invoice, owed
 //! back on notes, latest lines first or by unused time past an ending (R-077, R-078).
 
+use crate::services::invoices::AdjustmentCoupons;
 use std::collections::{BTreeSet, HashMap};
 
 use billing_core::charge::{ChargeKey, ChargeKind, Fee};
@@ -38,28 +39,6 @@ use meteroid_domain::enums::CreditNoteOrigin;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_changes::ProrationResult;
 use meteroid_domain::{Customer, Invoice, InvoiceStatusEnum, LineItem, Subscription};
-
-/// What reconcile owes back beyond what a charge's lines have left (R-085): settled by the notes
-/// that took it first, counted so support sees why a refund is below proration.
-static RECONCILE_SHORT: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
-    std::sync::LazyLock::new(|| {
-        common_logging::GLOBAL_METER
-            .u64_counter("billing_reconcile_short_minor")
-            .with_description(
-                "What reconcile owes back beyond what a charge's lines have left, in minor units",
-            )
-            .build()
-    });
-
-pub(in crate::services) fn record_short(tenant: TenantId, change: &'static str, amount: i64) {
-    RECONCILE_SHORT.add(
-        u64::try_from(amount).unwrap_or(0),
-        &[
-            common_logging::KeyValue::new("tenant", tenant.to_string()),
-            common_logging::KeyValue::new("change", change),
-        ],
-    );
-}
 
 /// When a change's adjustment invoice is finalized (R-166).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -829,7 +808,7 @@ async fn evaluated(
             key.fee
         );
         if overlay.is_none() {
-            record_short(tenant_id, change.label, *amount);
+            super::reconcile_metrics::record_short(tenant_id, change.label, *amount);
         }
     }
     Ok(Some(Evaluated {
@@ -1410,6 +1389,7 @@ impl Services {
         customer: &Customer,
         on: NaiveDate,
         bills: &[LineItem],
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<AdjustmentInvoiceContent> {
         self.compute_adjustment_invoice_content(
             conn,
@@ -1418,6 +1398,7 @@ impl Services {
             customer,
             &adjustment_dated(subscription, on),
             bills,
+            coupons,
         )
         .await
     }
@@ -1434,6 +1415,7 @@ impl Services {
         on: NaiveDate,
         bills: &[LineItem],
         issue: AdjustmentIssue,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<Option<Invoice>> {
         if bills.is_empty() {
             return Ok(None);
@@ -1468,6 +1450,7 @@ impl Services {
                 customer,
                 &adjustment_dated(subscription, on),
                 bills,
+                coupons,
             )
             .await?;
         let finalized = match issue {
@@ -1595,6 +1578,7 @@ impl Services {
                     change.on,
                     &documents.bills,
                     AdjustmentIssue::AsSubscription,
+                    Default::default(),
                 )
                 .await?;
             Ok((
@@ -1742,6 +1726,7 @@ mod tests {
                 date: start,
                 settled: Some(midnight(start)),
                 checkout: false,
+                usage_from: None,
             },
             trial: None,
             plan_windows: vec![PlanWindow {

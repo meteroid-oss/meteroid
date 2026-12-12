@@ -16,7 +16,6 @@ use meteroid_domain::credit::{
     CreditApplication, CreditCost, CreditGrantSource, CreditWallet, GrantClassification,
     GrantRollover,
 };
-use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::price_components::{
@@ -25,7 +24,6 @@ use meteroid_domain::price_components::{
 use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_domain::{Address, Invoice, InvoicingEntityPatch, LineItem, LineItemKind};
 use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
@@ -58,14 +56,17 @@ async fn pack_scenario_with(reduced_unit_product: bool) -> PackScenario {
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient::noop())).await;
     seed_usage_only_plan(&env).await;
     env.set_consolidate_and_grace(false, 0).await;
-    let unit_id = env
-        .store()
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, UNIT_CODE, "Credit", "Credits", None, 2).unwrap(),
-        )
-        .await
-        .expect("credit unit")
-        .id;
+    let unit_id = crate::helpers::credit_units::credit_unit(
+        env.store(),
+        TENANT_ID,
+        UNIT_CODE,
+        "Credit",
+        "Credits",
+        None,
+        2,
+    )
+    .await
+    .id;
     add_pack(
         &env,
         "Credit pack",
@@ -460,34 +461,22 @@ async fn a_pack_grants_whole_minor_units_of_an_active_unit() {
         "{refused:?}"
     );
 
-    let unit = s
-        .env
-        .store()
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, "TOKENS", "Token", "Tokens", None, 0).unwrap(),
-        )
-        .await
-        .expect("a second unit");
+    let unit = crate::helpers::credit_units::credit_unit(
+        s.env.store(),
+        TENANT_ID,
+        "TOKENS",
+        "Token",
+        "Tokens",
+        None,
+        0,
+    )
+    .await;
     assert!(
         add_pack(&s.env, "Tokens", pack(dec!(1000), unit.id))
             .await
             .is_ok()
     );
-    s.env
-        .store()
-        .update_credit_unit(
-            meteroid_domain::credit_units::CreditUnitPatch::new(
-                TENANT_ID,
-                unit.id,
-                None,
-                None,
-                None,
-                Some(true),
-            )
-            .unwrap(),
-        )
-        .await
-        .expect("archived");
+    crate::helpers::credit_units::archive(s.env.store(), TENANT_ID, unit.id).await;
     let archived = add_pack(&s.env, "Archived tokens", pack(dec!(1000), unit.id))
         .await
         .expect_err("an archived unit sells no new pack");

@@ -1,5 +1,9 @@
 use crate::Store;
+use crate::adapters::payment::initialize_payment_connector;
+use crate::repositories::connectors::ConnectorsInterface;
+use crate::repositories::customer_connection::CustomerConnectionInterface;
 use crate::services::orchestration::payment_transaction_failed::rearm_refreshed_card_retries;
+use common_domain::actor::Actor;
 use common_domain::ids::{
     ConnectorId, CustomerConnectionId, CustomerId, CustomerPaymentMethodId, SubscriptionId,
     TenantId,
@@ -13,8 +17,10 @@ use diesel_models::enums::PaymentMethodTypeEnum as DieselPaymentMethodTypeEnum;
 use diesel_models::enums::{DeclineKindEnum, PaymentStatusEnum};
 use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::query::credit_inputs;
+use diesel_models::subscriptions::SubscriptionRow;
+use error_stack::ResultExt;
 use meteroid_domain::StoreResult;
-use meteroid_domain::customer_payment_methods::CustomerPaymentMethod;
+use meteroid_domain::customer_payment_methods::{CustomerPaymentMethod, card_expired};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscriptions::PaymentMethodsConfig;
 use meteroid_domain::{CustomerPaymentMethodNew, ResolvedPaymentMethod};
@@ -71,14 +77,26 @@ pub trait CustomerPaymentMethodsInterface {
         card_exp_year: Option<i32>,
     ) -> StoreResult<()>;
 
-    /// The provider revoked a method (mandate cancelled/expired/failed):
-    /// archive the local row and clear any customer pointer to it, atomically
-    /// and idempotently. Returns the method's id, or None if unknown locally.
+    /// The provider revoked a method (mandate cancelled/expired/failed): archive the local row
+    /// and repoint a customer default on it, atomically and idempotently. Returns the method's
+    /// id, or None if unknown locally.
     async fn detach_payment_method_by_external_id(
         &self,
         tenant_id: TenantId,
         external_payment_method_id: &str,
     ) -> StoreResult<Option<CustomerPaymentMethodId>>;
+
+    /// Detaches the method at its provider, then archives it and repoints the customer's default
+    /// on it. `guarded` refuses to leave an automatically charged live subscription with nothing
+    /// to charge, as the customer portal does. Removing a removed method is a no-op.
+    async fn remove_payment_method(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        id: CustomerPaymentMethodId,
+        guarded: bool,
+    ) -> StoreResult<()>;
 }
 
 #[async_trait::async_trait]
@@ -239,17 +257,40 @@ impl CustomerPaymentMethodsInterface for Store {
                     return Ok(None);
                 };
                 let lock = CustomerRow::lock(conn, tenant_id, method.customer_id).await?;
-
-                // Soft-archive only: historical payment_transaction rows FK it.
-                CustomerPaymentMethodRow::archive(conn, &tenant_id, &method.id)
-                    .await
-                    .map_err(|err| StoreError::DatabaseError(err.error))?;
-                CustomerRow::clear_current_payment_method(conn, tenant_id, &method.id)
-                    .await
-                    .map_err(|err| StoreError::DatabaseError(err.error))?;
-                credit_inputs::bump_customer(conn, &lock).await?;
-
+                self.archive_and_repoint_tx(conn, &lock, &Actor::System, method.id)
+                    .await?;
                 Ok(Some(method.id))
+            }
+            .scope_boxed()
+        })
+        .await
+    }
+
+    async fn remove_payment_method(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        id: CustomerPaymentMethodId,
+        guarded: bool,
+    ) -> StoreResult<()> {
+        let method = self.get_payment_method_by_id(&tenant_id, &id).await?;
+        if method.customer_id != customer_id {
+            return Err(StoreError::ValueNotFound("payment method".to_string()).into());
+        }
+        if method.archived_at.is_some() {
+            return Ok(());
+        }
+        if guarded {
+            self.ensure_removable(tenant_id, customer_id, id).await?;
+        }
+        self.detach_at_provider(tenant_id, &method).await?;
+
+        self.transaction(|conn| {
+            let actor = &actor;
+            async move {
+                let lock = CustomerRow::lock(conn, tenant_id, customer_id).await?;
+                self.archive_and_repoint_tx(conn, &lock, actor, id).await
             }
             .scope_boxed()
         })
@@ -314,6 +355,7 @@ impl Store {
                     context.card_provider_id,
                     context.direct_debit_provider_id,
                     online_config.as_ref(),
+                    None,
                 )
                 .await
             }
@@ -331,6 +373,19 @@ impl Store {
         tenant_id: TenantId,
         id: SubscriptionId,
         charge_automatically: bool,
+    ) -> StoreResult<bool> {
+        self.lacks_payment_method_without_tx(conn, tenant_id, id, charge_automatically, None)
+            .await
+    }
+
+    /// As [`Self::lacks_payment_method_tx`], as if `without` were already removed.
+    async fn lacks_payment_method_without_tx(
+        &self,
+        conn: &mut crate::store::PgConn,
+        tenant_id: TenantId,
+        id: SubscriptionId,
+        charge_automatically: bool,
+        without: Option<CustomerPaymentMethodId>,
     ) -> StoreResult<bool> {
         if !charge_automatically {
             return Ok(false);
@@ -383,9 +438,136 @@ impl Store {
                 context.card_provider_id,
                 context.direct_debit_provider_id,
                 online_config.as_ref(),
+                without,
             )
             .await?;
         Ok(matches!(resolved, ResolvedPaymentMethod::NotConfigured))
+    }
+
+    /// The customer portal never leaves a live subscription it charges automatically with
+    /// nothing to charge: the customer adds another method first.
+    async fn ensure_removable(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        id: CustomerPaymentMethodId,
+    ) -> StoreResult<()> {
+        let mut conn = self.get_conn().await?;
+        let subscriptions =
+            SubscriptionRow::find_active_by_customer(&mut conn, customer_id, tenant_id)
+                .await
+                .map_err(|err| StoreError::DatabaseError(err.error))?;
+        for subscription in subscriptions.iter().filter(|s| s.charge_automatically) {
+            let lacks_after = self
+                .lacks_payment_method_without_tx(
+                    &mut conn,
+                    tenant_id,
+                    subscription.id,
+                    true,
+                    Some(id),
+                )
+                .await?;
+            if lacks_after
+                && !self
+                    .lacks_payment_method_tx(&mut conn, tenant_id, subscription.id, true)
+                    .await?
+            {
+                return Err(StoreError::FailedPrecondition(
+                    "This payment method pays an active subscription: add another one before removing it"
+                        .to_string(),
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
+    /// A connector no longer active charges nothing: the method is only archived.
+    async fn detach_at_provider(
+        &self,
+        tenant_id: TenantId,
+        method: &CustomerPaymentMethod,
+    ) -> StoreResult<()> {
+        let connection = self
+            .get_connection_by_id(&tenant_id, &method.connection_id)
+            .await?;
+        let connector = self
+            .get_connector_with_data(connection.connector_id, tenant_id)
+            .await?;
+        if connector.status != meteroid_domain::enums::ConnectorStatusEnum::Active {
+            log::info!(
+                "Payment method {} removed without detaching it: connector {} is not active",
+                method.id,
+                connector.id
+            );
+            return Ok(());
+        }
+        initialize_payment_connector(&connector)
+            .change_context(StoreError::PaymentProviderError)?
+            .detach_payment_method(
+                &method.external_payment_method_id,
+                &connection.external_customer_id,
+            )
+            .await
+            .change_context(StoreError::PaymentProviderError)
+    }
+
+    /// Soft-archives (payment transactions keep pointing at it) and, when it was the default,
+    /// promotes the customer's newest usable method, or clears the default when none is left.
+    async fn archive_and_repoint_tx(
+        &self,
+        conn: &mut crate::store::PgConn,
+        lock: &diesel_models::lock::CustomerLock,
+        actor: &Actor,
+        id: CustomerPaymentMethodId,
+    ) -> StoreResult<()> {
+        let tenant_id = lock.tenant_id();
+        CustomerPaymentMethodRow::archive(conn, &tenant_id, &id)
+            .await
+            .map_err(|err| StoreError::DatabaseError(err.error))?;
+        let customer = CustomerRow::find_by_id(conn, &lock.customer_id(), &tenant_id).await?;
+        if customer.current_payment_method_id == Some(id) {
+            let today = common_clock::now().date_naive();
+            let successor = CustomerPaymentMethodRow::list_promotable_by_customer(
+                conn,
+                tenant_id,
+                lock.customer_id(),
+            )
+            .await
+            .map_err(|err| StoreError::DatabaseError(err.error))?
+            .into_iter()
+            .find(|m| !card_expired(m.card_exp_month, m.card_exp_year, today));
+            let updated = match successor {
+                Some(successor) => {
+                    CustomerRow::adopt_current_payment_method(conn, lock, successor.id, true)
+                        .await
+                        .map_err(|err| StoreError::DatabaseError(err.error))?
+                }
+                None => {
+                    CustomerRow::clear_current_payment_method(conn, tenant_id, &id)
+                        .await
+                        .map_err(|err| StoreError::DatabaseError(err.error))?;
+                    Some(CustomerRow::find_by_id(conn, &lock.customer_id(), &tenant_id).await?)
+                }
+            };
+            if let Some(updated) = updated {
+                let updated: meteroid_domain::Customer = updated.try_into()?;
+                self.internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![
+                            meteroid_domain::outbox_event::OutboxEvent::customer_updated(
+                                updated.into(),
+                            ),
+                        ],
+                    )
+                    .await?;
+            }
+        }
+        credit_inputs::bump_customer(conn, lock).await?;
+        Ok(())
     }
 
     /// Merges a re-added instrument into its existing row: by provider id, else by active
@@ -451,7 +633,9 @@ impl Store {
         card_provider_id: Option<ConnectorId>,
         direct_debit_provider_id: Option<ConnectorId>,
         online_config: Option<&meteroid_domain::subscriptions::OnlineMethodsConfig>,
+        without: Option<CustomerPaymentMethodId>,
     ) -> StoreResult<ResolvedPaymentMethod> {
+        let default_method_id = default_method_id.filter(|id| Some(*id) != without);
         let card_enabled = online_config
             .and_then(|c| c.card.as_ref())
             .map(|m| m.enabled)
@@ -505,38 +689,43 @@ impl Store {
             .await
             .map_err(|err| StoreError::DatabaseError(err.error))?;
 
-        let mut best_card = None;
-        let mut best_direct_debit = None;
+        // Newest first. The default wins whatever its type; otherwise the newest card, then the
+        // newest direct debit. An expired card is never picked.
+        let today = common_clock::now().date_naive();
+        let usable: Vec<_> = matching_methods
+            .iter()
+            .filter(|method| Some(method.id) != without)
+            .filter(|method| {
+                let is_direct_debit = matches!(
+                    method.payment_method_type,
+                    DieselPaymentMethodTypeEnum::DirectDebitSepa
+                        | DieselPaymentMethodTypeEnum::DirectDebitAch
+                        | DieselPaymentMethodTypeEnum::DirectDebitBacs
+                );
+                if method.payment_method_type == DieselPaymentMethodTypeEnum::Card {
+                    card_enabled
+                        && card_provider_id == Some(method.connector_id)
+                        && !card_expired(method.card_exp_month, method.card_exp_year, today)
+                } else {
+                    is_direct_debit
+                        && direct_debit_enabled
+                        && direct_debit_provider_id == Some(method.connector_id)
+                }
+            })
+            .collect();
 
-        for method in &matching_methods {
-            let is_default = default_method_id == Some(method.id);
-            let is_card = method.payment_method_type == DieselPaymentMethodTypeEnum::Card;
-            let is_direct_debit = matches!(
-                method.payment_method_type,
-                DieselPaymentMethodTypeEnum::DirectDebitSepa
-                    | DieselPaymentMethodTypeEnum::DirectDebitAch
-                    | DieselPaymentMethodTypeEnum::DirectDebitBacs
-            );
+        let chosen = usable
+            .iter()
+            .find(|method| default_method_id == Some(method.id))
+            .or_else(|| {
+                usable
+                    .iter()
+                    .find(|method| method.payment_method_type == DieselPaymentMethodTypeEnum::Card)
+            })
+            .or_else(|| usable.first());
 
-            let provider_matches_card =
-                card_enabled && card_provider_id.is_some_and(|p| p == method.connector_id);
-            let provider_matches_dd = direct_debit_enabled
-                && direct_debit_provider_id.is_some_and(|p| p == method.connector_id);
-
-            if is_card && provider_matches_card && (best_card.is_none() || is_default) {
-                best_card = Some(method.id);
-            } else if is_direct_debit
-                && provider_matches_dd
-                && (best_direct_debit.is_none() || is_default)
-            {
-                best_direct_debit = Some(method.id);
-            }
-        }
-
-        match best_card.or(best_direct_debit) {
-            Some(payment_method_id) => Ok(ResolvedPaymentMethod::CustomerPaymentMethod(
-                payment_method_id,
-            )),
+        match chosen {
+            Some(method) => Ok(ResolvedPaymentMethod::CustomerPaymentMethod(method.id)),
             None => Ok(ResolvedPaymentMethod::NotConfigured),
         }
     }

@@ -138,6 +138,11 @@ pub async fn start_api_server_with_incoming(
         saved_sql: modules.saved_sql_queries(&store, &config, feature_resolver.clone()),
         team_channels,
         portal_policies: modules.portal_policies(&store),
+        usage_costs: modules.usage_cost_hooks(&feature_resolver),
+        credit_policy: modules.credit_policy(&store, &feature_resolver),
+        portal_self_service: modules.portal_self_service(&store, &services, &feature_resolver),
+        schedule_writes: modules.schedule_writes(&feature_resolver),
+        feature_requests: modules.feature_request_intake(&store),
     };
     let mut module_routes = tonic::service::RoutesBuilder::default();
     for module in &modules.api {
@@ -206,6 +211,7 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::addons::service(
             store.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
         .add_service(api::billablemetrics::service(
             store.clone(),
@@ -236,11 +242,7 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
         ))
         .add_service(api::connectors::service(store.clone(), services.clone()))
-        .add_service(api::coupons::service(
-            store.clone(),
-            services.clone(),
-            feature_resolver.clone(),
-        ))
+        .add_service(api::coupons::service(store.clone(), services.clone()))
         .add_service(api::creditnotes::service(
             store.clone(),
             services.clone(),
@@ -252,11 +254,11 @@ pub async fn start_api_server_with_incoming(
             services.clone(),
             config.jwt_secret.clone(),
             feature_resolver.clone(),
+            module_ctx.portal_self_service.clone(),
         ))
         .add_service(api::customeremails::service(
             store.clone(),
             services.clone(),
-            feature_resolver.clone(),
         ))
         .add_service(meteroid_app::featuregates::service(
             store.clone(),
@@ -269,6 +271,7 @@ pub async fn start_api_server_with_incoming(
             store.clone(),
             services.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
         .add_service(api::tenants::service(
             store.clone(),
@@ -285,27 +288,30 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::pricecomponents::service(
             store.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
         .add_service(api::plans::service(store.clone(), feature_resolver.clone()))
-        .add_service(api::offers::service(
-            services.clone(),
-            feature_resolver.clone(),
-        ))
+        .add_service(api::offers::service(services.clone()))
         .add_service(api::prices::service(store.clone(), services.clone()))
         .add_service(api::productitems::service(
             store.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
-        .add_service(api::productfamilies::service(store.clone()))
+        .add_service(api::productfamilies::service(
+            store.clone(),
+            feature_resolver.clone(),
+        ))
         .add_service(api::purchaselinks::service(
             store.clone(),
             config.public_url.clone(),
-            feature_resolver.clone(),
         ))
         .add_service(api::quotes::service(
             store.clone(),
             services.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
+            module_ctx.schedule_writes.clone(),
             quote_documents.clone(),
             quote_links.clone(),
         ))
@@ -333,6 +339,9 @@ pub async fn start_api_server_with_incoming(
             store.clone(),
             services.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
+            module_ctx.portal_self_service.clone(),
+            module_ctx.schedule_writes.clone(),
         ))
         .add_service(api::subscriptions::trials_service(
             store.clone(),
@@ -358,6 +367,7 @@ pub async fn start_api_server_with_incoming(
             config.jwt_secret.clone(),
             &rate_limiter,
             feature_resolver.clone(),
+            module_ctx.portal_self_service.clone(),
         ))
         .add_service(api::portal::customer::service(
             store.clone(),
@@ -367,6 +377,8 @@ pub async fn start_api_server_with_incoming(
             config.rest_api_external_url.clone(),
             feature_resolver.clone(),
             portal_licenses,
+            module_ctx.portal_self_service.clone(),
+            module_ctx.feature_requests.clone(),
         ))
         .add_service(api::portal::invoice::service(
             store.clone(),
@@ -380,27 +392,27 @@ pub async fn start_api_server_with_incoming(
             services.clone(),
             config.jwt_secret.clone(),
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
-        .add_service(api::creditunits::service(
-            store.clone(),
-            feature_resolver.clone(),
-        ))
+        .add_service(api::creditunits::service(store.clone()))
         .add_service(api::quantities::service(store.clone()))
         .add_service(api::renewals::service(store.clone()))
-        .add_service(api::featurerequests::service(store.clone()))
-        .add_service(api::ratecards::service(store.clone()))
+        .add_service(api::ratecards::service(
+            store.clone(),
+            module_ctx.credit_policy.clone(),
+        ))
         .add_service(api::pricingpage::service(store.clone()))
         .add_service(api::portalaccount::service(
             store.clone(),
-            feature_resolver.clone(),
+            module_ctx.portal_self_service.clone(),
         ))
         .add_service(api::resources::types_service(store.clone()))
         .add_service(api::resources::service(store.clone()))
         .add_service(api::portal::wallets::service(
             store.clone(),
             services.clone(),
-            &rate_limiter,
             feature_resolver.clone(),
+            module_ctx.credit_policy.clone(),
         ))
         .add_service(api::portal::shared::service(
             store.clone(),
@@ -419,8 +431,8 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::portal::subscription::service(
             store.clone(),
             services.clone(),
-            feature_resolver.clone(),
             portal_policies,
+            module_ctx.portal_self_service.clone(),
         ))
         .add_service(api::portal::purchase::service(
             store.clone(),

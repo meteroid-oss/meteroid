@@ -13,13 +13,13 @@ use crate::pgmq::webhook_in::WebhookIn;
 use crate::pgmq::webhook_out::WebhookOut;
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec, ReadCt};
 use hubspot_client::client::HubspotClient;
-use meteroid_app::features::{Entitlements, NoWhitelabel, WhitelabelResolver};
+use meteroid_app::features::Entitlements;
 use meteroid_app::services::credit_note_rendering::CreditNotePdfRenderingService;
 use meteroid_app::services::invoice_rendering::PdfRenderingService;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_mailer::service::MailerService;
-use meteroid_store::hooks::{QuoteDocuments, no_quote_documents};
+use meteroid_store::hooks::{EmailFooter, QuoteDocuments, core_email_footer, no_quote_documents};
 use meteroid_store::{Services, Store};
 use pennylane_client::client::PennylaneClient;
 use std::sync::Arc;
@@ -243,7 +243,7 @@ pub async fn run_once_send_email(
         rest_api_url,
         store.clone(),
         services,
-        Arc::new(NoWhitelabel),
+        core_email_footer(),
         quote_documents,
     ));
     crate::pgmq::processor::run_once(
@@ -278,7 +278,7 @@ pub async fn handle_send_email_messages(
         rest_api_url,
         store,
         services,
-        Arc::new(NoWhitelabel),
+        core_email_footer(),
         no_quote_documents(),
     );
     sender.handle(msgs).await.map(|r| r.succeeded.len())
@@ -292,7 +292,7 @@ pub async fn run_email_sender(
     object_store: Arc<dyn ObjectStoreService>,
     public_url: String,
     rest_api_url: String,
-    whitelabel: Arc<dyn WhitelabelResolver>,
+    email_footer: Arc<dyn EmailFooter>,
     quote_documents: Arc<dyn QuoteDocuments>,
 ) {
     let queue = PgmqQueue::SendEmailRequest;
@@ -303,7 +303,7 @@ pub async fn run_email_sender(
         rest_api_url,
         store.clone(),
         services,
-        whitelabel,
+        email_footer,
         quote_documents,
     ));
 

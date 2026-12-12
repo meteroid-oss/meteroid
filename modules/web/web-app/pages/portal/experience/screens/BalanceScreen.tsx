@@ -13,7 +13,6 @@ import { formatCurrency } from '@/lib/utils/numbers'
 import { WalletSchema, WalletStatus } from '@/rpc/portal/wallets/v1/models_pb'
 
 import { Contact } from '../Contact'
-import { RedeemCodeCard } from '../RedeemCodeCard'
 import { usePortalNav } from '../context'
 import { cadenceAdjective, clampPct, money, pmLabel } from '../format'
 import { useCreditOverview, useSelfService } from '../hooks'
@@ -517,7 +516,7 @@ export const BalanceScreen = () => {
               )
             }
           />
-          {selfService && <RedeemCodeCard />}
+          {selfService && <Slot name="portal.balance.redeem" />}
         </Fragment>
       ) : (
         <Fragment key="wallets">
@@ -568,7 +567,7 @@ export const BalanceScreen = () => {
             .map(entry => (
               <YourCredit key={entry.wallet.id} overview={entry} named={several} />
             ))}
-          {selfService && <RedeemCodeCard />}
+          {selfService && <Slot name="portal.balance.redeem" />}
           {wallets.map(entry => (
             <WalletStatement key={entry.wallet.id} wallet={entry.wallet} named={several} />
           ))}

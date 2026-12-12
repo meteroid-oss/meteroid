@@ -1389,16 +1389,23 @@ impl Services {
                 renewed.push(change.clone());
             }
             // A longer period of a fee it changed gives back what was billed past its day, before
-            // the renewal of that day bills.
-            self.settle_scheduled_amendment_tx(
-                conn,
-                &Actor::System,
-                row.tenant_id,
-                row.id,
-                change.effective_at.date(),
-                change.created_at.and_utc(),
-            )
-            .await?;
+            // the renewal of that day bills. One written with the subscription for its billing
+            // start (a creation's first phase, R-193) was billed by the opening invoice as it
+            // stands: the rows from that day are the creation's, nothing goes back.
+            let day = change.effective_at.date();
+            let opening = day == row.billing_start_date.unwrap_or(row.start_date)
+                && change.created_at.date() <= day;
+            if !opening {
+                self.settle_scheduled_amendment_tx(
+                    conn,
+                    &Actor::System,
+                    row.tenant_id,
+                    row.id,
+                    day,
+                    change.created_at.and_utc(),
+                )
+                .await?;
+            }
             let activity = Activity::new(
                 ActivityType::SubscriptionAmended,
                 EntityType::Subscription,

@@ -22,12 +22,16 @@ describe('ancestorOrigins', () => {
 describe('embeddingPermitted', () => {
   const registered = ['https://acme.com']
 
+  it('embeds anywhere while no origin is registered', () => {
+    expect(embeddingPermitted([], ['https://elsewhere.com'])).toBe(true)
+    expect(embeddingPermitted([], [])).toBe(true)
+  })
+
   it('embeds in a registered origin', () => {
     expect(embeddingPermitted(registered, ['https://acme.com'])).toBe(true)
   })
 
   it('refuses any other, nested or unknown frame', () => {
-    expect(embeddingPermitted([], ['https://elsewhere.com'])).toBe(false)
     expect(embeddingPermitted(registered, ['https://elsewhere.com'])).toBe(false)
     expect(embeddingPermitted(registered, ['https://acme.com', 'https://evil.com'])).toBe(false)
     expect(embeddingPermitted(registered, [])).toBe(false)

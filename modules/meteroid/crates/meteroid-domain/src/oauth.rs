@@ -5,7 +5,6 @@ use crate::{StoreResult, json_value_serde};
 use common_domain::ids::TenantId;
 use diesel_models::oauth_verifiers::OauthVerifierRow;
 use error_stack::ResultExt;
-use meteroid_oauth::model::{OAuthTokens, OAuthUser};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -95,10 +94,4 @@ json_value_serde!(OauthVerifierData);
 pub struct OauthConnected {
     pub connector: ConnectorMeta,
     pub initiated_by: Option<Uuid>,
-}
-
-pub struct OauthConnection {
-    pub user: OAuthUser,
-    pub tokens: OAuthTokens,
-    pub verifier_data: OauthVerifierData,
 }

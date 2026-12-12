@@ -2,7 +2,6 @@ use crate::addons::addon_routes;
 use crate::batch_jobs::batch_job_routes;
 use crate::checkoutsessions::checkout_session_routes;
 use crate::coupons::coupon_routes;
-use crate::credit_units::credit_unit_routes;
 use crate::creditnotes::credit_note_routes;
 use crate::credits::credit_routes;
 use crate::customers::customer_routes;
@@ -19,7 +18,6 @@ use crate::products::product_routes;
 use crate::rate_limit::RateLimiters;
 use crate::subscriptions::subscription_routes;
 use crate::usage::usage_routes;
-use crate::usage_costs::usage_cost_routes;
 use crate::webhooks::endpoints::webhook_endpoint_routes;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_store::{Services, Store};
@@ -38,7 +36,6 @@ pub mod batch_jobs;
 pub mod checkoutsessions;
 pub mod client;
 pub mod coupons;
-pub mod credit_units;
 pub mod creditnotes;
 pub mod credits;
 pub mod currencies;
@@ -64,7 +61,6 @@ pub mod resources;
 pub mod sso;
 pub mod subscriptions;
 pub mod usage;
-pub mod usage_costs;
 pub mod v2;
 pub mod webhooks;
 
@@ -81,12 +77,10 @@ pub fn api_routes() -> OpenApiRouter<AppState> {
         .merge(custom_property_routes())
         .merge(invoice_routes())
         .merge(credit_note_routes())
-        .merge(credit_unit_routes())
         .merge(checkout_session_routes())
         .merge(event_routes())
         .merge(usage_routes())
         .merge(credit_routes())
-        .merge(usage_cost_routes())
         .merge(product_routes())
         .merge(coupon_routes())
         .merge(metric_routes())
@@ -112,7 +106,16 @@ pub struct AppState {
     pub rest_rate_limiters: RateLimiters,
     pub feature_resolver: Arc<dyn meteroid_app::features::Entitlements>,
     pub subscription_usage: usage::model::SubscriptionUsageCache,
+    /// What a subscription's current period adds so far to its next invoice.
+    pub usage_costs: Arc<dyn meteroid_store::hooks::UsageCostHooks>,
+    /// What a tenant may newly set up in credits.
+    pub credit_policy: Arc<dyn meteroid_app::credit_policy::CreditPolicy>,
     /// Shared SSRF guard for webhook destinations, mirroring the delivery worker's client.
     pub webhook_egress: egress_http::EgressClient,
     pub webhook_out: meteroid_app::config::WebhookOutConfig,
+    /// What customers may do with subscriptions in the portal, as the edition decides it.
+    pub portal_policies: meteroid_app::portal::policies::Policies,
+    /// What customers may change on their subscriptions themselves.
+    pub portal_self_service: Arc<dyn meteroid_app::portal::self_service::PortalSelfService>,
+    pub schedule_writes: Arc<dyn meteroid_app::schedule_writes::ScheduleWrites>,
 }

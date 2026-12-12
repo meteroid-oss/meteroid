@@ -99,6 +99,8 @@ const SEPA_CURRENCY: &str = "EUR";
 /// Mollie rejects 0-amount bank payments, so SEPA setup is a €0.01 verification payment
 /// (kept by the merchant, not recorded locally).
 const SEPA_SETUP_AMOUNT_MINOR: i64 = 1;
+/// Marks the first payment of a checkout with nothing due: it is never recorded as a payment.
+const SETUP_ONLY_KEY: &str = "meteroid.setup_only";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SetupRail {
@@ -340,9 +342,19 @@ impl MandateOps for MollieConnector {
             ))
         })?;
 
-        // Hosted checkout/invoice collects the real amount; a plain setup is €0 (card) or €0.01
-        // (SEPA).
+        // Hosted checkout/invoice collects the real amount; a plain setup, or a checkout with
+        // nothing due, is €0 (card) or €0.01 (SEPA).
         let amount = match hosted_capture(&request) {
+            Some((_, currency)) if is_setup_only(&request) => {
+                if let Some(required) = rail_currency(rail)
+                    && !currency.eq_ignore_ascii_case(required)
+                {
+                    return Err(Report::new(ConnectorError::MandateSetup(format!(
+                        "Mollie {rail:?} direct debit collects {required} only; checkout is in {currency}"
+                    ))));
+                }
+                setup_amount(rail, Some(currency))?
+            }
             Some((amount_minor, _)) if amount_minor <= 0 => {
                 return Err(Report::new(ConnectorError::MandateSetup(format!(
                     "Mollie hosted payment requires a positive amount, got {amount_minor}"
@@ -358,17 +370,7 @@ impl MandateOps for MollieConnector {
                 }
                 amount_from_minor(amount_minor, currency)?
             }
-            None => match rail {
-                SetupRail::Card => {
-                    let currency = request.currency.as_deref().ok_or_else(|| {
-                        Report::new(ConnectorError::MandateSetup(
-                            "no currency available for the Mollie setup payment".to_string(),
-                        ))
-                    })?;
-                    amount_from_minor(0, currency)?
-                }
-                SetupRail::Sepa => amount_from_minor(SEPA_SETUP_AMOUNT_MINOR, SEPA_CURRENCY)?,
-            },
+            None => setup_amount(rail, request.currency.as_deref())?,
         };
         let methods: Vec<String> = match rail {
             SetupRail::Card => vec![CARD_METHOD.to_string()],
@@ -483,6 +485,22 @@ impl MandateOps for MollieConnector {
         Ok(snapshot_from_mandate(mandate, &HashMap::new(), None))
     }
 
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let api_key = self.api_key();
+        match Self::client()
+            .revoke_mandate(external_customer_id, external_payment_method_id, &api_key)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(MollieError::Mollie(req_err)) if matches!(req_err.status, 404 | 410) => Ok(()),
+            Err(e) => Err(map_mollie_error(MollieOp::PaymentMethod, e)),
+        }
+    }
+
     /// Incomplete payment → retryable ([`HostedSetupPending`]); dead payment → terminal.
     async fn complete_mandate_setup(
         &self,
@@ -522,10 +540,9 @@ impl MandateOps for MollieConnector {
         .await?;
 
         // A first payment created for a transaction is that payment: recorded, never recharged.
-        let captured = payment
-            .metadata
-            .contains_key("meteroid.transaction_id")
-            .then(|| payment.id.clone());
+        let captured = (payment.metadata.contains_key("meteroid.transaction_id")
+            && !payment.metadata.contains_key(SETUP_ONLY_KEY))
+        .then(|| payment.id.clone());
         Ok(snapshot_from_mandate(mandate, &payment.metadata, captured))
     }
 
@@ -1124,8 +1141,34 @@ fn setup_payment_metadata(
             "meteroid.transaction_id".to_string(),
             checkout.transaction_id.clone(),
         );
+        if is_setup_only(request) {
+            metadata.insert(SETUP_ONLY_KEY.to_string(), "true".to_string());
+        }
     }
     metadata
+}
+
+/// A checkout with nothing due today: its first payment only sets up the mandate.
+fn is_setup_only(request: &MandateSetupRequest<'_>) -> bool {
+    request
+        .checkout
+        .as_ref()
+        .is_some_and(|checkout| checkout.amount_minor == 0)
+}
+
+/// €0 for a card, €0.01 for a bank method: Mollie rejects 0-amount bank payments.
+fn setup_amount(rail: SetupRail, currency: Option<&str>) -> Result<Amount, Report<ConnectorError>> {
+    match rail {
+        SetupRail::Card => amount_from_minor(
+            0,
+            currency.ok_or_else(|| {
+                Report::new(ConnectorError::MandateSetup(
+                    "no currency available for the Mollie setup payment".to_string(),
+                ))
+            })?,
+        ),
+        SetupRail::Sepa => amount_from_minor(SEPA_SETUP_AMOUNT_MINOR, SEPA_CURRENCY),
+    }
 }
 
 /// Mandate `details` → snapshot. `cardExpiryDate` is `YYYY-MM-DD` on mandates.
@@ -1411,8 +1454,9 @@ fn events_for_payment(
     let meteroid_tx = payment.metadata.get("meteroid.transaction_id").cloned();
     let amount_minor = amount_to_minor(payment)?;
     let is_first = payment.sequence_type == Some(SequenceType::First);
-    // Setup payments (€0 card / €0.01 SEPA) name no transaction.
-    let is_setup_only = is_first && meteroid_tx.is_none();
+    // Setup payments (€0 card / €0.01 SEPA) name no transaction, or are marked setup-only.
+    let is_setup_only =
+        is_first && (meteroid_tx.is_none() || payment.metadata.contains_key(SETUP_ONLY_KEY));
     let status_tag = format!("{:?}", payment.status).to_lowercase();
 
     let event = |suffix: &str, occurred_at: DateTime<Utc>, kind: NormalizedEventKind| {
@@ -2789,6 +2833,92 @@ mod tests {
         assert!(matches!(
             events[0].kind,
             NormalizedEventKind::Acknowledged { .. }
+        ));
+    }
+
+    #[test]
+    fn a_checkout_with_nothing_due_is_a_setup_payment() {
+        use super::super::model::{HostedCheckoutContext, IdempotencyKey};
+        use common_domain::ids::{CustomerConnectionId, CustomerId};
+
+        let connector = test_connector();
+        let connection = CustomerConnection {
+            id: CustomerConnectionId::new(),
+            customer_id: CustomerId::new(),
+            connector_id: connector.id,
+            external_customer_id: "cst_ext".into(),
+            supported_payment_types: None,
+        };
+        let checkout = |amount_minor| MandateSetupRequest {
+            descriptor: None,
+            webhook_url: None,
+            purpose: crate::adapters::payment::model::SetupPurpose::Settings,
+            payment_methods: &[PaymentMethodTypeEnum::Card],
+            idempotency_key: IdempotencyKey::new("k"),
+            return_url: Some("https://api.example.invalid/return".into()),
+            invoice_id: None,
+            checkout: Some(HostedCheckoutContext {
+                tenant_id: connector.tenant_id.as_base62(),
+                checkout_session_id: "sessB62".into(),
+                transaction_id: "txB62".into(),
+                amount_minor,
+                currency: "EUR".into(),
+            }),
+            invoice_payment: None,
+            currency: Some("EUR".into()),
+        };
+
+        let nothing_due = checkout(0);
+        assert!(is_setup_only(&nothing_due));
+        let metadata =
+            setup_payment_metadata(&ConnectorRef::from(&connector), &connection, &nothing_due);
+        assert_eq!(
+            metadata.get(SETUP_ONLY_KEY).map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            metadata
+                .get("meteroid.checkout_session_id")
+                .map(String::as_str),
+            Some("sessB62")
+        );
+
+        let paid = checkout(4_200);
+        assert!(!is_setup_only(&paid));
+        let metadata = setup_payment_metadata(&ConnectorRef::from(&connector), &connection, &paid);
+        assert!(!metadata.contains_key(SETUP_ONLY_KEY));
+
+        let card = setup_amount(SetupRail::Card, Some("EUR")).unwrap();
+        assert_eq!(card.value.to_string(), "0.00");
+        let sepa = setup_amount(SetupRail::Sepa, Some("EUR")).unwrap();
+        assert_eq!(sepa.value.to_string(), "0.01");
+        assert!(setup_amount(SetupRail::Card, None).is_err());
+    }
+
+    #[test]
+    fn a_setup_only_checkout_payment_is_never_recorded_as_a_payment() {
+        let first: MolliePayment = serde_json::from_value(serde_json::json!({
+            "id": "tr_first0",
+            "status": "paid",
+            "amount": {"currency": "EUR", "value": "0.00"},
+            "sequenceType": "first",
+            "method": "creditcard",
+            "customerId": "cst_1",
+            "mandateId": "mdt_1",
+            "metadata": {
+                "meteroid.tenant_id": "tenantB62",
+                "meteroid.checkout_session_id": "sessB62",
+                "meteroid.transaction_id": "txB62",
+                "meteroid.setup_only": "true"
+            },
+            "paidAt": "2026-09-11T10:00:00+00:00"
+        }))
+        .unwrap();
+        let events = events_for_payment(&first, &[], &[]).unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(matches!(
+            events[0].kind,
+            NormalizedEventKind::MandateSetupCompleted { .. }
         ));
     }
 

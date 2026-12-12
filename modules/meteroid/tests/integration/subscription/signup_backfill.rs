@@ -585,6 +585,7 @@ async fn a_backfill_gives_no_start_offer() {
                         currency: "EUR".to_string(),
                         amount: dec!(25),
                         scope: Default::default(),
+                        amounts: Default::default(),
                     }),
                 }]),
                 eligibility: None,
@@ -689,6 +690,7 @@ async fn the_batch_job_endpoint_refuses_a_backfill() {
             PaginationRequest {
                 per_page: Some(10),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

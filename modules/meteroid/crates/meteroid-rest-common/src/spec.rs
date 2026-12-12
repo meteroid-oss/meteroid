@@ -7,6 +7,8 @@ pub struct EditionSpec {
     pub api: OpenApi,
     /// Operations of the client API, under the same license.
     pub client: OpenApi,
+    /// Operations of the client API v2, under the same license.
+    pub client_v2: OpenApi,
     /// Operations of the public API v2, under the same license.
     pub api_v2: OpenApi,
     /// Each module's own share of `api_v2`, by module id, before the merge keeps one schema of
@@ -23,6 +25,7 @@ impl EditionSpec {
         Self {
             api: OpenApiBuilder::new().build(),
             client: OpenApiBuilder::new().build(),
+            client_v2: OpenApiBuilder::new().build(),
             api_v2: OpenApiBuilder::new().build(),
             api_v2_modules: Vec::new(),
             webhook_events: Vec::new(),

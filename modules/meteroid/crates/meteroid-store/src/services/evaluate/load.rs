@@ -203,6 +203,18 @@ fn price_parts(
         .collect()
 }
 
+/// The reconcile watermarks `(reconcile_from, arrears_from)` once everything before `on` is
+/// settled: periods ending by `on`, what they bill at their end included, are never computed again.
+pub(crate) fn settled_before(
+    (reconcile_from, arrears_from): (Option<NaiveDate>, Option<NaiveDate>),
+    on: NaiveDate,
+) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    (
+        Some(reconcile_from.map_or(on, |from| from.max(on))),
+        arrears_from.map(|from| from.max(on)),
+    )
+}
+
 /// The rows a change not yet written would write, laid over the stored ones by a preview, which
 /// writes nothing.
 #[derive(Clone, Debug)]
@@ -210,6 +222,9 @@ pub struct Overlay {
     pub rows: PendingFacts,
     /// The billing day a change ending a free trial moves the grid to.
     pub billing_day_anchor: Option<u32>,
+    /// A change leaving a plan billing nothing: what came before its day is settled for good, as
+    /// it writes the reconcile watermark ([`settled_before`]).
+    pub settled_before: Option<NaiveDate>,
     /// A cancellation not recorded yet, requested on `rows.on`: the ending a preview lays over.
     pub ending: Option<Ending>,
     /// A plan change: its coupons rescoped to `rows.plan_window`'s plan on `rows.on`, as the
@@ -232,6 +247,7 @@ impl Overlay {
         Self {
             rows,
             billing_day_anchor: None,
+            settled_before: None,
             ending: None,
             rescopes_coupons: false,
             ending_keeps_advance: false,
@@ -264,6 +280,7 @@ impl Overlay {
                 minimum: MinimumChange::Kept,
             },
             billing_day_anchor: None,
+            settled_before: None,
             ending: Some(Ending {
                 at,
                 kind: EndingKind::Cancel,
@@ -548,8 +565,11 @@ async fn load_facts_of(
         .map(|t| t.id)
         .collect();
     let mut minimums = minimums(conn, subscription_id).await?;
-    let (reconcile_from, arrears_from) =
-        db(SubscriptionRow::reconcile_from(conn, subscription_id).await)?;
+    let mut watermarks = db(SubscriptionRow::reconcile_from(conn, subscription_id).await)?;
+    if let Some(on) = overlay.and_then(|overlay| overlay.settled_before) {
+        watermarks = settled_before(watermarks, on);
+    }
+    let (reconcile_from, arrears_from) = watermarks;
     if let Some(change) = change {
         lay_seat_seeds(&mut seats, &rows, &change.seat_seeds, change.on);
         lay_seat_seeds(&mut seats, &rows, &change.set_seats, change.on);
@@ -566,6 +586,8 @@ async fn load_facts_of(
                 date: subscription.start_date,
                 settled: settled.map(|row| row.at.and_utc()),
                 checkout,
+                usage_from: db(SubscriptionRow::usage_from(conn, subscription_id).await)?
+                    .map(|at| at.and_utc()),
             },
             trial,
             plan_windows,
@@ -730,6 +752,7 @@ pub(crate) async fn facts_of_details(
                 date: start,
                 settled: Some(super::bill::midnight(start)),
                 checkout: false,
+                usage_from: None,
             },
             trial: None,
             plan_windows: vec![PlanWindow {

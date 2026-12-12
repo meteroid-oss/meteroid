@@ -470,9 +470,11 @@ impl WebhooksService for WebhooksServiceComponents {
                     )
                 })
                 .collect(),
-            pagination_meta: req
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: req.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
         }))
     }
 

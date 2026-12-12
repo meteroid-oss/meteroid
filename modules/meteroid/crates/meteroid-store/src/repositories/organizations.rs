@@ -170,20 +170,29 @@ pub(crate) async fn ensure_org_member(
 
 /// Archives the organization and marks all its tenants `PendingDeletion`; the weekly cleanup
 /// worker then purges the tenants' data and removes the empty organization. Refuses an
-/// organization that still has a production tenant.
+/// organization whose production tenant has customers or invoices; an empty one (every new
+/// organization gets one) leaves production first, so an organization made by mistake or for a
+/// trial can still go.
 pub(crate) async fn mark_organization_for_deletion(
     conn: &mut PgConn,
     organization_id: OrganizationId,
     now: chrono::NaiveDateTime,
 ) -> StoreResult<Vec<TenantId>> {
     let tenants = TenantRow::list_by_organization_id(conn, organization_id).await?;
-    if tenants
+    for tenant in tenants
         .iter()
-        .any(|t| t.environment == diesel_models::enums::TenantEnvironmentEnum::Production)
+        .filter(|t| t.environment == diesel_models::enums::TenantEnvironmentEnum::Production)
     {
-        return Err(Report::new(StoreError::FailedPrecondition(format!(
-            "cannot delete organization {organization_id}: it still has a production tenant"
-        ))));
+        let moved = TenantRow::leave_empty_production(conn, tenant.id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        if moved == 0 {
+            return Err(Report::new(StoreError::FailedPrecondition(format!(
+                "The production tenant \"{}\" has customers or invoices: an organization that has \
+                 billed for real cannot be deleted",
+                tenant.name
+            ))));
+        }
     }
 
     OrganizationRow::set_archived_at(conn, organization_id, now)

@@ -162,6 +162,22 @@ impl ProductFamilyRow {
             .into_db_result()
     }
 
+    pub async fn count_live(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<i64> {
+        use crate::schema::product_family::dsl as pf_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = pf_dsl::product_family
+            .filter(pf_dsl::tenant_id.eq(tenant_id))
+            .filter(pf_dsl::archived_at.is_null())
+            .count();
+        let query = crate::debug_sql(query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while counting product families")
+            .into_db_result()
+    }
+
     /// The tenant's first live family, by id: where what names no family goes.
     pub async fn find_default(
         conn: &mut PgConn,

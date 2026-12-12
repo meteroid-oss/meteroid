@@ -1,11 +1,10 @@
 use crate::coupons::error::CouponApiError;
 use crate::coupons::mapping::applied::AppliedCouponForDisplayWrapper;
 use crate::coupons::{CouponsServiceComponents, mapping};
-use crate::offers::{OFFER_COUPONS_NOT_IN_PLAN, ensure_gate, offer_keys, store_status};
+use crate::offers::{offer_keys, store_status};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    AddOnId, CouponId, CustomerId, OfferId, OrganizationId, PlanId, PlanVersionId, SubscriptionId,
-    TenantId,
+    AddOnId, CouponId, CustomerId, OfferId, PlanId, PlanVersionId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
@@ -24,6 +23,7 @@ use meteroid_grpc::meteroid::api::coupons::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::plans::PlansInterface;
 use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use tonic::{Request, Response, Status};
@@ -50,23 +50,6 @@ impl CouponsServiceComponents {
         let ids = mapping::coupons::offer_ids(std::iter::once(&coupon));
         let keys = offer_keys(&self.services, tenant_id, &ids).await?;
         Ok(mapping::coupons::coupon_to_proto(coupon, &keys))
-    }
-
-    /// A coupon giving an offer is Enterprise to create, or to make give another offer.
-    async fn ensure_offer_coupons_allowed(
-        &self,
-        organization_id: OrganizationId,
-        tenant_id: TenantId,
-        changes: bool,
-    ) -> Result<(), Status> {
-        ensure_gate(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            changes,
-            OFFER_COUPONS_NOT_IN_PLAN,
-        )
-        .await
     }
 }
 
@@ -120,9 +103,11 @@ impl CouponsService for CouponsServiceComponents {
             .map_err(Into::<CouponApiError>::into)?;
 
         let response = ListCouponResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(coupons.total_pages, coupons.total_results),
+            pagination_meta: req.pagination.into_response(
+                coupons.total_pages,
+                coupons.total_results,
+                coupons.total_is_lower_bound,
+            ),
             coupons: self.coupons_to_proto(tenant_id, coupons.items).await?,
         };
 
@@ -150,9 +135,11 @@ impl CouponsService for CouponsServiceComponents {
             .map_err(Into::<CouponApiError>::into)?;
 
         let response = ListAppliedCouponResponse {
-            pagination_meta: req
-                .pagination
-                .into_response(coupons.total_pages, coupons.total_results),
+            pagination_meta: req.pagination.into_response(
+                coupons.total_pages,
+                coupons.total_results,
+                coupons.total_is_lower_bound,
+            ),
             applied_coupons: coupons
                 .items
                 .into_iter()
@@ -169,7 +156,6 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<CreateCouponRequest>,
     ) -> Result<Response<CreateCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
@@ -191,13 +177,12 @@ impl CouponsService for CouponsServiceComponents {
                 ));
             }
         };
-        self.ensure_offer_coupons_allowed(
-            organization_id,
-            tenant_id,
-            matches!(terms, CouponTerms::Offer(_)),
-        )
-        .await?;
-
+        // Counted in invoices, 3 would discount 3 years of an annual option: once, or months.
+        if req.recurring_value.is_some_and(|invoices| invoices > 1) {
+            return Err(Status::invalid_argument(
+                "a coupon discounts once, for months or forever",
+            ));
+        }
         let plan_ids = req
             .plan_ids
             .into_iter()
@@ -209,6 +194,11 @@ impl CouponsService for CouponsServiceComponents {
             valid_from: NaiveDateTime::from_proto_opt(req.valid_from.filter(|v| !v.is_empty()))?,
             fixed_amounts,
             duration_months: req.duration_months,
+            charges: req
+                .charges
+                .map(mapping::coupons::charges::to_domain)
+                .transpose()?
+                .unwrap_or_default(),
         };
 
         let new = domain::coupons::CouponNew {
@@ -259,7 +249,6 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<EditCouponRequest>,
     ) -> Result<Response<EditCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
@@ -312,21 +301,12 @@ impl CouponsService for CouponsServiceComponents {
             fixed_amounts,
             duration_months,
             offer_id,
+            charges: req
+                .charges
+                .map(mapping::coupons::charges::to_domain)
+                .transpose()?,
         };
 
-        if let Some(offer_id) = offer_id {
-            let current = self
-                .store
-                .get_listed_coupon(tenant_id, coupon_id)
-                .await
-                .map_err(Into::<CouponApiError>::into)?;
-            self.ensure_offer_coupons_allowed(
-                organization_id,
-                tenant_id,
-                current.offer_id != Some(offer_id),
-            )
-            .await?;
-        }
         let updated = self
             .store
             .update_coupon(actor, patch)
@@ -406,14 +386,26 @@ impl CouponsService for CouponsServiceComponents {
                     ),
                     None => None,
                 };
-                let currency = req
-                    .currency
-                    .filter(|currency| !currency.is_empty())
-                    .or_else(|| version.as_ref().map(|v| v.currency.clone()));
+                let customer = CustomerId::from_proto_opt(req.customer_id)?;
+                // As a creation bills: the customer's currency before the plan's.
+                let currency = match req.currency.filter(|currency| !currency.is_empty()) {
+                    Some(currency) => Some(currency),
+                    None => match customer {
+                        Some(id) => {
+                            self.store
+                                .find_customer_by_id(id, tenant_id)
+                                .await
+                                .map_err(store_status)?
+                                .currency
+                        }
+                        None => None,
+                    }
+                    .or_else(|| version.as_ref().map(|v| v.currency.clone())),
+                };
                 let add_on_ids = add_on_ids_from_proto(req.add_on_ids)?;
                 let ctx = CodeContext {
                     tenant_id,
-                    customer: CustomerId::from_proto_opt(req.customer_id)?,
+                    customer,
                     plan: version.map(|v| (v.plan_id, v.id)),
                     add_on_ids: &add_on_ids,
                     currency: currency.as_deref(),

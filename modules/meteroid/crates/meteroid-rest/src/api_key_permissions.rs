@@ -53,8 +53,10 @@ const CATALOG: &[&str] = &[
 ];
 
 /// Routes only an unrestricted key reaches, on purpose: they act on (workflows, connected
-/// accounts, OAuth apps, the test clock) or read across (margins, SQL) every resource.
+/// accounts, OAuth apps, the test clock, the tenant's settings) or read across (margins, SQL)
+/// every resource.
 pub const FULL_ACCESS_ONLY: &[&str] = &[
+    "tenant",
     "workflows",
     "workflow-runs",
     "unit-economics",
@@ -159,7 +161,7 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             "payments" | "payment-link" => resource(ApiResource::Payments),
             _ => resource(ApiResource::Invoices),
         },
-        "invoicing-entities" => resource(ApiResource::Invoices),
+        "invoicing-entities" | "dunning-policy" => resource(ApiResource::Invoices),
         // The adoption chase list reads customers, like a customer's own adoption.
         "adoption" => resource(ApiResource::Customers),
         "feature-requests" if segments.get(2) == Some(&"accept") => {
@@ -496,6 +498,10 @@ mod tests {
     /// Full access only by design: an event carries the whole resource it is about.
     fn unrestricted_on_purpose(path: &str) -> bool {
         path.starts_with("/api/v2/webhooks/events")
+            || path
+                .strip_prefix("/api/v2/")
+                .and_then(|rest| rest.split('/').next())
+                .is_some_and(|top| FULL_ACCESS_ONLY.contains(&top))
     }
 
     /// A route added later must be mapped on purpose: restricted keys cannot reach it otherwise.

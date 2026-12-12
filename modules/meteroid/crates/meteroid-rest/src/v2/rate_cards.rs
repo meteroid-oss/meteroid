@@ -587,6 +587,18 @@ pub async fn create_rate_card(
     let tenant_id = auth.tenant_id;
     let code = body.code.clone();
     let new = new_card(&state.store, tenant_id, body, PRICE).await?;
+    state
+        .credit_policy
+        .ensure_credit_pricing(
+            auth.organization_id,
+            tenant_id,
+            matches!(
+                new.denomination,
+                domain::RateCardDenomination::CreditUnit(_)
+            ),
+        )
+        .await
+        .map_err(Problem::gated)?;
     let card = state
         .store
         .create_rate_card(auth.as_actor(), new)

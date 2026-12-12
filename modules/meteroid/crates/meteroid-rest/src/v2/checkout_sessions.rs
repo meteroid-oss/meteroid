@@ -92,7 +92,8 @@ impl From<CheckoutStatus> for CheckoutSessionStatus {
 /// What the checkout buys: `self_serve` a new subscription, created when it is paid
 /// (`POST /checkout-sessions`); `subscription_activation` the activation of a subscription
 /// waiting for its checkout; `plan_change` a plan change of a subscription, from the customer
-/// portal; `add_on_purchase` an add-on bought for a subscription, from the customer portal.
+/// portal or a plan change asking `checkout`; `add_on_purchase` an add-on bought for a
+/// subscription, from the customer portal.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckoutKind {
@@ -100,7 +101,8 @@ pub enum CheckoutKind {
     SelfServe,
     /// The activation of a subscription waiting for its checkout.
     SubscriptionActivation,
-    /// A plan change of a subscription, from the customer portal.
+    /// A plan change of a subscription, from the customer portal or a plan change asking
+    /// `checkout`.
     PlanChange,
     /// An add-on bought for a subscription, from the customer portal.
     AddOnPurchase,
@@ -245,8 +247,9 @@ pub struct CreateCheckoutSessionBody {
     /// A published version's number; the active one when left out.
     #[serde(default)]
     pub version: Option<i32>,
-    /// Checked when sent: a checkout is sold in its customer's currency when the plan sells it,
-    /// else in the plan's.
+    /// What it is sold in (ISO 4217): its customer's, another refused (no need to send it). A
+    /// customer without one buys in the one sent, required unless the plan bills nothing, and
+    /// takes it on with the session.
     #[serde(default)]
     pub currency: Option<String>,
     /// A stored resource of the customer the subscription is for, `{"id": …}` or
@@ -277,7 +280,7 @@ pub struct CreateCheckoutSessionBody {
     pub end_date: Option<NaiveDate>,
     /// What the subscription it creates is given beside its plan: its trial and grants. Left
     /// out, the plan's start offer, nothing when the customer already had it; `plan` or a
-    /// catalog offer (Enterprise) the customer already had is refused (`already_redeemed`).
+    /// catalog offer the customer already had is refused (`already_redeemed`).
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,
     /// A trial in place of the chosen offer's: none, or one of its own terms. Left out, the
@@ -685,7 +688,7 @@ pub(crate) async fn session_without_page(
     render_with(state, tenant_id, session, None).await
 }
 
-fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
+pub(crate) fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     validate_redirect_url(field, url).map_err(|error| match error {
         RestApiError::InvalidInput(message) => {
             Problem::field(format!("/{field}"), "invalid", message)
@@ -708,7 +711,6 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     request_body(content = CreateCheckoutSessionBody, example = json!(crate::v2::examples::request("create_checkout_session"))),
     responses(
         (status = 201, description = "Created, with its hosted page", body = CheckoutSession),
-        (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s), a start date in the past…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -793,6 +795,17 @@ pub async fn create_checkout_session(
     )
     .await?;
     let coupon_codes = purchase.coupon_codes.clone();
+    // A customer without a currency takes on the one sent with the session: its hosted page and
+    // its completion sell in the customer's (a plan billing nothing fixes none, ADR-0028).
+    if customer.currency.is_none()
+        && !crate::v2::subscriptions::resolve::bills_nothing(&purchase.fp)
+    {
+        state
+            .services
+            .adopt_customer_currency(tenant_id, customer.id, &purchase.currency)
+            .await
+            .map_err(|error| Problem::resource_or(Some("/currency"), error))?;
+    }
     let invoicing = body.invoicing;
     let to_i32 = |value: u32, path: &str| {
         i32::try_from(value).map_err(|_| Problem::field(path, "invalid", "The number is too large"))
@@ -1030,9 +1043,10 @@ pub async fn cancel_checkout_session(
 /// Complete a checkout on the test gateway
 ///
 /// Pays a checkout as its hosted page would, with a new test card that succeeds, for the amount
-/// the page shows: its subscription is created (`on_checkout`: activated) as the customer's
-/// payment creates it. For tests and server-side integrations on a test instance: only a
-/// checkout whose customer pays by card on the test gateway is completed this way.
+/// the page shows: what the customer's payment does follows, its subscription created
+/// (`on_checkout`: activated), its plan changed or its add-ons bought. For tests and server-side
+/// integrations on a test instance: only a checkout whose customer pays by card on the test
+/// gateway is completed this way.
 #[utoipa::path(
     post,
     tag = "Checkout sessions",

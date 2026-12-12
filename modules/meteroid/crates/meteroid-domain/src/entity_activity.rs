@@ -219,6 +219,10 @@ pub enum ActivityType {
     #[strum(serialize = "invoice.awaiting_review")]
     #[serde(rename = "invoice.awaiting_review")]
     InvoiceAwaitingReview,
+    /// A payment landed on a written-off invoice: it is collected again.
+    #[strum(serialize = "invoice.write_off_reversed")]
+    #[serde(rename = "invoice.write_off_reversed")]
+    InvoiceWriteOffReversed,
 
     #[strum(serialize = "credit_note.created")]
     #[serde(rename = "credit_note.created")]
@@ -906,6 +910,7 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SpendLimitCleared(_)
             | OutboxEvent::EntitlementTooManyGroups(_)
             | OutboxEvent::SubscriptionRenewalUpcoming(_)
+            | OutboxEvent::InvoiceFinalizeFailed(_)
             | OutboxEvent::EntitlementOverrideEndingSoon(_)
             | OutboxEvent::EntitlementOverrideEnded(_)
             | OutboxEvent::SubscriptionTrialEndingSoon(_)

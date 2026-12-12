@@ -25,7 +25,6 @@ use meteroid_domain::connectors::MockChargeBehavior;
 use meteroid_domain::credit::{
     AutoTopUpChange, ConfigureCreditWallet, CreditGrant, TopUpWallet, UnitPriceChange,
 };
-use meteroid_domain::credit_units::{CreditUnitNew, CreditUnitPatch};
 use meteroid_domain::enums::{InvoicePaymentStatus, TaxResolverEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::payment_transactions::PaymentIntent;
@@ -36,7 +35,7 @@ use meteroid_store::repositories::credit_notes::{
 };
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
-use meteroid_store::repositories::{CreditNoteInterface, CreditUnitsInterface, InvoiceInterface};
+use meteroid_store::repositories::{CreditNoteInterface, InvoiceInterface};
 use meteroid_store::services::{InvoiceDelivery, SellCustomerCredit, UnitPriceSource};
 use rust_decimal_macros::dec;
 use std::sync::Arc;
@@ -109,22 +108,17 @@ async fn drain(setup: &MeteroidSetup) {
 }
 
 async fn create_unit(setup: &MeteroidSetup) -> TestResult<CreditUnitId> {
-    Ok(setup
-        .store
-        .create_credit_unit(
-            CreditUnitNew::new(
-                TENANT_ID,
-                UNIT,
-                "Halyard credit",
-                "Halyard credits",
-                None,
-                0,
-            )
-            .map_err(test_error)?,
-        )
-        .await
-        .map_err(test_error)?
-        .id)
+    Ok(crate::helpers::credit_units::credit_unit(
+        &setup.store,
+        TENANT_ID,
+        UNIT,
+        "Halyard credit",
+        "Halyard credits",
+        None,
+        0,
+    )
+    .await
+    .id)
 }
 
 async fn set_product(setup: &MeteroidSetup, unit: CreditUnitId) -> TestResult<ProductId> {
@@ -145,15 +139,8 @@ async fn set_product(setup: &MeteroidSetup, unit: CreditUnitId) -> TestResult<Pr
     .await
     .map_err(test_error)?;
     drop(conn);
-    setup
-        .store
-        .update_credit_unit(
-            CreditUnitPatch::new(TENANT_ID, unit, None, None, None, None)
-                .map_err(test_error)?
-                .with_product_id(Some(product_id)),
-        )
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::set_product(&setup.store, TENANT_ID, unit, Some(product_id))
+        .await;
     Ok(product_id)
 }
 
@@ -161,11 +148,8 @@ async fn set_product(setup: &MeteroidSetup, unit: CreditUnitId) -> TestResult<Pr
 pub(crate) async fn sellable(setup: &MeteroidSetup) -> TestResult<(CreditUnitId, WalletId)> {
     let unit = create_unit(setup).await?;
     set_product(setup, unit).await?;
-    setup
-        .store
-        .set_credit_unit_price(TENANT_ID, unit, "EUR", dec!(0.001))
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::set_price(&setup.store, TENANT_ID, unit, "EUR", dec!(0.001))
+        .await;
     let wallet = setup
         .store
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, UNIT)
@@ -249,11 +233,8 @@ async fn a_unit_without_a_product_or_a_price_is_not_sold() -> TestResult {
     assert!(precondition_message(&refused).contains("no selling price in EUR"));
 
     // A price in another currency does not sell to a EUR customer.
-    setup
-        .store
-        .set_credit_unit_price(TENANT_ID, unit, "USD", dec!(0.001))
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::set_price(&setup.store, TENANT_ID, unit, "USD", dec!(0.001))
+        .await;
     assert!(
         setup
             .services
@@ -509,11 +490,8 @@ async fn paying_a_checkout_after_the_price_changed_is_refused() -> TestResult {
         )
         .await
         .map_err(test_error)?;
-    setup
-        .store
-        .set_credit_unit_price(TENANT_ID, unit, "EUR", dec!(0.002))
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::set_price(&setup.store, TENANT_ID, unit, "EUR", dec!(0.002))
+        .await;
     let Err(refused) = setup
         .services
         .complete_checkout(
@@ -635,11 +613,8 @@ async fn credits_sell_in_zero_and_three_decimal_currencies() -> TestResult {
         // 70 × BD 0.0005 = BD 0.035, tax BD 0.0035 → 0.004 (half away from zero).
         ("BHD", dec!(0.0005), 70, 35, 4),
     ] {
-        setup
-            .store
-            .set_credit_unit_price(TENANT_ID, unit, currency, price)
-            .await
-            .map_err(test_error)?;
+        crate::helpers::credit_units::set_price(&setup.store, TENANT_ID, unit, currency, price)
+            .await;
         let customer = customer_in(&setup, currency).await?;
         let wallet = setup
             .store
@@ -1126,11 +1101,7 @@ async fn a_twelve_decimal_agreed_price_in_yen_is_exact() -> TestResult {
     let setup = setup().await;
     let unit = create_unit(&setup).await?;
     set_product(&setup, unit).await?;
-    setup
-        .store
-        .set_credit_unit_price(TENANT_ID, unit, "JPY", dec!(1.5))
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::set_price(&setup.store, TENANT_ID, unit, "JPY", dec!(1.5)).await;
     let customer = customer_in(&setup, "JPY").await?;
     let wallet = setup
         .store

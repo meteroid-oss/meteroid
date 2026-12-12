@@ -127,11 +127,11 @@ async fn a_fixed_coupon_takes_its_amount_in_the_subscription_currency(#[future] 
         .has_coupons_count(1);
 }
 
-/// A redemption keeps the amount it was granted: the amount in its currency cannot be removed
-/// while it is active, and a changed amount leaves the redemption's as it was.
+/// A redeemed coupon keeps its discount: an amount cannot be changed or removed, a currency
+/// can be added.
 #[rstest]
 #[tokio::test]
-async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
+async fn a_redeemed_coupon_keeps_its_discount(#[future] test_env: TestEnv) {
     use meteroid_domain::coupons::CouponPatch;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
@@ -165,24 +165,56 @@ async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
         fixed_amounts: Some(fixed_amounts),
         duration_months: None,
         offer_id: None,
+        charges: None,
     };
 
-    let refused = env
+    let refusal = |fixed_amounts| {
+        let store = env.store();
+        async move {
+            let refused = store
+                .update_coupon(Actor::System, patch(fixed_amounts))
+                .await
+                .expect_err("refused");
+            format!("{refused:?}")
+        }
+    };
+    for fixed_amounts in [
+        BTreeMap::new(),
+        BTreeMap::from([("EUR".to_owned(), Decimal::from(20))]),
+    ] {
+        let refused = refusal(fixed_amounts).await;
+        assert!(
+            refused.contains("its discount can no longer change"),
+            "{refused}"
+        );
+    }
+    let percentage = env
         .store()
-        .update_coupon(Actor::System, patch(BTreeMap::new()))
+        .update_coupon(
+            Actor::System,
+            CouponPatch {
+                discount: Some(CouponDiscount::Percentage(Decimal::from(5))),
+                fixed_amounts: Some(BTreeMap::new()),
+                ..patch(BTreeMap::new())
+            },
+        )
         .await
         .expect_err("refused");
     assert!(
-        format!("{refused:?}").contains("redeemed on active subscriptions in EUR"),
-        "{refused:?}"
+        format!("{percentage:?}").contains("its discount can no longer change"),
+        "{percentage:?}"
     );
+
     env.store()
         .update_coupon(
             Actor::System,
-            patch(BTreeMap::from([("EUR".to_owned(), Decimal::from(20))])),
+            patch(BTreeMap::from([
+                ("EUR".to_owned(), Decimal::from(10)),
+                ("GBP".to_owned(), Decimal::from(8)),
+            ])),
         )
         .await
-        .expect("amount changed");
+        .expect("currency added");
     let details = env
         .store()
         .get_subscription_details(TENANT_ID, sub_id)
@@ -336,4 +368,139 @@ async fn a_plans_eligibility_is_set_and_cleared_live(#[future] test_env: TestEnv
         )
         .await;
     assert!(refused.is_err());
+}
+
+fn percent(code: &str, percentage: i64) -> CouponNew {
+    CouponNew {
+        terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
+        ..fixed(code, 0, "EUR")
+    }
+}
+
+/// A 20% coupon on fixed fees only takes 20% of Starter's 29.00 platform fee, nothing off its
+/// seats (R-214).
+#[rstest]
+#[tokio::test]
+async fn a_coupon_on_fixed_fees_leaves_the_seats_whole(#[future] test_env: TestEnv) {
+    use meteroid_domain::ChargeKind;
+    use meteroid_domain::coupons::CouponCharges;
+
+    let env = test_env.await;
+    let coupon_id = create(
+        &env,
+        percent("FEES20", 20),
+        CouponOptions {
+            charges: CouponCharges::Kinds(vec![ChargeKind::Fixed]),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .on_start()
+        .no_trial()
+        .coupon(coupon_id)
+        .create(env.services())
+        .await;
+
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(1);
+    invoices.assert().invoice_at(0).has_discount(580);
+    for line in &invoices[0].line_items {
+        if line.product_id == Some(PRODUCT_PLATFORM_FEE_ID) {
+            assert_eq!(line.charge_kind, Some(ChargeKind::Fixed));
+            assert_eq!(line.taxable_amount, 2320, "{line:?}");
+        } else {
+            assert_eq!(line.charge_kind, Some(ChargeKind::Seats));
+            assert_eq!(line.taxable_amount, line.amount_subtotal, "{line:?}");
+        }
+    }
+}
+
+/// A fixed coupon on a product the plan does not bill takes nothing off its invoice.
+#[rstest]
+#[tokio::test]
+async fn a_coupon_on_a_product_not_billed_takes_nothing(#[future] test_env: TestEnv) {
+    use meteroid_domain::coupons::CouponCharges;
+
+    let env = test_env.await;
+    let coupon_id = create(
+        &env,
+        fixed("SEATS10", 10, "EUR"),
+        CouponOptions {
+            charges: CouponCharges::Products(vec![PRODUCT_SEATS_ID]),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
+        .on_start()
+        .no_trial()
+        .coupon(coupon_id)
+        .create(env.services())
+        .await;
+
+    let invoices = env.get_invoices(sub_id).await;
+    invoices
+        .assert()
+        .invoice_at(0)
+        .has_subtotal(4900)
+        .has_discount(0)
+        .has_total(4900);
+}
+
+#[rstest]
+#[tokio::test]
+async fn a_credit_coupon_or_a_foreign_product_cannot_scope_charges(#[future] test_env: TestEnv) {
+    use meteroid_domain::ChargeKind;
+    use meteroid_domain::coupons::{CouponCharges, CouponCreditScope};
+
+    let env = test_env.await;
+    let credit = CouponNew {
+        terms: CouponDiscount::Credit {
+            currency: "EUR".to_owned(),
+            amount: Decimal::from(10),
+            expires_in_days: None,
+            scope: CouponCreditScope::default(),
+        }
+        .into(),
+        reusable: false,
+        ..fixed("CREDIT10", 0, "EUR")
+    };
+    let options = |charges| CouponOptions {
+        charges,
+        ..Default::default()
+    };
+
+    let refused = env
+        .store()
+        .create_coupon_with_terms(
+            Actor::System,
+            credit,
+            options(CouponCharges::Kinds(vec![ChargeKind::Usage])),
+        )
+        .await
+        .expect_err("credit coupon refused");
+    assert!(
+        format!("{refused:?}").contains("only an invoice discount"),
+        "{refused:?}"
+    );
+
+    let foreign = common_domain::ids::ProductId::from_const(uuid::Uuid::new_v4());
+    let refused = env
+        .store()
+        .create_coupon_with_terms(
+            Actor::System,
+            percent("ELSEWHERE", 10),
+            options(CouponCharges::Products(vec![foreign])),
+        )
+        .await
+        .expect_err("foreign product refused");
+    assert!(
+        format!("{refused:?}").contains("is not one of this tenant's products"),
+        "{refused:?}"
+    );
 }

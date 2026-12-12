@@ -223,6 +223,7 @@ pub struct PlanOverview {
     pub pricing_sales_led: bool,
     pub pricing_hide_price: bool,
     pub sold_for_resource_type_id: Option<ResourceTypeId>,
+    pub pricing_unlisted: bool,
     /// The options of its active version, by position.
     #[ghost({Vec::new()})]
     pub options: Vec<PlanOption>,

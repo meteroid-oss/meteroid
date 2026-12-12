@@ -72,8 +72,12 @@ pub struct Provisional {
     pub quoted: Vec<i64>,
     /// The add-on each of them bills.
     pub add_ons: Vec<Option<AddOnId>>,
-    /// The day the service period each of them charges starts.
-    pub starts: Vec<NaiveDate>,
+    /// The service period each of them charges, `[start, end)`.
+    pub periods: Vec<(NaiveDate, NaiveDate)>,
+    /// Whether each of them is the termination fee, which no coupon discounts.
+    pub contract: Vec<bool>,
+    /// What each of them charges for (R-214).
+    pub charges: Vec<billing_core::assembly::discount::Charge>,
     /// Its lines in `prior`: each one's place there and in `quoted`.
     pub lines: Vec<(usize, usize)>,
 }
@@ -145,7 +149,10 @@ impl PeriodTrueUp {
                 .map(|(i, subtotal)| billing_core::assembly::discount::Part {
                     subtotal: *subtotal,
                     add_on: draft.add_ons.get(i).copied().flatten(),
-                    start: draft.starts.get(i).copied(),
+                    start: draft.periods.get(i).map(|p| p.0),
+                    end: draft.periods.get(i).map(|p| p.1),
+                    contract: draft.contract.get(i).copied().unwrap_or(false),
+                    charge: draft.charges.get(i).copied().unwrap_or_default(),
                 })
                 .collect();
             let (_, taxable) = billing_core::assembly::discount::discount_parts(
@@ -481,7 +488,12 @@ pub(in crate::services) async fn load_period_true_up_priced(
                     .collect(),
                 quoted: discounted.iter().map(|line| quote(line)).collect(),
                 add_ons: super::discount::add_ons_of(discounted.iter().copied(), &add_on_ids),
-                starts: discounted.iter().map(|line| line.start_date).collect(),
+                periods: discounted
+                    .iter()
+                    .map(|line| (line.start_date, line.end_date))
+                    .collect(),
+                contract: super::discount::contract_of(discounted.iter().copied(), Some(sub.id)),
+                charges: discounted.iter().map(|line| line.charge()).collect(),
                 lines: Vec::new(),
             });
         for line in &lines {
@@ -1244,6 +1256,7 @@ fn shortfall_line(
     subscription_id: SubscriptionId,
 ) -> LineItem {
     let line = LineItem {
+        charge_kind: None,
         local_id: String::new(),
         name,
         charge_type: Some(ChargeType::Recurring),
@@ -1277,6 +1290,7 @@ fn shortfall_line(
         credit_grant_unit: None,
         credit_grant_rollover: None,
         credit_grant_products: Vec::new(),
+        unit_price_is_rate: false,
         promotional_credit: None,
         subscription_id: Some(subscription_id),
         credited_period: None,
@@ -1534,6 +1548,7 @@ mod tests {
         kind: LineItemKind,
     ) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "x".into(),
             name: "l".into(),
             charge_type: None,
@@ -1567,6 +1582,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

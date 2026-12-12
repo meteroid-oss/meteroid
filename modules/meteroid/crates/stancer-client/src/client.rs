@@ -102,6 +102,19 @@ impl StancerClient {
         self.execute(request_builder, retry_strategy)
     }
 
+    /// A `DELETE` whose answer body, if any, is not needed.
+    pub(crate) async fn delete_ignoring_body(
+        &self,
+        path: &str,
+        secret_key: &SecretString,
+        retry_strategy: RetryStrategy,
+    ) -> Result<(), StancerError> {
+        let url = self.url(path);
+        let request_builder = self.create_init_request(Method::DELETE, url, secret_key);
+        Self::send_inner(request_builder, retry_strategy).await?;
+        Ok(())
+    }
+
     pub(crate) fn patch_json<T: DeserializeOwned + Send + 'static, B: Serialize>(
         &self,
         path: &str,

@@ -608,6 +608,9 @@ export const Customer = () => {
                   <PaymentMethodsCard
                     paymentMethods={data.paymentMethods ?? []}
                     currentPaymentMethodId={data.currentPaymentMethodId}
+                    customerId={data.id}
+                    canManage={canManageCustomers}
+                    onRemoved={() => customerQuery.refetch()}
                   />
                   {routingWarnings.map((warning, i) => (
                     <div

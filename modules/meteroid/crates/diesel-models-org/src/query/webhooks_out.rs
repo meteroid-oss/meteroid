@@ -1240,7 +1240,8 @@ impl WebhookOutDeliveryRow {
             .into_db_result()
     }
 
-    /// Deliveries per endpoint of a tenant since `since` by outcome, as [`Self::daily_stats`].
+    /// Deliveries per endpoint of a tenant since `since` by outcome, as [`Self::daily_stats`];
+    /// read endpoint by endpoint, so only the window's deliveries are scanned.
     pub async fn endpoint_stats(
         conn: &mut PgConn,
         tenant_uid: TenantId,
@@ -1250,16 +1251,21 @@ impl WebhookOutDeliveryRow {
 
         let query = diesel::sql_query(format!(
             r#"
-            SELECT endpoint_id,
-                   count(*) FILTER (WHERE status = 'SUCCEEDED') AS succeeded,
-                   count(*) FILTER (WHERE status = 'FAILED') AS failed,
-                   count(*) FILTER (WHERE {RETRYING_FILTER}) AS retrying,
-                   count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled
-            FROM webhook_out_delivery
-            WHERE tenant_id = $1
-              AND created_at >= $2
-              AND (status IN ('SUCCEEDED', 'FAILED', 'CANCELLED') OR {RETRYING_FILTER})
-            GROUP BY endpoint_id
+            SELECT e.id AS endpoint_id, s.succeeded, s.failed, s.retrying, s.cancelled
+            FROM webhook_out_endpoint e
+            CROSS JOIN LATERAL (
+                SELECT count(*) FILTER (WHERE status = 'SUCCEEDED') AS succeeded,
+                       count(*) FILTER (WHERE status = 'FAILED') AS failed,
+                       count(*) FILTER (WHERE {RETRYING_FILTER}) AS retrying,
+                       count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled
+                FROM webhook_out_delivery d
+                WHERE d.endpoint_id = e.id
+                  AND d.tenant_id = $1
+                  AND d.created_at >= $2
+                  AND (status IN ('SUCCEEDED', 'FAILED', 'CANCELLED') OR {RETRYING_FILTER})
+            ) s
+            WHERE e.tenant_id = $1
+              AND s.succeeded + s.failed + s.retrying + s.cancelled > 0
             "#,
         ))
         .bind::<sql_types::Uuid, _>(*tenant_uid)

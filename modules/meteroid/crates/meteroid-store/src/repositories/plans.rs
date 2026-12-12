@@ -12,8 +12,8 @@ use crate::repositories::plan_options::{
 use crate::repositories::price_components::{attach_prices, resolve_component_internal};
 use common_domain::ids::EntitlementEntityId;
 use common_domain::ids::{
-    BaseId, PlanId, PlanVersionId, PriceComponentId, ProductFamilyId, ProductId, ResourceTypeId,
-    TenantId,
+    BaseId, PlanId, PlanOptionId, PlanVersionId, PriceComponentId, ProductFamilyId, ProductId,
+    ResourceTypeId, TenantId,
 };
 use common_eventbus::Event;
 use diesel_models::entitlements::EntitlementRow;
@@ -183,7 +183,21 @@ pub trait PlansInterface {
         id: PlanId,
         auth_tenant_id: TenantId,
     ) -> StoreResult<()>;
+    /// `archive_plan` within the caller's transaction on `conn`.
+    async fn archive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        actor: Actor,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()>;
     async fn unarchive_plan(&self, id: PlanId, auth_tenant_id: TenantId) -> StoreResult<()>;
+    async fn unarchive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()>;
 
     /// Ranks `plan_ids` 1..n on the product family's self-serve ladder; every other plan of the
     /// family leaves it. With `expected`, refused with `Conflict` unless the ladder still is that.
@@ -603,6 +617,8 @@ pub(crate) struct CarriedContract {
     phases: Vec<diesel_models::trial_offers::PlanVersionPhaseRow>,
     term: Option<diesel_models::trial_offers::PlanVersionTermRow>,
     charges: Vec<(PriceComponentId, Option<ProductId>, String)>,
+    /// Its options by alias, which a draft written again keeps.
+    options: Vec<(PlanOptionId, String)>,
 }
 
 impl CarriedContract {
@@ -628,10 +644,22 @@ impl CarriedContract {
                 .map(|row| (row.id, row.product_id, row.name))
                 .collect()
         };
+        let options = if phases.is_empty() {
+            Vec::new()
+        } else {
+            options_by_version(conn, tenant_id, &[src_id])
+                .await?
+                .remove(&src_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|option| (option.id, option.alias))
+                .collect()
+        };
         Ok(Self {
             phases,
             term,
             charges,
+            options,
         })
     }
 
@@ -670,7 +698,21 @@ impl CarriedContract {
                     copied.insert(*id, row.id);
                 }
             }
-            write_phase_copies(conn, tenant_id, self.phases, dst_id, &copied).await?;
+            let drafted_options = options_by_version(conn, tenant_id, &[dst_id])
+                .await?
+                .remove(&dst_id)
+                .unwrap_or_default();
+            let options: HashMap<PlanOptionId, PlanOptionId> = self
+                .options
+                .iter()
+                .filter_map(|(id, alias)| {
+                    drafted_options
+                        .iter()
+                        .find(|option| option.alias == *alias)
+                        .map(|option| (*id, option.id))
+                })
+                .collect();
+            write_phase_copies(conn, tenant_id, self.phases, dst_id, &copied, &options).await?;
         }
         if let Some(row) = self.term {
             let copy = PlanVersionTermRow {
@@ -693,23 +735,26 @@ async fn clone_plan_phases(
     src_id: PlanVersionId,
     dst_id: PlanVersionId,
     copied: &HashMap<PriceComponentId, PriceComponentId>,
+    options: &HashMap<PlanOptionId, PlanOptionId>,
 ) -> StoreResult<()> {
     use diesel_models::trial_offers::PlanVersionPhaseRow;
 
     let rows = PlanVersionPhaseRow::list_for_version(conn, &tenant_id, src_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-    write_phase_copies(conn, tenant_id, rows, dst_id, copied).await
+    write_phase_copies(conn, tenant_id, rows, dst_id, copied, options).await
 }
 
-/// `rows` written as `dst_id`'s template, each fee naming the component `copied` maps its own to;
-/// one it maps to none is left out.
+/// `rows` written as `dst_id`'s template, each fee naming the component `copied` maps its own to
+/// and each price by option the option `options` maps its own to; one either maps to none is left
+/// out (a price then missing is refused when the version is published).
 async fn write_phase_copies(
     conn: &mut PgConn,
     tenant_id: TenantId,
     rows: Vec<diesel_models::trial_offers::PlanVersionPhaseRow>,
     dst_id: PlanVersionId,
     copied: &HashMap<PriceComponentId, PriceComponentId>,
+    options: &HashMap<PlanOptionId, PlanOptionId>,
 ) -> StoreResult<()> {
     use diesel_models::trial_offers::PlanVersionPhaseRow;
     use meteroid_domain::subscription_phases::PhaseTerms;
@@ -727,6 +772,15 @@ async fn write_phase_copies(
                 return true;
             };
             component.plan_component = copied.get(&plan_component).copied();
+            component
+                .cells
+                .retain_mut(|cell| match options.get(&cell.option) {
+                    Some(option) => {
+                        cell.option = *option;
+                        true
+                    }
+                    None => false,
+                });
             component.plan_component.is_some()
         });
         copies.push(PlanVersionPhaseRow {
@@ -1175,6 +1229,12 @@ impl PlansInterface for Store {
                         .map_err(Into::<Report<StoreError>>::into)?;
                         ensure_rated_beyond_credit(conn, &row).await?;
                         ensure_packs_pay_billed_products(conn, &row).await?;
+                        crate::services::plan_phases::ensure_template_fits_prices_tx(
+                            conn,
+                            row.tenant_id,
+                            row.id,
+                        )
+                        .await?;
                         inserted_plan_version_new = row.into();
                         inserted_plan_version_new.options = options;
                     }
@@ -1381,6 +1441,7 @@ impl PlansInterface for Store {
             items,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -1422,6 +1483,7 @@ impl PlansInterface for Store {
             items,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -1478,6 +1540,7 @@ impl PlansInterface for Store {
             items: rows.items.into_iter().map(Into::into).collect(),
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         };
 
         Ok(res)
@@ -1521,6 +1584,12 @@ impl PlansInterface for Store {
                     ensure_free_unpriced_tx(conn, auth_tenant_id, published.id).await?;
                     ensure_rated_beyond_credit(conn, &published).await?;
                     ensure_packs_pay_billed_products(conn, &published).await?;
+                    crate::services::plan_phases::ensure_template_fits_prices_tx(
+                        conn,
+                        published.tenant_id,
+                        published.id,
+                    )
+                    .await?;
 
                     PlanRow::activate(conn, published.plan_id, auth_tenant_id)
                         .await
@@ -1840,23 +1909,32 @@ impl PlansInterface for Store {
         auth_tenant_id: TenantId,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
+        self.archive_plan_with(&mut conn, actor, id, auth_tenant_id)
+            .await
+    }
 
+    async fn archive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        actor: Actor,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()> {
         // Fetch plan overview BEFORE archiving to get full data
-        let plan_overview: PlanOverview =
-            PlanRow::get_overview_by_id(&mut conn, id, auth_tenant_id)
-                .await
-                .map(Into::into)
-                .map_err(Into::<Report<StoreError>>::into)?;
+        let plan_overview: PlanOverview = PlanRow::get_overview_by_id(conn, id, auth_tenant_id)
+            .await
+            .map(Into::into)
+            .map_err(Into::<Report<StoreError>>::into)?;
 
         // Resolve the best available version (active preferred, then draft)
         let version_info: Option<PlanVersion> = if let Some(ref v) = plan_overview.active_version {
-            let pv = PlanVersionRow::find_by_id_and_tenant_id(&mut conn, v.id, auth_tenant_id)
+            let pv = PlanVersionRow::find_by_id_and_tenant_id(conn, v.id, auth_tenant_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
             Some(pv.into())
         } else if plan_overview.has_draft_version {
             PlanRow::get_with_version_by_id(
-                &mut conn,
+                conn,
                 id,
                 auth_tenant_id,
                 diesel_models::plan_versions::PlanVersionFilter::Draft,
@@ -1871,7 +1949,7 @@ impl PlansInterface for Store {
             None
         };
 
-        self.transaction_with(&mut conn, |conn| {
+        self.transaction_with(conn, |conn| {
             let actor = &actor;
             async move {
                 PlanRow::archive(conn, id, auth_tenant_id)
@@ -1918,8 +1996,17 @@ impl PlansInterface for Store {
 
     async fn unarchive_plan(&self, id: PlanId, auth_tenant_id: TenantId) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
+        self.unarchive_plan_with(&mut conn, id, auth_tenant_id)
+            .await
+    }
 
-        PlanRow::unarchive(&mut conn, id, auth_tenant_id)
+    async fn unarchive_plan_with(
+        &self,
+        conn: &mut PgConn,
+        id: PlanId,
+        auth_tenant_id: TenantId,
+    ) -> StoreResult<()> {
+        PlanRow::unarchive(conn, id, auth_tenant_id)
             .await
             .map_err(Into::into)
     }
@@ -2354,6 +2441,12 @@ impl PlansInterface for Store {
                                 .map_err(Into::<Report<StoreError>>::into)?;
                         ensure_rated_beyond_credit(conn, &published).await?;
                         ensure_packs_pay_billed_products(conn, &published).await?;
+                        crate::services::plan_phases::ensure_template_fits_prices_tx(
+                            conn,
+                            published.tenant_id,
+                            published.id,
+                        )
+                        .await?;
 
                         PlanRow::activate(conn, plan_id, tenant_id)
                             .await
@@ -2724,7 +2817,15 @@ async fn copy_version_to_draft_tx(
 
     // The copies carry the same products as their sources.
     clone_plan_minimum(conn, original.id, new.id, &src_components).await?;
-    clone_plan_phases(conn, auth_tenant_id, original.id, new.id, &copied).await?;
+    clone_plan_phases(
+        conn,
+        auth_tenant_id,
+        original.id,
+        new.id,
+        &copied,
+        &option_copies,
+    )
+    .await?;
     clone_plan_term(conn, auth_tenant_id, original.id, new.id).await?;
 
     PlanRowPatch {

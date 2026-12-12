@@ -494,6 +494,8 @@ async fn validate_feature(
 
 const CREDIT_LIMIT_PER_CUSTOMER: &str =
     "A limit counted from credits applies to the whole customer, not per resource";
+const ON_OFF_OWN_LEVEL: &str = "An on/off feature only has rows on its feature's level: a row with \
+     no resource applies to each resource without a row of its own";
 
 /// A credit limit's policy in the edition: without the usage controls the check reads the
 /// invoiced balance, which can't deny at zero, so the limit only allows overage (§3.15).
@@ -616,7 +618,7 @@ pub(crate) async fn ensure_credit_say_tx(
 
 /// Under the unit's lock, after a value of the unit is removed: refuses it while a published
 /// version bills usage past zero in the unit in that currency with no overage price.
-pub(crate) async fn ensure_unit_overage_priced_tx(
+pub async fn ensure_unit_overage_priced_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     unit_id: CreditUnitId,
@@ -960,6 +962,10 @@ async fn new_row(
             "an unordered value only has rows on its feature's level",
         ));
     }
+    // On at another level never opens the feature, and off there is a row at its own level.
+    if matches!(feature.kind, FeatureKind::Boolean) && eval != feature.own_level() {
+        return Err(invalid(ON_OFF_OWN_LEVEL));
+    }
     let type_row = match eval.type_id() {
         Some(type_id) => Some(active_type(conn, tenant_id, type_id).await?),
         None => None,
@@ -1040,7 +1046,7 @@ fn duplicate() -> Report<StoreError> {
 /// Refuses rows another open row, or an earlier one of them, overlaps.
 /// The rows `create_entitlements` writes on one owner, checked against their features; written
 /// by [`insert_entitlement_rows_tx`].
-pub(crate) async fn prepare_entitlement_rows(
+pub async fn prepare_entitlement_rows(
     conn: &mut PgConn,
     actor: &Actor,
     tenant_id: TenantId,
@@ -1070,7 +1076,7 @@ pub(crate) async fn prepare_entitlement_rows(
 }
 
 /// Inside a `transaction_bumping_tenants`: the rows and the tenants to bump.
-pub(crate) async fn insert_entitlement_rows_tx(
+pub async fn insert_entitlement_rows_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     entity: EntitlementEntityId,
@@ -1417,6 +1423,7 @@ impl EntitlementsInterface for Store {
             items: with_defaults(&mut conn, tenant_id, features).await?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 

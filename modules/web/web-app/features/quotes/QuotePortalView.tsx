@@ -15,6 +15,7 @@ import { FC, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { PortalTestModeBanner } from '@/components/PortalTestModeBanner'
+import { Slot, hasSlot } from '@/edition'
 import { QuoteSignerSlot } from '@/features/quotes/QuoteViewSigners'
 import { recurringSummary, termSummary } from '@/features/quotes/QuoteViewTotals'
 import { DeclineReasonDialog } from '@/features/quotes/detail/DeclineReasonDialog'
@@ -41,6 +42,21 @@ import { SignQuoteResponse } from '@/rpc/portal/quotes/v1/quotes_pb'
 import { formatDateOnly, parseDateField } from '@/utils/date'
 
 import { QuoteView } from './QuoteView'
+
+const attribution = (
+    <p className="flex items-center justify-center gap-1.5 pt-2 text-xs text-muted-foreground">
+      Powered by
+      <a
+        href="https://meteroid.com/?utm_source=quote-portal"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-semibold text-foreground hover:underline"
+      >
+        Meteroid
+      </a>
+    </p>
+)
+
 
 export interface QuotePortalViewProps {
   quoteData: QuotePortalDetails
@@ -350,18 +366,10 @@ const QuotePortalView: FC<QuotePortalViewProps> = ({ quoteData, preview = false 
             />
           )}
 
-          {quoteData.showPoweredBy && (
-            <p className="flex items-center justify-center gap-1.5 pt-2 text-xs text-muted-foreground">
-              Powered by
-              <a
-                href="https://meteroid.com/?utm_source=quote-portal"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-foreground hover:underline"
-              >
-                Meteroid
-              </a>
-            </p>
+          {hasSlot('quotePortal.attribution') ? (
+            <Slot name="quotePortal.attribution" attribution={attribution} />
+          ) : (
+            attribution
           )}
         </main>
 

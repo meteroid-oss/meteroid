@@ -14,6 +14,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { RecoveryCodes } from '@/features/profile/RecoveryCodes'
 import {
   SettingsRow,
   SettingsRowGroup,
@@ -172,9 +173,7 @@ export const MfaSettings = () => {
         description="Each code can be used once if you lose access to your authenticator. Store them somewhere safe — we cannot show them again."
         className="max-w-3xl"
       >
-        <pre className="rounded-lg border border-border bg-muted px-4 py-3 font-mono text-sm leading-7">
-          {stage.recoveryCodes.join('\n')}
-        </pre>
+        <RecoveryCodes codes={stage.recoveryCodes} />
         <Button
           className="mt-4"
           onClick={() => {

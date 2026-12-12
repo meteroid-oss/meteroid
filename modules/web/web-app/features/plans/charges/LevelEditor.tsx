@@ -1,4 +1,6 @@
+import Decimal from 'decimal.js'
 import { PlusIcon, XIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useController } from 'react-hook-form'
 
 import { Help, MoneyCell } from './TierEditor'
@@ -13,7 +15,7 @@ import {
   TABLE_TD,
   TABLE_TH,
 } from './fieldParts'
-import { addLevel, percentOf } from './kinds'
+import { addLevel } from './kinds'
 
 import type { LevelRow } from './kinds'
 import type { Control, FieldValues } from 'react-hook-form'
@@ -25,6 +27,51 @@ const grouped = (value: unknown) => {
   return Number.isFinite(n) ? n.toLocaleString('en-US') : raw
 }
 const digits = (value: string) => value.replace(/[^\d]/g, '')
+
+const decimal = (value: string | undefined): Decimal | undefined => {
+  try {
+    return value?.trim() ? new Decimal(value.trim()) : undefined
+  } catch {
+    return undefined
+  }
+}
+const asPercent = (rate?: string) => decimal(rate)?.mul(100).toDecimalPlaces(6).toString() ?? ''
+const asRate = (percent: string) => decimal(percent)?.div(100).toString() ?? ''
+
+/** A rate per unit of money typed as a share of it: 0.7 (%) stores 0.007. */
+const PercentCell = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value?: string
+  onChange: (rate: string) => void
+}) => {
+  const [text, setText] = useState(() => asPercent(value))
+  useEffect(() => {
+    const typed = decimal(asRate(text))
+    const stored = decimal(value)
+    const same = typed && stored ? typed.eq(stored) : typed === stored
+    if (!same) setText(asPercent(value))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value])
+  return (
+    <FieldBox suffix="%" align="end">
+      <input
+        inputMode="decimal"
+        aria-label={label}
+        className={FIELD_INPUT}
+        value={text}
+        onChange={e => {
+          const typed = e.target.value.replace(/[^\d.]/g, '')
+          setText(typed)
+          onChange(asRate(typed))
+        }}
+      />
+    </FieldBox>
+  )
+}
 
 /** The first message of the levels' errors: the list's own, else a level's field's. */
 const levelsError = (error: unknown): string | undefined => {
@@ -62,7 +109,7 @@ export const LevelEditor = ({
   perUnit: string
   /** Levels may be added and removed (a plan's); otherwise the one level is priced. */
   many: boolean
-  /** The metric counts money in `currency`: the overage rate also reads as a percentage. */
+  /** The metric counts money: the overage is a share of the amount above the level. */
   moneyUnit?: boolean
 }) => {
   const { field, fieldState } = useController({ control, name: 'thresholds' })
@@ -92,10 +139,17 @@ export const LevelEditor = ({
                 Price / {per}
               </th>
               <th scope="col" className={TABLE_TH}>
-                <Help
-                  label={`Overage ${perUnit}`}
-                  text={`Usage above the level, billed after each ${per}.`}
-                />
+                {moneyUnit ? (
+                  <Help
+                    label="Overage"
+                    text={`A share of the amount above the level, billed after each ${per}.`}
+                  />
+                ) : (
+                  <Help
+                    label={`Overage ${perUnit}`}
+                    text={`Usage above the level, billed after each ${per}.`}
+                  />
+                )}
               </th>
               {many && (
                 <th scope="col" className={TABLE_TH}>
@@ -130,15 +184,20 @@ export const LevelEditor = ({
                   />
                 </td>
                 <td className={TABLE_TD}>
-                  <MoneyCell
-                    symbol={symbol}
-                    label={`Overage ${perUnit}, level ${index + 1}`}
-                    value={level.overageRate}
-                    suffix={
-                      moneyUnit && level.overageRate ? percentOf(level.overageRate) : undefined
-                    }
-                    onChange={overageRate => patch(index, { overageRate })}
-                  />
+                  {moneyUnit ? (
+                    <PercentCell
+                      label={`Overage, level ${index + 1}`}
+                      value={level.overageRate}
+                      onChange={overageRate => patch(index, { overageRate })}
+                    />
+                  ) : (
+                    <MoneyCell
+                      symbol={symbol}
+                      label={`Overage ${perUnit}, level ${index + 1}`}
+                      value={level.overageRate}
+                      onChange={overageRate => patch(index, { overageRate })}
+                    />
+                  )}
                 </td>
                 {many && (
                   <td className={TABLE_TD}>

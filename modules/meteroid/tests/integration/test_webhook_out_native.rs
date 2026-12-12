@@ -240,6 +240,7 @@ async fn deliveries(env: &TestEnv, endpoint_id: WebhookEndpointId) -> Vec<Webhoo
             PaginationRequest {
                 per_page: Some(50),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

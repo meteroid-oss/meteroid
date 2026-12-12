@@ -27,51 +27,6 @@ message PriceChangeLine {
   bool usage = 4;
 }
 
-enum AddOnPurchaseStatus {
-  ADDON_PURCHASE_COMPLETED = 0;
-  ADDON_PURCHASE_CHECKOUT_REQUIRED = 1;
-}
-
-enum ChangeDirection {
-  UPGRADE = 0;
-  DOWNGRADE = 1;
-  LATERAL = 2;
-}
-
-enum PlanChangeStatus {
-  PLAN_CHANGE_COMPLETED = 0;
-  PLAN_CHANGE_SCHEDULED = 1;
-  PLAN_CHANGE_CHECKOUT_REQUIRED = 2;
-}
-
-message ProrationSummary {
-  int64 credits_total_cents = 1;
-  int64 charges_total_cents = 2;
-  int64 net_amount_cents = 3;
-  double proration_factor = 4;
-  uint32 days_remaining = 5;
-  uint32 days_in_period = 6;
-  // Prorated charge for newly-added arrears components (deferred to next invoice).
-  int64 arrears_charge_cents = 7;
-  // Credit packs the change bills, and what it does to the old packs' credit.
-  repeated meteroid.api.subscriptions.v1.PlanChangePackLine pack_changes = 8;
-  // What confirming a plan change charges now, as its checkout does; unset for other changes.
-  optional DueNow due_now = 9;
-}
-
-// The document an immediate plan change bills on: its adjustment invoice, or the new plan's
-// opening invoice when it ends a free trial.
-message DueNow {
-  int64 subtotal_cents = 1; // before coupons, credits and tax
-  int64 discount_cents = 2; // coupons and discounts
-  int64 promotional_credits_cents = 3;
-  int64 tax_cents = 4;
-  int64 total_cents = 5;
-  // The customer's credit drawn, the unused time the change's notes return to the balance among it.
-  int64 applied_credits_cents = 6;
-  int64 amount_due_cents = 7;
-}
-
 message PendingEvent {
   string id = 1;
   PendingEventType event_type = 2;
@@ -111,6 +66,8 @@ message SubscriptionDetails {
   optional PortalContract contract = 16;
   // What the customer may do with it, each action specified.
   api.selfserve.v1.PortalActions permissions = 17;
+  // The free plan a cancellation moves the customer to once it ends; unset: none.
+  optional string cancel_returns_to = 18;
 }
 
 message PortalContract {
@@ -246,36 +203,6 @@ message CreditRolloverTerms {
   CreditTerm expiry = 2;
 }
 
-message AvailablePlan {
-  string plan_id = 1;
-  string plan_version_id = 2;
-  string plan_name = 3;
-  optional string description = 4;
-  int32 self_service_rank = 5;
-  bool is_current = 6;
-  optional ComponentFee headline_fee = 7;
-  optional PlanPrice price = 8;
-  reserved 9;
-  reserved "variants";
-  // The options it is offered in, in the subscription's currency, each priced. Empty: not offered.
-  repeated AvailableOption options = 10;
-}
-
-// An option of a plan priced in the subscription's currency.
-message AvailableOption {
-  // The plan option's id.
-  string id = 1;
-  // As the plan names it, e.g. "Annual".
-  string name = 2;
-  reserved 3, 6, 7, 8;
-  reserved "cadence", "price_book_id", "price_book_name", "term";
-  PlanPrice price = 4;
-  // The subscription's own.
-  bool is_current = 5;
-  string currency = 9;
-  string alias = 10;
-}
-
 message ComponentFee {
   meteroid.api.prices.v1.FeeType fee_type = 1;
   string amount = 2;
@@ -290,106 +217,12 @@ message ComponentFee {
   optional meteroid.portal.wallets.v1.CreditUnitLabel credit_unit_label = 7;
 }
 
-message ComponentChangePreview {
-  string component_name = 1;
-  bool is_new = 2;
-  optional ComponentFee current_fee = 3;
-  ComponentFee new_fee = 4;
-}
-
-message PlanChangePreview {
-  string effective_date = 1;
-  repeated ComponentChangePreview component_changes = 2;
-  ChangeDirection change_direction = 3;
-  optional ProrationSummary proration = 4;
-}
-
 message GetSubscriptionDetailsRequest {
   string subscription_id = 1;
 }
 
 message GetSubscriptionDetailsResponse {
   SubscriptionDetails subscription = 1;
-}
-
-message ListAvailablePlansRequest {
-  string subscription_id = 1;
-  reserved 2;
-  reserved "offer_code";
-}
-
-message ListAvailablePlansResponse {
-  repeated AvailablePlan plans = 1;
-  // The customer may switch option (another option of the same plan is offered).
-  bool period_switch = 2;
-  // The customer may schedule a downgrade; else the portal points to the account team.
-  bool self_serve_downgrade = 3;
-  reserved 4;
-  reserved "price_book_name";
-}
-
-message PreviewPlanChangeRequest {
-  string subscription_id = 1;
-  string new_plan_version_id = 2;
-  reserved 3, 4, 5;
-  reserved "plan_variant_id", "term", "offer_code";
-  // The option to move to, by id or alias; unset: the subscription's own when the plan has it,
-  // else its default. The currency is always the subscription's.
-  optional string option = 6;
-  // The level picked for each usage-levels charge of the plan moved to; a charge left out lands
-  // on the level the preview reports (PlanChangeLevels).
-  repeated LevelChoice levels = 7;
-}
-
-// A level picked for a usage-levels charge of the plan moved to.
-message LevelChoice {
-  // PlanChangeLevels.component_id.
-  string component_id = 1;
-  // The units of the level: CapacityLevel.included.
-  uint64 included = 2;
-}
-
-// A usage-levels charge of the plan moved to, sold at several levels, and the level the change
-// lands it on: the one picked, else the one held when the plan sells it, else the next level up,
-// else the highest; the lowest for a charge the subscription does not have.
-message PlanChangeLevels {
-  // The plan's price component.
-  string component_id = 1;
-  string name = 2;
-  // What its metric counts (plural), as AdjustableComponent.unit.
-  optional string unit = 3;
-  // Fewest units first; `current` marks the level the change lands on.
-  repeated CapacityLevel levels = 4;
-  // The units of the level held now; unset when the subscription does not have this charge.
-  optional uint64 held = 5;
-}
-
-message PreviewPlanChangeResponse {
-  PlanChangePreview preview = 1;
-  string new_plan_name = 2;
-  // The usage-levels charges of the plan moved to that offer a choice of level.
-  repeated PlanChangeLevels levels = 3;
-}
-
-message ConfirmPlanChangeRequest {
-  string subscription_id = 1;
-  string new_plan_version_id = 2;
-  reserved 3, 4, 5;
-  reserved "plan_variant_id", "term", "offer_code";
-  optional string option = 6;
-  // As PreviewPlanChangeRequest.levels.
-  repeated LevelChoice levels = 7;
-}
-
-message ConfirmPlanChangeResponse {
-  string effective_date = 1;
-  ChangeDirection change_direction = 2;
-  optional string scheduled_event_id = 3;
-  optional string adjustment_invoice_id = 4;
-  PlanChangeStatus status = 5;
-  optional string checkout_token = 6;
-  // The change applies, its invoice is checked by the team before it is sent (R-166).
-  bool invoice_pending = 7;
 }
 
 message CancelScheduledEventRequest {
@@ -444,36 +277,6 @@ message PortalBilledFirst {
   string invoice_date = 3;
 }
 
-message AvailableAddOn {
-  string add_on_id = 1;
-  string name = 2;
-  optional string description = 3;
-  ComponentFee fee = 4;
-  int32 current_quantity = 5;
-  optional int32 max_instances = 6;
-}
-
-message ListAvailableAddOnsRequest {
-  string subscription_id = 1;
-}
-
-message ListAvailableAddOnsResponse {
-  repeated AvailableAddOn add_ons = 1;
-}
-
-message PurchaseAddOnRequest {
-  string subscription_id = 1;
-  string add_on_id = 2;
-}
-
-message PurchaseAddOnResponse {
-  AddOnPurchaseStatus status = 1;
-  optional string checkout_token = 2;
-  optional string add_on_name = 3;
-  // The change applies, its invoice is checked by the team before it is sent (R-166).
-  bool invoice_pending = 4;
-}
-
 message GetSubscriptionComponentUsageRequest {
   string subscription_id = 1;
   string metric_id = 2;
@@ -511,12 +314,7 @@ message CancelSubscriptionResponse {
   optional string scheduled_event_id = 2;
 }
 
-// ---------------------------------------------------------------------------
-// Self-service quantity / seat (slot) adjustment
-// ---------------------------------------------------------------------------
-
-// A subscription component the customer can self-adjust with a stepper (seats or
-// capacity). Add-ons are surfaced separately via ListAvailableAddOns.
+// A subscription's seats or usage levels: a quantity the customer holds.
 message AdjustableComponent {
   string component_id = 1; // price_component_id (slots)
   string name = 2;
@@ -535,6 +333,8 @@ message AdjustableComponent {
   optional string add_on_id = 11;
   // Seats: a change waiting for the period's end (a decrease), the count it leaves from then.
   optional ScheduledSeats scheduled = 12;
+  // Capacity: its metric counts money, a level being an amount in `currency`.
+  bool counts_money = 13;
 }
 
 message ScheduledSeats {
@@ -569,129 +369,11 @@ message ListAdjustableComponentsResponse {
   bool can_change_level = 6;
 }
 
-enum AdjustmentStatus {
-  ADJUSTMENT_COMPLETED = 0;
-  ADJUSTMENT_SCHEDULED = 1;
-  ADJUSTMENT_CHECKOUT_REQUIRED = 2;
-}
-
-message UpdateAddOnQuantityRequest {
-  string subscription_id = 1;
-  string add_on_id = 2;
-  uint32 quantity = 3;
-}
-
-message UpdateAddOnQuantityResponse {
-  AdjustmentStatus status = 1;
-  optional string effective_date = 2;
-  optional string checkout_token = 3;
-  optional string scheduled_event_id = 4;
-  // The change applies, its invoice is checked by the team before it is sent (R-166).
-  bool invoice_pending = 5;
-}
-
-message UpdateSeatsRequest {
-  string subscription_id = 1;
-  string component_id = 2;
-  uint32 quantity = 3;
-  // An add-on's seat charge, as AdjustableComponent.add_on_id, instead of `component_id`.
-  optional string add_on_id = 4;
-}
-
-message UpdateSeatsResponse {
-  AdjustmentStatus status = 1;
-  optional string effective_date = 2;
-  optional string checkout_token = 3;
-  optional string scheduled_event_id = 4;
-  // The change applies, its invoice is checked by the team before it is sent (R-166).
-  bool invoice_pending = 5;
-}
-
-// Server-computed preview of a self-service quantity change (add-on or seat),
-// produced by the same proration/invoicing path that applies the change, so the
-// figures match what is actually billed.
-message QuantityChangePreview {
-  ChangeDirection change_direction = 1;
-  // When the change takes effect (today for an increase, period end for a decrease).
-  string effective_date = 2;
-  // True when the change is billed immediately now (increase); false when it is
-  // scheduled to the end of the current period (decrease/removal — no charge now).
-  bool immediate = 3;
-  string currency = 4;
-  // The prorated charge collected now for an immediate increase. All zero for a
-  // scheduled decrease.
-  int64 immediate_subtotal_cents = 5; // prorated, before tax
-  int64 immediate_tax_cents = 6;
-  int64 immediate_total_cents = 7; // subtotal + tax
-  int64 immediate_amount_due_cents = 8; // after any account credit / prepaid
-  // Proration detail (factor, days remaining) behind the immediate charge.
-  optional ProrationSummary proration = 9;
-}
-
-message PreviewAddOnQuantityRequest {
-  string subscription_id = 1;
-  string add_on_id = 2;
-  uint32 quantity = 3;
-}
-
-message PreviewAddOnQuantityResponse {
-  QuantityChangePreview preview = 1;
-}
-
-message PreviewSeatsRequest {
-  string subscription_id = 1;
-  string component_id = 2;
-  uint32 quantity = 3;
-  optional string add_on_id = 4;
-}
-
-message PreviewSeatsResponse {
-  QuantityChangePreview preview = 1;
-}
-
-// Move a usage-levels charge to another level of its plan: a higher level applies at once,
-// prorated; a lower one at the end of the period.
-message PreviewLevelChangeRequest {
-  string subscription_id = 1;
-  string component_id = 2; // price_component_id, as AdjustableComponent.component_id
-  string price_id = 3; // CapacityLevel.price_id
-}
-
-message PreviewLevelChangeResponse {
-  QuantityChangePreview preview = 1;
-}
-
-message ChangeLevelRequest {
-  string subscription_id = 1;
-  string component_id = 2;
-  string price_id = 3;
-}
-
-message ChangeLevelResponse {
-  AdjustmentStatus status = 1;
-  optional string effective_date = 2;
-  optional string scheduled_event_id = 3;
-  optional string adjustment_invoice_id = 4;
-  // The change applies, its invoice is checked by the team before it is sent (R-166).
-  bool invoice_pending = 5;
-}
-
 service PortalSubscriptionService {
   rpc GetSubscriptionDetails(GetSubscriptionDetailsRequest) returns (GetSubscriptionDetailsResponse);
-  rpc ListAvailablePlans(ListAvailablePlansRequest) returns (ListAvailablePlansResponse);
-  rpc PreviewPlanChange(PreviewPlanChangeRequest) returns (PreviewPlanChangeResponse);
-  rpc ConfirmPlanChange(ConfirmPlanChangeRequest) returns (ConfirmPlanChangeResponse);
   rpc CancelScheduledEvent(CancelScheduledEventRequest) returns (CancelScheduledEventResponse);
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse);
   rpc GetUpcomingInvoice(GetUpcomingInvoiceRequest) returns (GetUpcomingInvoiceResponse);
   rpc GetSubscriptionComponentUsage(GetSubscriptionComponentUsageRequest) returns (GetSubscriptionComponentUsageResponse);
-  rpc ListAvailableAddOns(ListAvailableAddOnsRequest) returns (ListAvailableAddOnsResponse);
-  rpc PurchaseAddOn(PurchaseAddOnRequest) returns (PurchaseAddOnResponse);
   rpc ListAdjustableComponents(ListAdjustableComponentsRequest) returns (ListAdjustableComponentsResponse);
-  rpc UpdateAddOnQuantity(UpdateAddOnQuantityRequest) returns (UpdateAddOnQuantityResponse);
-  rpc UpdateSeats(UpdateSeatsRequest) returns (UpdateSeatsResponse);
-  rpc PreviewAddOnQuantity(PreviewAddOnQuantityRequest) returns (PreviewAddOnQuantityResponse);
-  rpc PreviewSeats(PreviewSeatsRequest) returns (PreviewSeatsResponse);
-  rpc PreviewLevelChange(PreviewLevelChangeRequest) returns (PreviewLevelChangeResponse);
-  rpc ChangeLevel(ChangeLevelRequest) returns (ChangeLevelResponse);
 }

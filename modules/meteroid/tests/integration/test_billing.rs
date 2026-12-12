@@ -986,6 +986,7 @@ async fn get_invoices(store: &Store, subscription_id: SubscriptionId) -> Vec<Inv
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -1001,6 +1002,7 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
         .insert_subscription(
             common_domain::actor::Actor::System,
             CreateSubscription {
+                currency: None,
                 portal: None,
                 option: None,
                 subscription: SubscriptionNew {

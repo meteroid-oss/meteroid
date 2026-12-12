@@ -13,10 +13,7 @@ import {
 import { CreditsLeft } from '@/features/entitlements/CreditsLeft'
 import { ComputationTrace } from '@/features/entitlements/explain/ComputationTrace'
 import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
-import {
-  type Target,
-  targetRequest,
-} from '@/features/entitlements/explain/checkRequest'
+import { type Target, targetRequest } from '@/features/entitlements/explain/checkRequest'
 import {
   displayValue,
   isOffValue,
@@ -25,6 +22,7 @@ import {
 } from '@/features/entitlements/explain/display'
 import { subscriptionName, useExplain } from '@/features/entitlements/explain/useExplain'
 import {
+  acrossLabel,
   isAppCounted,
   isCreditCounted,
   isLimit,
@@ -267,7 +265,7 @@ const levelName = (
 ) => {
   const type = l.resourceTypeId ? types.get(l.resourceTypeId) : undefined
   const own = feature?.levelResourceTypeId ? types.get(feature.levelResourceTypeId) : undefined
-  return type ? `Per ${lower(type.name)}` : own ? `Across all ${lower(own.pluralName)}` : 'Customer'
+  return type ? `Per ${lower(type.name)}` : own ? acrossLabel(feature, own) : 'Customer'
 }
 
 const ValueCell = ({

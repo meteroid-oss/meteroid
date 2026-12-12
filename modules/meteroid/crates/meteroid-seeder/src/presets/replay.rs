@@ -628,6 +628,7 @@ impl<'r, 'a> Replayer<'r, 'a> {
             } => Some(PaymentMethodsConfig::external()),
         };
         let subscription = CreateSubscription {
+            currency: None,
             portal: None,
             option: None,
             subscription: SubscriptionNew {

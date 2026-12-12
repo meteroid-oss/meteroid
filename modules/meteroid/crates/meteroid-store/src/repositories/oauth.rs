@@ -4,10 +4,18 @@ use diesel_models::oauth_verifiers::OauthVerifierRow;
 use error_stack::{Report, ResultExt};
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::oauth::{OauthConnection, OauthVerifier, OauthVerifierData};
-use meteroid_oauth::model::{OAuthTokens, OauthProvider};
+use meteroid_domain::oauth::{OauthVerifier, OauthVerifierData};
+use meteroid_oauth::model::{OAuthTokens, OAuthUser, OauthProvider};
 use secrecy::{ExposeSecret, SecretString};
 use std::ops::Sub;
+
+/// A provider's answer to an authorization code: the user, their tokens, and what the flow
+/// started with.
+pub struct OauthConnection {
+    pub user: OAuthUser,
+    pub tokens: OAuthTokens,
+    pub verifier_data: OauthVerifierData,
+}
 
 #[async_trait]
 pub trait OauthInterface {

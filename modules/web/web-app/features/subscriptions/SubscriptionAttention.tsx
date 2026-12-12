@@ -285,6 +285,14 @@ export const SubscriptionAttention = ({
     )
   }
 
+  if (data.billingHold) {
+    bands.push(
+      <Band key="billing-hold" variant="warning" title="Billing is on hold">
+        {data.billingHold}
+      </Band>
+    )
+  }
+
   if (data.errorCount > 0 && data.status !== SubscriptionStatus.ERRORED) {
     bands.push(
       <Band
@@ -302,8 +310,10 @@ export const SubscriptionAttention = ({
     )
   }
 
+  // A phase's boundary or a dated item reads in the timeline, named and dated, and is edited
+  // there: a bare "scheduled event" here would tell nothing more.
   pendingEvents
-    .filter(event => !told.has(event.id))
+    .filter(event => !told.has(event.id) && !event.timeline)
     .forEach(event =>
       bands.push(
         <ScheduledEventBanner

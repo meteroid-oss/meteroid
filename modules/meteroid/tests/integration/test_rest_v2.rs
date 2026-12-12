@@ -2,8 +2,8 @@
 //! back as its canonical composition; codes in paths; cursor pagination; problem errors; the
 //! version header; idempotent POSTs.
 use crate::helpers::rest_v2::{
-    Answer, charge, fixture, forget_write_mark, granted, left_unanswered, listed, pro_version,
-    refused, row_id, second_tenant_key, seed_catalog,
+    Answer, charge, fixture, fixture_with, forget_write_mark, granted, left_unanswered, listed,
+    pro_version, refused, row_id, second_tenant_key, seed_catalog,
 };
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -1021,6 +1021,69 @@ async fn test_rest_v2_entitlements_and_archives() {
     assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
     assert_eq!(patched.body["name"], "Renamed");
     assert_eq!(patched.body["listing"]["tagline"], "For teams");
+    assert_eq!(patched.body["listing"]["unlisted"], false);
+
+    // Unlisted, a ranked plan leaves its family's pricing page, its rung and listing kept.
+    let ranked = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"self_serve_rank": 1}}),
+        )
+        .await;
+    assert_eq!(ranked.status, StatusCode::OK, "{:#}", ranked.body);
+    let page_path = format!(
+        "/api/v2/pricing-pages/{}",
+        ranked.body["family"]["code"].as_str().unwrap()
+    );
+    let on_page = |page: &Value| {
+        page["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|card| card["plan"]["code"] == "granted")
+    };
+    let page = f.get(&page_path).await;
+    assert_eq!(page.status, StatusCode::OK, "{:#}", page.body);
+    assert!(on_page(&page.body), "{:#}", page.body);
+
+    let unlisted = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"unlisted": true}}),
+        )
+        .await;
+    assert_eq!(unlisted.status, StatusCode::OK, "{:#}", unlisted.body);
+    assert_eq!(unlisted.body["listing"]["unlisted"], true);
+    assert_eq!(unlisted.body["listing"]["self_serve_rank"], 1);
+    assert_eq!(unlisted.body["listing"]["tagline"], "For teams");
+    let untouched = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"popular": false}}),
+        )
+        .await;
+    assert_eq!(untouched.status, StatusCode::OK, "{:#}", untouched.body);
+    assert_eq!(
+        untouched.body["listing"]["unlisted"], true,
+        "left out, unchanged"
+    );
+    assert_eq!(
+        f.get("/api/v2/plans/granted").await.body["listing"]["unlisted"],
+        true
+    );
+    let page = f.get(&page_path).await;
+    assert_eq!(page.status, StatusCode::OK, "{:#}", page.body);
+    assert!(!on_page(&page.body), "{:#}", page.body);
+
+    let listed = f
+        .patch(
+            "/api/v2/plans/granted",
+            json!({"listing": {"unlisted": false}}),
+        )
+        .await;
+    assert_eq!(listed.status, StatusCode::OK, "{:#}", listed.body);
+    assert_eq!(listed.body["listing"]["unlisted"], false);
+    assert!(on_page(&f.get(&page_path).await.body));
 }
 
 /// Rules: ADR-0013
@@ -1302,7 +1365,7 @@ async fn test_rest_v2_features() {
 
 /// Rules: ADR-0013
 #[tokio::test]
-async fn test_rest_v2_coupons_and_credit_units() {
+async fn test_rest_v2_coupons() {
     let f = fixture().await;
     seed_catalog(&f).await;
     let plan = f
@@ -1473,167 +1536,6 @@ async fn test_rest_v2_coupons_and_credit_units() {
         .await;
     assert_eq!(back.status, StatusCode::CONFLICT);
     assert_eq!(back.body["code"], "code_taken");
-
-    // Credit units: created with a product and prices, read by code, updated, archived.
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "TOKENS", "name": "Token", "plural_name": "Tokens",
-                   "precision": 2, "product": "api", "prices": {"EUR": "0.01"}}),
-        )
-        .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    assert!(unit.body["id"].as_str().unwrap().starts_with("cun_"));
-    assert_eq!(unit.body["product"]["code"], "api");
-    assert!(
-        unit.body["product"]["id"]
-            .as_str()
-            .unwrap()
-            .starts_with("prd_")
-    );
-    assert_eq!(unit.body["prices"], json!({"EUR": "0.01"}));
-    let bad = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "EUR", "name": "X", "plural_name": "Xs", "precision": 0}),
-        )
-        .await;
-    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(bad.body["errors"][0]["path"], "/code");
-    // A unit is created with its prices or not at all: corrected, it is created under its code.
-    let refused = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "SEATS", "name": "Seat", "plural_name": "Seats", "precision": 0,
-                   "prices": {"EUR": "1", "USD": "-1"}}),
-        )
-        .await;
-    assert_eq!(
-        refused.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{:#}",
-        refused.body
-    );
-    assert_eq!(refused.body["errors"][0]["path"], "/prices/USD");
-    assert_eq!(
-        f.get("/api/v2/credit-units/SEATS").await.status,
-        StatusCode::NOT_FOUND,
-        "nothing half written"
-    );
-    let corrected = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": "SEATS", "name": "Seat", "plural_name": "Seats", "precision": 0,
-                   "prices": {"EUR": "1", "USD": "1"}}),
-        )
-        .await;
-    assert_eq!(
-        corrected.status,
-        StatusCode::CREATED,
-        "{:#}",
-        corrected.body
-    );
-    assert_eq!(corrected.body["prices"], json!({"EUR": "1", "USD": "1"}));
-
-    let read = f.get("/api/v2/credit-units/TOKENS").await;
-    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
-    assert_eq!(read.body["precision"], 2);
-    let patched = f
-        .patch(
-            "/api/v2/credit-units/TOKENS",
-            json!({"symbol": "TK", "prices": {"EUR": "0.02", "USD": "0.03"}}),
-        )
-        .await;
-    assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
-    assert_eq!(patched.body["symbol"], "TK");
-    assert_eq!(
-        patched.body["prices"],
-        json!({"EUR": "0.02", "USD": "0.03"})
-    );
-    let cleared = f
-        .patch(
-            "/api/v2/credit-units/TOKENS",
-            json!({"symbol": null, "prices": {"USD": null}}),
-        )
-        .await;
-    assert_eq!(cleared.status, StatusCode::OK, "{:#}", cleared.body);
-    assert!(cleared.body.get("symbol").is_none());
-    assert_eq!(cleared.body["prices"], json!({"EUR": "0.02"}));
-
-    let archived_unit = f
-        .post("/api/v2/credit-units/TOKENS/archive", json!({}))
-        .await;
-    assert_eq!(
-        archived_unit.status,
-        StatusCode::OK,
-        "{:#}",
-        archived_unit.body
-    );
-    assert_eq!(archived_unit.body["archived"], true);
-    let units = f.get("/api/v2/credit-units").await;
-    assert!(!listed(&units).iter().any(|u| u["code"] == "TOKENS"));
-    let all_units = f.get("/api/v2/credit-units?include_archived=true").await;
-    assert!(listed(&all_units).iter().any(|u| u["code"] == "TOKENS"));
-    let restored = f
-        .post("/api/v2/credit-units/TOKENS/unarchive", json!({}))
-        .await;
-    assert_eq!(restored.body["archived"], false);
-}
-
-/// A credit unit's code namespaced up to 64 characters; a unit sells once it has a product.
-#[tokio::test]
-async fn test_rest_v2_credit_unit_codes_and_sales() {
-    let f = fixture().await;
-    seed_catalog(&f).await;
-    let code = format!("ACME_STAGING_{}", "TOKENS_".repeat(7));
-    let unit = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": code, "name": "Token", "plural_name": "Tokens", "precision": 0,
-                   "prices": {"EUR": "0.01"}}),
-        )
-        .await;
-    assert_eq!(unit.status, StatusCode::CREATED, "{:#}", unit.body);
-    assert_eq!(unit.body["code"], code.as_str());
-    let overlong = f
-        .post(
-            "/api/v2/credit-units",
-            json!({"code": format!("{code}{}", "X".repeat(65 - code.len())), "name": "X",
-                   "plural_name": "Xs", "precision": 0}),
-        )
-        .await;
-    assert_eq!(overlong.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(overlong.body["errors"][0]["path"], "/code");
-
-    let top_up = json!({"amount": 1_000, "credit_unit": code, "collection": "send_invoice"});
-    let unsold = f
-        .post_once(
-            "/api/v2/customers/spotify/top-ups",
-            "unit-1",
-            top_up.clone(),
-        )
-        .await;
-    assert_eq!(unsold.status, StatusCode::CONFLICT, "{:#}", unsold.body);
-    assert_eq!(unsold.body["errors"][0]["path"], "/credit_unit");
-    assert_eq!(
-        unsold.body["detail"],
-        format!(
-            "Tokens are not sold until the credit unit has a `product`: set it with PATCH \
-             /api/v2/credit-units/{code}"
-        )
-    );
-    let priced = f
-        .patch(
-            &format!("/api/v2/credit-units/{code}"),
-            json!({"product": "api"}),
-        )
-        .await;
-    assert_eq!(priced.status, StatusCode::OK, "{:#}", priced.body);
-    let sold = f
-        .post_once("/api/v2/customers/spotify/top-ups", "unit-2", top_up)
-        .await;
-    assert_eq!(sold.status, StatusCode::CREATED, "{:#}", sold.body);
-    assert_eq!(sold.body["credit_unit"]["code"], code.as_str());
 }
 
 /// Rules: ADR-0013 §3 (archive), §7 (product families, managed quantities, rate cards)
@@ -1891,4 +1793,46 @@ async fn test_rest_v2_me() {
     assert_ne!(theirs.body["key"]["id"], key["id"]);
     let anonymous = f.send(f.client.get(f.url("/api/v2/me"))).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_rest_v2_oss_holds_one_live_product_family() {
+    let f = fixture_with(meteroid::module::Modules::core()).await;
+    let seeded = f.get("/api/v2/product-families?limit=10").await;
+    let seeded = listed(&seeded)[0]["id"].as_str().unwrap().to_owned();
+
+    let refused = f
+        .post("/api/v2/product-families", json!({"name": "Second"}))
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:#}", refused.body);
+    assert_eq!(
+        refused.body["code"], "feature_not_available",
+        "{:#}",
+        refused.body
+    );
+
+    // An archived family frees its place, and takes it back only while it is free.
+    let archived = f
+        .post(
+            &format!("/api/v2/product-families/{seeded}/archive"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(archived.status, StatusCode::OK, "{:#}", archived.body);
+    let second = f
+        .post("/api/v2/product-families", json!({"name": "Second"}))
+        .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{:#}", second.body);
+    let unarchived = f
+        .post(
+            &format!("/api/v2/product-families/{seeded}/unarchive"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        unarchived.status,
+        StatusCode::FORBIDDEN,
+        "{:#}",
+        unarchived.body
+    );
 }

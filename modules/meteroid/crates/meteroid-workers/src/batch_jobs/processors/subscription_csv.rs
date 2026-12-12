@@ -251,6 +251,7 @@ fn map_to_domain(
     use meteroid_domain::SubscriptionNew;
 
     CreateSubscription {
+        currency: None,
         portal: None,
         option: None,
         subscription: SubscriptionNew {

@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router'
 
 import { DetailSection } from '@/components/layouts/DetailLayout'
 import { slotItems } from '@/edition'
+import { grantDefinitionLabel, grantMonths, windowLabel } from '@/features/offers/grants'
 import { CurrencyBar } from '@/features/plans/currencies/CurrencyBar'
 import {
   optionCell,
@@ -21,7 +22,9 @@ import {
   pricedCurrencies,
   unpricedIn,
 } from '@/features/plans/currencies/priceCells'
-import { usePlanWithVersion } from '@/features/plans/hooks/usePlan'
+import { useIsDraftVersion, usePlanWithVersion } from '@/features/plans/hooks/usePlan'
+import { PriceComponentSection } from '@/features/plans/pricecomponents/PriceComponentSection'
+import { usePlanStart } from '@/features/plans/trial/planStart'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
@@ -38,10 +41,13 @@ import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 /**
  * A published version's prices, one option and currency at a time; "View all" shows the grid.
  * With phases, those of the phase picked above (`?phase=<offset months>`, the first by default):
- * its prices in place of the list ones, struck, and what it offers for a while.
+ * its prices in place of the list ones, struck, and what it offers for a while. The plan's trial
+ * comes first, and its start offer's grants while they run. On a draft, the phase picked is
+ * priced here: a price opens its form for the option and currency shown.
  */
 export const LockedPrices = () => {
   const { plan, version } = usePlanWithVersion()
+  const isDraft = useIsDraftVersion()
   const [params, setParams] = useSearchParams()
   const [viewingAll, setViewingAll] = useState(false)
   const list = useQuery(
@@ -52,7 +58,15 @@ export const LockedPrices = () => {
   const start = startPrices?.useStartPrices({ planVersionId: version?.id })
   const offsetMonths = Number(params.get('phase')) || 0
   const phase = startPrices?.useStartPrices({ planVersionId: version?.id, offsetMonths })
+  const { trial, trialLabels, grants, grantNames } = usePlanStart()
+  const phaseEditor = startPrices?.usePhasePriceEditor?.({
+    planVersionId: version?.id,
+    offsetMonths,
+  })
+  const editor = isDraft && phaseEditor?.canEdit ? phaseEditor : undefined
   if (!version) return null
+  // A draft prices its list here only with a phase picked: no such phase, its list editor.
+  if (isDraft && !phase) return <PriceComponentSection />
   // A Free plan holds products without a price and has no currency (ADR-0028).
   const isFree = plan?.planType === PlanType.FREE
   const components = list?.components ?? []
@@ -81,6 +95,20 @@ export const LockedPrices = () => {
     selected &&
     firstInvoiceLine(components, selected.id, currency, contextOf, start)
   const phaseName = phase && [phase.label, phase.when].filter(Boolean).join(', ')
+  const [trialDays, ...trialTerms] = trialLabels
+  const showsTrial = offsetMonths === 0 && !!trial
+  const startGrants = grants.filter(grant => {
+    const { to } = grantMonths(grant.window, trial?.durationDays)
+    return to === undefined || to > offsetMonths
+  })
+  const first =
+    offsetMonths !== 0
+      ? `What subscriptions bill in ${phase?.when ?? 'this phase'}`
+      : trial
+        ? `What every new subscription bills after its ${trial.durationDays}-day trial`
+        : phase
+          ? 'What every new subscription bills first'
+          : undefined
 
   return (
     <DetailSection
@@ -99,8 +127,8 @@ export const LockedPrices = () => {
       description={
         isFree
           ? undefined
-          : phase
-            ? `${offsetMonths === 0 ? 'What every new subscription bills first' : `What subscriptions bill in ${phase.when ?? 'this phase'}`}. Struck prices are the list.`
+          : first
+            ? `${first}.${editor ? " Click a price to set this phase's, in the option and currency shown; struck prices are the list." : phase ? ' Struck prices are the list.' : ''}`
             : 'What subscribers on this plan pay, per option and currency.'
       }
       actions={
@@ -150,6 +178,14 @@ export const LockedPrices = () => {
             </div>
           )}
           <ul className="divide-y divide-border/60 rounded-md border border-border">
+            {showsTrial && (
+              <OfferRow
+                name={isFree ? 'Reverse trial' : 'Trial'}
+                when={trialTerms.join(' · ')}
+                gives={isFree ? trialDays : `${trialDays}, free`}
+                tone="success"
+              />
+            )}
             {components.map(component => (
               <LockedCharge
                 key={component.id}
@@ -158,24 +194,26 @@ export const LockedPrices = () => {
                 currency={currency}
                 contextOf={contextOf}
                 phasePrice={phase?.prices[component.id]}
+                onEdit={editor && (() => editor.edit(component.id, selected.id, currency))}
+                onList={editor && (() => editor.toList(component.id, selected.id, currency))}
+              />
+            ))}
+            {startGrants.map(grant => (
+              <OfferRow
+                key={grant.key}
+                name="Start offer"
+                when={windowLabel(grant.window)}
+                gives={grantDefinitionLabel(grant, grantNames)}
               />
             ))}
             {phase?.offers?.map(offer => (
-              <li
-                key={offer.key}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2.5"
-              >
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-semibold">Offer</span>
-                  <span className="text-xs text-muted-foreground">{offer.when}</span>
-                </div>
-                <Badge variant="info">{offer.label}</Badge>
-              </li>
+              <OfferRow key={offer.key} name="Offer" when={offer.when} gives={offer.label} />
             ))}
           </ul>
           {invoice && <p className="text-xs text-muted-foreground">{invoice}</p>}
         </>
       )}
+      {editor?.dialog}
       {viewingAll && (
         <AllPricesDialog
           version={version.version}
@@ -190,6 +228,27 @@ export const LockedPrices = () => {
   )
 }
 
+/** A row under the charges: what a subscription gets for a while, and when. */
+const OfferRow = ({
+  name,
+  when,
+  gives,
+  tone = 'info',
+}: {
+  name: string
+  when?: string
+  gives?: string
+  tone?: 'info' | 'success'
+}) => (
+  <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2.5">
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      <span className="text-sm font-semibold">{name}</span>
+      {when && <span className="text-xs text-muted-foreground">{when}</span>}
+    </div>
+    {gives && <Badge variant={tone}>{gives}</Badge>}
+  </li>
+)
+
 /**
  * A charge in the option and currency shown: what it is, and its price chip or "Not sold". Priced
  * otherwise by the phase shown: that price, the list one struck beside it.
@@ -200,18 +259,25 @@ const LockedCharge = ({
   currency,
   contextOf,
   phasePrice,
+  onEdit,
+  onList,
 }: {
   component: PriceComponent
   option: OptionLike
   currency: string
   contextOf: ContextOf
   phasePrice?: StartPrices['prices'][string]
+  /** A draft's phase: opens its price form. */
+  onEdit?: () => void
+  /** A draft's phase: its list price again. */
+  onList?: () => void
 }) => {
   const ctx = contextOf(component)
   const included = component.prices.length === 0
   const cell = optionCell(component, option.id, currency)
   const words = rowWords(cell, currency, ctx)
-  const phased = phasePrice && words ? cell.map(price => atPhasePrice(price, phasePrice)) : []
+  const phased =
+    phasePrice && words ? cell.map(price => atPhasePrice(price, phasePrice, option.id)) : []
   const phaseWords = phased.length > 0 ? rowWords(phased, currency, ctx) : undefined
   const struck = words && phaseWords && phaseWords.amount !== words.amount
   const description = included
@@ -228,6 +294,16 @@ const LockedCharge = ({
         <span className="text-sm text-muted-foreground">Included</span>
       ) : struck ? (
         <span className="flex items-baseline gap-2">
+          {onList && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-xs text-muted-foreground"
+              onClick={onList}
+            >
+              Use list price
+            </Button>
+          )}
           <span className="text-xs tabular-nums text-muted-foreground line-through">
             {chipParts(words.amount).strong}
           </span>
@@ -236,8 +312,8 @@ const LockedCharge = ({
             currency={currency}
             missing="Not sold"
             ctx={ctx}
-            isDraft={false}
-            onEdit={() => undefined}
+            isDraft={!!onEdit}
+            onEdit={onEdit ?? (() => undefined)}
             tone="phase"
           />
         </span>
@@ -247,8 +323,8 @@ const LockedCharge = ({
           currency={currency}
           missing="Not sold"
           ctx={ctx}
-          isDraft={false}
-          onEdit={() => undefined}
+          isDraft={!!onEdit && words !== undefined}
+          onEdit={onEdit ?? (() => undefined)}
         />
       )}
     </li>

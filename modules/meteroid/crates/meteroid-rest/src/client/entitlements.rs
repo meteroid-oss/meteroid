@@ -30,7 +30,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use utoipa::ToSchema;
 
-fn forbidden(detail: &str) -> Problem {
+pub(crate) fn forbidden(detail: &str) -> Problem {
     Problem::new(StatusCode::FORBIDDEN, ProblemCode::Forbidden, detail)
 }
 
@@ -63,7 +63,7 @@ pub struct ClientCheckEntitlement {
 }
 
 /// A request naming only what the token claims runs with all of its claims.
-async fn claimed(
+pub(crate) async fn claimed(
     state: &AppState,
     auth: &AuthorizedAsCustomer,
     named: &ResourceInput,
@@ -87,7 +87,7 @@ async fn claimed(
 
 /// The check with its resource resolved and the token's claims applied; `pointer` prefixes the
 /// body's fields (`/`), or is empty for the query's parameters.
-async fn authorized_check(
+pub(crate) async fn authorized_check(
     state: &AppState,
     auth: &AuthorizedAsCustomer,
     request: ClientCheckEntitlement,

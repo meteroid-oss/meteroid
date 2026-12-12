@@ -18,6 +18,7 @@ const STILL_T: Record<SceneName, number> = {
   addons: 174,
   wallet: 130,
   webhooks: 222,
+  workspace: 35,
 }
 
 export interface AsciiArtProps {

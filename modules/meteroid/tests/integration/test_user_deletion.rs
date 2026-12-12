@@ -11,6 +11,7 @@ use std::str::FromStr;
 use tonic::Code;
 
 use crate::data::ids::{ORGANIZATION_ID, TENANT_ID};
+use crate::helpers::tenants::{add_customer, production_tenant};
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
 use crate::meteroid_it::svc_auth::{SEED_PASSWORD, SEED_USERNAME};
@@ -218,7 +219,7 @@ async fn test_delete_user() {
 }
 
 #[tokio::test]
-async fn test_delete_sole_member_of_org_with_production_tenant() {
+async fn test_delete_sole_member_of_org_whose_production_tenant_has_customers() {
     helpers::init::logging();
     let postgres_connection_string =
         meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
@@ -237,21 +238,14 @@ async fn test_delete_sole_member_of_org_with_production_tenant() {
     );
     let anonymous = AllClients::from_channel(setup.channel.clone(), "", "", "");
 
-    // 0 == PRODUCTION
-    admin
-        .tenants
-        .clone()
-        .create_tenant(api::tenants::v1::CreateTenantRequest {
-            name: "Production".to_string(),
-            environment: 0,
-            disable_emails: None,
-            email_delivery_mode: None,
-            sandbox_preset: 0,
-            copy_from: None,
-            sandbox_template: None,
-        })
-        .await
-        .unwrap();
+    let prod = production_tenant(&admin).await;
+    add_customer(&AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        &prod.slug,
+    ))
+    .await;
 
     let err = store
         .delete_user(admin_id, admin_id, SecurityRequestContext::default())

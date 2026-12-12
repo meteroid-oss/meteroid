@@ -200,15 +200,10 @@ pub async fn spawn_workers(
         });
     }
     {
-        use meteroid_app::features::EntitlementsWhitelabelResolver;
-
         let store = store.clone();
         let services = services.clone();
         let object_store_service = object_store_service.clone();
-        let whitelabel = Arc::new(EntitlementsWhitelabelResolver::new(
-            store.clone(),
-            entitlements.clone(),
-        ));
+        let email_footer = modules.email_footer(&store, &entitlements);
         let quote_documents = modules.quote_documents(&meteroid_kit::QuoteDocumentsDeps {
             config: config.clone(),
             store: (*store).clone(),
@@ -224,7 +219,7 @@ pub async fn spawn_workers(
                 object_store_service,
                 public_url,
                 rest_api_external_url,
-                whitelabel,
+                email_footer,
                 quote_documents,
             )
             .await;
@@ -428,6 +423,12 @@ pub async fn spawn_workers(
             object_store: object_store_service.clone(),
             saved_sql: modules.saved_sql_queries(&store, config, entitlements.clone()),
             team_channels: modules.team_channels(&store, egress),
+            portal_policies: modules.portal_policies(&store),
+            usage_costs: modules.usage_cost_hooks(&entitlements),
+            credit_policy: modules.credit_policy(&store, &entitlements),
+            portal_self_service: modules.portal_self_service(&store, &services, &entitlements),
+            schedule_writes: modules.schedule_writes(&entitlements),
+            feature_requests: modules.feature_request_intake(&store),
         };
         for module in &modules.workers {
             module.spawn(&ctx, &mut join_set);

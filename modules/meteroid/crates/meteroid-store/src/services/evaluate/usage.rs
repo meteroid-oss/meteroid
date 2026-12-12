@@ -10,10 +10,12 @@ use error_stack::Report;
 use super::load::LoadedFacts;
 use super::pricer::StorePricer;
 use crate::services::clients::usage::UsageClient;
+use crate::services::served_usage::ServedUsage;
 use crate::store::PgConn;
 use meteroid_domain::StoreResult;
 use meteroid_domain::UsagePeriod;
 use meteroid_domain::errors::StoreError;
+use std::collections::HashMap;
 
 /// The usage windows evaluating `loaded` at `now` reads, before any is read.
 pub fn plan_usage(loaded: &LoadedFacts, now: DateTime<Utc>) -> StoreResult<Vec<UsageNeed>> {
@@ -56,6 +58,9 @@ pub async fn read_one(
         .collect())
 }
 
+/// When metering answered each read.
+pub type ReadTimes = HashMap<UsageRead, DateTime<Utc>>;
+
 /// Reads `needs` through `client`, the same client and filters `fetch_usage` reads with; a
 /// volume agreement member's peers are read on `conn` when a pooled window is still open.
 pub async fn read_usage(
@@ -64,18 +69,40 @@ pub async fn read_usage(
     loaded: &LoadedFacts,
     needs: &[UsageNeed],
 ) -> StoreResult<UsageReads> {
+    Ok(read_usage_timed(conn, client, None, loaded, needs).await?.0)
+}
+
+/// [`read_usage`] with when metering answered each read: `served`'s own time for a read it
+/// serves, made before the caller's transaction, else now.
+pub(crate) async fn read_usage_timed(
+    conn: &mut PgConn,
+    client: &dyn UsageClient,
+    served: Option<&ServedUsage>,
+    loaded: &LoadedFacts,
+    needs: &[UsageNeed],
+) -> StoreResult<(UsageReads, ReadTimes)> {
     let mut reads = UsageReads::new();
+    let mut times = ReadTimes::new();
     for need in needs {
         if reads.contains(&need.read) {
             continue;
         }
         let usage = read_one(client, loaded, &need.read).await?;
+        let served_at = served.and_then(|served| {
+            let metric = loaded.metrics.iter().find(|m| m.id == need.read.metric)?;
+            let period = UsagePeriod {
+                start: need.read.window.from.naive_utc(),
+                end: need.read.window.until.naive_utc(),
+            };
+            served.read_at(&loaded.tenant_id, &loaded.customer_id, metric, &period)
+        });
+        times.insert(need.read, served_at.unwrap_or_else(common_clock::now));
         reads.insert(need.read, usage);
     }
     let needed: Vec<UsageRead> = needs.iter().map(|need| need.read).collect();
     crate::services::volume_agreements::serve_bases(conn, client, loaded, &mut reads, &needed)
         .await?;
-    Ok(reads)
+    Ok((reads, times))
 }
 
 /// `evaluate` at `now` with the usage of every window it needs, read through `client`.
@@ -95,6 +122,8 @@ pub async fn evaluate_reading_usage(
 /// breakdown key: its metric, the window its charges read, and its rates by dimension.
 pub(super) struct BreakdownRead {
     metric: common_domain::ids::BillableMetricId,
+    /// Its metric's conversion, for the subscription's currency.
+    factor: Option<i32>,
     window: billing_core::pricer::UsageWindow,
     rated: Option<billing_core::pricing::CardRates>,
 }
@@ -113,6 +142,7 @@ impl BreakdownRead {
         let until = windows.map(|window| window.until).max()?;
         Some(BreakdownRead {
             metric: *metric_id,
+            factor: fee.conversion.factor,
             window: billing_core::pricer::UsageWindow { from, until },
             rated: fee
                 .rate_card
@@ -161,7 +191,7 @@ pub(super) async fn attach_breakdowns(
             Ok(usage) => {
                 line.usage_breakdown = crate::services::invoice_lines::component::line_breakdown(
                     line.group_by_dimensions.as_ref(),
-                    metric,
+                    read.factor,
                     key,
                     read.rated.as_ref(),
                     &usage.data,

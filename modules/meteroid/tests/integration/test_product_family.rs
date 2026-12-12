@@ -70,3 +70,36 @@ async fn test_product_families_basic() {
     // teardown
     // meteroid_it::container::terminate_meteroid(setup.token, &setup.join_handle).await
 }
+
+#[tokio::test]
+async fn test_oss_holds_one_product_line_per_tenant() {
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let modules = meteroid::module::Modules::core();
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::MINIMAL,
+        instance,
+        modules,
+    )
+    .await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+
+    // The seed's product line is the one.
+    let refused = clients
+        .product_families
+        .clone()
+        .create_product_family(api::productfamilies::v1::CreateProductFamilyRequest {
+            name: "Second".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::PermissionDenied, "{refused:?}");
+}

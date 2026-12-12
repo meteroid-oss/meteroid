@@ -262,6 +262,7 @@ impl FeatureRow {
                 .collect(),
             total_pages: raw.total_pages,
             total_results: raw.total_results,
+            total_is_lower_bound: raw.total_is_lower_bound,
         })
     }
 

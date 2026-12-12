@@ -169,6 +169,8 @@ pub struct OfferComponent {
     pub levels: Vec<SubscriptionFee>,
     /// What a usage-levels charge's units count, as its metric names them (plural).
     pub unit: Option<String>,
+    /// A usage-levels charge whose metric counts money.
+    pub counts_money: bool,
 }
 
 /// What a purchase sells and the settings it follows: a purchase link, or a product line's hosted
@@ -456,6 +458,7 @@ impl PurchaseLinks {
                     fee: resolved.fee,
                     levels,
                     unit: None,
+                    counts_money: false,
                 })
             })
             .collect::<Result<_, StoreError>>()
@@ -473,12 +476,10 @@ impl PurchaseLinks {
                 .find_billable_metrics_by_ids(&metric_ids, tenant_id)
                 .await?;
             for component in &mut offered {
-                component.unit = level_metric(&*component).and_then(|id| {
-                    metrics
-                        .iter()
-                        .find(|m| m.id == id)
-                        .and_then(|m| m.unit_plural.clone())
-                });
+                let metric =
+                    level_metric(&*component).and_then(|id| metrics.iter().find(|m| m.id == id));
+                component.unit = metric.and_then(|m| m.unit_plural.clone());
+                component.counts_money = metric.is_some_and(|m| m.measure.is_money());
             }
         }
         Ok(offered)

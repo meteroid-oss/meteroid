@@ -65,6 +65,12 @@ import { inheritedValue } from '@/features/entitlements/rows/grantDraft'
 import { useFeatures } from '@/features/entitlements/rows/useFeatures'
 import { isEntitlementDisabled } from '@/features/entitlements/utils'
 import {
+  CustomPrices,
+  type DraftCustomPrice,
+  fromCustomPrices,
+  toCustomPrices,
+} from '@/features/plans/pricingpage/CustomPrices'
+import {
   type OrderRow,
   inOrder,
   movedOrder,
@@ -85,6 +91,10 @@ import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { getResolvedEntitlementsForPlanVersion } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { EntitlementValueSchema, type ProductRef } from '@/rpc/api/entitlements/v1/models_pb'
+import {
+  getPlanWithVersionByVersionId,
+  listPlans,
+} from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import {
   getPlanPricingPage,
   getPricingPage,
@@ -165,10 +175,12 @@ interface Draft {
   highlights: DraftHighlight[]
   salesLed: boolean
   showPrice: boolean
+  unlisted: boolean
   contactUrl: string
   /** By product; empty: as computed. */
   productOrder: string[]
   hiddenProductIds: string[]
+  customPrices: DraftCustomPrice[]
 }
 
 const draftOf = (page?: PlanPricingPage): Draft => ({
@@ -178,9 +190,11 @@ const draftOf = (page?: PlanPricingPage): Draft => ({
   highlights: fromHighlights(page?.highlights ?? []),
   salesLed: page?.salesLed ?? false,
   showPrice: !page?.hidePrice,
+  unlisted: page?.unlisted ?? false,
   contactUrl: page?.contactUrl ?? '',
   productOrder: page?.productOrder ?? [],
   hiddenProductIds: page?.hiddenProductIds ?? [],
+  customPrices: fromCustomPrices(page?.customPrices ?? []),
 })
 
 // The link and the hidden price only read for a sales-led plan, but are kept while it is not.
@@ -192,9 +206,11 @@ const payloadOf = (planId: string, draft: Draft) => ({
   highlights: toHighlights(draft.highlights),
   salesLed: draft.salesLed,
   hidePrice: !draft.showPrice,
+  unlisted: draft.unlisted,
   contactUrl: draft.contactUrl.trim() || undefined,
   productOrder: draft.productOrder,
   hiddenProductIds: draft.hiddenProductIds,
+  customPrices: toCustomPrices(draft.customPrices),
 })
 
 /** The copy as the form would save it: what `getPricingPage` takes as a `draft` to preview. */
@@ -281,6 +297,7 @@ const usePricingPageEditor = ({
     hidePrice: payload.hidePrice,
     productOrder: payload.productOrder,
     hiddenProductIds: payload.hiddenProductIds,
+    customPrices: payload.customPrices,
   }
   const preview = useDebounceValue(JSON.stringify(pricedAs), 300)
   const previewPage = useQuery(
@@ -294,6 +311,16 @@ const usePricingPageEditor = ({
     { placeholderData: keepPreviousData }
   ).data?.page
   const previewCard = previewPage?.cards.find(card => card.planId === planId)
+  // What a custom price can be scoped to: the version's own options shown on pages, then the
+  // page's others.
+  const versionOptions = useQuery(
+    getPlanWithVersionByVersionId,
+    planVersionId ? { localId: planVersionId } : skipToken
+  ).data?.plan?.version?.options
+  const optionChoices = [
+    ...(versionOptions ?? []).filter(o => !o.hidden).map(o => ({ alias: o.alias, name: o.name })),
+    ...(previewPage?.options ?? []),
+  ].filter((o, index, all) => all.findIndex(other => other.alias === o.alias) === index)
   // The plan of this product line marked popular now, when it's another one.
   const popularElsewhere = previewPage?.cards.find(
     card => card.popular && card.planId !== planId
@@ -304,10 +331,19 @@ const usePricingPageEditor = ({
       const next = draftOf(data.page)
       setDraft(next)
       setSaved(JSON.stringify(payloadOf(planId, next)))
-      // Both the plan's fields and every product line's page read the same service.
-      await queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({ schema: getPricingPage.parent, cardinality: undefined }),
-      })
+      // Both the plan's fields and every product line's page read the same service; the plans
+      // list reads whether a plan is unlisted.
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({
+            schema: getPricingPage.parent,
+            cardinality: undefined,
+          }),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({ schema: listPlans.parent, cardinality: undefined }),
+        }),
+      ])
       toast.success('Pricing page saved')
       onSaved?.()
     },
@@ -329,6 +365,7 @@ const usePricingPageEditor = ({
     choosable,
     previewCard,
     previewPage,
+    optionChoices,
     popularElsewhere,
     /** Whether the plan's features have loaded (a feature highlight shows its value then). */
     featuresLoaded: entitlements !== undefined,
@@ -372,6 +409,7 @@ const Editor = (
     choosable,
     previewCard,
     previewPage,
+    optionChoices,
     popularElsewhere,
     featuresLoaded,
     saving,
@@ -454,6 +492,16 @@ const Editor = (
         />
       )}
 
+      {previewPage && (
+        <CustomPrices
+          value={draft.customPrices}
+          onChange={next => set('customPrices', next)}
+          options={optionChoices}
+          currencies={previewPage.currencies}
+          readOnly={readOnly}
+        />
+      )}
+
       <div className="space-y-1.5">
         <Label htmlFor={`pp-tagline-${planId}`}>Tagline</Label>
         <Input
@@ -503,6 +551,16 @@ const Editor = (
               : 'One plan per product line: turning it on unmarks the others.'}
           </p>
         </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <Switch
+          id={`pp-unlisted-${planId}`}
+          checked={draft.unlisted}
+          disabled={readOnly}
+          onCheckedChange={checked => set('unlisted', checked)}
+        />
+        <Label htmlFor={`pp-unlisted-${planId}`}>Hidden from pricing pages</Label>
       </div>
 
       <div className="space-y-2">
@@ -737,6 +795,13 @@ export const CardOrder = ({
           </ul>
         </SortableContext>
       </DndContext>
+      {preview?.kind === 'written' && (
+        <p className="text-xs text-muted-foreground">
+          Reads your custom price:{' '}
+          <span className="font-medium text-foreground">{preview.amount}</span>
+          {preview.detail && ` ${preview.detail}`}
+        </p>
+      )}
       {preview?.kind === 'priced' && (
         <p className="text-xs text-muted-foreground">
           Reads {preview.from && 'from '}

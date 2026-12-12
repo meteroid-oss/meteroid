@@ -43,7 +43,6 @@ use meteroid_grpc::meteroid::api::ratecards::v1::rate_cards_service_client::Rate
 use meteroid_grpc::meteroid::api::selfserve::v1::portal_account_service_client::PortalAccountServiceClient;
 use meteroid_grpc::meteroid::api::signals::v1::signals_service_client::SignalsServiceClient;
 use meteroid_grpc::meteroid::api::stats::v1::stats_service_client::StatsServiceClient;
-use meteroid_grpc::meteroid::api::subscriptionphases::v1::subscription_phases_service_client::SubscriptionPhasesServiceClient;
 use meteroid_grpc::meteroid::api::subscriptions::v1::subscriptions_service_client::SubscriptionsServiceClient;
 use meteroid_grpc::meteroid::api::targets::v1::targets_service_client::TargetsServiceClient;
 use meteroid_grpc::meteroid::api::tenants::v1::tenants_service_client::TenantsServiceClient;
@@ -81,7 +80,6 @@ pub struct AllClients {
     pub product_families: ProductFamiliesServiceClient<TestLayeredClientService>,
     pub products: ProductsServiceClient<TestLayeredClientService>,
     pub subscriptions: SubscriptionsServiceClient<TestLayeredClientService>,
-    pub subscription_phases: SubscriptionPhasesServiceClient<TestLayeredClientService>,
     pub pricing_simulation: PricingSimulationServiceClient<TestLayeredClientService>,
     pub signals: SignalsServiceClient<TestLayeredClientService>,
     pub targets: TargetsServiceClient<TestLayeredClientService>,
@@ -141,7 +139,6 @@ impl AllClients {
             signals: SignalsServiceClient::new(service.clone()),
             targets: TargetsServiceClient::new(service.clone()),
             subscriptions: SubscriptionsServiceClient::new(service.clone()),
-            subscription_phases: SubscriptionPhasesServiceClient::new(service.clone()),
             tenants: TenantsServiceClient::new(service.clone()),
             users: UsersServiceClient::new(service.clone()),
             wallets: WalletsServiceClient::new(service.clone()),

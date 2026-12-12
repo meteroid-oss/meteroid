@@ -153,6 +153,8 @@ message RenamePasskeyResponse {
 
 message DeletePasskeyRequest {
   string id = 1;
+  // Removing a second factor requires the account password.
+  string password = 2;
 }
 
 message DeletePasskeyResponse {}

@@ -583,7 +583,6 @@ async fn load_context(
     let sub = &details.subscription;
     let sale = SaleFacts {
         sold_on_quote: sub.quote_id.is_some() || sub.sold_via.as_deref() == Some("QUOTE"),
-        sold_by_operator: sub.sold_via.as_deref() == Some("APP"),
         sales_led_plan: plan.plan.pricing_sales_led
             || plan.plan.plan_type == diesel_models::enums::PlanTypeEnum::Custom,
         under_term: term_in_force.is_some(),

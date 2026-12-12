@@ -21,7 +21,6 @@ export const SETTINGS_SEARCH_ENTRIES: Record<string, SettingsSearchEntry[]> = {
     'Tenant name',
     'Tenant slug',
     'Reporting currency',
-    'Customer emails',
     'Keep the last copy of re-sent events',
     'Currencies',
     'Danger zone',

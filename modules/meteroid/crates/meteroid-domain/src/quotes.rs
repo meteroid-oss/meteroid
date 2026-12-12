@@ -831,14 +831,15 @@ impl DetailedQuote {
         quote
     }
 
-    /// The terms of the quote's coupons, in the order they were added; a code giving an offer
-    /// with that offer's grants.
+    /// The terms of the quote's coupons, in the order they were added, a fixed amount in the
+    /// quote's currency; a code giving an offer with that offer's grants.
     pub fn coupon_terms(&self) -> Vec<crate::quote_document::QuoteDocumentCoupon> {
         self.coupons
             .iter()
             .filter_map(|c| {
                 let details = self.coupon_details.iter().find(|d| d.id == c.coupon_id)?;
                 let mut terms = crate::quote_document::QuoteDocumentCoupon::from(details);
+                terms.discount = details.discount_in(&self.quote.currency);
                 terms.offer = c.offer.clone();
                 Some(terms)
             })

@@ -32,6 +32,7 @@ import { parseAndFormatDate, parseAndFormatDateOptional } from '@/utils/date'
 export interface QuotesTableProps {
   data: Quote[]
   totalCount: number
+  totalIsLowerBound?: boolean
   pagination: PaginationState
   setPagination: React.Dispatch<React.SetStateAction<PaginationState>>
   sorting?: SortingState
@@ -45,6 +46,7 @@ export interface QuotesTableProps {
 export const QuotesTable: FC<QuotesTableProps> = ({
   data,
   totalCount,
+  totalIsLowerBound,
   pagination,
   setPagination,
   sorting,
@@ -141,6 +143,7 @@ export const QuotesTable: FC<QuotesTableProps> = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
       rowLink={row => `${basePath}/quotes/${row.original.id}`}
     />

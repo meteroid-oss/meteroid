@@ -135,6 +135,7 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
             PaginationRequest {
                 page: 0,
                 per_page: Some(10),
+                exact_total: false,
             },
             None,
             None,
@@ -178,6 +179,11 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
         saved_sql: None,
         team_channels: None,
         portal_policies: None,
+        usage_costs: meteroid_store::hooks::no_usage_costs(),
+        credit_policy: meteroid_app::credit_policy::core_credit_policy(),
+        portal_self_service: meteroid_app::portal::self_service::core_portal_self_service(),
+        schedule_writes: meteroid_app::schedule_writes::core_schedule_writes(),
+        feature_requests: meteroid_app::feature_requests::core_feature_request_intake(),
     };
     let signup = Modules::core()
         .sandboxes(&ctx)
@@ -352,6 +358,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(20),
+                exact_total: false,
             },
             None,
         )
@@ -441,6 +448,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(20),
+                exact_total: false,
             },
             None,
             None,
@@ -475,6 +483,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
             None,
             None,
@@ -502,6 +511,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await
@@ -525,6 +535,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             PaginationRequest {
                 page: 0,
                 per_page: Some(10),
+                exact_total: false,
             },
             None,
             CouponFilter::ALL,
@@ -578,6 +589,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
                 PaginationRequest {
                     page: 0,
                     per_page: Some(10),
+                    exact_total: false,
                 },
             )
             .await

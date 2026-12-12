@@ -369,6 +369,86 @@ pub(in crate::services) async fn apply_now_tx(
     Ok(application.id)
 }
 
+/// The coupons a plan-change or add-on checkout was priced with, redeemed on the subscription it
+/// changes (`bought`: the add-ons it buys, not written yet), discounts from the change's day;
+/// those redeemed there already are left as they are.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::services) async fn redeem_on_plan_change_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    coupon_ids: &[CouponId],
+    bought: &[AddOnId],
+    use_: CodeUse<'_>,
+    discounts_from: NaiveDate,
+) -> StoreResult<()> {
+    if coupon_ids.is_empty() {
+        return Ok(());
+    }
+    let redeemed = codes::redeemed_on_tx(conn, tenant_id, subscription_id).await?;
+    let asks: Vec<CodeAsk<'_>> = coupon_ids
+        .iter()
+        .filter(|id| !redeemed.contains(id))
+        .map(|id| CodeAsk::Id(*id))
+        .collect();
+    if asks.is_empty() {
+        return Ok(());
+    }
+    let details = services
+        .store
+        .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
+        .await?;
+    let subscription = &details.subscription;
+    let add_on_ids: Vec<AddOnId> = details
+        .add_ons
+        .iter()
+        .map(|a| a.add_on_id)
+        .chain(bought.iter().copied())
+        .collect();
+    let now = common_clock::now();
+    let context = CodeContext {
+        tenant_id,
+        customer: Some(subscription.customer_id),
+        plan: Some((subscription.plan_id, subscription.plan_version_id)),
+        add_on_ids: &add_on_ids,
+        currency: Some(subscription.currency.as_str()),
+        at: now,
+        use_,
+    };
+    let checked = codes::check_or_refuse_tx(conn, &context, &asks, true).await?;
+    let redemptions: Vec<Redemption<'_>> = checked
+        .iter()
+        .map(|one| Redemption {
+            subscription_id,
+            tenant_id,
+            checked: one,
+            source: OfferSource::Coupon,
+            anchoring: Anchoring::Running { discounts_from },
+        })
+        .collect();
+    let redeemed = codes::redeem_tx(services, conn, actor, &redemptions, now).await?;
+    for (one, redeemed) in checked.iter().zip(redeemed) {
+        record_activity_tx(
+            services,
+            conn,
+            actor,
+            tenant_id,
+            subscription_id,
+            subscription.customer_id,
+            ActivityType::SubscriptionOfferApplied,
+            serde_json::json!({
+                "offer_id": one.offer.id.to_string(),
+                "coupon_id": redeemed.coupon_id.to_string(),
+                "effective_from": discounts_from,
+            }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// A code redeemed on the running subscription now (R-181, R-183, R-184): checked under its
 /// coupon's lock, counted, recorded as an application naming it, its discounts from the next
 /// period in force. The cancel flow's is a `RETENTION` application, every other a `COUPON` one.

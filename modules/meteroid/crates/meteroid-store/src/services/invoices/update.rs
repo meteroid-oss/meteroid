@@ -1,6 +1,7 @@
 use crate::repositories::InvoiceInterface;
 use crate::repositories::invoices::{apply_tax_rates_to_priced_lines, carry_over_tax_findings};
 use crate::services::Services;
+use crate::services::invoices::manual::{rate_by_customer, state_customer_tax};
 use chrono::{NaiveDateTime, NaiveTime};
 use common_domain::ids::{InvoiceId, TenantId};
 use common_utils::decimals::ToSubunit;
@@ -13,7 +14,9 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoices::CustomerDetailsUpdate;
 use meteroid_domain::utils::local_id::{IdType, LocalId};
-use meteroid_domain::{DetailedInvoice, InlineCustomer, Invoice, LineItem, UpdateInvoiceParams};
+use meteroid_domain::{
+    Customer, DetailedInvoice, InlineCustomer, Invoice, LineItem, UpdateInvoiceParams,
+};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
@@ -51,8 +54,15 @@ impl Services {
         invoice.ensure_not_consolidated_child("edit")?;
 
         let mut conn = self.store.get_conn().await?;
+        let one_off_customer = one_off_customer(&mut conn, &invoice, tenant_id).await?;
         let (mut updated_invoice, _) = self
-            .prepare_invoice_update(&mut conn, invoice, tenant_id, params)
+            .prepare_invoice_update(
+                &mut conn,
+                invoice,
+                tenant_id,
+                params,
+                one_off_customer.as_ref(),
+            )
             .await?;
         // Release this connection before the projection takes another from the pool.
         drop(conn);
@@ -121,8 +131,9 @@ impl Services {
             ));
         }
 
+        let one_off_customer = one_off_customer(conn, &invoice, tenant_id).await?;
         let (mut invoice, customer_details_overridden_at) = self
-            .prepare_invoice_update(conn, invoice, tenant_id, params)
+            .prepare_invoice_update(conn, invoice, tenant_id, params, one_off_customer.as_ref())
             .await?;
 
         if let Some(provided) = provided_custom_properties {
@@ -140,42 +151,12 @@ impl Services {
                 .await?;
         }
 
-        let patch = InvoiceRowPatch {
-            line_items: serde_json::to_value(&invoice.line_items).map_err(|e| {
-                StoreError::SerdeError("Failed to serialize line_items".to_string(), e)
-            })?,
-            customer_details: serde_json::to_value(&invoice.customer_details).map_err(|e| {
-                StoreError::SerdeError("Failed to serialize customer_details".to_string(), e)
-            })?,
-            seller_details: serde_json::to_value(&invoice.seller_details).map_err(|e| {
-                StoreError::SerdeError("Failed to serialize seller_details".to_string(), e)
-            })?,
-            discount: invoice.discount,
-            memo: invoice.memo.clone(),
-            reference: invoice.reference.clone(),
-            purchase_order: invoice.purchase_order.clone(),
-            due_at: invoice.due_at,
-            invoicing_entity_id: invoice.invoicing_entity_id,
-            subtotal: invoice.subtotal,
-            tax_amount: invoice.tax_amount,
-            total: invoice.total,
-            amount_due: invoice.amount_due,
-            promotional_credits: invoice.promotional_credits,
-            tax_breakdown: serde_json::to_value(&invoice.tax_breakdown).map_err(|e| {
-                StoreError::SerdeError("Failed to serialize tax_breakdown".to_string(), e)
-            })?,
-            custom_properties: invoice.custom_properties.clone(),
-            annexes: annexes_edited
-                .then(|| {
-                    serde_json::to_value(&invoice.annexes).map_err(|e| {
-                        StoreError::SerdeError("Failed to serialize annexes".to_string(), e)
-                    })
-                })
-                .transpose()?,
-            manually_edited_at: billing_content_edited.then(|| common_clock::now().naive_utc()),
+        let patch = draft_patch(
+            &invoice,
+            billing_content_edited,
+            annexes_edited,
             customer_details_overridden_at,
-        };
-
+        )?;
         patch.update(id, tenant_id, conn).await?;
 
         let detailed_invoice = InvoiceRow::find_detailed_by_id(conn, tenant_id, id)
@@ -186,6 +167,51 @@ impl Services {
         Ok(detailed_invoice)
     }
 
+    /// A one-off draft written by hand, refreshed: the customer's details if it tracks them, its
+    /// lines taxed again by the customer's tax status, its totals. Its lines stand as written.
+    pub(in crate::services) async fn refresh_one_off_draft(
+        &self,
+        conn: &mut PgConn,
+        id: InvoiceId,
+        tenant_id: TenantId,
+    ) -> StoreResult<()> {
+        self.store
+            .transaction_with(conn, |conn| {
+                async move {
+                    let invoice_lock =
+                        InvoiceRow::select_for_update_by_id(conn, tenant_id, id).await?;
+                    diesel_models::query::credit_inputs::bump_customer(conn, &invoice_lock.lock)
+                        .await?;
+                    let invoice: Invoice = invoice_lock.invoice.try_into()?;
+                    if !invoice.can_edit() {
+                        return Err(
+                            meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
+                                StoreError::InvalidArgument(
+                                    "Can only refresh draft invoices".into(),
+                                ),
+                            ),
+                        );
+                    }
+                    let customer = load_customer(conn, &invoice, tenant_id).await?;
+                    let (invoice, customer_details_overridden_at) = self
+                        .prepare_invoice_update(
+                            conn,
+                            invoice,
+                            tenant_id,
+                            UpdateInvoiceParams::default(),
+                            Some(&customer),
+                        )
+                        .await?;
+                    draft_patch(&invoice, false, false, customer_details_overridden_at)?
+                        .update(id, tenant_id, conn)
+                        .await?;
+                    Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
     /// Shared logic for update and preview. Also returns the override marker to persist: `None`
     /// leaves it untouched, `Some(None)` clears it, `Some(Some(ts))` stamps it.
     async fn prepare_invoice_update(
@@ -194,6 +220,7 @@ impl Services {
         mut invoice: Invoice,
         tenant_id: TenantId,
         params: UpdateInvoiceParams,
+        retax_for: Option<&Customer>,
     ) -> StoreResult<(Invoice, Option<Option<NaiveDateTime>>)> {
         // Credit-priced lines only estimate what the unit wallets cover until finalization draws
         // them. A draft whose lines, discount or annexes were edited finalizes from its stored lines,
@@ -338,6 +365,7 @@ impl Services {
                 };
 
                 let item = LineItem {
+                    charge_kind: existing_line.and_then(|l| l.charge_kind),
                     local_id,
                     name: line_params.name.clone(),
                     charge_type: existing_line.and_then(|l| l.charge_type),
@@ -386,6 +414,7 @@ impl Services {
                     credit_grant_products: existing_line
                         .map(|l| l.credit_grant_products.clone())
                         .unwrap_or_default(),
+                    unit_price_is_rate: existing_line.is_some_and(|l| l.unit_price_is_rate),
                     promotional_credit: None,
                     // An edit never changes which subscription the line bills.
                     subscription_id: existing_line.and_then(|l| l.subscription_id),
@@ -409,8 +438,16 @@ impl Services {
         } else {
             invoice.line_items.clone()
         };
-        // A discount comes off the lines' positive subtotals, never more and never below zero (I25).
-        let discountable: i64 = lines.iter().map(|line| line.amount_subtotal.max(0)).sum();
+        let contract =
+            crate::services::invoice_lines::discount::contract_of(&lines, invoice.subscription_id);
+        // A discount comes off the lines' positive subtotals, never more and never below zero (I25),
+        // and never off the termination fee (R-020).
+        let discountable: i64 = lines
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !contract.get(*i).copied().unwrap_or(false))
+            .map(|(_, line)| line.amount_subtotal.max(0))
+            .sum();
         let discount = if let Some(discount_str) = params.discount {
             let decimal = discount_str.parse::<Decimal>().map_err(|e| {
                 StoreError::InvalidArgument(format!("Invalid discount value: {}", e))
@@ -429,7 +466,8 @@ impl Services {
         };
         if discount < 0 || discount > discountable {
             bail!(StoreError::InvalidArgument(
-                "The discount must be between zero and the invoice's subtotal".into(),
+                "The discount must be between zero and the invoice's subtotal, its termination fee excluded"
+                    .into(),
             ));
         }
 
@@ -442,18 +480,24 @@ impl Services {
                 coupons: Vec::new(),
                 discount: Some(discount as u64),
                 add_ons: Vec::new(),
-                starts: Vec::new(),
+                periods: Vec::new(),
+                contract,
+                charges: Vec::new(),
             },
         );
 
         // On a tax-inclusive invoice the editor works in quoted figures throughout: line
         // prices and the discount come in tax-included, and the lines leave net.
+        let exemption = retax_for.and_then(|customer| rate_by_customer(&mut lines, customer));
         let (mut tax_breakdown, discount_tax) =
             apply_tax_rates_to_priced_lines(&mut lines, invoice.tax_inclusive);
         let discount = discount - discount_tax;
-        // This path recomputes amounts by rate, not the tax engine, so what the engine
-        // found is unchanged: carry it over from the invoice's existing breakdown.
-        carry_over_tax_findings(&invoice.tax_breakdown, &mut tax_breakdown);
+        match retax_for {
+            Some(customer) => state_customer_tax(&mut tax_breakdown, customer, exemption),
+            // This path recomputes amounts by rate, not the tax engine, so what the engine
+            // found is unchanged: carry it over from the invoice's existing breakdown.
+            None => carry_over_tax_findings(&invoice.tax_breakdown, &mut tax_breakdown),
+        }
 
         let mut subtotal: i64 = lines.iter().map(|line| line.amount_subtotal).sum();
         let mut total_tax_amount: i64 = lines.iter().map(|line| line.tax_amount).sum();
@@ -552,6 +596,49 @@ impl Services {
     }
 }
 
+fn draft_patch(
+    invoice: &Invoice,
+    billing_content_edited: bool,
+    annexes_edited: bool,
+    customer_details_overridden_at: Option<Option<NaiveDateTime>>,
+) -> StoreResult<InvoiceRowPatch> {
+    let json = |field: &str, value: serde_json::Result<serde_json::Value>| {
+        value.map_err(|e| StoreError::SerdeError(format!("Failed to serialize {field}"), e))
+    };
+    Ok(InvoiceRowPatch {
+        line_items: json("line_items", serde_json::to_value(&invoice.line_items))?,
+        customer_details: json(
+            "customer_details",
+            serde_json::to_value(&invoice.customer_details),
+        )?,
+        seller_details: json(
+            "seller_details",
+            serde_json::to_value(&invoice.seller_details),
+        )?,
+        discount: invoice.discount,
+        memo: invoice.memo.clone(),
+        reference: invoice.reference.clone(),
+        purchase_order: invoice.purchase_order.clone(),
+        due_at: invoice.due_at,
+        invoicing_entity_id: invoice.invoicing_entity_id,
+        subtotal: invoice.subtotal,
+        tax_amount: invoice.tax_amount,
+        total: invoice.total,
+        amount_due: invoice.amount_due,
+        promotional_credits: invoice.promotional_credits,
+        tax_breakdown: json(
+            "tax_breakdown",
+            serde_json::to_value(&invoice.tax_breakdown),
+        )?,
+        custom_properties: invoice.custom_properties.clone(),
+        annexes: annexes_edited
+            .then(|| json("annexes", serde_json::to_value(&invoice.annexes)))
+            .transpose()?,
+        manually_edited_at: billing_content_edited.then(|| common_clock::now().naive_utc()),
+        customer_details_overridden_at,
+    })
+}
+
 /// Scales the credit a line sells to its edited charge, rounding toward zero.
 fn scale_credit_grant(grant: i64, old_amount: i64, new_amount: i64) -> StoreResult<i64> {
     if old_amount == new_amount {
@@ -566,6 +653,31 @@ fn scale_credit_grant(grant: i64, old_amount: i64, new_amount: i64) -> StoreResu
             "the credit this line sells exceeds the supported amount".to_owned(),
         ))
     })
+}
+
+async fn load_customer(
+    conn: &mut PgConn,
+    invoice: &Invoice,
+    tenant_id: TenantId,
+) -> StoreResult<Customer> {
+    CustomerRow::find_by_id(conn, &invoice.customer_id, &tenant_id)
+        .await
+        .map_err(Into::<error_stack::Report<StoreError>>::into)
+        .and_then(TryInto::try_into)
+}
+
+/// A one-off draft is taxed by its customer's tax status, as when it was created; a
+/// subscription's draft keeps what the tax engine found.
+async fn one_off_customer(
+    conn: &mut PgConn,
+    invoice: &Invoice,
+    tenant_id: TenantId,
+) -> StoreResult<Option<Customer>> {
+    if invoice.manual && invoice.subscription_id.is_none() {
+        load_customer(conn, invoice, tenant_id).await.map(Some)
+    } else {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

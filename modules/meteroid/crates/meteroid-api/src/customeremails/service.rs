@@ -1,4 +1,3 @@
-use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, EntityActivityId, InvoiceId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_domain::InvoicingEntity;
@@ -7,22 +6,16 @@ use meteroid_domain::entity_activity::EntityType;
 use meteroid_domain::payment_reminders::{EmailCopy, PaymentReminderSequencePatch};
 use meteroid_domain::portal_policy::PortalAccount;
 use meteroid_grpc::meteroid::api::customeremails::v1::{
-    ClearEmailKindAudienceRequest, ClearEmailKindAudienceResponse, EmailVariable,
     GetEmailSettingsRequest, GetEmailSettingsResponse, GetPaymentRemindersEnabledRequest,
     GetPaymentRemindersEnabledResponse, GetSentEmailRequest, GetSentEmailResponse,
-    ListEmailVariablesRequest, ListEmailVariablesResponse, ListSentEmailsRequest,
-    ListSentEmailsResponse, ListSkippedEmailsRequest, ListSkippedEmailsResponse,
-    PreviewEmailKindAudienceRequest, PreviewEmailKindAudienceResponse, PreviewEmailRequest,
-    PreviewEmailResponse, PreviewInvoiceEmailRequest, PreviewInvoiceEmailResponse, RenderedEmail,
-    ResendEmailRequest, ResendEmailResponse, ResendUnknownEmailRequest, ResendUnknownEmailResponse,
-    SendTestEmailRequest, SendTestEmailResponse, SentEmail as ProtoSentEmail,
-    SetEmailKindAudienceRequest, SetEmailKindAudienceResponse, SetEmailKindEnabledRequest,
-    SetEmailKindEnabledResponse, SetPaymentRemindersEnabledRequest,
-    SetPaymentRemindersEnabledResponse, UpdateEmailSettingsRequest, UpdateEmailSettingsResponse,
-    customer_emails_service_server::CustomerEmailsService,
+    ListSentEmailsRequest, ListSentEmailsResponse, ListSkippedEmailsRequest,
+    ListSkippedEmailsResponse, PreviewEmailRequest, PreviewEmailResponse,
+    PreviewInvoiceEmailRequest, PreviewInvoiceEmailResponse, RenderedEmail, ResendEmailRequest,
+    ResendEmailResponse, ResendUnknownEmailRequest, ResendUnknownEmailResponse,
+    SentEmail as ProtoSentEmail, SetPaymentRemindersEnabledRequest,
+    SetPaymentRemindersEnabledResponse, customer_emails_service_server::CustomerEmailsService,
 };
-use meteroid_mailer::copy::{self, VariableKind};
-use meteroid_mailer::model::EmailRecipient;
+use meteroid_mailer::copy;
 use meteroid_mailer::render::render;
 use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::customer_emails::{
@@ -30,12 +23,9 @@ use meteroid_store::repositories::customer_emails::{
 };
 use meteroid_store::repositories::entity_activity::EntityActivityInterfaceResolveEntities;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
-use meteroid_store::repositories::{
-    CustomerEmailsInterface, PaymentRemindersInterface, UserInterface,
-};
-use meteroid_store::services::customer_emails::{BuildOutcome, EmailRenderInput, tenant_test_mode};
+use meteroid_store::repositories::{CustomerEmailsInterface, PaymentRemindersInterface};
+use meteroid_store::services::customer_emails::{BuildOutcome, EmailRenderInput};
 use meteroid_store::services::customer_locale::customer_default_locale;
-use meteroid_store::services::payment_reminders::audience::parse_audience;
 use std::collections::HashMap;
 use std::str::FromStr;
 use tonic::{Request, Response, Status};
@@ -141,7 +131,9 @@ impl CustomerEmailsServiceComponents {
     ) -> Result<meteroid_grpc::meteroid::api::customeremails::v1::EmailSettings, Status> {
         let audiences = self
             .store
-            .list_email_kind_audiences(tenant_id, entity.id)
+            .hooks
+            .email_audiences
+            .rules(&self.store, tenant_id, entity.id)
             .await
             .map_err(Into::<CustomerEmailsApiError>::into)?;
         mapping::settings_to_proto(
@@ -215,8 +207,7 @@ impl CustomerEmailsServiceComponents {
             .map_err(Into::into)
     }
 
-    /// Synthetic preview shared by `PreviewEmail` and `SendTestEmail`. Only the test send carries
-    /// the non-production banner; on-screen previews leave it out (the UI notes it instead).
+    /// Synthetic preview, without the non-production banner (the UI notes it instead).
     async fn preview_input(
         &self,
         tenant_id: common_domain::ids::TenantId,
@@ -225,7 +216,6 @@ impl CustomerEmailsServiceComponents {
         locale: Option<&str>,
         draft: Option<&EmailCopy>,
         offset_days: Option<i32>,
-        with_test_banner: bool,
     ) -> Result<EmailRenderInput, Status> {
         let entity_id = mapping::entity_id_from_proto(invoicing_entity_id)?;
         let kind = mapping::kind_from_proto(kind)?;
@@ -243,10 +233,6 @@ impl CustomerEmailsServiceComponents {
             .await
             .map(|settings| PortalAccount::resolve(&settings, &Default::default()))
             .map_err(Into::<CustomerEmailsApiError>::into)?;
-        let test_mode = with_test_banner
-            && tenant_test_mode(&self.store, tenant_id)
-                .await
-                .map_err(Into::<CustomerEmailsApiError>::into)?;
         self.services
             .build_preview(
                 &entity,
@@ -257,7 +243,7 @@ impl CustomerEmailsServiceComponents {
                 draft,
                 offset_days,
                 false,
-                test_mode,
+                false,
             )
             .map_err(Into::<CustomerEmailsApiError>::into)
             .map_err(Into::into)
@@ -277,58 +263,6 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         let entity = self.entity(tenant_id, entity_id).await?;
         Ok(Response::new(GetEmailSettingsResponse {
             settings: Some(self.settings_for(tenant_id, &entity).await?),
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn update_email_settings(
-        &self,
-        request: Request<UpdateEmailSettingsRequest>,
-    ) -> Result<Response<UpdateEmailSettingsResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?, tenant_id)
-            .await?;
-        let actor = request.actor_typed()?;
-        let req = request.into_inner();
-        let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
-        let patch = mapping::patch_from_proto(req.data.unwrap_or_default())?;
-        let entity = self.entity(tenant_id, Some(entity_id)).await?;
-        let settings = self
-            .store
-            .update_email_settings(actor, tenant_id, entity.id, patch)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        Ok(Response::new(UpdateEmailSettingsResponse {
-            settings: Some(
-                self.settings_response(tenant_id, &entity, &settings)
-                    .await?,
-            ),
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn set_email_kind_enabled(
-        &self,
-        request: Request<SetEmailKindEnabledRequest>,
-    ) -> Result<Response<SetEmailKindEnabledResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?, tenant_id)
-            .await?;
-        let actor = request.actor_typed()?;
-        let req = request.into_inner();
-        let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
-        let kind = mapping::kind_from_proto(req.kind)?;
-        let entity = self.entity(tenant_id, Some(entity_id)).await?;
-        let settings = self
-            .store
-            .set_email_kind_enabled(actor, tenant_id, entity.id, kind, req.enabled)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        Ok(Response::new(SetEmailKindEnabledResponse {
-            settings: Some(
-                self.settings_response(tenant_id, &entity, &settings)
-                    .await?,
-            ),
         }))
     }
 
@@ -391,108 +325,11 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
             }
         }
         self.store
-            .set_email_kind_enabled(
-                actor,
-                tenant_id,
-                entity.id,
-                EmailKind::PaymentReminder,
-                req.enabled,
-            )
+            .set_payment_reminder_emails_enabled(actor, tenant_id, entity.id, req.enabled)
             .await
             .map_err(Into::<CustomerEmailsApiError>::into)?;
         Ok(Response::new(SetPaymentRemindersEnabledResponse {
             enabled: req.enabled,
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn set_email_kind_audience(
-        &self,
-        request: Request<SetEmailKindAudienceRequest>,
-    ) -> Result<Response<SetEmailKindAudienceResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?, tenant_id)
-            .await?;
-        let actor = request.actor_typed()?;
-        let req = request.into_inner();
-        let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
-        let kind = mapping::kind_from_proto(req.kind)?;
-        let mode = mapping::mode_from_proto(req.mode)?;
-        let audience =
-            parse_audience(&req.audience).map_err(Into::<CustomerEmailsApiError>::into)?;
-        let entity = self.entity(tenant_id, Some(entity_id)).await?;
-        self.store
-            .set_email_kind_audience(actor, tenant_id, entity.id, kind, mode, audience)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        Ok(Response::new(SetEmailKindAudienceResponse {
-            settings: Some(self.settings_for(tenant_id, &entity).await?),
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn clear_email_kind_audience(
-        &self,
-        request: Request<ClearEmailKindAudienceRequest>,
-    ) -> Result<Response<ClearEmailKindAudienceResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        let actor = request.actor_typed()?;
-        let req = request.into_inner();
-        let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
-        let kind = mapping::kind_from_proto(req.kind)?;
-        let entity = self.entity(tenant_id, Some(entity_id)).await?;
-        self.store
-            .clear_email_kind_audience(actor, tenant_id, entity.id, kind)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        Ok(Response::new(ClearEmailKindAudienceResponse {
-            settings: Some(self.settings_for(tenant_id, &entity).await?),
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn preview_email_kind_audience(
-        &self,
-        request: Request<PreviewEmailKindAudienceRequest>,
-    ) -> Result<Response<PreviewEmailKindAudienceResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        let req = request.into_inner();
-        let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
-        let kind = mapping::kind_from_proto(req.kind)?;
-        let mode = mapping::mode_from_proto(req.mode)?;
-        let audience =
-            parse_audience(&req.audience).map_err(Into::<CustomerEmailsApiError>::into)?;
-        let preview = self
-            .store
-            .preview_email_kind_audience(tenant_id, entity_id, kind, mode, &audience)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        Ok(Response::new(PreviewEmailKindAudienceResponse {
-            preview: Some(mapping::audience_preview_to_proto(preview)),
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn list_email_variables(
-        &self,
-        request: Request<ListEmailVariablesRequest>,
-    ) -> Result<Response<ListEmailVariablesResponse>, Status> {
-        request.tenant()?;
-        Ok(Response::new(ListEmailVariablesResponse {
-            variables: copy::VARIABLES
-                .iter()
-                .map(|v| EmailVariable {
-                    name: v.name.to_string(),
-                    kind: match v.kind {
-                        VariableKind::Text => "text",
-                        VariableKind::Date => "date",
-                        VariableKind::Money => "money",
-                        VariableKind::Int => "int",
-                    }
-                    .to_string(),
-                    example: v.example.to_string(),
-                })
-                .collect(),
         }))
     }
 
@@ -512,7 +349,6 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
                 req.locale.as_deref(),
                 draft.as_ref(),
                 req.offset_days,
-                false,
             )
             .await?;
         let email = self.rendered_response(&input, unknown_variables(draft.as_ref()))?;
@@ -617,7 +453,10 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         let email = self.rendered_response(&input, vec![])?;
         let suppressed_by_audience = self
             .store
-            .email_audience_suppresses(
+            .hooks
+            .email_audiences
+            .suppresses(
+                &self.store,
                 tenant_id,
                 input.entity.id,
                 kind,
@@ -628,67 +467,6 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         Ok(Response::new(PreviewInvoiceEmailResponse {
             email: Some(email),
             suppressed_by_audience,
-        }))
-    }
-
-    #[tracing::instrument(skip_all)]
-    async fn send_test_email(
-        &self,
-        request: Request<SendTestEmailRequest>,
-    ) -> Result<Response<SendTestEmailResponse>, Status> {
-        let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?, tenant_id)
-            .await?;
-        let Actor::User { id: user_id } = request.actor_typed()? else {
-            return Err(Status::failed_precondition(
-                "Test emails need a user session",
-            ));
-        };
-        let req = request.into_inner();
-        let user = self
-            .store
-            .find_user_by_id_and_tenant(user_id, tenant_id)
-            .await
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        let draft = mapping::copy_from_proto(req.draft);
-        let input = self
-            .preview_input(
-                tenant_id,
-                &req.invoicing_entity_id,
-                req.kind,
-                req.locale.as_deref(),
-                draft.as_ref(),
-                req.offset_days,
-                true,
-            )
-            .await?;
-        let rendered = render(&input.layout, input.subject.clone(), input.body.clone())
-            .map_err(|e| Status::internal(format!("failed to render email: {e}")))?;
-        let mut sender = input
-            .sender(self.store.mailer.customer_from_addr())
-            .map_err(Into::<CustomerEmailsApiError>::into)?;
-        sender.bcc.clear();
-        let mut email = sender.email(
-            vec![EmailRecipient {
-                email: user.email.clone(),
-                first_name: None,
-                last_name: None,
-            }],
-            rendered,
-            vec![],
-        );
-        email.subject = format!("[Test] {}", email.subject);
-        // Without SMTP the mailer is a stub: the send goes through but nothing is delivered.
-        let sent = self
-            .store
-            .mailer
-            .send(email)
-            .await
-            .map_err(|e| Status::internal(format!("failed to send test email: {e}")))?;
-        let delivered = sent && self.store.settings.mailer_enabled;
-        Ok(Response::new(SendTestEmailResponse {
-            delivered,
-            to: user.email,
         }))
     }
 
@@ -898,23 +676,5 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
             .await
             .map_err(Into::<CustomerEmailsApiError>::into)?;
         Ok(Response::new(ResendUnknownEmailResponse {}))
-    }
-}
-
-impl CustomerEmailsServiceComponents {
-    async fn ensure_customization(
-        &self,
-        organization_id: common_domain::ids::OrganizationId,
-        tenant_id: common_domain::ids::TenantId,
-    ) -> Result<(), Status> {
-        meteroid_app::features::ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            meteroid_app::features::gates::CUSTOMER_EMAILS,
-            true,
-            meteroid_app::features::CUSTOMER_EMAILS_NOT_IN_PLAN,
-        )
-        .await
     }
 }

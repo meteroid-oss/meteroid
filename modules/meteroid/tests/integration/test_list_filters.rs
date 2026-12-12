@@ -52,6 +52,7 @@ fn page() -> PaginationRequest {
     PaginationRequest {
         page: 0,
         per_page: Some(100),
+        exact_total: false,
     }
 }
 

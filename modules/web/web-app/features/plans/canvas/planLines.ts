@@ -10,7 +10,11 @@ import type { ChargeContext } from './billingWords'
 import type { OptionLike } from '@/features/plans/currencies/priceCells'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { ListPriceComponentResponse } from '@/rpc/api/pricecomponents/v1/pricecomponents_pb'
-import type { Price } from '@/rpc/api/prices/v1/models_pb'
+import type {
+  Price,
+  UsagePricing,
+  UsagePricing_DimensionRatesPricing_DimensionRate,
+} from '@/rpc/api/prices/v1/models_pb'
 import type { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
 // The plan editor's read-only lines, derived from the charges: where an option is not sold yet,
@@ -142,7 +146,8 @@ const upfront = (
 export type StartPrices = {
   label?: string
   when?: string
-  prices: Record<string, { amount: string } | { share: string }>
+  /** By plan component: one amount, a share of list, or a price by `${optionId}|${CURRENCY}`. */
+  prices: Record<string, { amount: string } | { share: string } | { cells: Record<string, Price> }>
   offers?: { key: string; label: string; when: string }[]
 }
 
@@ -167,19 +172,122 @@ const withAmount = (price: Price, amount: string): Price => {
   } as Price
 }
 
-/** The price as a phase bills it: its amount, or its share of the price's one amount. */
-export const atPhasePrice = (price: Price, phase: StartPrices['prices'][string]): Price => {
-  if ('amount' in phase) return withAmount(price, phase.amount)
+const times = (amount: string, share: string) => new Decimal(amount || 0).mul(share).toString()
+const timesOpt = (amount: string | undefined, share: string) =>
+  amount === undefined ? undefined : times(amount, share)
+
+/** A usage model with every amount times `share`, as the phase bills it (R-191). */
+const scaledModel = (model: UsagePricing, share: string): UsagePricing => {
+  const m = model.model
+  const rows = (rates: UsagePricing_DimensionRatesPricing_DimensionRate[]) =>
+    rates.map(rate => ({ ...rate, rate: times(rate.rate, share) }))
+  const scaled = (() => {
+    switch (m.case) {
+      case 'perUnit':
+        return { ...m, value: times(m.value, share) }
+      case 'tiered':
+      case 'volume':
+        return {
+          ...m,
+          value: {
+            ...m.value,
+            rows: m.value.rows.map(row => ({
+              ...row,
+              unitPrice: times(row.unitPrice, share),
+              flatFee: timesOpt(row.flatFee, share),
+              flatCap: timesOpt(row.flatCap, share),
+            })),
+          },
+        }
+      case 'package':
+        return { ...m, value: { ...m.value, packagePrice: times(m.value.packagePrice, share) } }
+      case 'dimensionRates':
+        return { ...m, value: { ...m.value, rates: rows(m.value.rates) } }
+      case 'rateCard':
+        return {
+          ...m,
+          value: {
+            ...m.value,
+            multiplier: times(m.value.multiplier ?? '1', share),
+            overrides: rows(m.value.overrides),
+          },
+        }
+      case 'percentage':
+        return { ...m, value: { ...m.value, percent: times(m.value.percent, share) } }
+      default:
+        return m
+    }
+  })()
+  return { ...model, model: scaled } as UsagePricing
+}
+
+/** The price with every amount times `share`, its shape kept (R-191). */
+export const scaledPrice = (price: Price, share: string): Price => {
   const { pricing } = price
-  const field = pricing.case && AMOUNT_FIELD[pricing.case]
-  const own = field && (pricing.value as unknown as Record<string, string>)[field]
-  if (!own) return price
-  return withAmount(price, new Decimal(own).mul(phase.share).toString())
+  const value = (fields: object) =>
+    ({ ...price, pricing: { ...pricing, value: { ...pricing.value, ...fields } } }) as Price
+  switch (pricing.case) {
+    case 'usagePricing':
+      return { ...price, pricing: { ...pricing, value: scaledModel(pricing.value, share) } }
+    case 'capacityPricing':
+      return value({
+        rate: times(pricing.value.rate, share),
+        overageRate: times(pricing.value.overageRate, share),
+      })
+    case 'slotPricing':
+      return value({
+        unitRate: pricing.value.unitRate && times(pricing.value.unitRate, share),
+        model: pricing.value.model && scaledModel(pricing.value.model, share),
+      })
+    case 'extraRecurringPricing':
+      return value({
+        unitPrice: times(pricing.value.unitPrice, share),
+        model: pricing.value.model && scaledModel(pricing.value.model, share),
+      })
+    default: {
+      const field = pricing.case && AMOUNT_FIELD[pricing.case]
+      const own = field && (pricing.value as unknown as Record<string, string>)[field]
+      return own ? withAmount(price, times(own, share)) : price
+    }
+  }
+}
+
+/** A phase's price in an option and currency: its amount there when it prices by them. */
+const inCell = (
+  phase: StartPrices['prices'][string],
+  optionId: string | undefined,
+  currency: string
+): { amount: string } | { share: string } | { price: Price } | undefined => {
+  if (!('cells' in phase)) return phase
+  // Its option's own; a catalog price there (none in `cells`) is the list's.
+  const price = optionId
+    ? phase.cells[`${optionId}|${currency.toUpperCase()}`]
+    : Object.entries(phase.cells).find(([key]) => key.endsWith(`|${currency.toUpperCase()}`))?.[1]
+  return price ? { price } : undefined
+}
+
+export const atPhasePrice = (
+  price: Price,
+  priced: StartPrices['prices'][string],
+  optionId?: string
+): Price => {
+  const phase = inCell(priced, optionId, price.currency)
+  if (!phase) return price
+  if ('price' in phase) return phase.price
+  if ('amount' in phase) return withAmount(price, phase.amount)
+  return scaledPrice(price, phase.share)
 }
 
 /** What a price bills at the start, the first phase's price in place of its own. */
-const upfrontAt = (price: Price, ctx: ChargeContext, start?: StartPrices['prices'][string]) => {
+const upfrontAt = (
+  price: Price,
+  ctx: ChargeContext,
+  priced: StartPrices['prices'][string] | undefined,
+  optionId: string
+) => {
+  const start = priced && inCell(priced, optionId, price.currency)
   if (!start) return upfront(price, ctx)
+  if ('price' in start) return upfront(start.price, ctx)
   if ('amount' in start) return upfront(withAmount(price, start.amount), ctx)
   const due = upfront(price, ctx)
   return due && { ...due, amount: due.amount.mul(start.share) }
@@ -231,7 +339,7 @@ export function firstInvoice(
       continue
     }
     cells.push({ price, ctx })
-    const due = upfrontAt(price, ctx, start?.prices[component.id])
+    const due = upfrontAt(price, ctx, start?.prices[component.id], optionId)
     if (!due) continue
     total = total.add(due.amount)
     if (due.unknown) unknown.add(due.unknown)

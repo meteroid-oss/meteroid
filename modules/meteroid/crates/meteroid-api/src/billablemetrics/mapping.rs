@@ -83,6 +83,8 @@ pub mod metric {
                 attributed_to,
                 filters: map_filters_to_server(value.filters),
                 unit_label: unit_label_to_server(value.unit_singular, value.unit_plural),
+                counts_money: value.measure.is_money(),
+                money_in_minor_units: value.measure.in_minor_units(),
             }))
         }
     }
@@ -132,6 +134,8 @@ pub mod metric {
                     unit_conversion_factor: value.unit_conversion_factor,
                     attributed_to,
                     unit_label: unit_label_to_server(value.unit_singular, value.unit_plural),
+                    counts_money: value.measure.is_money(),
+                    money_in_minor_units: value.measure.in_minor_units(),
                 },
             ))
         }

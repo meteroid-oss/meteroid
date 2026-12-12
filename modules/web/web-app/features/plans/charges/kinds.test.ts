@@ -18,7 +18,6 @@ import {
   splitLastTier,
   tierBreakdown,
   tierRange,
-  unitIsCurrency,
   valuesForKind,
   withIncludedUsage,
 } from './kinds'
@@ -316,17 +315,6 @@ describe('levels', () => {
   it("prices one level; several are the customer's pick", () => {
     expect(customerPays(levels, { thresholds: [plans[1]] }, 60_000)?.toNumber()).toBe(529)
     expect(customerPays(levels, { thresholds: plans }, 60_000)).toBeUndefined()
-  })
-
-  it('reads a metric as money only when its unit names the currency', () => {
-    expect(unitIsCurrency({ singular: 'euro', plural: 'euros' }, 'EUR')).toBe(true)
-    expect(unitIsCurrency({ singular: 'EUR', plural: 'EUR' }, 'eur')).toBe(true)
-    expect(unitIsCurrency({ singular: '€' }, 'EUR')).toBe(true)
-    expect(unitIsCurrency({ singular: 'euro', plural: 'euros' }, 'USD')).toBe(false)
-    expect(unitIsCurrency({ singular: 'euro', conversionFactor: 1000 }, 'EUR')).toBe(false)
-    expect(unitIsCurrency({ singular: 'call', plural: 'calls' }, 'EUR')).toBe(false)
-    expect(unitIsCurrency({}, 'EUR')).toBe(false)
-    expect(unitIsCurrency(undefined, 'EUR')).toBe(false)
   })
 
   it('reads a rate per unit of money as a percentage', () => {

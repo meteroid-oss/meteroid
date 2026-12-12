@@ -23,6 +23,11 @@ import { ValuesTagInput } from '@/components/form'
 import { Slot } from '@/edition'
 import { type Attribution, attributionInit } from '@/features/productCatalog/metrics/AttributionPreview'
 import { AttributionSection, sameAttribution } from '@/features/productCatalog/metrics/AttributionSection'
+import {
+  MeasureSection,
+  measureOf,
+  MONEY_CONVERSION,
+} from '@/features/productCatalog/metrics/MeasureSection'
 import { MetricBuilderShell } from '@/features/productCatalog/metrics/MetricBuilderShell'
 import { MetricFiltersSection } from '@/features/productCatalog/metrics/MetricFiltersSection'
 import { MetricPreview } from '@/features/productCatalog/metrics/MetricPreview'
@@ -35,6 +40,7 @@ import {
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import {
+  measureFields,
   metricFilterSchema,
   refineUnitLabel,
   unitLabelFields,
@@ -98,6 +104,7 @@ const editMetricSchema = z
     filters: z.array(metricFilterSchema).optional(),
     usageBreakdownKey: z.string().optional(),
     ...unitLabelFields,
+    ...measureFields,
   })
   .superRefine(refineUnitLabel)
 
@@ -330,6 +337,8 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
       unitConversionRounding: 'NONE',
       unitSingular: '',
       unitPlural: '',
+      measures: 'QUANTITY',
+      amountsIn: 'WHOLE',
     },
   })
 
@@ -337,6 +346,13 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
   // immutable (from the saved metric), but the factor is editable, so the preview must
   // read the form value rather than the persisted aggregation to reflect edits.
   const watchedFactor = methods.watch('unitConversionFactor')
+  const measures = methods.watch('measures')
+  const measured =
+    !!metric?.aggregation &&
+    metric.aggregation.aggregationType !== Aggregation_AggregationType.COUNT &&
+    metric.aggregation.aggregationType !== Aggregation_AggregationType.COUNT_DISTINCT
+  const money = measured && measures === 'MONEY'
+  const shownFactor = money ? MONEY_CONVERSION.factor : watchedFactor
   // Live filters drive the preview so edits show immediately (op string → proto enum).
   const watchedFilters = methods.watch('filters')
   const previewFilters = (watchedFilters ?? []).map(f => ({
@@ -349,9 +365,9 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
         aggregationType: metric.aggregation.aggregationType,
         aggregationKey: metric.aggregation.aggregationKey,
         unitConversion:
-          watchedFactor != null
+          shownFactor != null
             ? {
-                factor: watchedFactor,
+                factor: shownFactor,
                 rounding: Aggregation_UnitConversion_UnitConversionRounding.NONE,
               }
             : undefined,
@@ -433,6 +449,7 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
         unitSingular: metric.unitLabel?.singular ?? '',
         unitPlural: metric.unitLabel?.plural ?? '',
         usageBreakdownKey: metric.usageBreakdownKey ?? '',
+        ...measureOf(metric),
       })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -513,8 +530,15 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
       const unitSingular = data.unitSingular ?? ''
       const unitPlural = data.unitPlural ?? ''
       const unitLabelChanged =
-        unitSingular !== (metric?.unitLabel?.singular ?? '') ||
-        unitPlural !== (metric?.unitLabel?.plural ?? '')
+        !money &&
+        (unitSingular !== (metric?.unitLabel?.singular ?? '') ||
+          unitPlural !== (metric?.unitLabel?.plural ?? ''))
+      const minor = money && data.amountsIn === 'MINOR'
+      const conversion = money
+        ? MONEY_CONVERSION
+        : data.unitConversionFactor
+          ? { factor: data.unitConversionFactor, rounding: data.unitConversionRounding || 'NONE' }
+          : undefined
 
       // Absent = untouched; blank = remove the breakdown key.
       const usageBreakdownKey = data.usageBreakdownKey?.trim() ?? ''
@@ -525,15 +549,12 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
         usageBreakdownKey: usageBreakdownKeyChanged ? usageBreakdownKey : undefined,
         name: data.name,
         description: data.description || undefined,
-        unitConversion: data.unitConversionFactor
-          ? {
-              factor: data.unitConversionFactor,
-              rounding:
-                Aggregation_UnitConversion_UnitConversionRounding[
-                  data.unitConversionRounding || 'NONE'
-                ],
-            }
-          : undefined,
+        unitConversion: conversion && {
+          factor: conversion.factor,
+          rounding: Aggregation_UnitConversion_UnitConversionRounding[conversion.rounding],
+        },
+        countsMoney: money !== metric?.countsMoney ? money : undefined,
+        moneyInMinorUnits: minor !== metric?.moneyInMinorUnits ? minor : undefined,
         segmentationMatrixValues,
         unitLabel: unitLabelChanged ? { singular: unitSingular, plural: unitPlural } : undefined,
         attribution: attributionChanged ? { attributedTo: attributionInit(attribution) } : undefined,
@@ -623,13 +644,15 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
                     </SettingsFieldGrid>
                   </SettingsSection>
 
-                  {/* Unit Conversion - hidden for COUNT and COUNT_DISTINCT */}
-                  {metric?.aggregation?.aggregationType !== Aggregation_AggregationType.COUNT &&
-                    metric?.aggregation?.aggregationType !==
-                      Aggregation_AggregationType.COUNT_DISTINCT && (
+                  {measured && (
+                    <MeasureSection aggregationKey={metric?.aggregation?.aggregationKey} live />
+                  )}
+
+                  {/* Unit Conversion - hidden for counts and amounts of money */}
+                  {measured && !money && (
                       <SettingsSection
                         title="Unit Conversion"
-                        description="Optional conversion factor and rounding for the aggregated value"
+                        description="Optional conversion factor and rounding for the aggregated value. Changing it changes how the usage of periods not yet invoiced is billed."
                       >
                         <SettingsFieldGrid>
                           <InputFormField
@@ -654,7 +677,7 @@ export const ProductMetricsEditView = ({ metricId }: ProductMetricsEditViewProps
                       </SettingsSection>
                     )}
 
-                  <UnitLabelSection control={methods.control} />
+                  {!money && <UnitLabelSection control={methods.control} />}
                   <AttributionSection
                     value={currentAttribution}
                     onChange={setAttribution}

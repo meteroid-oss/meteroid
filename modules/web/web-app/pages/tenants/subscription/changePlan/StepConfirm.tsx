@@ -238,17 +238,17 @@ export const StepConfirm = () => {
           <Card>
             <CardHeader className="flex flex-row items-center gap-2">
               <ArrowRight className="h-5 w-5" />
-              <CardTitle className="text-base">Plan Change</CardTitle>
+              <CardTitle className="text-base">Plan change</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-4">
                 <div className="flex-1 rounded-lg border border-border p-3">
-                  <div className="text-xs text-muted-foreground">Current Plan</div>
+                  <div className="text-xs text-muted-foreground">Current plan</div>
                   <div className="text-sm font-medium text-foreground">{state.currentPlanName}</div>
                 </div>
                 <ArrowRight className="h-5 w-5 text-muted-foreground shrink-0" />
                 <div className="flex-1 rounded-lg border border-brand/30 bg-brand/5 p-3">
-                  <div className="text-xs text-muted-foreground">New Plan</div>
+                  <div className="text-xs text-muted-foreground">New plan</div>
                   <div className="text-sm font-medium text-foreground">{state.targetPlanName}</div>
                 </div>
               </div>
@@ -329,7 +329,7 @@ export const StepConfirm = () => {
           {isImmediate && preview?.proration && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Proration Summary</CardTitle>
+                <CardTitle className="text-base">Proration summary</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-2 text-sm">
@@ -352,11 +352,13 @@ export const StepConfirm = () => {
                       {formatCurrency(preview.proration.netAmountCents, currency)}
                     </span>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-2">
-                    {preview.proration.daysRemaining} of {preview.proration.daysInPeriod} days
-                    remaining in current period (
-                    {Math.round(preview.proration.prorationFactor * 100)}% prorated)
-                  </div>
+                  {preview.proration.daysInPeriod > 0 && (
+                    <div className="text-xs text-muted-foreground mt-2">
+                      {preview.proration.daysRemaining} of {preview.proration.daysInPeriod} days
+                      remaining in current period (
+                      {Math.round(preview.proration.prorationFactor * 100)}% prorated)
+                    </div>
+                  )}
                   {preview.proration.packChanges.length > 0 && (
                     <div className="border-t border-border mt-3 pt-3 space-y-2">
                       <div className="text-xs font-medium text-muted-foreground">Credits</div>
@@ -379,7 +381,7 @@ export const StepConfirm = () => {
             <Card>
               <CardHeader className="flex flex-row items-center gap-2">
                 <Calendar className="h-5 w-5" />
-                <CardTitle className="text-base">Effective Date</CardTitle>
+                <CardTitle className="text-base">Effective date</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="text-sm font-medium text-foreground">
@@ -474,8 +476,8 @@ export const StepConfirm = () => {
               ? 'Applying...'
               : 'Scheduling...'
             : isImmediate
-              ? 'Apply Plan Change Now'
-              : 'Schedule Plan Change'}
+              ? 'Apply plan change now'
+              : 'Schedule plan change'}
         </Button>
       </div>
     </div>

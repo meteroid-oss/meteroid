@@ -27,7 +27,6 @@ use meteroid_grpc::meteroid::portal::checkout::v1::{
     TaxBreakdownItem, TopUpCredits,
 };
 use meteroid_store::repositories::OrganizationsInterface;
-use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
@@ -36,7 +35,7 @@ use meteroid_store::repositories::customer_connection::CustomerConnectionInterfa
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
-use meteroid_store::repositories::plans::PlansInterfaceAuto;
+use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::purchase_links::PurchaseLinksInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::services::invoice_lines::discount::calculate_next_invoice_coupons_discount;
@@ -54,7 +53,7 @@ fn delegated_top_up_denied() -> Status {
 struct CouponCodeTry {
     tenant: TenantId,
     customer_id: CustomerId,
-    code_try: crate::portal::wallets::CodeTry,
+    code_try: meteroid_app::portal::promo_codes::CodeTry,
 }
 
 impl PortalCheckoutServiceComponents {
@@ -277,29 +276,22 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
             .coupon_code
             .as_deref()
             .is_some_and(|code| !code.trim().is_empty());
-        let session = if has_code || portal_resource.delegated {
-            Some(
-                self.store
-                    .get_checkout_session(tenant, session_id)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?,
-            )
-        } else {
-            None
-        };
-        if portal_resource.delegated
-            && session
-                .as_ref()
-                .is_some_and(|session| session.checkout_type == DomainCheckoutType::TopUp)
-        {
+        let session = self
+            .store
+            .get_checkout_session(tenant, session_id)
+            .await
+            .map_err(Into::<PortalCheckoutApiError>::into)?;
+        if portal_resource.delegated && session.checkout_type == DomainCheckoutType::TopUp {
             return Err(delegated_top_up_denied());
         }
-        let code_try = match &session {
-            Some(session) if has_code => {
-                self.try_coupon_code(tenant, session.customer_id, inner.coupon_code.as_deref())
-                    .await?
-            }
-            _ => None,
+        self.self_service
+            .ensure_checkout_allowed(tenant, &session)
+            .await?;
+        let code_try = if has_code {
+            self.try_coupon_code(tenant, session.customer_id, inner.coupon_code.as_deref())
+                .await?
+        } else {
+            None
         };
         let result = match payment_method_id {
             Some(payment_method_id) => {
@@ -407,6 +399,9 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
                 "Checkout session has already been completed",
             ));
         }
+        self.self_service
+            .ensure_checkout_allowed(tenant, &session)
+            .await?;
 
         // Authoritative server-side amount — the client figure is only checked
         // against it, never charged. Keep the coupon to hand to initiate so it's
@@ -571,131 +566,21 @@ impl PortalCheckoutServiceComponents {
 
                 (sub_details, CheckoutType::SelfServe, None)
             }
-            DomainCheckoutType::PlanChange => {
-                let subscription_id = session.subscription_id.ok_or_else(|| {
-                    Status::internal("Session has no linked subscription for plan change flow")
-                })?;
-
-                let sub_details = self
-                    .store
-                    .get_subscription_details(tenant, subscription_id)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let new_plan_version_id = session
-                    .subscription_plan_version_id()
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let target_plan = self
-                    .store
-                    .get_plan_by_version_id(new_plan_version_id, tenant)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let change_date = session.change_date.ok_or_else(|| {
-                    Status::internal("PlanChange checkout session missing change_date")
-                })?;
-                let target = meteroid_domain::subscription_changes::PlanTarget {
-                    version: new_plan_version_id,
-                    ..session
-                        .plan_target()
-                        .map_err(Into::<PortalCheckoutApiError>::into)?
-                };
-
-                // The levels the customer picked for the plan moved to.
-                let component_params = session.component_params();
-                let preview = self
-                    .services
-                    .preview_plan_change(
-                        subscription_id,
+            DomainCheckoutType::PlanChange | DomainCheckoutType::AddonPurchase => {
+                let checkout = self
+                    .self_service
+                    .checkout(
                         tenant,
-                        target.clone(),
-                        component_params.clone(),
-                        Some(meteroid_domain::subscription_changes::PlanChangeMode::Immediate),
+                        session,
+                        coupon_code.as_deref().or(session.coupon_code.as_deref()),
                     )
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let ctx = PlanChangeCheckoutContext {
-                    current_plan_name: sub_details.subscription.plan_name.clone(),
-                    new_plan_name: target_plan.plan.name.clone(),
-                    effective_date: preview.preview.effective_date.as_proto(),
-                    net_amount_cents: preview.proration.as_ref().map(|p| p.net_amount_cents),
-                    credits_total_cents: preview.proration.as_ref().map(|p| p.credits_total_cents),
-                    charges_total_cents: preview.proration.as_ref().map(|p| p.charges_total_cents),
-                };
-
-                let invoice_content = self
-                    .services
-                    .compute_plan_change_checkout_invoice_with(
-                        subscription_id,
-                        tenant,
-                        target,
-                        &component_params,
-                        change_date,
-                    )
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
+                    .await?;
                 return Ok(CheckoutInvoiceComputation {
-                    subscription_details: sub_details,
-                    invoice_content,
-                    checkout_type: CheckoutType::PlanChange,
-                    plan_change_context: Some(ctx),
-                    addon_purchase_context: None,
-                });
-            }
-            DomainCheckoutType::AddonPurchase => {
-                let subscription_id = session.subscription_id.ok_or_else(|| {
-                    Status::internal("Session has no linked subscription for addon purchase flow")
-                })?;
-
-                let mut sub_details = self
-                    .store
-                    .get_subscription_details_minimal(tenant, subscription_id)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let create_add_ons = session.add_ons.as_ref().ok_or_else(|| {
-                    Status::internal("AddonPurchase checkout session has no add_ons")
-                })?;
-
-                let addon_ids: Vec<_> =
-                    create_add_ons.add_ons.iter().map(|a| a.add_on_id).collect();
-                let addons = self
-                    .store
-                    .list_add_ons_by_ids(tenant, addon_ids)
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-
-                let addon_name = addons.first().map(|a| a.name.clone()).unwrap_or_default();
-
-                // Priced on the day the purchase completes, as its completion prices it.
-                let change_date = common_clock::now().date_naive();
-
-                let (invoice_content, bought) = self
-                    .services
-                    .compute_addon_purchase_checkout_invoice(
-                        tenant,
-                        subscription_id,
-                        &create_add_ons.add_ons,
-                        change_date,
-                    )
-                    .await
-                    .map_err(Into::<PortalCheckoutApiError>::into)?;
-                sub_details.add_ons.extend(bought);
-
-                let ctx = AddOnPurchaseCheckoutContext {
-                    add_on_name: addon_name,
-                    prorated_amount_cents: invoice_content.total,
-                };
-
-                return Ok(CheckoutInvoiceComputation {
-                    subscription_details: sub_details,
-                    invoice_content,
-                    checkout_type: CheckoutType::AddonPurchase,
-                    plan_change_context: None,
-                    addon_purchase_context: Some(ctx),
+                    subscription_details: checkout.subscription_details,
+                    invoice_content: checkout.invoice_content,
+                    checkout_type: checkout.checkout_type,
+                    plan_change_context: checkout.plan_change_context,
+                    addon_purchase_context: checkout.addon_purchase_context,
                 });
             }
         };
@@ -761,11 +646,6 @@ impl PortalCheckoutServiceComponents {
             .get_organization_by_tenant_id(&tenant)
             .await
             .map_err(Into::<PortalCheckoutApiError>::into)?;
-        let show_powered_by = !self
-            .feature_resolver
-            .resolve(organization.id)
-            .await
-            .is_enabled(meteroid_app::features::gates::WHITELABEL);
         let test_mode =
             meteroid_store::services::customer_emails::tenant_test_mode(&self.store, tenant)
                 .await
@@ -847,7 +727,6 @@ impl PortalCheckoutServiceComponents {
             brand_color: branding.brand_color,
             theme_mode: branding.theme_mode,
             roundness: branding.roundness,
-            show_powered_by,
             require_billing_information: entity.require_billing_information,
             test_mode,
             ..Default::default()
@@ -885,11 +764,6 @@ impl PortalCheckoutServiceComponents {
             .get_organization_by_tenant_id(&tenant)
             .await
             .map_err(Into::<PortalCheckoutApiError>::into)?;
-        let show_powered_by = !self
-            .feature_resolver
-            .resolve(organization.id)
-            .await
-            .is_enabled(meteroid_app::features::gates::WHITELABEL);
         let test_mode =
             meteroid_store::services::customer_emails::tenant_test_mode(&self.store, tenant)
                 .await
@@ -939,9 +813,15 @@ impl PortalCheckoutServiceComponents {
             None
         };
 
+        let checkout_url = self
+            .store
+            .pending_checkout_url(&subscription_details.subscription)
+            .await
+            .map_err(Into::<PortalCheckoutApiError>::into)?;
         let mut subscription_proto =
             crate::subscriptions::mapping::subscriptions::details_domain_to_proto(
                 subscription_details.clone(),
+                checkout_url,
             )?;
         self.name_credit_units(tenant, &mut subscription_proto)
             .await?;
@@ -1020,23 +900,28 @@ impl PortalCheckoutServiceComponents {
                 .applied_coupons
                 .iter()
                 .filter(|applied| applied.applied_coupon.is_active)
-                .filter_map(|applied| match &applied.coupon.discount {
-                    Some(
-                        discount @ CouponDiscount::Credit {
-                            currency,
-                            expires_in_days,
-                            ..
-                        },
-                    ) => discount
-                        .credit_minor()
-                        .map(|amount| PromotionalCreditCoupon {
-                            coupon_code: applied.coupon.display_label().to_string(),
-                            coupon_name: applied.coupon.description.clone(),
-                            amount: amount.to_non_negative_u64(),
-                            currency: currency.clone(),
-                            expires_in_days: *expires_in_days,
-                        }),
-                    _ => None,
+                .filter_map(|applied| {
+                    match &applied
+                        .coupon
+                        .discount_in(&subscription_details.subscription.currency)
+                    {
+                        Some(
+                            discount @ CouponDiscount::Credit {
+                                currency,
+                                expires_in_days,
+                                ..
+                            },
+                        ) => discount
+                            .credit_minor()
+                            .map(|amount| PromotionalCreditCoupon {
+                                coupon_code: applied.coupon.display_label().to_string(),
+                                coupon_name: applied.coupon.description.clone(),
+                                amount: amount.to_non_negative_u64(),
+                                currency: currency.clone(),
+                                expires_in_days: *expires_in_days,
+                            }),
+                        _ => None,
+                    }
                 })
                 .collect()
         } else {
@@ -1087,7 +972,6 @@ impl PortalCheckoutServiceComponents {
             roundness: branding.roundness,
             next_invoice_minimum,
             credit_coupons,
-            show_powered_by,
             require_billing_information,
             test_mode,
         })

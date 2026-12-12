@@ -1,11 +1,14 @@
 //! Why a draft could not be issued: the reason told from the error of the failed attempt.
 use crate::errors::StoreError;
 use chrono::{DateTime, Utc};
-use common_domain::ids::{InvoiceId, TenantId};
+use common_domain::ids::{BaseId, CustomerId, EventId, InvoiceId, SubscriptionId, TenantId};
 use diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow;
 use error_stack::{AttachmentKind, FrameKind, Report};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum InvoiceFinalizeFailureReason {
     Other,
     /// Usage could not be read or priced, or recomputed to nothing where lines were billed.
@@ -13,6 +16,8 @@ pub enum InvoiceFinalizeFailureReason {
     Tax,
     /// Credit could not be settled against the invoice.
     Credit,
+    /// Usage no rate prices: an automatic finalization waits for its rates.
+    Unrated,
 }
 
 impl InvoiceFinalizeFailureReason {
@@ -22,6 +27,7 @@ impl InvoiceFinalizeFailureReason {
             Self::Usage => "USAGE",
             Self::Tax => "TAX",
             Self::Credit => "CREDIT",
+            Self::Unrated => "UNRATED",
         }
     }
 
@@ -31,6 +37,7 @@ impl InvoiceFinalizeFailureReason {
             "USAGE" => Ok(Self::Usage),
             "TAX" => Ok(Self::Tax),
             "CREDIT" => Ok(Self::Credit),
+            "UNRATED" => Ok(Self::Unrated),
             other => Err(StoreError::InvalidArgument(format!(
                 "unknown finalize failure reason {other:?}"
             ))),
@@ -65,6 +72,33 @@ impl InvoiceFinalizeFailureReason {
     }
 }
 
+/// A draft that could not be issued, sent when it first fails (`invoice.finalize_failed`): a
+/// retry failing again sends nothing until the draft is issued and fails anew.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct InvoiceFinalizeFailedEvent {
+    pub id: EventId,
+    pub tenant_id: TenantId,
+    pub invoice_id: InvoiceId,
+    pub customer_id: CustomerId,
+    pub subscription_id: Option<SubscriptionId>,
+    pub reason: InvoiceFinalizeFailureReason,
+    /// Fit for the user, e.g. the usage no rate prices.
+    pub error: String,
+    pub failed_at: DateTime<Utc>,
+}
+
+impl InvoiceFinalizeFailedEvent {
+    pub const ROUTING_KEY: &'static str = "invoice.finalize_failed";
+
+    /// One per failing streak of a draft.
+    pub fn event_id(invoice_id: InvoiceId, first_failed_at: DateTime<Utc>) -> EventId {
+        const NAMESPACE: uuid::Uuid =
+            uuid::Uuid::from_u128(0x6f1c_2a8e_93d4_4b57_a0e2_5c71_d84b_19f3);
+        let key = format!("{}:{}", invoice_id.as_uuid(), first_failed_at.to_rfc3339());
+        EventId::from(uuid::Uuid::new_v5(&NAMESPACE, key.as_bytes()))
+    }
+}
+
 /// Attached to an error that stops a finalization with nothing wrong with the draft (it waits
 /// for a volume agreement's window, the request asked the impossible): it is not recorded.
 #[derive(Debug, Clone, Copy)]
@@ -91,6 +125,9 @@ const ERROR_TEXT_MAX_CHARS: usize = 2000;
 
 /// The error as stored: its contexts, outermost first, then what was attached to explain them.
 pub fn failure_text(error: &Report<StoreError>) -> String {
+    if let Some(hold) = crate::rate_cards::UsageUnrated::of(error) {
+        return hold.0.clone();
+    }
     let mut text = format!("{error:#}");
     for frame in error.frames() {
         if let FrameKind::Attachment(AttachmentKind::Printable(printable)) = frame.kind() {

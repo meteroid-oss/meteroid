@@ -18,7 +18,6 @@ pub mod eligibility;
 pub mod entitlements;
 pub mod eventinsights;
 pub mod events;
-pub mod featurerequests;
 pub mod financeexports;
 pub mod instance;
 pub mod internal;

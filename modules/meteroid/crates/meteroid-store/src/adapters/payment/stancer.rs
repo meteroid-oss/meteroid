@@ -102,6 +102,10 @@ impl StancerConnector {
     }
 
     fn client() -> &'static StancerClient {
+        #[cfg(feature = "test-provider-urls")]
+        if let Some(client) = test_api::client() {
+            return client;
+        }
         static CLIENT: OnceLock<StancerClient> = OnceLock::new();
         CLIENT.get_or_init(StancerClient::new)
     }
@@ -358,6 +362,40 @@ impl MandateOps for StancerConnector {
             .await
             .map_err(|e| map_stancer_error(StancerOp::PaymentMethod, e))?;
         owned_card_snapshot(card, external_customer_id)
+    }
+
+    async fn detach_payment_method(
+        &self,
+        external_payment_method_id: &str,
+        _external_customer_id: &str,
+    ) -> Result<(), Report<ConnectorError>> {
+        let secret_key = self.secret_key();
+        let client = Self::client();
+        match client
+            .delete_card(external_payment_method_id, &secret_key)
+            .await
+        {
+            Ok(()) => Ok(()),
+            // Undocumented for a card unknown or already deleted: confirm it is gone.
+            Err(StancerError::Stancer(req_err))
+                if (400..500).contains(&req_err.http_status)
+                    && !matches!(req_err.http_status, 401 | 403 | 429) =>
+            {
+                match client
+                    .get_card(external_payment_method_id, &secret_key)
+                    .await
+                {
+                    Ok(card) if card.deleted => Ok(()),
+                    Err(StancerError::Stancer(e)) if matches!(e.http_status, 404 | 410) => Ok(()),
+                    Ok(_) => Err(map_stancer_error(
+                        StancerOp::PaymentMethod,
+                        StancerError::Stancer(req_err),
+                    )),
+                    Err(e) => Err(map_stancer_error(StancerOp::PaymentMethod, e)),
+                }
+            }
+            Err(e) => Err(map_stancer_error(StancerOp::PaymentMethod, e)),
+        }
     }
 
     /// Server-side completion driven by the return-URL redirect. The intent's
@@ -686,8 +724,8 @@ fn intent_is_terminally_dead(status: &PaymentIntentStatus) -> bool {
 }
 
 /// `(amount, capture)` for the hosted setup intent. Checkout and invoice
-/// contexts capture the REAL amount in-flow (mutually exclusive); only the
-/// plain add-payment-method setup is a pure 0-amount card save.
+/// contexts capture the REAL amount in-flow (mutually exclusive); the plain
+/// add-payment-method setup and a checkout with nothing due are a 0-amount card save.
 fn setup_intent_posture(
     checkout: Option<&super::model::HostedCheckoutContext>,
     invoice_payment: Option<&super::model::HostedInvoicePaymentContext>,
@@ -699,6 +737,7 @@ fn setup_intent_posture(
                     .to_string(),
             );
         }
+        (Some(ctx), None) if ctx.amount_minor == 0 => None,
         (Some(ctx), None) => Some(ctx.amount_minor),
         (None, Some(ctx)) => Some(ctx.amount_minor),
         (None, None) => None,
@@ -1056,6 +1095,33 @@ fn map_stancer_error(op: StancerOp, e: StancerError) -> Report<ConnectorError> {
 fn normalize_stancer_mobile(phone: Option<&str>) -> Option<String> {
     let cleaned: String = phone?.chars().filter(|c| !c.is_whitespace()).collect();
     (!cleaned.is_empty() && cleaned.chars().count() <= 16).then_some(cleaned)
+}
+
+/// Points every Stancer connector of the process at a stand-in API, for integration tests.
+#[cfg(feature = "test-provider-urls")]
+pub mod test_api {
+    use super::StancerClient;
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    static BASE: OnceLock<String> = OnceLock::new();
+
+    /// Set once per process; a later call with another base is ignored.
+    pub fn use_base(base: &str) {
+        let _ = BASE.set(base.to_owned());
+    }
+
+    pub(super) fn client() -> Option<&'static StancerClient> {
+        static CLIENT: OnceLock<StancerClient> = OnceLock::new();
+        let base = BASE.get()?;
+        Some(CLIENT.get_or_init(|| {
+            StancerClient::from_parts(
+                base.as_str(),
+                Duration::from_secs(5),
+                Duration::from_secs(10),
+            )
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -1628,12 +1694,13 @@ mod tests {
 
         assert_eq!(setup_intent_posture(None, None), Ok((0, false)));
 
-        // Never create a capturing intent for a non-positive amount.
+        // A checkout with nothing due saves the card without capturing.
         let zero = HostedCheckoutContext {
             amount_minor: 0,
             ..ctx.clone()
         };
-        assert!(setup_intent_posture(Some(&zero), None).is_err());
+        assert_eq!(setup_intent_posture(Some(&zero), None), Ok((0, false)));
+        // Never create a capturing intent for a negative amount, nor a 0-amount invoice payment.
         let negative = HostedCheckoutContext {
             amount_minor: -100,
             ..ctx.clone()

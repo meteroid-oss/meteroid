@@ -54,6 +54,7 @@ const BLOCKED_REASON: Record<InvoiceFinalizeFailureReason, string> = {
   [InvoiceFinalizeFailureReason.USAGE]: 'Usage not ready',
   [InvoiceFinalizeFailureReason.TAX]: 'Missing tax setup',
   [InvoiceFinalizeFailureReason.CREDIT]: 'Credit not applied',
+  [InvoiceFinalizeFailureReason.UNRATED]: 'Usage without a rate',
   [InvoiceFinalizeFailureReason.OTHER]: 'Needs a look',
 }
 

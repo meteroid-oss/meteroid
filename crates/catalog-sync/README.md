@@ -18,15 +18,16 @@ catalog-sync apply --file catalog.toml [--prune]
   families, products, metrics, feature properties, features. A feature's `defaults` are written as
   one list, so a row left out of the file is revoked.
 - A feature, product, resource type or feature property absent from the file is listed as `?`.
-  With `--prune` it is archived instead, after everything else is written. Product families are
-  created and renamed, never archived.
-- Reports as `!` what an update can't change: a feature's type, `counted_by` or metric, a
-  product's family, a feature property's type, a metric's `event_code`, `aggregation` or
-  `aggregation_key`, an archived object, an undeclared `metric` the tenant lacks or that isn't
-  attributed to the feature's `applies_per` type. `apply` refuses to run while there are any.
-- With `--prune`, a feature whose type, `counted_by` or metric changed is replaced: archived,
-  which frees its code, and created again under it. The rows plans, add-ons and customers gave
-  it stay on the archived feature.
+  With `--prune` it is archived instead, after everything else is written, except a product: plans
+  and add-ons charge products made in the dashboard, so one absent from the file is only listed.
+  Product families are created and renamed, never archived.
+- Reports as `!` what an update can't change: a feature's type, `counted_by`, metric or
+  `applies_per`, a product's family, a feature property's type, a metric's `event_code`,
+  `aggregation` or `aggregation_key`, an archived object, an undeclared `metric` the tenant lacks
+  or that isn't attributed to the feature's `applies_per` type. `apply` refuses to run while there are any.
+- With `--prune`, a feature whose type, `counted_by`, metric or `applies_per` changed is replaced:
+  archived, which frees its code, and created again under it. The rows plans, add-ons and
+  customers gave it stay on the archived feature, to be given again to the new one.
 
 ## The file
 

@@ -193,6 +193,7 @@ pub(in crate::services) struct PricedLines {
     pub reopened: Box<[super::minimum::PeriodTrueUp]>,
     pub span: BilledSpan,
     pub pool_bases: Vec<meteroid_domain::invoice_lines::PricedBasis>,
+    pub usage_reads: Vec<meteroid_domain::usage_snapshots::LineUsageRead>,
 }
 
 impl PricedLines {
@@ -412,6 +413,7 @@ impl Services {
             true_up,
             reopened,
             pool_bases,
+            usage_reads,
             ..
         } = priced;
         let mut invoice_lines = invoice_lines;
@@ -431,10 +433,12 @@ impl Services {
         let owed = queue.owed(&subscription_details.applied_coupons, currency);
         let applicable = super::discount::applicable_coupons(&owed);
         let add_ons = queue.add_ons_of(&invoice_lines);
-        let starts = invoice_lines
+        let periods = invoice_lines
             .iter()
-            .map(|line| Some(line.start_date))
+            .map(|line| Some((line.start_date, line.end_date)))
             .collect();
+        let contract = queue.contract_of(&invoice_lines);
+        let charges = invoice_lines.iter().map(LineItem::charge).collect();
         let assembled = assemble_lines(
             &mut invoice_lines,
             &AssemblyInputs {
@@ -442,7 +446,9 @@ impl Services {
                 coupons: queue.inputs(&applicable, currency),
                 discount: None,
                 add_ons,
-                starts,
+                periods,
+                contract,
+                charges,
             },
         );
         let discount_total = assembled.discount;
@@ -515,6 +521,7 @@ impl Services {
 
         Ok(ComputedInvoiceContent {
             pool_bases,
+            usage_reads,
             ..ComputedInvoiceContent::of(
                 invoice_lines,
                 totals,
@@ -547,7 +554,9 @@ impl Services {
                 coupons: Vec::new(),
                 discount: Some(discount.unwrap_or(0)),
                 add_ons: Vec::new(),
-                starts: Vec::new(),
+                periods: Vec::new(),
+                contract: Vec::new(),
+                charges: Vec::new(),
             },
         )
         .discount;
@@ -1181,6 +1190,7 @@ mod tests {
 
     fn priced(amount_subtotal: i64, taxable_amount: i64) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "line".to_owned(),
             name: "line".to_owned(),
             charge_type: None,
@@ -1214,6 +1224,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

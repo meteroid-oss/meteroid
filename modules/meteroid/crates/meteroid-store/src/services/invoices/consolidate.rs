@@ -300,17 +300,19 @@ impl Services {
             self.close_volume_agreement_windows(conn, tenant_id, &pooled)
                 .await?;
             let mut refreshed: Vec<Invoice> = Vec::with_capacity(members.len());
+            let mut usage_reads = Vec::new();
             for m in &members {
-                let (_, pool_bases) = self
+                let (_, priced) = self
                     .refresh_invoice_data_priced(conn, m.id, tenant_id, &None, true)
                     .await?;
                 crate::services::volume_agreements::record_priced_bases_tx(
                     conn,
                     tenant_id,
                     m.id,
-                    &pool_bases,
+                    &priced.pool_bases,
                 )
                 .await?;
+                usage_reads.extend(priced.usage_reads);
                 let fresh: Invoice = InvoiceRow::find_by_id(conn, tenant_id, m.id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
@@ -452,16 +454,27 @@ impl Services {
             // refresh=false: the parent's lines were combined fresh just above and there is no single
             // subscription to recompute from, which satisfies settle's freshness contract. An empty
             // result means every merged period was empty, so the parent is Closed.
-            self.settle_recurring_invoice_tx(
-                conn,
-                &Actor::System,
-                parent.id,
-                tenant_id,
-                false,
-                &None,
-            )
-            .await
-            .map(|_| ())
+            let settled = self
+                .settle_recurring_invoice_tx(
+                    conn,
+                    &Actor::System,
+                    parent.id,
+                    tenant_id,
+                    false,
+                    &None,
+                )
+                .await?;
+            // The parent bills its members' lines, so it keeps the reads they were priced from.
+            if settled.invoice.status == InvoiceStatusEnum::Finalized {
+                super::usage_snapshot::UsageCapture::of(
+                    &settled.invoice,
+                    &settled.invoice.line_items,
+                    Ok(&usage_reads),
+                )?
+                .insert_tx(conn)
+                .await?;
+            }
+            Ok(())
         })
         .await
     }
@@ -773,6 +786,7 @@ impl Services {
             tax_amount: merged.tax_amount,
             amount_due: billing_core::amount_due(merged.total, 0, applied_credits),
             pool_bases: Vec::new(),
+            usage_reads: Vec::new(),
         })
     }
 }

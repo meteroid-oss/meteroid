@@ -153,6 +153,7 @@ impl Stack {
                     tenant_id: TENANT_ID,
                     product_family_id: PRODUCT_FAMILY_ID,
                     product_id: None,
+                    measure: Default::default(),
                 },
             )
             .await
@@ -229,6 +230,7 @@ impl Stack {
             label: None,
         };
         CreateSubscription {
+            currency: None,
             portal: None,
             option: None,
             subscription: SubscriptionNew {
@@ -507,6 +509,7 @@ impl Stack {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await
@@ -682,6 +685,7 @@ impl Stack {
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await
@@ -960,10 +964,9 @@ async fn preview_and_invoice_agree(opened: Opened) {
         Opened::StartedToday | Opened::RenewedToday { issued: false }
     );
     let opens_today = opened != Opened::Earlier;
-    let now = (clock - chrono::Duration::minutes(1)).max(at(today, 0));
-
-    stack
-        .ingest(
+    // Started today, they bill no usage from before their creation (R-215): it comes after.
+    let ingest = |now: DateTime<Utc>| {
+        stack.ingest(
             vec![
                 // standard 1M = €12.00
                 Tokens {
@@ -992,7 +995,11 @@ async fn preview_and_invoice_agree(opened: Opened) {
             ],
             range(start, today + Days::new(1)),
         )
-        .await;
+    };
+    let before = (clock - chrono::Duration::minutes(1)).max(at(today, 0));
+    if opened != Opened::StartedToday {
+        ingest(before).await;
+    }
 
     // Before subscribing: a first invoice is issued as the subscription is created.
     match opened {
@@ -1015,6 +1022,13 @@ async fn preview_and_invoice_agree(opened: Opened) {
         .subscribe_with(CUST_SPOTIFY_ID, start, None, anchor, advance_fee, None)
         .await
         .expect("B");
+    let now = if opened == Opened::StartedToday {
+        let now = Utc::now();
+        ingest(now).await;
+        now
+    } else {
+        before
+    };
     stack.process_cycles().await;
     for subscription in [a, b] {
         let period = stack
@@ -1076,6 +1090,11 @@ async fn preview_and_invoice_agree(opened: Opened) {
     // One at a time: B's attribution depends on A's end, so B's cancellation priced while A's is
     // still uncommitted reads metering again and is retried later, past this test's passes.
     stack.grace_hours(-1).await;
+    // Metering bounds a window to whole seconds: an ending in the usage's second would leave it out.
+    let next_second = DateTime::from_timestamp(now.timestamp() + 1, 0).expect("a second");
+    if let Ok(wait) = (next_second - Utc::now()).to_std() {
+        tokio::time::sleep(wait).await;
+    }
     for subscription in [a, b] {
         stack
             .meteroid
@@ -1911,6 +1930,7 @@ async fn test_an_attribution_change_is_refused_while_a_subscription_for_a_resour
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                measure: Default::default(),
             },
         )
         .await
@@ -2012,6 +2032,7 @@ async fn test_the_attribution_preview_of_a_max_metric_reads_each_subscription_s_
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                measure: Default::default(),
             },
         )
         .await
@@ -5123,6 +5144,7 @@ async fn test_a_late_fee_for_a_metric_no_other_prices_bills_from_its_date() {
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                measure: Default::default(),
             },
         )
         .await

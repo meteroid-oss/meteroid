@@ -1,3 +1,7 @@
+import Decimal from 'decimal.js'
+
+import { formatMajor } from '@/lib/utils/numbers'
+
 import type { DetailedInvoice, LineItem } from '@/rpc/api/invoices/v1/models_pb'
 
 export interface InvoiceSummaryRow {
@@ -43,6 +47,19 @@ export const lineShownUnitPrice = (
   line.taxInclusiveQuote
     ? (line.taxInclusiveQuote.listUnitPrice ?? line.taxInclusiveQuote.unitPrice)
     : (line.listUnitPrice ?? line.unitPrice)
+
+/** `2.9% of €1,234.56`: what a percentage line's quantity and shown unit price mean, as on the PDF. */
+export const lineRateOfAmount = (
+  line: Pick<
+    LineItem,
+    'unitPriceIsRate' | 'quantity' | 'unitPrice' | 'listUnitPrice' | 'taxInclusiveQuote'
+  >,
+  currency: string
+): string | undefined => {
+  const rate = lineShownUnitPrice(line)
+  if (!line.unitPriceIsRate || !line.quantity || !rate) return undefined
+  return `${new Decimal(rate).mul(100).toString()}% of ${formatMajor(line.quantity, currency)}`
+}
 
 export const lineShownSubLines = (line: Pick<LineItem, 'subLineItems' | 'taxInclusiveQuote'>) =>
   line.taxInclusiveQuote?.subLineItems.length

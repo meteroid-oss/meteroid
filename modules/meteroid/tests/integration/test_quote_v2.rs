@@ -1437,7 +1437,6 @@ async fn the_seller_previews_the_portal_without_opening_it() {
         .unwrap();
     assert_eq!(opened.theme_mode, shown.theme_mode);
     assert_eq!(opened.roundness, shown.roundness);
-    assert_eq!(opened.show_powered_by, shown.show_powered_by);
     assert_eq!(opened.comments, shown.comments);
 }
 
@@ -1447,6 +1446,7 @@ mod outcome_emails {
     use crate::data::ids::INVOICING_ENTITY_ID;
     use crate::harness::{TestEnv, test_env};
     use crate::test_customer_emails::{clients, enable_emails};
+    use meteroid_domain::customer_emails::EmailKind;
     use meteroid_grpc::meteroid::api;
     use meteroid_grpc::meteroid::portal::quotes::v1 as portal;
     use meteroid_grpc::meteroid::portal::quotes::v1::portal_quote_service_client::PortalQuoteServiceClient;
@@ -1648,16 +1648,8 @@ mod outcome_emails {
     async fn a_disabled_acceptance_email_still_tells_the_owner(#[future] test_env: TestEnv) {
         let env = test_env.await;
         enable_emails(&env).await;
-        clients(&env)
-            .await
-            .customer_emails
-            .set_email_kind_enabled(api::customeremails::v1::SetEmailKindEnabledRequest {
-                invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-                kind: api::customeremails::v1::EmailKind::QuoteAccepted.into(),
-                enabled: false,
-            })
-            .await
-            .unwrap();
+        env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::QuoteAccepted, false)
+            .await;
         let id = published(&env, signers(&[BUYER])).await;
 
         assert!(sign_as(&env, &id, BUYER).await.accepted);
@@ -1752,7 +1744,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                 percentage: "20".to_owned(),
             },
         ),
-        Some(3),
+        Some(1),
     )
     .await;
     let setup = coupon(
@@ -1768,6 +1760,23 @@ async fn the_document_states_the_terms_of_its_coupons() {
         None,
     )
     .await;
+    // A fixed discount in dollars reads in the quote's euros, as its subscription redeems it.
+    let partner = coupon(
+        "PARTNER",
+        "",
+        api::coupons::v1::coupon_discount::DiscountType::Fixed(
+            api::coupons::v1::coupon_discount::FixedDiscount {
+                amount: "110".to_owned(),
+                currency: "USD".to_owned(),
+                amounts: vec![api::coupons::v1::coupon_discount::CurrencyAmount {
+                    currency: "EUR".to_owned(),
+                    amount: "100".to_owned(),
+                }],
+            },
+        ),
+        None,
+    )
+    .await;
 
     let created = env
         .create(api::quotes::v1::CreateQuote {
@@ -1775,6 +1784,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                 coupons: vec![
                     api::quotes::v1::CreateQuoteCoupon { coupon_id: welcome },
                     api::quotes::v1::CreateQuoteCoupon { coupon_id: setup },
+                    api::quotes::v1::CreateQuoteCoupon { coupon_id: partner },
                 ],
             }),
             ..quote()
@@ -1795,7 +1805,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
                     },
                 )),
             }),
-            recurring_value: Some(3),
+            recurring_value: Some(1),
             duration_months: None,
             offer: None,
         },
@@ -1815,10 +1825,26 @@ async fn the_document_states_the_terms_of_its_coupons() {
             duration_months: None,
             offer: None,
         },
+        api::quotes::v1::QuoteCouponTerms {
+            code: "PARTNER".to_owned(),
+            description: None,
+            discount: Some(api::coupons::v1::CouponDiscount {
+                discount_type: Some(api::coupons::v1::coupon_discount::DiscountType::Fixed(
+                    api::coupons::v1::coupon_discount::FixedDiscount {
+                        amount: "100".to_owned(),
+                        currency: "EUR".to_owned(),
+                        amounts: vec![],
+                    },
+                )),
+            }),
+            recurring_value: None,
+            duration_months: None,
+            offer: None,
+        },
     ];
 
     let detailed = env.get(&created.id).await;
-    assert_eq!(detailed.coupons.len(), 2);
+    assert_eq!(detailed.coupons.len(), 3);
     assert_eq!(detailed.coupon_terms, expected);
 
     let token = env.portal_token(&created.id, SIGNER).await;
@@ -1850,8 +1876,12 @@ async fn the_document_states_the_terms_of_its_coupons() {
         .iter()
         .filter_map(|c| c["code"].as_str())
         .collect();
-    assert_eq!(codes, ["WELCOME20", "SETUP100"]);
-    assert_eq!(document["coupons"][0]["recurring_value"], 3);
+    assert_eq!(codes, ["WELCOME20", "SETUP100", "PARTNER"]);
+    assert_eq!(document["coupons"][0]["recurring_value"], 1);
+    assert_eq!(
+        document["coupons"][2]["discount"]["Fixed"]["currency"],
+        "EUR"
+    );
 }
 
 #[tokio::test]
@@ -1961,7 +1991,14 @@ async fn a_coupon_discount_is_locked_while_an_open_quote_offers_it() {
         })
         .await
         .unwrap();
-    edit("Spring offer", "10").await.unwrap();
+    let redeemed = edit("Spring offer", "10").await.unwrap_err();
+    assert_eq!(redeemed.code(), Code::InvalidArgument);
+    assert!(
+        redeemed
+            .message()
+            .contains("its discount can no longer change")
+    );
+    edit("Summer offer", "20").await.unwrap();
 }
 
 /// The quote offer tests' environment opening every gate, so a catalog offer can be named.
@@ -2132,30 +2169,6 @@ async fn a_quote_updated_without_an_offer_states_none() {
         env.get(&created.quote.as_ref().unwrap().id).await.offer,
         None
     );
-}
-
-/// Naming a catalog offer on a quote is Enterprise; the plan's offer is not.
-/// Rules: R-187
-#[tokio::test]
-async fn a_catalog_offer_on_a_quote_is_refused_without_enterprise() {
-    let env = env().await;
-    let offer = catalog_offer(&env).await;
-    let refused = env
-        .clients
-        .quotes
-        .clone()
-        .create_quote(api::quotes::v1::CreateQuoteRequest {
-            quote: Some(api::quotes::v1::CreateQuote {
-                offer: asks(api::quotes::v1::quote_offer::Asked::OfferId(
-                    offer.id.as_proto(),
-                )),
-                ..quote()
-            }),
-        })
-        .await
-        .expect_err("a catalog offer is Enterprise");
-    assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
-    assert_eq!(refused.message(), "Offers are not included in your plan");
 }
 
 /// In Enterprise a quote names a catalog offer and reads it back by name with its grants.

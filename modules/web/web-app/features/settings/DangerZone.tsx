@@ -91,7 +91,8 @@ export const DangerZone = () => {
       toast.success('Organization scheduled for deletion')
       window.location.replace('/')
     },
-    onError: (err: Error) => toast.error(err.message ?? 'Failed to delete organization'),
+    onError: (err: Error) =>
+      toast.error(ConnectError.from(err).rawMessage || 'Failed to delete organization'),
   })
 
   // Pending deletion, a tenant opens read-only: it is restored from its banner.
@@ -106,11 +107,10 @@ export const DangerZone = () => {
       ? 'Production tenants cannot be deleted.'
       : null
 
+  // A production tenant that has customers or invoices keeps the organization: the server says so.
   const organizationDisabledReason = !isAdmin
     ? 'Only organization admins can delete the organization.'
-    : hasProductionTenant
-      ? 'An organization with a production tenant cannot be deleted.'
-      : null
+    : null
 
   const productionCount = tenants.filter(
     t => t.environment === TenantEnvironmentEnum.PRODUCTION
@@ -193,8 +193,9 @@ export const DangerZone = () => {
       onConfirm: () => deleteOrgMut.mutate({}),
       confirmation: {
         header: 'Delete organization',
-        message:
-          'This organization and every tenant under it will be permanently deleted, with all data. This cannot be undone.',
+        message: hasProductionTenant
+          ? 'This organization and every tenant under it will be permanently deleted, with all data. This cannot be undone. Its production tenant must have no customers or invoices: an organization that has billed for real cannot be deleted.'
+          : 'This organization and every tenant under it will be permanently deleted, with all data. This cannot be undone.',
         confirmLabel: 'Delete organization',
       },
     },

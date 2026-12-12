@@ -17,7 +17,7 @@ import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 import type { OfferRequestSchema, TrialRequestSchema } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
-/** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
+/** The plan's start offer, none, or a catalog offer in its place. */
 export type StartOfferMode = 'plan' | 'none' | 'catalog'
 
 /** The chosen start offer's trial (`plan`), none, or one of its own. */
@@ -95,6 +95,31 @@ export const ownTrialChoice = (
         trialFeaturesOf: next.featuresOf,
         trialEnd: next.end,
       }
+
+type TrialLength = Pick<TrialChoice, 'trialMode' | 'trialDuration' | 'trialUntil'>
+
+/** The trial's days: the chosen offer's (`offerTrial`), its own, or up to its end from `start`. */
+export const trialDaysOf = (choice: TrialLength, start: Date, offerTrial?: TrialTerms): number => {
+  switch (choice.trialMode) {
+    case 'plan':
+      return offerTrial?.durationDays ?? 0
+    case 'none':
+      return 0
+    case 'custom':
+      return choice.trialUntil
+        ? Math.max(1, differenceInCalendarDays(choice.trialUntil, start))
+        : (choice.trialDuration ?? 0)
+  }
+}
+
+/**
+ * A trial of its own until a date, in the days it lasts from `start`: once the subscription starts
+ * when paid or activated, a fixed end date would shorten or pass before it starts.
+ */
+export const trialInDays = <T extends TrialLength>(choice: T, start: Date): T =>
+  choice.trialMode === 'custom' && choice.trialUntil
+    ? { ...choice, trialDuration: trialDaysOf(choice, start), trialUntil: undefined }
+    : choice
 
 /** The editor's form: the trial terms, lasting days or until a date after `start`. */
 export const ownTrialSchema = (start?: Date) =>
@@ -270,6 +295,10 @@ export const trialEndNote = (
       }
   }
 }
+
+/** The review's note on the free trial: when billing starts, then its end as its card says it. */
+export const trialReviewNote = (billingStarts: string, endNote?: string) =>
+  [`billing starts ${billingStarts}`, endNote].filter(Boolean).join(' · ')
 
 /** The server's refusal of a trial or an offer the customer already had, else nothing. */
 export const trialRefusal = (error: unknown): string | undefined => {

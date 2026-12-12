@@ -1004,7 +1004,6 @@ mod mapper {
                 show_tax_info: Some(true),
                 show_legal_info: Some(true),
                 show_footer_custom_info: Some(true),
-                whitelabel: Some(false),
                 test_mode: false,
             },
             purchase_order: invoice.purchase_order.clone(),
@@ -1184,6 +1183,7 @@ mod mapper {
                         .map(|share| meteroid_money::Money::from_minor(share, currency)),
                     credit,
                     prepaid_credit: line.states_prepaid_credit(),
+                    unit_price_is_rate: line.unit_price_is_rate,
                     usage_breakdown: line.usage_breakdown_parts().map(|(key, parts)| {
                         invoicing_model::LineUsageBreakdown {
                             key: key.to_owned(),

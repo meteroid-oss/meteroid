@@ -13,6 +13,7 @@ const finalizeFailureReasonLabel: Record<InvoiceFinalizeFailureReason, string> =
   [InvoiceFinalizeFailureReason.USAGE]: 'Usage could not be computed',
   [InvoiceFinalizeFailureReason.TAX]: 'Tax could not be computed',
   [InvoiceFinalizeFailureReason.CREDIT]: 'Credit could not be applied',
+  [InvoiceFinalizeFailureReason.UNRATED]: 'Usage without a rate',
 }
 
 export const FinalizeFailureNotice = ({ failure }: { failure: InvoiceFinalizeFailure }) => (

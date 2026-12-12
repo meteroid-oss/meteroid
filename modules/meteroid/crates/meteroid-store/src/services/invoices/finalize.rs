@@ -1,3 +1,4 @@
+use super::usage_snapshot::UsageCapture;
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
 use crate::repositories::credit::customer_credit as credit;
 use crate::repositories::credit::line_allocation;
@@ -32,9 +33,11 @@ use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_finalize_failures::{
-    FinalizeAttempt, InvoiceFinalizeFailureReason, NotAFinalizeFailure, failure_text,
+    FinalizeAttempt, InvoiceFinalizeFailedEvent, InvoiceFinalizeFailureReason, NotAFinalizeFailure,
+    failure_text,
 };
 use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::usage_snapshots::{LineUsageRead, UsageNotCaptured};
 use meteroid_domain::{
     CouponLineItem, DetailedInvoice, Invoice, InvoiceLinesPatch, LineItem, LineItemKind,
     SubscriptionDetails,
@@ -148,14 +151,23 @@ impl Services {
     /// finalizing must issue exactly what they previewed. A refresh would regenerate the usage
     /// lines and derive the total from coupons alone, dropping a manually set discount from the
     /// total while the discount column keeps it — an invoice that doesn't reconcile.
+    ///
+    /// Asked for by a user, it bills the usage that is rated: usage no rate prices is left out,
+    /// where an API token, a workflow or an automatic finalization waits for its rates.
     pub async fn finalize_invoice(
         &self,
         actor: Actor,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<DetailedInvoice> {
-        self.finalize_invoice_at(actor, id, tenant_id, IssueAt::Now, InvoiceDelivery::Normal)
-            .await
+        let by_user = matches!(actor, Actor::User { .. });
+        let finalize =
+            self.finalize_invoice_at(actor, id, tenant_id, IssueAt::Now, InvoiceDelivery::Normal);
+        if by_user {
+            crate::services::evaluate::pricer::LeaveUnrated::scope(finalize).await
+        } else {
+            finalize.await
+        }
     }
 
     pub async fn finalize_invoice_at(
@@ -217,20 +229,53 @@ impl Services {
         let Some(reason) = InvoiceFinalizeFailureReason::of(error) else {
             return;
         };
-        let recorded = match self.store.get_conn().await {
-            Ok(mut conn) => InvoiceFinalizeFailureRow::record(
-                &mut conn,
-                tenant_id,
-                invoice_id,
-                reason.as_str(),
-                &failure_text(error),
-                common_clock::now(),
-            )
-            .await
-            .map(|_| ())
-            .map_err(Into::<Report<StoreError>>::into),
-            Err(e) => Err(e),
-        };
+        let text = failure_text(error);
+        let now = common_clock::now();
+        let recorded = self
+            .store
+            .transaction(|conn| {
+                let text = text.clone();
+                async move {
+                    let attempts = InvoiceFinalizeFailureRow::record(
+                        conn,
+                        tenant_id,
+                        invoice_id,
+                        reason.as_str(),
+                        &text,
+                        now,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    // Sent as a draft starts failing; its retries failing again send nothing.
+                    if attempts != Some(1) {
+                        return Ok(());
+                    }
+                    let draft = InvoiceRow::find_by_id(conn, tenant_id, invoice_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let event = InvoiceFinalizeFailedEvent {
+                        id: InvoiceFinalizeFailedEvent::event_id(invoice_id, now),
+                        tenant_id,
+                        invoice_id,
+                        customer_id: draft.customer_id,
+                        subscription_id: draft.subscription_id,
+                        reason,
+                        error: text,
+                        failed_at: now,
+                    };
+                    self.store
+                        .internal
+                        .record_outbox_batch_tx(
+                            conn,
+                            tenant_id,
+                            &Actor::System,
+                            vec![OutboxEvent::invoice_finalize_failed(event)],
+                        )
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await;
         if let Err(e) = recorded {
             log::error!("failed finalization of draft {invoice_id} not recorded: {e:?}");
         }
@@ -295,6 +340,32 @@ impl Services {
             false,
             subscription_details_for_refresh,
             issue,
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::finalize_invoice_tx`] of a draft whose stored lines were priced in this
+    /// transaction from `priced`: the invoice keeps those reads.
+    pub(in crate::services) async fn finalize_priced_draft_tx(
+        &self,
+        conn: &mut PgConn,
+        actor: &Actor,
+        id: InvoiceId,
+        tenant_id: TenantId,
+        subscription_details: &Option<SubscriptionDetails>,
+        priced: Option<&[LineUsageRead]>,
+    ) -> StoreResult<DetailedInvoice> {
+        self.finalize_or_settle_invoice_tx(
+            conn,
+            actor,
+            id,
+            tenant_id,
+            false,
+            false,
+            subscription_details,
+            IssueAt::Now,
+            priced,
         )
         .await
     }
@@ -348,6 +419,7 @@ impl Services {
             true,
             subscription_details_for_refresh,
             issue,
+            None,
         )
         .await
     }
@@ -528,6 +600,7 @@ impl Services {
         may_close_empty_recurring: bool,
         subscription_details_for_refresh: &Option<SubscriptionDetails>,
         issue: IssueAt,
+        priced_before: Option<&[LineUsageRead]>,
     ) -> StoreResult<DetailedInvoice> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -616,7 +689,7 @@ impl Services {
 
             // Credit-priced usage draws its unit wallets here, under the invoice lock and before
             // tax: only what they leave uncovered becomes money.
-            let (mut patch, pool_bases) = self
+            let (mut patch, priced) = self
                 .build_invoice_lines_patch_priced(
                     conn,
                     &invoice,
@@ -628,6 +701,24 @@ impl Services {
                     },
                 )
                 .await?;
+            // A consolidated parent (settled from lines merged fresh, with no subscription) keeps
+            // its members' reads, written by the consolidation once it is finalized.
+            let consolidated_parent = may_close_empty_recurring
+                && !refresh_invoice_lines
+                && invoice.subscription_id.is_none();
+            let usage_capture = if consolidated_parent {
+                UsageCapture::default()
+            } else {
+                let reads = match (refresh_invoice_lines, priced_before) {
+                    (true, _) => Ok(priced.usage_reads.as_slice()),
+                    (false, Some(reads)) => Ok(reads),
+                    (false, None) if invoice.manually_edited_at.is_some() => {
+                        Err(UsageNotCaptured::ManuallyEdited)
+                    }
+                    (false, None) => Err(UsageNotCaptured::PricedBeforeFinalization),
+                };
+                UsageCapture::of(&invoice, &patch.line_items, reads)?
+            };
             // Metering read before the lock is served only for the query it answered: a pass that
             // asked for any other (inputs changed since) is priced again before anything is drawn.
             self.ensure_usage_served()?;
@@ -635,7 +726,7 @@ impl Services {
                 conn,
                 tenant_id,
                 invoice.id,
-                &pool_bases,
+                &priced.pool_bases,
             )
             .await?;
             let applied_coupons_amounts = patch.applied_coupons.clone();
@@ -786,6 +877,7 @@ impl Services {
                 .await?;
             }
 
+            usage_capture.insert_tx(conn).await?;
             let invoice_details = self
                 .increment_and_finalize(conn, lock, actor, invoice, applied_coupons_amounts, &issue)
                 .await?;
@@ -1519,6 +1611,7 @@ mod tests {
 
     fn usage_line(taxable: i64, unit: Option<(&str, i64, i64)>) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "usage".to_owned(),
             name: "Tokens".to_owned(),
             charge_type: None,
@@ -1564,6 +1657,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

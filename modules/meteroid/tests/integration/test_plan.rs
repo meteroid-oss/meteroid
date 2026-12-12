@@ -936,6 +936,7 @@ async fn test_plan_subscription_counts() {
                 PaginationRequest {
                     per_page: Some(100),
                     page: 0,
+                    exact_total: false,
                 },
                 None,
             )

@@ -1,6 +1,7 @@
 import type { NavIcon } from '@/components/layouts/TenantLayout/components/NavMain'
 import type { ProductFeature } from '@/components/locked/products'
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
+import type { Values as AddCreditValues } from '@/features/credit/addCreditForm'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { StartPrices } from '@/features/plans/canvas/planLines'
 import type { Denomination } from '@/features/plans/creditRule'
@@ -34,13 +35,11 @@ import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
 import type { RateCard, RateCardEntry } from '@/rpc/api/ratecards/v1/models_pb'
 import type { PortalAssignmentSchema } from '@/rpc/api/selfserve/v1/policy_pb'
-import type {
-  PlanPhaseTemplateSchema,
-  QuoteTerm,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type { PlanPhaseTemplateSchema, QuoteTerm } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import type { PendingScheduledEvent, Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { PendingInvoiceCredit } from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 import type { Wallet, WalletStatus, WalletSummary } from '@/rpc/api/wallets/v1/models_pb'
+import type { SubscriptionDetails as PortalSubscriptionDetails } from '@/rpc/portal/subscription/v1/subscription_pb'
 import type { Wallet as PortalWallet } from '@/rpc/portal/wallets/v1/models_pb'
 import type { GetCreditOverviewResponse } from '@/rpc/portal/wallets/v1/wallets_pb'
 import type { DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf'
@@ -139,6 +138,20 @@ export interface PlanStartPricesSource {
     planVersionId?: string
     offsetMonths?: number
   }) => StartPrices | undefined
+  /** A draft's phase priced charge by charge on the plan page, in the option and currency shown. */
+  usePhasePriceEditor?: (ctx: { planVersionId?: string; offsetMonths?: number }) => PhasePriceEditor
+}
+
+export interface PhasePriceEditor {
+  /** A draft with that phase. */
+  canEdit: boolean
+  saving: boolean
+  /** Opens the price form on the phase's price for the charge there. */
+  edit: (componentId: string, optionId: string, currency: string) => void
+  /** The list price there again. */
+  toList: (componentId: string, optionId: string, currency: string) => void
+  /** The open price form. */
+  dialog: ReactNode
 }
 
 /** One of the plan's optional sections, as a card of "More for this plan"; none when it doesn't apply. */
@@ -358,6 +371,8 @@ export interface PortalCancelFlowContext {
   subscriptionId: string
   planName: string
   periodEnd?: string
+  /** The free plan the customer moves to once the subscription ends. */
+  returnsTo?: string
   /** Called once the subscription is set to cancel or kept by an offer. */
   onDone: (outcome: CancelFlowOutcome, effectiveDate?: string) => void
   fallback: ReactNode
@@ -379,6 +394,11 @@ export interface CurrentPhase {
   /** Started inside a period. */
   prorated: boolean
   next?: { label: string; from: string }
+}
+
+/** A plan version's default term, read where a creation offers a term. */
+export interface PlanTermSource {
+  useDefaultTerm: (planVersionId: string | undefined) => QuoteTerm | undefined
 }
 
 /** What a phases module tells the core subscription page; the first one is used. */
@@ -426,7 +446,14 @@ export interface DetailAction<C> {
 }
 
 export type SettingsSectionTitle =
-  'Workspace' | 'Invoicing' | 'Finance' | 'Platform' | 'Organization' | 'Developers'
+  | 'Workspace'
+  | 'Billing'
+  | 'Customer experience'
+  | 'Finance'
+  | 'Integrations'
+  | 'Data model'
+  | 'Organization'
+  | 'Advanced'
 
 export interface SettingsTab {
   value: string
@@ -441,14 +468,14 @@ export interface SettingsTab {
   Content: ComponentType
 }
 
-/** A tab of the Security settings page; tabs are sorted by `order`. */
-export interface SecuritySettingsTab {
+/** A tab inside a settings tab (Security, Accounting); tabs are sorted by `order`. */
+export interface SettingsSubTab {
   value: string
   label: string
   order: number
   useVisible: () => boolean
   /** Shows the lock icon: the plan does not include the feature. */
-  useLocked: () => boolean
+  useLocked?: () => boolean
   Content: ComponentType
 }
 
@@ -963,6 +990,39 @@ export interface WalletListFilter {
   request: { status?: WalletStatus; autoTopUpFailing?: boolean }
 }
 
+/** A subscription of the portal, on its detail screen. */
+export interface PortalSubscriptionContext {
+  subscription: PortalSubscriptionDetails
+  currency: string
+}
+
+/** A tab of the portal subscription screen, between Overview and Preview. */
+export interface PortalSubscriptionTab {
+  key: string
+  label: string
+  Tab: ComponentType<PortalSubscriptionContext>
+}
+
+/** The change-plan dialog of a portal subscription. */
+export interface PortalChangePlanContext {
+  subscriptionId: string
+  onClose: () => void
+  onApplied: () => void
+}
+
+/**
+ * The plans the portal overview offers once the plan's limit is near: the section, rendered with
+ * the id `UPGRADE_SECTION_ID`, or undefined while none is offered.
+ */
+export interface PortalUpgradeOffer {
+  useSection: (ctx: { subscriptionId?: string; currency: string; enabled: boolean }) => ReactNode
+}
+
+/** Whether the portal Account settings may restrict what customers do; core only lifts restrictions. */
+export interface PortalRestrictions {
+  useAvailable: () => boolean
+}
+
 export interface PortalAlertsContext {
   credit?: GetCreditOverviewResponse
   /** Takes the customer to add credit to the wallet. */
@@ -997,6 +1057,26 @@ export interface CustomerParentContext {
   parentId?: string
 }
 
+/** A grant's fields in the Add credit dialog that narrow what the credit pays for. */
+export interface AddCreditScopeContext {
+  control: Control<AddCreditValues>
+  /** The wallet holds a credit unit, not money. */
+  creditUnit: boolean
+  subscriptions: { id: string; planName: string; startDate: string; scopeLabel?: string }[]
+  allowedProductIds?: ReadonlySet<string>
+  allowedHint?: string
+}
+
+/** The Customer emails settings tab as core renders it, for a slot rendering it in its place. */
+export interface CustomerEmailsTabContext {
+  defaultTab: ReactNode
+}
+
+/** What a customer-facing page shows by default in an attribution slot. */
+export interface AttributionContext {
+  attribution: ReactNode
+}
+
 /**
  * Slots filled with components, keyed to the props each component receives. Named
  * `<screen>.<area>`; contributions render in module order at the place documented below.
@@ -1022,6 +1102,8 @@ export interface ComponentSlots {
   'customerDetail.attention': CustomerDetailContext
   /** On the customer's Usage & revenue tab, after the usage. */
   'customerUsage.sections': CustomerDetailContext
+  /** On the customer's Entitlements tab, after the overrides. */
+  'customerEntitlements.sections': CustomerDetailContext
   /** Above the subscription, after the core notices. */
   'subscriptionDetail.attention': SubscriptionDetailContext
   /** Under the next invoice's title: what is billed before it, such as a phase's adjustment. */
@@ -1039,8 +1121,8 @@ export interface ComponentSlots {
   /** Right under a draft version's prices: how they change over a subscription's life. */
   'planDetail.pricing': PlanVersionContext
   /**
-   * Above a published version's prices: its phases, one picked (`?phase=<offset months>`) for the
-   * prices to show.
+   * Above a version's prices: its phases, one picked (`?phase=<offset months>`) for the prices to
+   * show; a draft's list prices without one picked.
    */
   'planDetail.phases': PlanVersionContext
   /** At the end of the plan page, after the core sections and above the version footer. */
@@ -1053,6 +1135,10 @@ export interface ComponentSlots {
   'generalSettings.rows': GeneralSettingsContext
   /** Rows of the Invoices settings form, before the billing-information row; each saves on its own. */
   'invoiceSettings.rows': InvoiceSettingsContext
+  /** In place of the Customer emails settings tab, which it receives; the first one is used. */
+  'customerEmailsSettings.tab': CustomerEmailsTabContext
+  /** In the Add credit dialog's advanced grant fields, before the priority. */
+  'addCredit.scopeFields': AddCreditScopeContext
   /** Rows of the customer email Sender settings' "Branding in emails" group, after the footer. */
   'emailSenderSettings.brandingRows': Record<never, never>
   /** After the customer's parent on its overview; without one, the parent is read-only. */
@@ -1067,6 +1153,14 @@ export interface ComponentSlots {
   'brandingSettings.sections': Record<never, never>
   /** Sections of the Customer portal settings, before its Account section. */
   'portalSettings.sections': Record<never, never>
+  /** In place of the customer portal's footer attribution, which it receives. */
+  'portalApp.attribution': AttributionContext
+  /** In place of the attribution under each embedded portal widget, which it receives. */
+  'portalEmbed.attribution': AttributionContext
+  /** In place of the quote page's attribution, which it receives. */
+  'quotePortal.attribution': AttributionContext
+  /** In place of the attribution in the payment panel's footer, which it receives. */
+  'paymentPanel.attribution': AttributionContext
   /** Sections of the Security page's two-factor tab, after the member's own settings. */
   'securitySettings.policies': Record<never, never>
   /** Next to the status badge of each wallet's card on the customer's Credit tab. */
@@ -1169,6 +1263,14 @@ export interface ComponentSlots {
   'portal.balance.dialogs': PortalBalanceContext
   /** The cancel dialog of a portal subscription; the first one replaces the core confirmation. */
   'portal.subscription.cancelFlow': PortalCancelFlowContext
+  /** In the portal subscription's header, before Cancel. */
+  'portal.subscription.actions': PortalSubscriptionContext
+  /** At the end of the portal subscription's Overview tab. */
+  'portal.subscription.sections': PortalSubscriptionContext
+  /** The dialog the portal's change-plan entries open; the first one is used. */
+  'portal.changePlan': PortalChangePlanContext
+  /** On the portal Credit page, after the credit cards. */
+  'portal.balance.redeem': Record<never, never>
   /** In the Storefront's "In the portal" section, under the plans: how cancelling works. */
   'journey.cancellation': Record<never, never>
 }
@@ -1218,7 +1320,9 @@ export type Slots = {
   /** Tabs of the settings page, placed in their section. */
   'settings.tabs': SettingsTab
   /** Tabs of the Security settings page, sorted with the core tabs by `order`. */
-  'securitySettings.tabs': SecuritySettingsTab
+  'securitySettings.tabs': SettingsSubTab
+  /** Tabs of the Accounting settings page, which shows once one of them is visible. */
+  'accountingSettings.tabs': SettingsSubTab
   /** Columns of the customer list, after the name. */
   'customerList.columns': CustomerListColumn
   /** Tabs of the customer page, placed among the core tabs. */
@@ -1247,6 +1351,8 @@ export type Slots = {
   'subscriptionDetail.actions': DetailAction<SubscriptionDetailContext>
   /** The subscription's phases, read by the core page; the first one is used. */
   'subscriptionDetail.phases': SubscriptionPhaseHooks
+  /** A plan version's default term; the first one is used. */
+  'plans.defaultTerm': PlanTermSource
   'subscriptionDetail.toldEvents': SubscriptionToldEvents
   'eventList.selectionActions': EventSelectionAction
   /** Notices of the help page, picked by `?topic=<id>`. */
@@ -1258,6 +1364,14 @@ export type Slots = {
   'wallets.queries': DescMethodUnary
   /** Queries refreshed with the portal's after any portal action. */
   'portal.queries': DescMethodUnary
+  /** Queries left stale after any portal action, not refetched: previews of the change just made. */
+  'portal.previews': DescMethodUnary
+  /** Tabs of the portal subscription screen, after Overview. */
+  'portal.subscription.tabs': PortalSubscriptionTab
+  /** Plans offered on the portal overview when the plan's limit is near; the first one is used. */
+  'portal.upgrade': PortalUpgradeOffer
+  /** Restrictions of the portal Account settings; without one, a row shows only to lift its own. */
+  'portalAccountSettings.restrictions': PortalRestrictions
   /** The live view of each wallet on the customer's Credit tab; the first one is used, without one the ledger figures show. */
   'customerWallet.live': CustomerWalletLive
   /** The live credit of a subscription; the first one replaces the core rows. */

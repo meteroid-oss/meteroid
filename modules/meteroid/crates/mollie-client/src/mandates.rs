@@ -62,6 +62,21 @@ impl MollieClient {
         )
         .await
     }
+
+    /// Mollie answers 404 or 410 for a mandate already revoked.
+    pub async fn revoke_mandate(
+        &self,
+        customer_id: &str,
+        mandate_id: &str,
+        api_key: &SecretString,
+    ) -> Result<(), MollieError> {
+        self.delete_no_content(
+            &format!("/customers/{customer_id}/mandates/{mandate_id}"),
+            api_key,
+            RetryStrategy::default(),
+        )
+        .await
+    }
 }
 
 #[cfg(test)]

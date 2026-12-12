@@ -1,5 +1,7 @@
 use crate::coupons::CouponRow;
-use common_domain::ids::{AddOnId, AppliedCouponId, CouponId, CustomerId, PlanId, SubscriptionId};
+use common_domain::ids::{
+    AddOnId, AppliedCouponId, CouponId, CustomerId, PlanId, ProductId, SubscriptionId,
+};
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use rust_decimal::Decimal;
 
@@ -37,6 +39,9 @@ pub struct AppliedCouponRow {
     pub store_committed_at: chrono::NaiveDateTime,
     /// The day it discounts no service period from, besides its months; NULL: none (R-192).
     pub discounts_until: Option<chrono::NaiveDate>,
+    /// The coupon's charge scope as it read when redeemed (R-214); NULL: every charge.
+    pub charge_kinds: Option<Vec<Option<String>>>,
+    pub charge_product_ids: Option<Vec<Option<ProductId>>>,
 }
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]

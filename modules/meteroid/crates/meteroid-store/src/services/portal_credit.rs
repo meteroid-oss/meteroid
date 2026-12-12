@@ -424,6 +424,7 @@ impl ServicesEdge {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(u32::try_from(MAX_FORECAST_SUBSCRIPTIONS).unwrap_or(u32::MAX)),
+                    exact_total: false,
                 },
             )
             .await?
@@ -1571,6 +1572,7 @@ mod tests {
     fn usage_line(amount: i64, tax_rate: Decimal) -> LineItem {
         let day = date(1);
         LineItem {
+            charge_kind: None,
             local_id: "usage".to_owned(),
             name: "Tokens".to_owned(),
             charge_type: None,
@@ -1608,6 +1610,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

@@ -23,3 +23,12 @@ FROM (
         ) AS p
     )
 ) AS members
+WHERE
+    customer_id IN (
+        SELECT
+            id
+        FROM dim_customer FINAL
+        WHERE
+            tenant_id = ?{11111111-1111-1111-1111-111111111111}
+            AND is_deleted = 0
+    )

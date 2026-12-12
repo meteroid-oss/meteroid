@@ -59,3 +59,7 @@ jobs:
             [ -L "$(dirname "$web")/node_modules" ] || { echo "$(dirname "$web")/node_modules link missing"; exit 1; }
           done
           pnpm run generate:proto && pnpm run typecheck && pnpm run lint
+      - name: Run tests (Enterprise)
+        if: ${{ hashFiles('ee/web/package.json') != '' }}
+        working-directory: ee/web
+        run: pnpm run test

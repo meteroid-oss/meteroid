@@ -2,7 +2,7 @@ import { format } from 'date-fns'
 
 import { eligibilitySummary } from '@/features/eligibility/eligibility'
 
-import { parseCouponDate } from './couponTerms'
+import { chargesFormOf, chargesSummary, parseCouponDate } from './couponTerms'
 import { couponDiscountLabel, couponDurationLabel } from './discountLabel'
 
 import type { Coupon } from '@/rpc/api/coupons/v1/models_pb'
@@ -58,14 +58,26 @@ export const couponWhoLine = (
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
-/** "2 plans · 1 add-on"; "All plans and add-ons" when unscoped, "All plans" for an offer's code. */
+/**
+ * "2 plans · 1 add-on"; "All plans and add-ons" when unscoped, "All plans" for an offer's code;
+ * then the charges it is limited to: "All plans and add-ons · Fixed fees only".
+ */
 export const couponAppliesTo = (
-  coupon: Pick<Coupon, 'planIds' | 'addOnIds'> & Partial<Pick<Coupon, 'discount' | 'offer'>>
+  coupon: Pick<Coupon, 'planIds' | 'addOnIds'> &
+    Partial<Pick<Coupon, 'discount' | 'offer' | 'charges'>>
 ) => {
   const { planIds, addOnIds } = coupon
   const givesOffer = !coupon.discount && !!coupon.offer
-  if (!planIds.length && !addOnIds.length) return givesOffer ? 'All plans' : 'All plans and add-ons'
-  return [planIds.length && count(planIds.length, 'plan'), addOnIds.length && count(addOnIds.length, 'add-on')]
-    .filter(Boolean)
-    .join(' · ')
+  const scope =
+    !planIds.length && !addOnIds.length
+      ? givesOffer
+        ? 'All plans'
+        : 'All plans and add-ons'
+      : [
+          planIds.length && count(planIds.length, 'plan'),
+          addOnIds.length && count(addOnIds.length, 'add-on'),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+  return [scope, chargesSummary(chargesFormOf(coupon.charges))].filter(Boolean).join(' · ')
 }

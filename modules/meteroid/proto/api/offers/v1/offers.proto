@@ -93,6 +93,9 @@ message GrantCredit {
   string currency = 1;
   string amount = 2;
   Scope scope = 3;
+  // The same credit in other currencies; a subscription in a currency with no amount here (nor
+  // `currency`) is not given it.
+  repeated CurrencyAmount amounts = 4;
 }
 
 message GrantEntitlement {
@@ -102,7 +105,7 @@ message GrantEntitlement {
   meteroid.api.entitlements.v1.EntitlementEffect effect = 3;
 }
 
-// An add-on given for the window. Enterprise.
+// An add-on given for the window.
 message GrantAddOn {
   enum AtEnd {
     // It is removed.
@@ -172,6 +175,8 @@ message SubscriptionGrant {
     RETENTION = 3;
     QUOTE = 4;
     API = 5;
+    // A promotion of one of the subscription's phases.
+    PHASE = 6;
   }
   Grant grant = 1;
   Status status = 2;
@@ -217,7 +222,7 @@ message GetOfferResponse {
   Offer offer = 1;
 }
 
-// A catalog offer. Enterprise.
+// A catalog offer.
 message CreateOfferRequest {
   string name = 1;
   optional string description = 2;
@@ -232,7 +237,7 @@ message CreateOfferResponse {
 }
 
 // A catalog offer's terms all replaced, for applications to come: subscriptions it was applied
-// to keep what they were given. Enterprise.
+// to keep what they were given.
 message UpdateOfferRequest {
   string id = 1;
   string name = 2;
@@ -245,7 +250,7 @@ message UpdateOfferResponse {
   Offer offer = 1;
 }
 
-// Archived, a catalog offer is given no more and is no plan's start offer. Enterprise.
+// Archived, a catalog offer is given no more and is no plan's start offer.
 message ArchiveOfferRequest {
   string id = 1;
 }
@@ -255,7 +260,7 @@ message ArchiveOfferResponse {
 }
 
 // Unarchived, a catalog offer is given again; the plans it was the start offer of do not name it
-// again. Enterprise.
+// again.
 message UnarchiveOfferRequest {
   string id = 1;
 }
@@ -268,8 +273,7 @@ message GrantList {
 }
 
 message SetPlanStartOfferRequest {
-  // The plan's own trial, grants and eligibility, each kept when unset (R-188); add-on grants
-  // and an eligibility other than the product family are Enterprise.
+  // The plan's own trial, grants and eligibility, each kept when unset (R-188).
   message Inline {
     oneof trial_change {
       meteroid.api.plans.v1.TrialTerms trial = 1;
@@ -282,7 +286,7 @@ message SetPlanStartOfferRequest {
   string plan_id = 1;
   oneof change {
     Inline inline = 2;
-    // A catalog offer. Enterprise.
+    // A catalog offer.
     string catalog_offer_id = 3;
     bool none = 4;
     // Only who can get the plan's own offer; its trial and grants are kept.
@@ -301,7 +305,7 @@ message GetPlanStartOfferResponse {
 }
 
 // A catalog offer without a trial applied to a running subscription now, its discounts from the
-// next period (R-184). Enterprise.
+// next period (R-184).
 message ApplyOfferRequest {
   string subscription_id = 1;
   string offer_id = 2;
@@ -312,7 +316,6 @@ message ApplyOfferResponse {
 }
 
 // A code redeemed on a running subscription now, its discounts from the next period (R-184).
-// Enterprise.
 message RedeemCouponRequest {
   string subscription_id = 1;
   string code = 2;
@@ -352,8 +355,6 @@ message EndCouponRedemptionResponse {
   repeated SubscriptionGrant grants = 1;
 }
 
-// Reads and ending grants are Core; the catalog, mid-life application and a catalog offer as a
-// plan's start offer are Enterprise.
 service OffersService {
   rpc ListOffers(ListOffersRequest) returns (ListOffersResponse) {}
   rpc GetOffer(GetOfferRequest) returns (GetOfferResponse) {}

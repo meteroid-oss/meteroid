@@ -323,7 +323,13 @@ async fn grant_coupon_tx(
                 scope: credit.scope,
             };
             discount.validate().map_err(Report::new)?;
-            (discount, None, Vec::new(), None)
+            validate_fixed_amounts(&discount, &credit.amounts).map_err(Report::new)?;
+            (
+                discount,
+                fixed_amounts_to_row(&credit.amounts)?,
+                Vec::new(),
+                None,
+            )
         }
         GrantDefinition::Entitlement(_) | GrantDefinition::AddOn(_) => return Ok(None),
     };

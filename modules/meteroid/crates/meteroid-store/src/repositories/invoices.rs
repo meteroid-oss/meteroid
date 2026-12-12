@@ -150,6 +150,7 @@ async fn list_invoices_paginated(
             .collect::<Result<Vec<_>, _>>()?,
         total_pages: rows.total_pages,
         total_results: rows.total_results,
+        total_is_lower_bound: rows.total_is_lower_bound,
     })
 }
 
@@ -726,6 +727,7 @@ impl InvoiceInterface for Store {
 
         Ok(PaginatedVec {
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
             total_pages: rows.total_pages,
             items,
         })
@@ -1805,6 +1807,7 @@ mod tests {
 
     fn line(local_id: &str, taxable_amount: i64, tax_rate: Decimal) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: local_id.to_string(),
             name: local_id.to_string(),
             charge_type: None,
@@ -1838,6 +1841,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

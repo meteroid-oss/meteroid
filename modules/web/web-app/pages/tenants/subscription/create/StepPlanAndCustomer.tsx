@@ -1,7 +1,8 @@
 import { equals } from '@bufbuild/protobuf'
 import { skipToken } from '@connectrpc/connect-query'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
 import { Alert, AlertDescription, Button, Form, GenericFormField, Label } from '@ui/components'
-import { addDays, differenceInCalendarMonths, format, isToday } from 'date-fns'
+import { addDays, differenceInCalendarMonths, format } from 'date-fns'
 import { useAtom, useSetAtom } from 'jotai'
 import { CircleAlert, Gift, Ticket } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -47,6 +48,7 @@ import {
   createSubscriptionAtom,
   phaseFiguresAtom,
   resourceFor,
+  withStart,
 } from '@/pages/tenants/subscription/create/state'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -56,8 +58,7 @@ import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersSe
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
-import { getPlanVersionTerm } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
-import { QuoteTermSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import { QuoteTermSchema } from '@/rpc/api/subscriptionphases/v1/models_pb'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import { BillingConfiguration, billingStartOf, useSaleCharges } from './BillingConfiguration'
@@ -69,11 +70,13 @@ import { pickStartOffer, startOfferIssue, trialEndOf } from './trial'
 import { useCreatePreview } from './useCreatePreview'
 
 import type { TrialSource } from './trial'
-import type { StartTargets } from '@/edition/types'
+import type { PlanTermSource, StartTargets } from '@/edition/types'
 import type { DiscountChoices } from '@/features/pricing/lines/DiscountMenu'
 import type { AddOnSelection } from '@/features/pricing/lines/addOnPrice'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { Dispatch, SetStateAction } from 'react'
+
+const noDefaultTerm: PlanTermSource['useDefaultTerm'] = () => undefined
 
 const DEAL_FORM = 'subscription-deal'
 
@@ -171,6 +174,7 @@ export const StepPlanAndCustomer = () => {
     planVersionId,
     customerId,
     option: state.option,
+    currency: state.currency,
     components: state.components,
     addOns: state.addOns,
   })
@@ -553,10 +557,8 @@ export const StepPlanAndCustomer = () => {
   // changed; its renewal and cancellation in Terms, under the pricing.
   const termsOffered = !isFreePlan && hasSlot('subscriptionCreate.term')
   const contractEntitled = useEntitlement('contract_terms')
-  const planTerm = useQuery(
-    getPlanVersionTerm,
-    termsOffered && planVersionId ? { planVersionId } : skipToken
-  ).data?.term
+  const useDefaultTerm = slotItems('plans.defaultTerm')[0]?.useDefaultTerm ?? noDefaultTerm
+  const planTerm = useDefaultTerm(termsOffered ? planVersionId : undefined)
   const term = state.term === undefined ? planTerm : state.term.term
   const step = commitmentStep(saleComponents)
   const chooseCommitment = (months: number | undefined) =>
@@ -605,13 +607,7 @@ export const StepPlanAndCustomer = () => {
       startDate={state.startDate}
       activation={state.activationCondition}
       checkoutAvailable={checkoutAvailable}
-      onChange={patch =>
-        setState(prev => ({
-          ...prev,
-          ...patch,
-          startsToday: patch.startDate ? isToday(patch.startDate) : prev.startsToday,
-        }))
-      }
+      onChange={patch => setState(prev => withStart(prev, patch))}
     />
   )
 
@@ -661,9 +657,41 @@ export const StepPlanAndCustomer = () => {
               <OptionSelect
                 options={sale.options}
                 value={sale.option}
-                onChange={handle => setState(prev => pricingTransitions.changeOption(prev, handle))}
+                // The plan's phases are priced by option: another option reads them again.
+                onChange={handle =>
+                  setState(prev => ({
+                    ...pricingTransitions.changeOption(prev, handle),
+                    phases: undefined,
+                  }))
+                }
                 className="w-full"
               />
+            </div>
+          )}
+          {planVersionId && customerId && sale.choices && (
+            <div className="space-y-1">
+              <Label className={FIELD_LABEL}>Currency</Label>
+              <Select
+                value={sale.currency ?? ''}
+                // Another currency prices the plan otherwise: its phases are read again.
+                onValueChange={currency =>
+                  setState(prev => ({ ...prev, currency, phases: undefined }))
+                }
+              >
+                <SelectTrigger aria-label="Currency" className="w-full">
+                  <SelectValue placeholder="Choose the currency it is sold in" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sale.choices.map(currency => (
+                    <SelectItem key={currency} value={currency}>
+                      {currency}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                The customer has no currency yet: it takes this one once billed.
+              </p>
             </div>
           )}
           {sale.unsold && plan && (
@@ -736,11 +764,14 @@ export const StepPlanAndCustomer = () => {
                 )}
               {scheduled && (
                 <Slot
+                  // Read again for another option or currency: the start's prices fold into its lines.
+                  key={`${sale.handle ?? ''}:${sale.currency}`}
                   name="subscriptionCreate.schedule"
                   planVersionId={planVersionId}
                   currency={sale.currency}
                   customerId={customerId}
-                  option={state.option}
+                  // The option sold, the default one resolved: its phases and figures alike.
+                  option={sale.handle}
                   baseline={phaseBaseline(
                     saleComponents,
                     state,

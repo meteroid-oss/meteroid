@@ -253,7 +253,6 @@ pub struct Flags {
     pub show_tax_info: Option<bool>,
     pub show_legal_info: Option<bool>,
     pub show_footer_custom_info: Option<bool>,
-    pub whitelabel: Option<bool>,
     /// Issued by a non-production tenant: every page carries a test-mode tag.
     pub test_mode: bool,
 }
@@ -291,6 +290,8 @@ pub struct InvoiceLine {
     pub promotional_credit: Option<Price>,
     /// Currency credit sold, taxed when it is used: stated under its own breakdown row.
     pub prepaid_credit: bool,
+    /// `unit_price` is a rate of `quantity`, itself an amount of money: a percentage.
+    pub unit_price_is_rate: bool,
     /// The line's usage by the values of its metric's breakdown key. Display only: it bills nothing.
     pub usage_breakdown: Option<LineUsageBreakdown>,
 }

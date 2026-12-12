@@ -60,6 +60,7 @@ import { TransactionList } from '@/features/invoices/TransactionList'
 import {
   invoiceSummary,
   lineShownBreakdown,
+  lineRateOfAmount,
   lineShownSubLines,
   lineShownSubtotal,
   lineShownUnitPrice,
@@ -1644,6 +1645,7 @@ const InvoiceLineItemCard: React.FC<{
   const unitPrice = lineShownUnitPrice(line_item)
   const subtotal = lineShownSubtotal(line_item)
   const packText = packCreditText(line_item, invoice.currency, units)
+  const rateOfAmount = lineRateOfAmount(line_item, invoice.currency)
 
   return (
     <div className="py-2">
@@ -1675,6 +1677,9 @@ const InvoiceLineItemCard: React.FC<{
             <div className="text-[11px] text-muted-foreground mt-1 ml-4">
               {formatDateOnly(line_item.startDate)} → {formatDateOnly(line_item.endDate)}
             </div>
+          )}
+          {rateOfAmount && (
+            <div className="text-[11px] text-muted-foreground mt-1 ml-4">{rateOfAmount}</div>
           )}
           {packText && (
             <div className="text-[11px] text-muted-foreground mt-1 ml-4">{packText}</div>

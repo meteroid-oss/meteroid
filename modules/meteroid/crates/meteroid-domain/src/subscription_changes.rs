@@ -75,8 +75,8 @@ pub enum ChangeDocument {
     /// An adjustment invoice beside the period's, the unused fees credited on notes.
     #[default]
     Adjustment,
-    /// The subscription's opening invoice: a change ending a free trial starts billing that day
-    /// at the new plan's rate (R-011).
+    /// The subscription's opening invoice: a change ending a free trial, or leaving a plan billing
+    /// nothing inside its period, starts billing that day at the new plan's rate (R-011).
     OpeningInvoice,
 }
 
@@ -219,7 +219,7 @@ pub struct CancellationOutcome {
 #[derive(Debug, Clone, Default)]
 pub struct PlanChangeOutcome {
     /// Issued when the change applies: its adjustment invoice, or the new plan's opening invoice
-    /// when it ends a free trial.
+    /// when billing starts on it.
     pub invoice: Option<ComputedInvoiceContent>,
     /// What the change gives back of the finalized invoices, as one note. Lines are negative.
     pub credit_note: Option<ComputedInvoiceContent>,
@@ -246,7 +246,7 @@ pub struct ImmediatePlanChangeResult {
     pub adjustment_invoice_id: Option<InvoiceId>,
     /// Notes crediting the old plan's unused fees against the invoices that billed them.
     pub credit_note_ids: Vec<CreditNoteId>,
-    /// First invoice created when plan change ends a free trial.
+    /// The new plan's opening invoice, when billing starts on the change.
     pub first_invoice_id: Option<InvoiceId>,
     pub effective_date: NaiveDate,
 }

@@ -34,15 +34,9 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
         "meteroid.portal.subscription.v1.PortalSubscriptionService",
         &[
             "GetSubscriptionDetails",
-            "ListAvailablePlans",
-            "PreviewPlanChange",
             "GetUpcomingInvoice",
             "GetSubscriptionComponentUsage",
-            "ListAvailableAddOns",
             "ListAdjustableComponents",
-            "PreviewAddOnQuantity",
-            "PreviewSeats",
-            "PreviewLevelChange",
         ],
     ),
     (
@@ -69,18 +63,39 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The writes a `payment_methods` token adds to the read methods: saving a card and making it the
-/// default. Fails closed like the read allowlist.
+/// The writes a `payment_methods` token adds to the read methods: saving, removing and choosing
+/// the default card. Fails closed like the read allowlist.
 const PAYMENT_METHOD_METHODS: &[(&str, &[&str])] = &[(
     "meteroid.portal.shared.v1.PortalSharedService",
-    &["SetupIntent", "AddPaymentMethod", "SetDefaultPaymentMethod"],
+    &[
+        "SetupIntent",
+        "AddPaymentMethod",
+        "SetDefaultPaymentMethod",
+        "RemovePaymentMethod",
+    ],
 )];
 
 /// Read methods EE modules serve, so absent from the core protos.
-const MODULE_CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[(
-    "meteroid.portal.migration.v1.PortalMigrationService",
-    &["GetPaymentMethodRequest"],
-)];
+const MODULE_CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
+    (
+        "meteroid.portal.migration.v1.PortalMigrationService",
+        &["GetPaymentMethodRequest"],
+    ),
+    (
+        "meteroid.portal.selfservice.v1.PortalSelfServiceService",
+        &[
+            "ListAvailablePlans",
+            "PreviewPlanChange",
+            "ListAvailableAddOns",
+            "PreviewAddOnQuantity",
+            "PreviewSeats",
+            "PreviewLevelChange",
+        ],
+    ),
+];
+
+/// Read by every customer-facing page, whatever the token opens.
+const ANY_PORTAL_SERVICE_PREFIX: &str = "meteroid.portal.branding.";
 
 /// Services whose writes buy or grant credit or set spending controls. A delegated session may
 /// only read them, as its credentials cannot reach the matching REST routes.
@@ -223,6 +238,14 @@ pub fn authorize_portal(
     delegated: bool,
     gm: GrpcServiceMethod,
 ) -> Result<AuthorizedState, Status> {
+    if gm.service.starts_with(ANY_PORTAL_SERVICE_PREFIX) {
+        return Ok(AuthorizedState::Shared(AuthorizedAsPortalUser {
+            tenant_id,
+            resource_access,
+            scopes,
+            delegated,
+        }));
+    }
     match resource_access {
         common_grpc::middleware::server::auth::ResourceAccess::QuotePortal { .. } => {
             if !gm.service.starts_with("meteroid.portal.quotes.") {
@@ -254,6 +277,7 @@ pub fn authorize_portal(
                 && !gm.service.starts_with("meteroid.portal.spendlimits.")
                 && !gm.service.starts_with("meteroid.portal.retention.")
                 && !gm.service.starts_with("meteroid.portal.migration.")
+                && !gm.service.starts_with("meteroid.portal.selfservice.")
             {
                 return Err(Status::permission_denied("Unauthorized"));
             }
@@ -295,6 +319,7 @@ mod tests {
     use tonic::Code;
 
     const SUBSCRIPTION: &str = "meteroid.portal.subscription.v1.PortalSubscriptionService";
+    const SELF_SERVICE: &str = "meteroid.portal.selfservice.v1.PortalSelfServiceService";
     const SHARED: &str = "meteroid.portal.shared.v1.PortalSharedService";
     const WALLETS: &str = "meteroid.portal.wallets.v1.PortalWalletsService";
     const WALLET_CONTROLS: &str = "meteroid.portal.walletcontrols.v1.PortalWalletControlsService";
@@ -347,7 +372,7 @@ mod tests {
         for (service, method) in [
             (WALLETS, "TopUpWallet"),
             (WALLET_CONTROLS, "SetAutoTopUp"),
-            (SUBSCRIPTION, "ConfirmPlanChange"),
+            (SELF_SERVICE, "ConfirmPlanChange"),
             (SUBSCRIPTION, "CancelSubscription"),
             (SHARED, "SetupIntent"),
             (SHARED, "UpdateCustomer"),
@@ -372,6 +397,7 @@ mod tests {
             (SHARED, "SetupIntent"),
             (SHARED, "AddPaymentMethod"),
             (SHARED, "SetDefaultPaymentMethod"),
+            (SHARED, "RemovePaymentMethod"),
             (SUBSCRIPTION, "GetSubscriptionDetails"),
             (
                 "meteroid.portal.customer.v1.PortalCustomerService",
@@ -385,7 +411,7 @@ mod tests {
         }
         for (service, method) in [
             (SHARED, "UpdateCustomer"),
-            (SUBSCRIPTION, "ConfirmPlanChange"),
+            (SELF_SERVICE, "ConfirmPlanChange"),
             (SUBSCRIPTION, "CancelSubscription"),
             (WALLETS, "TopUpWallet"),
             (WALLET_CONTROLS, "SetAutoTopUp"),
@@ -412,7 +438,7 @@ mod tests {
         for scopes in [PortalScope::ALL.to_vec(), vec![PortalScope::Manage]] {
             for (service, method) in [
                 (SUBSCRIPTION, "GetSubscriptionDetails"),
-                (SUBSCRIPTION, "ConfirmPlanChange"),
+                (SELF_SERVICE, "ConfirmPlanChange"),
                 (SHARED, "SetupIntent"),
             ] {
                 assert!(
@@ -425,7 +451,7 @@ mod tests {
 
     #[test]
     fn legacy_customer_token_keeps_full_access() {
-        assert!(authorize_customer(None, SUBSCRIPTION, "ConfirmPlanChange").is_ok());
+        assert!(authorize_customer(None, SELF_SERVICE, "ConfirmPlanChange").is_ok());
         assert!(authorize_customer(None, SHARED, "SetupIntent").is_ok());
     }
 
@@ -512,7 +538,6 @@ mod tests {
         for (service, method) in [
             (WALLETS, "TopUpWallet"),
             (WALLET_CONTROLS, "SetAutoTopUp"),
-            (WALLETS, "RedeemCode"),
             (SPEND_LIMITS, "CreateSpendLimit"),
             (SPEND_LIMITS, "UpdateSpendLimit"),
             (SPEND_LIMITS, "DeleteSpendLimit"),
@@ -527,7 +552,7 @@ mod tests {
             (WALLETS, "GetBalances"),
             (WALLETS, "QuoteTopUp"),
             (SPEND_LIMITS, "ListSpendLimits"),
-            (SUBSCRIPTION, "ConfirmPlanChange"),
+            (SELF_SERVICE, "ConfirmPlanChange"),
             (SHARED, "SetupIntent"),
         ] {
             assert_eq!(authorize(service, method), Ok(()), "{service}/{method}");
@@ -624,6 +649,13 @@ mod tests {
             Some(Code::Unauthenticated)
         );
         assert!(validate_portal_jwt(&sdk_token, &secret(), cutoff, after).is_ok());
+    }
+
+    #[test]
+    fn a_read_token_previews_self_service_changes() {
+        let read = Some(vec![PortalScope::Read]);
+        assert!(authorize_customer(read.clone(), SELF_SERVICE, "PreviewPlanChange").is_ok());
+        assert!(authorize_customer(read, SELF_SERVICE, "RedeemCode").is_err());
     }
 
     #[test]

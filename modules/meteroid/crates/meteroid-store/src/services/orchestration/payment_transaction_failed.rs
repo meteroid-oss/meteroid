@@ -204,6 +204,9 @@ impl Services {
                         start_hard_decline_grace(conn, event.tenant_id, &invoice.invoice).await?;
                         return Ok(FailureOutcome::MarkedErrored { cancel: None });
                     }
+                    if !invoice.invoice.auto_collection {
+                        return Ok(FailureOutcome::MarkedErrored { cancel: None });
+                    }
                     let retries = self
                         .schedule_next_dunning_attempt(
                             conn,
@@ -561,6 +564,73 @@ impl Services {
         Ok(Retries::Scheduled)
     }
 
+    /// Automatic collection turned back on: the next attempt is planned as the dunning policy
+    /// would have, from the attempts already failed (at once when it is overdue or none was made).
+    /// Nothing for an invoice its subscription does not charge automatically.
+    pub(in crate::services) async fn resume_collection_tx(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        invoice: &InvoiceRow,
+    ) -> StoreResult<()> {
+        let Some(subscription_id) = invoice.subscription_id else {
+            return Ok(());
+        };
+        if invoice.status != InvoiceStatusEnum::Finalized
+            || invoice.next_payment_attempt_at.is_some()
+            || !matches!(
+                invoice_account::charge_tx(conn, invoice).await?,
+                Charge::Due(_)
+            )
+        {
+            return Ok(());
+        }
+        let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+            conn,
+            &tenant_id,
+            subscription_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .subscription;
+        if !subscription.charge_automatically {
+            return Ok(());
+        }
+        let ResolvedPaymentMethod::CustomerPaymentMethod(method_id) = self
+            .store
+            .resolve_payment_method_for_subscription_tx(conn, tenant_id, subscription_id)
+            .await?
+        else {
+            return Ok(());
+        };
+        let method = CustomerPaymentMethodRow::get_by_id(conn, &tenant_id, &method_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let now = common_clock::now();
+        let at = match self
+            .retry_budget(conn, tenant_id, invoice.id, subscription_id, Some(&method))
+            .await?
+        {
+            Budget::HardDeclined => return Ok(()),
+            Budget::Spent(0) => now,
+            Budget::Spent(failed) => {
+                let policy = DunningPolicy::of_tenant(conn, tenant_id).await?;
+                let Some(days) = policy.delay_before(u32::try_from(failed).unwrap_or(u32::MAX))
+                else {
+                    return Ok(());
+                };
+                let last = PaymentTransactionRow::latest_automatic_failure_on(
+                    conn, invoice.id, tenant_id, method_id,
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+                .map_or(now, |failed| failed.created_at);
+                (last + chrono::Duration::days(i64::from(days))).max(now)
+            }
+        };
+        set_payment_attempt(conn, tenant_id, invoice.customer_id, invoice.id, at).await
+    }
+
     /// Releases a checkout session whose charge failed before any invoice existed, so the
     /// customer can retry. It goes back to `Created`, not `Cancelled`, so "Open checkout" on the
     /// subscription still works after a declined or expired hosted payment.
@@ -726,6 +796,7 @@ async fn rearm_retries_where(
             invoice_account::charge_tx(conn, &invoice).await?,
             Charge::Due(_)
         ) || invoice.next_payment_attempt_at.is_some()
+            || !invoice.auto_collection
         {
             continue;
         }
@@ -744,7 +815,8 @@ async fn rearm_retries_where(
     Ok(())
 }
 
-/// Whether `invoice_id` is still due with nothing in flight and no attempt left, and the
+/// Whether `invoice_id` is still due with nothing in flight and no attempt left (its automatic
+/// collection on), and the
 /// subscription still running with no cancellation ahead, the invoice locked under `lock`. A
 /// voided or written-off invoice ends nothing.
 pub(in crate::services) async fn retries_exhausted_tx(
@@ -764,6 +836,7 @@ pub(in crate::services) async fn retries_exhausted_tx(
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
     Ok(invoice.status == InvoiceStatusEnum::Finalized
+        && invoice.auto_collection
         && invoice.next_payment_attempt_at.is_none()
         && matches!(
             invoice_account::charge_tx(conn, &invoice).await?,

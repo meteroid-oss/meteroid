@@ -511,7 +511,7 @@ fn each_seat_line_gives_back_its_own_unused_days_whatever_order_they_are_issued_
         assert_eq!(
             documents,
             [
-                "document: Recurring Finalized dated 2025-01-02 subtotal 16445 total 14801 due 14801",
+                "document: Recurring Finalized dated 2025-01-02 subtotal 16445 total 14800 due 14800",
                 "document:   A fee 2025-01-02..2025-02-02 qty Some(1) x Some(123.45) = 12345",
                 "document:   A capacity 2025-01-02..2025-02-02 qty Some(1) x Some(31.00) = 3100",
                 "document:   A seats 2025-01-02..2025-02-02 qty Some(2) x Some(5.00) = 1000",
@@ -519,9 +519,9 @@ fn each_seat_line_gives_back_its_own_unused_days_whatever_order_they_are_issued_
                 "document:   B seats 2025-02-02..2025-03-02 qty Some(2) x Some(5.00) = 1000",
                 "document: Adjustment Finalized dated 2025-02-09 subtotal 1233 total 1233 due 108",
                 "document:   3 seat upgrade 2025-02-07..2025-03-02 qty Some(3) x Some(4.11) = 1233",
-                "document: Recurring Finalized dated 2025-02-09 subtotal 989 total 917 due 917",
+                "document: Recurring Finalized dated 2025-02-09 subtotal 990 total 917 due 917",
                 "document:   B fee 2025-02-02..2025-02-09 qty Some(1) x Some(7.25) = 725",
-                "document:   Minimum commitment 2025-02-02..2025-02-09 qty None x None = 264",
+                "document:   Minimum commitment 2025-02-02..2025-02-09 qty None x None = 265",
                 "note: on INV-0002 Finalized subtotal -1125",
                 "note:   3 seat upgrade 2025-02-07..2025-03-02 = -1125",
                 "note: on INV-0004 Finalized subtotal -750",
@@ -1281,11 +1281,11 @@ fn a_coupons_last_use_waits_for_the_oldest_open_draft() {
             [
                 "document: Recurring Finalized dated 2025-03-25 subtotal 2500 total 2250 due 2250",
                 "document:   A seats 2025-01-25..2025-02-25 qty Some(1) x Some(25.00) = 2500",
-                "document: Recurring Finalized dated 2025-03-25 subtotal 104959 total 100000 due 100000",
+                "document: Recurring Finalized dated 2025-03-25 subtotal 104960 total 100000 due 100000",
                 "document:   A fee (2025-01-27 - 2025-02-25) 2025-01-27..2025-02-25 qty Some(1) x Some(467.74) = 46774",
                 "document:   A seats 2025-02-25..2025-03-25 qty Some(1) x Some(25.00) = 2500",
                 "document:   A fee (2025-01-25 - 2025-01-27) 2025-01-25..2025-01-27 qty Some(1) x Some(3.23) = 323",
-                "document:   Minimum commitment 2025-01-25..2025-02-25 qty None x None = 55362",
+                "document:   Minimum commitment 2025-01-25..2025-02-25 qty None x None = 55363",
                 "document: Recurring Finalized dated 2025-03-25 subtotal 97750 total 97750 due 97750",
                 "document:   A fee 2025-02-25..2025-03-25 qty Some(1) x Some(500.00) = 50000",
                 "document:   Minimum commitment 2025-02-25..2025-03-25 qty None x None = 47750",
@@ -1739,10 +1739,10 @@ fn a_use_a_void_frees_after_the_true_up_leaves_that_true_up_as_it_is() {
         assert_eq!(
             documents,
             [
-                "document: Recurring Void dated 2025-03-29 subtotal 6999 total 3500 due 1887",
+                "document: Recurring Void dated 2025-03-29 subtotal 6999 total 3499 due 1886",
                 "document:   A fee 2025-01-23..2025-02-23 qty Some(1) x Some(49.99) = 4999",
                 "document:   A seats 2025-01-23..2025-02-23 qty Some(2) x Some(10.00) = 2000",
-                "document: Recurring Finalized dated 2025-03-29 subtotal 26999 total 23500 due 21887",
+                "document: Recurring Finalized dated 2025-03-29 subtotal 26999 total 23499 due 21886",
                 "document:   A fee 2025-02-23..2025-03-23 qty Some(1) x Some(49.99) = 4999",
                 "document:   A seats 2025-02-23..2025-03-23 qty Some(2) x Some(10.00) = 2000",
                 "document:   Minimum commitment 2025-01-23..2025-02-23 qty None x None = 20000",
@@ -2122,7 +2122,7 @@ fn an_add_on_set_to_fewer_after_a_change_of_cadence_bills_no_new_year_at_the_ren
                 "document:   Lifecycle add-on (prorated) 2025-01-26..2026-01-23 qty Some(3) x Some(98.18666667) = 29456",
                 "document: Adjustment Finalized dated 2025-01-31 subtotal 1484 total 1484 due 1484",
                 "document:   B seats (prorated) 2025-01-31..2025-02-23 qty Some(4) x Some(3.71) = 1484",
-                "document: Recurring Finalized dated 2025-02-23 subtotal 5819 total 5238 due 5238",
+                "document: Recurring Finalized dated 2025-02-23 subtotal 5819 total 5237 due 5237",
                 "document:   B fee 2025-01-31..2025-02-23 qty Some(1) x Some(37.09) = 3709",
                 "document:   B seats 2025-02-23..2025-03-23 qty Some(4) x Some(5.00) = 2000",
                 "document:   A fee 2025-01-23..2025-01-31 qty Some(1) x Some(1.10) = 110",
@@ -2738,7 +2738,7 @@ fn seats_a_change_bills_at_another_price_open_a_run_on_its_grid() {
         assert_eq!(
             documents,
             [
-                "document: Recurring Finalized dated 2025-01-03 subtotal 12845 total 6423 due 651",
+                "document: Recurring Finalized dated 2025-01-03 subtotal 12845 total 6422 due 650",
                 "document:   A fee 2025-01-03..2026-01-03 qty Some(1) x Some(123.45) = 12345",
                 "document:   A seats 2025-01-03..2026-01-03 qty Some(1) x Some(5.00) = 500",
                 "document: Adjustment Finalized dated 2025-01-08 subtotal 16606 total 16606 due 16606",

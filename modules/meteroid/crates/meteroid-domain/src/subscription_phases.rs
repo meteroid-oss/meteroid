@@ -114,6 +114,10 @@ pub struct PhaseComponent {
     /// it scaled at the creation; a template of a plan sold in several currencies prices so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list_rate: Option<rust_decimal::Decimal>,
+    /// A template's own amount for each option and currency the plan sells the fee in: a
+    /// creation takes its option's and currency's (R-154). Templates only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<PhaseCell>,
     /// Billed nothing over the phase; the next phase not removing it bills it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
@@ -177,6 +181,16 @@ pub struct PhasePromotion {
     pub months: Option<u32>,
 }
 
+/// A template's price for a fee in one option and currency, as the plan lists one and a
+/// subscription's phase prices with it: a catalog price of the fee's product, or a price of its
+/// own of any model (one amount, tiers, a rate card, a capacity…) in the cell's currency.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhaseCell {
+    pub option: common_domain::ids::PlanOptionId,
+    pub currency: String,
+    pub price: PriceEntry,
+}
+
 /// How a phase prices a charge or an add-on.
 #[derive(Debug, Clone, Copy)]
 pub enum PhasePricing<'a> {
@@ -228,6 +242,18 @@ impl<'a> PhasePricing<'a> {
 
 impl PhaseComponent {
     pub fn pricing(&self) -> Result<PhasePricing<'_>, StoreError> {
+        if !self.cells.is_empty()
+            && (self.price.is_some()
+                || self.price_entry.is_some()
+                || self.fee.is_some()
+                || self.list_rate.is_some()
+                || self.removed)
+        {
+            return Err(StoreError::InvalidArgument(format!(
+                "{}: a phase prices a charge one way, or removes it",
+                self.name.as_deref().unwrap_or("A charge")
+            )));
+        }
         PhasePricing::of(
             self.name.as_deref().unwrap_or("A charge"),
             self.price,
@@ -1092,7 +1118,10 @@ pub fn baked(component: &crate::subscription_phases::PhaseComponent) -> bool {
         && component.product.is_none()
         && !component.removed
         && component.price_entry.is_none()
-        && (component.price.is_some() || component.fee.is_some() || component.list_rate.is_some())
+        && (component.price.is_some()
+            || component.fee.is_some()
+            || component.list_rate.is_some()
+            || !component.cells.is_empty())
 }
 
 /// Each of `fees` (by plan component) as the phase at offset 0 of `phases` prices it into the
@@ -1153,6 +1182,38 @@ pub fn priced_at_start(
                 .then_some(priced))
         })
         .collect()
+}
+
+/// Each fee a template prices by option and currency, priced by the subscription's or quote's
+/// own: its option's (none for a plan of one) and currency's price, as its phase then bills
+/// any price of its own (R-154, R-191).
+pub fn price_cells(
+    phases: &mut [PlanPhaseTemplate],
+    option: Option<common_domain::ids::PlanOptionId>,
+    currency: &str,
+) -> StoreResult<()> {
+    for component in phases
+        .iter_mut()
+        .flat_map(|phase| &mut phase.terms.components)
+        .filter(|component| !component.cells.is_empty())
+    {
+        let cell = component
+            .cells
+            .iter()
+            .find(|cell| {
+                option.is_none_or(|option| cell.option == option)
+                    && cell.currency.eq_ignore_ascii_case(currency)
+            })
+            .ok_or_else(|| {
+                invalid(format!(
+                    "{}: the plan's phase has no price in {currency} for this option",
+                    component.label()
+                ))
+            })?;
+        component.price_entry = Some(cell.price.clone());
+        component.cells.clear();
+    }
+    Ok(())
 }
 
 /// Each share of a list price in `phases` resolved against the fee its plan component lists in

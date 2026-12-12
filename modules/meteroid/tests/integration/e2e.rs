@@ -339,6 +339,8 @@ async fn test_metering_e2e() {
             family_local_id: "default".to_string(),
             product_id: None,
             filters: vec![],
+            counts_money: false,
+            money_in_minor_units: false,
         }))
         .await
         .expect("Could not create meter");
@@ -434,6 +436,7 @@ async fn test_metering_e2e() {
                 portal: None,
                 subscription: Some(
                     api::subscriptions::v1::CreateSubscription {
+                        currency: None,
                         option: None,
                         plan_version_id: plan_version_id.clone(),
                         start_date: Some(period_1_start.date_naive().to_string()),
@@ -695,6 +698,7 @@ async fn fetch_invoices(store: &Store, tenant_id: TenantId) -> Vec<Invoice> {
             PaginationRequest {
                 per_page: Some(100),
                 page: 0,
+                exact_total: false,
             },
         )
         .await

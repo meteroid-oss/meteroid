@@ -56,7 +56,8 @@ pub struct CreateEntitlementOverride {
     /// takes `set` only.
     #[serde(default)]
     pub effect: Option<EntitlementEffect>,
-    /// Left out, the feature's level: per resource of its `applies_per`, else the customer.
+    /// Left out, the feature's level: per resource of its `applies_per`, else the customer. An
+    /// on/off feature takes none: the override applies to each resource.
     #[serde(default)]
     pub level: Option<LevelKind>,
     /// With `level: resource_type`: the type, by code or id.

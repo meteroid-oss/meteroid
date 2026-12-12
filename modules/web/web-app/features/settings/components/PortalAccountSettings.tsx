@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react'
 import { useController } from 'react-hook-form'
 import { toast } from 'sonner'
 
-import { Slot } from '@/edition'
+import { Slot, slotItems } from '@/edition'
 import {
   ACCOUNT_ACTIONS,
   PortalAccessSelect,
@@ -22,7 +22,6 @@ import {
   portalAccountUpdate,
   portalAccountValues,
 } from '@/features/settings/components/portalAccountForm'
-import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
@@ -74,8 +73,8 @@ const AccessRow = ({
 export const PortalAccountSettings = ({ divided = false }: { divided?: boolean }) => {
   const canManage = usePermissions().has('policies:manage')
   const queryClient = useQueryClient()
-  // Restricting payment methods or billing details is part of the portal's self-service.
-  const gate = useGate(entitlementCodes.PORTAL_SELF_SERVICE)
+  const [restrictions] = slotItems('portalAccountSettings.restrictions')
+  const canRestrict = restrictions?.useAvailable() ?? false
   const query = useQuery(getPortalAccount)
   const methods = useZodForm({ schema: portalAccountSchema })
 
@@ -106,9 +105,9 @@ export const PortalAccountSettings = ({ divided = false }: { divided?: boolean }
 
   const disabled = !stored
   const rowProps = { control: methods.control, disabled }
-  // Without the gate, a row shows only to lift the restriction it stores.
+  // Without restrictions, a row shows only to lift the restriction it stores.
   const paymentRows = (['managePaymentMethods', 'editBillingDetails'] as const).filter(
-    name => gate === 'open' || (!!stored && stored[name] !== PortalAccess.ALLOWED)
+    name => canRestrict || (!!stored && stored[name] !== PortalAccess.ALLOWED)
   )
 
   return (
@@ -125,7 +124,7 @@ export const PortalAccountSettings = ({ divided = false }: { divided?: boolean }
             <SettingsRowGroup>
               {paymentRows.length > 0 && <SettingsRowSubhead>Payment & billing</SettingsRowSubhead>}
               {paymentRows.map(name => (
-                <AccessRow key={name} {...rowProps} name={name} onlyAllowed={gate !== 'open'} />
+                <AccessRow key={name} {...rowProps} name={name} onlyAllowed={!canRestrict} />
               ))}
               <SettingsRowSubhead>Credit</SettingsRowSubhead>
               <AccessRow {...rowProps} name="topUp" />

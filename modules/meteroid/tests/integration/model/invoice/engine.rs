@@ -198,6 +198,7 @@ impl Engine {
                     tenant_id: tenant,
                     product_family_id: family,
                     product_id: None,
+                    measure: Default::default(),
                 },
             )
             .await
@@ -421,6 +422,7 @@ impl Engine {
                 PaginationRequest {
                     page: 0,
                     per_page: Some(1_000),
+                    exact_total: false,
                 },
             )
             .await
@@ -445,11 +447,6 @@ impl Engine {
             }
             self.invoices.push(invoice.id);
         }
-    }
-
-    /// The `n`-th mapped invoice.
-    pub async fn invoice(&self, n: usize) -> Invoice {
-        self.h.invoice(self.invoices[n]).await
     }
 
     fn seen(invoice: &Invoice) -> Seen {

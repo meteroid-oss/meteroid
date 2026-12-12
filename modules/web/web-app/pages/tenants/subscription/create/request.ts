@@ -27,6 +27,8 @@ export const buildCreateSubscriptionMessage = (
     planVersionId: state.planVersionId,
     customerId: state.customerId,
     option,
+    // The customer's, else the one chosen for a customer without one.
+    currency,
     startDate: state.startsToday ? undefined : mapDatev2(state.startDate),
     endDate: state.endDate && mapDatev2(state.endDate),
     billingDayAnchor: state.billingDayAnchor,

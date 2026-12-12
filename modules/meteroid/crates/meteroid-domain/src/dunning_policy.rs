@@ -1,4 +1,4 @@
-//! A tenant's automatic payment retries. Written by the EE dunning module; without one, core
+//! A tenant's automatic payment retries. Without a stored policy, core
 //! retries after 3, 5 and 7 days and leaves the invoice in collection.
 use crate::StoreResult;
 use crate::errors::StoreError;

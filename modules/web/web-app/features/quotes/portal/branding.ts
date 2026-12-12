@@ -20,7 +20,6 @@ export const quoteBranding = (details?: QuotePortalDetails): PortalBranding => (
   accent: details?.entity?.brandColor,
   theme: asThemeMode(details?.themeMode),
   roundness: asRoundness(details?.roundness),
-  showPoweredBy: details?.showPoweredBy,
 })
 
 const hexToHslTriplet = (hex: string): string => {

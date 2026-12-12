@@ -1,11 +1,15 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BillingInfo } from '@/features/checkout/components/BillingInfo'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
-import { setDefaultPaymentMethod } from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
+import {
+  removePaymentMethod,
+  setDefaultPaymentMethod,
+} from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
 
 import { AskTeam } from '../Contact'
 import { BrandChip } from '../PaymentMethodChip'
@@ -86,6 +90,20 @@ export const SettingsScreen = () => {
   const access = useAccountAccess()
   const methodsAccess = access('managePaymentMethods')
   const detailsAccess = access('editBillingDetails')
+  const canAddMethod =
+    methodsAccess === PortalAccess.ALLOWED &&
+    !!(overview.cardConnectionId || overview.directDebitConnectionId)
+
+  // `?action=payment-method` links straight to adding a payment method; dropped once read so a
+  // reload or a provider's return does not open it again.
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (searchParams.get('action') !== 'payment-method') return
+    const next = new URLSearchParams(searchParams)
+    next.delete('action')
+    setSearchParams(next, { replace: true })
+    if (canAddMethod) setAddOpen(true)
+  }, [searchParams, setSearchParams, canAddMethod])
 
   const setDefaultMut = useMutation(setDefaultPaymentMethod)
   const [defaultingId, setDefaultingId] = useState<string | null>(null)
@@ -98,6 +116,22 @@ export const SettingsScreen = () => {
       toast.error(customerError(e, 'Unable to set default'))
     } finally {
       setDefaultingId(null)
+    }
+  }
+
+  const removeMut = useMutation(removePaymentMethod)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
+  const handleRemove = async (id: string) => {
+    setConfirmingId(null)
+    setRemovingId(id)
+    try {
+      await removeMut.mutateAsync({ paymentMethodId: id })
+      refetchOverview()
+    } catch (e) {
+      toast.error(customerError(e, 'Unable to remove the payment method'))
+    } finally {
+      setRemovingId(null)
     }
   }
 
@@ -124,8 +158,7 @@ export const SettingsScreen = () => {
           methodsAccess === PortalAccess.ASK_TEAM ? (
             <AskTeam to="change them" />
           ) : (
-            methodsAccess === PortalAccess.ALLOWED &&
-            (overview.cardConnectionId || overview.directDebitConnectionId) && (
+            canAddMethod && (
               <PButton variant="secondary" size="sm" onClick={() => setAddOpen(true)}>
                 Add payment method
               </PButton>
@@ -158,7 +191,7 @@ export const SettingsScreen = () => {
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--mtp-text-3)' }}>{pmSubLabel(pm)}</span>
                 </div>
-                <span style={{ marginLeft: 'auto' }}>
+                <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
                   {isDefault ? (
                     <Pill badge={{ label: 'Default', tone: 'ok' }} dot />
                   ) : methodsAccess !== PortalAccess.ALLOWED ? null : (
@@ -169,6 +202,23 @@ export const SettingsScreen = () => {
                       onClick={() => handleSetDefault(pm.id)}
                     >
                       Set default
+                    </PButton>
+                  )}
+                  {methodsAccess !== PortalAccess.ALLOWED ? null : confirmingId === pm.id ? (
+                    <>
+                      <PButton variant="danger" size="sm" onClick={() => handleRemove(pm.id)}>
+                        Confirm removal
+                      </PButton>
+                      <LinkButton onClick={() => setConfirmingId(null)}>Cancel</LinkButton>
+                    </>
+                  ) : (
+                    <PButton
+                      variant="ghost"
+                      size="sm"
+                      loading={removingId === pm.id}
+                      onClick={() => setConfirmingId(pm.id)}
+                    >
+                      Remove
                     </PButton>
                   )}
                 </span>

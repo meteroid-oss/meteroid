@@ -1,5 +1,4 @@
 use crate::InvoicingEntity;
-use crate::enums::BillingPeriodEnum;
 use crate::errors::{StoreError, StoreErrorReport};
 use crate::payment_reminders::{Audience, SendWindow};
 use chrono::NaiveDateTime;
@@ -154,7 +153,7 @@ impl EmailDelivery {
     pub fn reaches(&self, recipients: &[String]) -> Vec<String> {
         let sendable: Vec<String> = recipients
             .iter()
-            .filter(|r| !meteroid_mailer::model::is_test_address(r))
+            .filter(|r| !common_domain::email::is_test_address(r))
             .cloned()
             .collect();
         self.deliverable(&sendable)
@@ -309,27 +308,6 @@ impl TryFrom<EmailKindAudienceRow> for EmailKindAudience {
 pub enum AudienceSubject {
     Invoice(InvoiceId),
     Customer(CustomerId),
-}
-
-/// Counts behind the "Send to" live preview; invoices are 0 for customer-level kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct EmailKindAudiencePreview {
-    pub scanned_invoices: usize,
-    pub scanned_customers: usize,
-    pub matched_invoices: usize,
-    pub matched_customers: usize,
-    pub receiving_invoices: usize,
-    pub receiving_customers: usize,
-}
-
-/// `None` = leave untouched; `Some(None)` = clear.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EmailSettingsPatch {
-    pub sender_name: Option<Option<String>>,
-    pub reply_to: Option<Option<String>>,
-    pub bcc: Option<Vec<String>>,
-    pub timezone: Option<Option<String>>,
-    pub reminder_send_hour: Option<u8>,
 }
 
 /// What a `sent_email` row needs to re-render itself; also the payload of the send job.
@@ -512,16 +490,6 @@ pub enum TrialEndedOutcome {
     AwaitingPayment,
 }
 
-impl From<TrialEndedOutcome> for meteroid_mailer::render::TrialEndedOutcome {
-    fn from(outcome: TrialEndedOutcome) -> Self {
-        match outcome {
-            TrialEndedOutcome::Cancelled => Self::Cancelled,
-            TrialEndedOutcome::Switched => Self::Switched,
-            TrialEndedOutcome::AwaitingPayment => Self::AwaitingPayment,
-        }
-    }
-}
-
 /// One later step of a price change: the date it bills from and the monthly amount then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceStep {
@@ -537,16 +505,6 @@ pub enum PreviousPaymentMethod {
     Card,
     PayPal,
     Invoice,
-}
-
-impl From<PreviousPaymentMethod> for meteroid_mailer::render::PreviousMethod {
-    fn from(method: PreviousPaymentMethod) -> Self {
-        match method {
-            PreviousPaymentMethod::Card => Self::Card,
-            PreviousPaymentMethod::PayPal => Self::PayPal,
-            PreviousPaymentMethod::Invoice => Self::Invoice,
-        }
-    }
 }
 
 impl EmailContext {
@@ -600,17 +558,6 @@ impl EmailContext {
             Self::PriceChangeNotice { customer_id, .. }
             | Self::FeatureRequestResolved { customer_id, .. } => Some(*customer_id),
             _ => None,
-        }
-    }
-}
-
-impl From<BillingPeriodEnum> for meteroid_mailer::render::BillingInterval {
-    fn from(period: BillingPeriodEnum) -> Self {
-        match period {
-            BillingPeriodEnum::Monthly => Self::Month,
-            BillingPeriodEnum::Quarterly => Self::Quarter,
-            BillingPeriodEnum::Semiannual => Self::HalfYear,
-            BillingPeriodEnum::Annual => Self::Year,
         }
     }
 }

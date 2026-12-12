@@ -163,8 +163,12 @@ export function levelLabel(key: LevelKey, f: Feature | undefined, types: Types):
   const type = typeId ? types.get(typeId) : undefined
   if (type) return `Per ${lower(type.name)}`
   const own = f?.levelResourceTypeId ? types.get(f.levelResourceTypeId) : undefined
-  return key === 'customer' && own ? `Across all ${lower(own.pluralName)}` : 'Customer'
+  return key === 'customer' && own ? acrossLabel(f, own) : 'Customer'
 }
+
+/** The customer level of a feature per resource: a limit's total, another value's ceiling. */
+export const acrossLabel = (f: Feature | undefined, own: Pick<ResourceType, 'pluralName'>) =>
+  `${isLimit(f) ? 'Total' : 'Ceiling'} across ${lower(own.pluralName)}`
 
 /** The levels a new row of this feature may take, own level first. */
 export function levelOptions(
@@ -174,8 +178,9 @@ export function levelOptions(
   types: ResourceType[]
 ) {
   const keys: LevelKey[] = ['feature']
-  // A credit balance is the customer's: its rows sit on the customer level only.
-  if (!isOrdered(f) || source === 'resource' || isCreditCounted(f)) return keys
+  // A credit balance is the customer's: its rows sit on the customer level only. An on/off
+  // feature is off wherever its own level is: another level could only switch it off.
+  if (!isOrdered(f) || source === 'resource' || isOnOff(f)) return keys
   if (f.levelResourceTypeId) {
     // Customer-wide caps belong on customer plans and overrides, never on a plan sold for a type.
     if (!(source === 'plan' && soldForTypeId)) keys.push('customer')
@@ -266,11 +271,11 @@ export type Line = { label: string; value: string }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** Who a level's value is for: "Each site", "Across all sites", "Each customer". */
+/** Who a level's value is for: "Every site", "Total across sites", "Each customer". */
 export function levelSubject(key: LevelKey, f: Feature | undefined, types: Types): string {
   const label = levelLabel(key, f, types)
   return label.startsWith('Per ')
-    ? `Each ${label.slice(4)}`
+    ? `Every ${label.slice(4)}`
     : label === 'Customer'
       ? 'Each customer'
       : label

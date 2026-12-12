@@ -33,6 +33,35 @@ message PlanPricingPage {
   // earliest place of their products. Products not listed follow as computed: the base price,
   // fees on another period, seats, usage, one-time fees, credit packs.
   repeated string product_order = 11;
+  // Left off pricing pages; still on the self-serve ladder, so its subscribers change plans.
+  bool unlisted = 12;
+  // The card's price as written instead of computed, for an option and a currency (each absent:
+  // any). The most specific one matching the card shown wins; none matching, it reads computed.
+  repeated CustomPrice custom_prices = 13;
+}
+
+// A price a card reads as written: "0.7%", "of what you invoice".
+message CustomPrice {
+  // An option alias; absent: every option.
+  optional string option = 1;
+  // A currency code; absent: every currency.
+  optional string currency = 2;
+  // The big figure: "0.7%", "€15,000", "Custom".
+  string amount = 3;
+  // The line under it: "per year · up to €3M a year".
+  optional string detail = 4;
+  // A tooltip on the line under it.
+  optional string detail_hint = 5;
+  // The lines below, in place of the computed "+ …" ones.
+  repeated string lines = 6;
+}
+
+// The price a card reads as written (`PlanPricingPage.custom_prices`), in place of `price`'s.
+message CardCustomPrice {
+  string amount = 1;
+  optional string detail = 2;
+  optional string detail_hint = 3;
+  repeated string lines = 4;
 }
 
 // A charge of the plan's published version (else its draft), as its card's editor lists it.
@@ -66,7 +95,7 @@ message Highlight {
 
 // The pricing page of a product line as a visitor sees it: the active ladder in rank order, each
 // plan priced in one currency in one option, sold self-serve or by contacting sales. Hidden
-// plans are never shown.
+// and unlisted plans are never shown.
 message PricingPage {
   string product_family_id = 1;
   string product_family_name = 2;
@@ -141,6 +170,9 @@ message PricingCard {
   // `utm_*` parameters should be appended too, so the purchase is attributed to its campaign.
   // Absent for a sales-led card (`contact_url`), or while the product line has no sign-up URL.
   optional string cta_url = 19;
+  // The price as written, read in place of `price` (still sent, for sign-up) and of "Custom
+  // pricing" when the price is hidden.
+  optional CardCustomPrice custom_price = 20;
 }
 
 message CardPrice {
@@ -170,8 +202,7 @@ message CardLevels {
   string name = 1;
   // By the usage they include, smallest first.
   repeated CardLevel levels = 2;
-  // What the charge counts, as its metric names it. Usage counting money in the page's currency
-  // (unit named as the currency, not converted) reads as an amount, its overage as a share of it.
+  // What the charge counts, as its metric names it.
   optional string metric_name = 3;
   optional string unit_singular = 4;
   optional string unit_plural = 5;
@@ -184,6 +215,8 @@ message CardLevels {
   optional string more_contact_url = 8;
   // The sales-led plan the "More" stop leads to; absent when it is the card's own.
   optional string more_plan_name = 9;
+  // Its metric counts money: a level reads as an amount, its overage as a share of it.
+  bool counts_money = 10;
 }
 
 message CardLevel {
@@ -237,6 +270,8 @@ message CardExtra {
   // Its products: the charge's, the base price's fees, or the usage a "+ usage" line folds; for
   // an editor ordering the card. Internal: a public page leaves them out.
   repeated string product_ids = 11;
+  // A share of the amount the usage sums, "0.7" for 0.7%; `amount` is then absent.
+  optional string percent = 12;
 }
 
 message RenderedHighlight {

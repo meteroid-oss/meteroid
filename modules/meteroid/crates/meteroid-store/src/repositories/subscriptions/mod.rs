@@ -261,7 +261,6 @@ impl SubscriptionInterface for Store {
             applied_coupons: vec![],
             metrics: vec![],
             usage_scopes,
-            checkout_url: None,
             trial_config: None,
             pending_events: vec![],
             entitlements: vec![],
@@ -417,6 +416,7 @@ impl SubscriptionInterface for Store {
                 .collect::<Result<Vec<_>, _>>()?,
             total_pages: db_subscriptions.total_pages,
             total_results: db_subscriptions.total_results,
+            total_is_lower_bound: db_subscriptions.total_is_lower_bound,
         };
 
         Ok(res)
@@ -1032,28 +1032,6 @@ impl Store {
                 })
                 .collect::<Result<Vec<_>, Report<_>>>()?;
 
-        // Look up the linked CheckoutSession to get the checkout URL
-        let checkout_url = if subscription.pending_checkout {
-            use diesel_models::checkout_sessions::CheckoutSessionRow;
-
-            // Find the active checkout session for this subscription
-            let session = CheckoutSessionRow::get_by_subscription(conn, tenant_id, subscription.id)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-
-            if let Some(session) = session {
-                let token = self.checkout_portal_token_tx(conn, &session, false).await?;
-                Some(format!(
-                    "{}/checkout?token={}",
-                    self.settings.public_url, token
-                ))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
         let customer: Customer =
             CustomerRow::find_by_id(conn, &subscription.customer_id, &tenant_id)
                 .await
@@ -1274,7 +1252,6 @@ impl Store {
             applied_coupons,
             metrics: billable_metrics,
             usage_scopes,
-            checkout_url,
             customer,
             invoicing_entity,
             trial_config,

@@ -20,6 +20,7 @@ fn domain_filters_to_rest(filters: Option<MetricFilters>) -> Vec<MetricFilter> {
 
 pub fn metric_to_rest(metric: domain::BillableMetric) -> Metric {
     let attributed_to = metric.attribution().into();
+    let (measures, amounts_in) = super::measure::api_measure(metric.measure);
     Metric {
         id: metric.id,
         name: metric.name,
@@ -46,6 +47,8 @@ pub fn metric_to_rest(metric: domain::BillableMetric) -> Metric {
         product_family_id: metric.product_family_id,
         product_id: metric.product_id,
         attributed_to,
+        measures,
+        amounts_in,
         created_at: metric.created_at.into(),
         archived_at: metric.archived_at.map(Into::into),
     }
@@ -53,6 +56,7 @@ pub fn metric_to_rest(metric: domain::BillableMetric) -> Metric {
 
 pub fn metric_meta_to_rest(meta: domain::BillableMetricMeta) -> MetricSummary {
     let attributed_to = meta.attribution().into();
+    let (measures, amounts_in) = super::measure::api_measure(meta.measure);
     MetricSummary {
         id: meta.id,
         name: meta.name,
@@ -63,6 +67,8 @@ pub fn metric_meta_to_rest(meta: domain::BillableMetricMeta) -> MetricSummary {
         unit_singular: meta.unit_singular,
         attributed_to,
         unit_plural: meta.unit_plural,
+        measures,
+        amounts_in,
         created_at: meta.created_at.into(),
         archived_at: meta.archived_at.map(Into::into),
     }

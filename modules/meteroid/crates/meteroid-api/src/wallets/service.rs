@@ -8,7 +8,7 @@ use common_domain::ids::{
     TenantId, WalletId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, ensure_change_allowed, gates};
+use meteroid_app::features::gates;
 use meteroid_domain::credit::{
     AutoTopUpChange, ConfigureCreditWallet, CreditApplication, CreditGrant, CreditWallet,
     FundingReference, GrantClassification, GrantScope, GrantSubscriptionFilter, TopUpWallet,
@@ -297,7 +297,7 @@ impl WalletsService for WalletServiceComponents {
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListLedgerEntriesResponse {
             entries: entries.iter().map(mapping::ledger_entry).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 
@@ -351,7 +351,7 @@ impl WalletsService for WalletServiceComponents {
                 .map(|grant| mapping::grant(grant, false, page.credit_unit, &product_names, &plans))
                 .collect::<Result<Vec<_>, _>>()?,
             activity: consumed.iter().map(activity::grant_activity).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, page.total),
+            pagination_meta: req.pagination.into_response(total_pages, page.total, false),
         }))
     }
 
@@ -380,7 +380,7 @@ impl WalletsService for WalletServiceComponents {
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListWalletSummariesResponse {
             wallets: wallets.iter().map(mapping::wallet_summary).collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 
@@ -460,15 +460,9 @@ impl WalletsService for WalletServiceComponents {
             product_ids: Vec::new(),
         }
         .with_products(applicable_product_ids);
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            gates::SCOPED_CREDIT,
-            scope.is_scoped(),
-            SCOPED_CREDIT_NOT_IN_PLAN,
-        )
-        .await?;
+        self.credit_policy
+            .ensure_scoped_credit(organization_id, tenant_id, scope.is_scoped())
+            .await?;
         let command = FundCustomerCreditWallet {
             tenant_id,
             customer_id,
@@ -789,7 +783,7 @@ impl WalletsService for WalletServiceComponents {
                 .iter()
                 .map(activity::labelled_ledger_entry)
                 .collect(),
-            pagination_meta: req.pagination.into_response(total_pages, total),
+            pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
 

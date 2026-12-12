@@ -22,7 +22,6 @@ pub mod checkout_sessions;
 pub mod concepts;
 pub mod coupons;
 pub mod credit_notes;
-pub mod credit_units;
 pub mod custom_properties;
 pub mod customers;
 pub mod document;
@@ -44,6 +43,7 @@ pub mod metrics;
 pub mod offers;
 pub mod pagination;
 pub mod phase_terms;
+pub mod plan_entitlements;
 pub mod plans;
 pub mod price_changes;
 pub mod pricing_pages;
@@ -55,8 +55,8 @@ pub mod rate_cards;
 pub mod references;
 pub mod refs;
 pub mod resource_types;
-pub mod segment;
 pub mod subscriptions;
+pub mod tenant;
 pub mod trials;
 pub mod usage;
 pub mod version;
@@ -70,6 +70,16 @@ pub mod webhooks;
 pub trait Reader: Sync {
     fn store(&self) -> &meteroid_store::Store;
     fn services(&self) -> &meteroid_store::Services;
+}
+
+impl<T: Reader> Reader for &T {
+    fn store(&self) -> &meteroid_store::Store {
+        (*self).store()
+    }
+
+    fn services(&self) -> &meteroid_store::Services {
+        (*self).services()
+    }
 }
 
 impl Reader for AppState {
@@ -93,11 +103,9 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("rate_cards", rate_cards::routes()),
         ("add_ons", add_ons::routes()),
         ("features", features::routes()),
-        ("feature_requests", feature_requests::routes()),
         ("entitlements", entitlements::routes()),
         ("resource_types", resource_types::routes()),
         ("coupons", coupons::routes()),
-        ("credit_units", credit_units::routes()),
         ("pricing_pages", pricing_pages::routes()),
         ("subscriptions", subscriptions::routes()),
         ("quotes", quotes::routes()),
@@ -111,6 +119,7 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("checkout_sessions", checkout_sessions::routes()),
         ("webhooks", webhooks::routes()),
         ("me", me::routes()),
+        ("tenant", tenant::routes()),
     ]
 }
 
@@ -161,7 +170,6 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         subscriptions::model::TrialListParam,
         webhooks::DeliveryStatus,
         pagination::Order,
-        usage::Granularity,
         crate::webhooks::out_model::WebhookOutEventTypeEnum
     )),
     tags(
@@ -174,10 +182,8 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Add-ons", description = "A charge sold beside a plan."),
         (name = "Features", description = "What a customer may use (a flag, a limit, a value), its policy and the level it applies per, granted by its defaults, plan versions, add-ons, products, subscriptions and customer overrides."),
         (name = "Entitlements", description = "What a customer may use: its snapshot, the check (the call to make before serving a feature), usage counted by your app, a customer's overrides and a subscription's entitlements; and any row giving a feature a value, whoever it belongs to, with its history (an edit keeps the row's id and adds a version)."),
-        (name = "Feature requests", description = "A customer asking for features, a trial of them or more of a limit: from the dashboard, the API, your app, the portal or a self-hosted installation. Accepting one may grant customer overrides; the customer is emailed only with `notify_customer`."),
         (name = "Resources", description = "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_external_id}/resources`, tagged here too."),
-        (name = "Coupons", description = "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer (Enterprise): for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."),
-        (name = "Credit units", description = "Denominations usage is priced and credit granted in instead of money, each with its selling price per currency."),
+        (name = "Coupons", description = "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer: for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."),
         (name = "Pricing pages", description = "A product family's pricing page, priced in one currency and option."),
         (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first.\n\n**Which endpoint changes what**\n\n| To change | Call |\n|---|---|\n| Its own fields | `PATCH /subscriptions/{id}` |\n| The plan, option or version, now or at the period's end | `POST …/plan-change` |\n| A managed quantity (seats) | `POST …/quantities/{quantity}` |\n| A usage level | `POST …/levels/{product}` |\n| Its charges and add-ons | `POST …/amendments` |\n| Anything from a given date, several changes at once (Enterprise) | `POST …/phases` |\n| An offer or a coupon (Enterprise) | `POST …/offers`, `POST …/coupons` |\n| End a grant or a coupon early | `POST …/grants/{id}/end`, `POST …/coupons/{coupon}/end` |\n| Its trial | `POST …/trial/extend`, `…/trial/end` |\n| Start one created `activation: manual` | `POST …/activate` |\n| End it | `POST …/cancel`; to ask why and offer to stay first (Enterprise), `POST …/cancellation-flow` |\n| Withdraw a change waiting for its date | `DELETE …/schedule/{id}` (a cancellation: `POST …/cancel/revoke`, the same) |\n\nA change with a `…/preview` twin can be priced there first, nothing written."),
         (name = "Quotes", description = "A proposal a customer signs: a plan with its prices, add-ons, coupons, price schedule and contract term, sent to its signers and converted into the subscription it describes once accepted."),
@@ -187,9 +193,10 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Credit notes", description = "What an invoice gives back: to the customer's balance, in money, or as debt cancelled."),
         (name = "Invoicing entities", description = "The legal entities a tenant invoices from, each with its numbering, currency of account and payment providers; a customer's `invoicing.entity` names one. Read only."),
         (name = "Events", description = "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or external id, its properties strings, numbers or booleans."),
-        (name = "Usage", description = "Usage by metric: the tenant's, a customer's (with its costs, events and what no subscription priced) and a subscription's (with its estimate)."),
+        (name = "Usage", description = "Usage by metric: the tenant's, a customer's (with what no subscription priced) and a subscription's."),
         (name = "Checkout sessions", description = "A hosted checkout of a plan: the customer pays on its page, which creates the subscription."),
         (name = "Credentials", description = "The calling credentials: their tenant and organization, and the key."),
+        (name = "Tenant", description = "The tenant the credentials act on, and the currencies it bills in."),
         (name = "Webhooks", description = "Endpoints receiving signed event payloads, their secrets and deliveries.")
     )
 )]

@@ -8,8 +8,7 @@ package meteroid.portal.dashboard.v1;
 message PublicDashboard {
   string title = 1;
   repeated PublicDashboardTile tiles = 2;
-  // Attribution shown in the embed footer ("Powered by Meteroid").
-  bool show_powered_by = 3;
+  reserved 3;
   // Effective dashboard-level range currently applied (a relative key). Drives the
   // embed's range picker selection.
   string range = 4;

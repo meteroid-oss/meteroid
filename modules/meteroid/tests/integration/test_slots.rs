@@ -1794,6 +1794,7 @@ async fn get_invoices_for_subscription(
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -1865,6 +1866,7 @@ fn seats_at_custom_price(
     initial_slots: u32,
 ) -> CreateSubscription {
     CreateSubscription {
+        currency: None,
         portal: None,
         option: None,
         subscription: SubscriptionNew {

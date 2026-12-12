@@ -22,6 +22,7 @@ use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
+use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use meteroid_store::repositories::{CreditNoteInterface, InvoiceInterface};
@@ -408,7 +409,8 @@ async fn a_free_trial_settled_during_it_is_active_at_its_end(#[future] test_env:
 }
 
 /// Decision 1: a trial settled by its checkout whose first charge (49.00) fails stays Active, its
-/// invoice errored and on the dunning ladder, as a renewal's would be.
+/// invoice errored and on the dunning ladder, as a renewal's would be; the controller charges each
+/// retry on its day until one pays.
 /// Rules: R-105
 #[rstest]
 #[tokio::test]
@@ -477,6 +479,61 @@ async fn a_settled_trial_whose_first_charge_fails_goes_through_dunning(
         .is_active()
         .has_pending_checkout(false)
         .has_period_start(day(1, 15));
+
+    // The default ladder (3, 5, 7 days): the controller takes each retry when the clock reaches
+    // it; the first declines again, the second pays.
+    let invoice_id = invoices[0].id;
+    let first_retry = next_payment_attempt(&env, invoice_id).await;
+    assert_eq!(first_retry.date_naive(), day(1, 19));
+    env.set_now(first_retry + chrono::Duration::minutes(1));
+    env.settle().await;
+    let second_retry = next_payment_attempt(&env, invoice_id).await;
+    assert_eq!(second_retry.date_naive(), day(1, 24));
+    env.set_mock_charge_behavior(MockChargeBehavior::Succeeded)
+        .await;
+    env.set_now(second_retry + chrono::Duration::minutes(1));
+    env.settle().await;
+
+    let attempts: Vec<_> = env
+        .store()
+        .list_payment_tx_by_invoice_id(TENANT_ID, invoice_id)
+        .await
+        .expect("attempts")
+        .into_iter()
+        .map(|tx| tx.transaction.status)
+        .collect();
+    let settled = attempts
+        .iter()
+        .filter(|status| **status == meteroid_domain::PaymentStatusEnum::Settled)
+        .count();
+    assert_eq!((attempts.len(), settled), (3, 1), "{attempts:?}");
+    let paid = env.get_detailed_invoice(invoice_id).await.invoice;
+    assert_eq!(paid.payment_status, InvoicePaymentStatus::Paid);
+    assert_eq!(paid.amount_due, 0);
+    let failed_emails = env
+        .queued_email_keys()
+        .await
+        .iter()
+        .filter(|key| key.starts_with("payment_failed:"))
+        .count();
+    assert_eq!(failed_emails, 2, "the trial's charge and the first retry");
+    env.get_subscription(sub_id)
+        .await
+        .assert()
+        .is_active()
+        .has_period_start(day(1, 15));
+}
+
+async fn next_payment_attempt(
+    env: &TestEnv,
+    invoice_id: common_domain::ids::InvoiceId,
+) -> DateTime<Utc> {
+    diesel_models::invoices::InvoiceRow::find_by_id(&mut env.conn().await, TENANT_ID, invoice_id)
+        .await
+        .expect("the invoice")
+        .next_payment_attempt_at
+        .expect("a retry set")
+        .and_utc()
 }
 
 /// Decision 1, the other way: an OnCheckout free trial ended with its start unsettled is

@@ -19,12 +19,17 @@ import { phaseInvoicedText } from '@/features/subscriptions/phaseInvoiced'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
+import { rpcErrorMessage } from '@/lib/rpcError'
 import {
   useDefaultNetTerms,
   useSaleCharges,
 } from '@/pages/tenants/subscription/create/BillingConfiguration'
 import { createSubscriptionAtom, phaseFiguresAtom } from '@/pages/tenants/subscription/create/state'
-import { startOfferIssue, trialRefusal } from '@/pages/tenants/subscription/create/trial'
+import {
+  startOfferIssue,
+  trialRefusal,
+  trialReviewNote,
+} from '@/pages/tenants/subscription/create/trial'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { LineItemKind } from '@/rpc/api/invoices/v1/models_pb'
@@ -168,9 +173,7 @@ export const StepReviewAndCreate = () => {
       leaveOnPurpose()
       navigate(`${basePath}/subscriptions/${created.subscription?.id}`)
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to create subscription'
-      toast.error(errorMessage)
-      console.error(error)
+      toast.error(rpcErrorMessage(error, 'The subscription could not be created'))
     }
   }
 
@@ -195,6 +198,10 @@ export const StepReviewAndCreate = () => {
 
   // A plan that bills nothing writes no invoice; later phases may bill.
   const noInvoice = !!saleCharges?.billsNothing && (figures?.length ?? 0) <= 1
+  // Every price at zero and no phase to come: there is no payment to collect.
+  const nothingToCollect =
+    (plan?.planType === PlanType.FREE || !!saleCharges?.chargesNothing) &&
+    (figures?.length ?? 0) <= 1
 
   const happens: [string, ReactNode, ReactNode?][] = [
     [
@@ -216,33 +223,33 @@ export const StepReviewAndCreate = () => {
     ...(noInvoice
       ? [['First invoice', 'No invoice · nothing to bill'] as [string, ReactNode]]
       : invoice
-      ? [
-          [
-            'First invoice',
-            formatCurrency(invoice.total, currency),
+        ? [
             [
-              billingStart ? `Issued ${firstOn}` : 'Issued when billing starts',
-              netTerms === 0
-                ? 'due on receipt'
-                : billingStart
-                  ? `due ${day(addDays(billingStart, netTerms))}`
-                  : `net ${netTerms}`,
-            ].join(' · '),
-          ] as [string, ReactNode, ReactNode],
-        ]
-      : []),
-    ...(state.skipPastInvoices
-      ? [['Past periods', 'Not invoiced'] as [string, ReactNode]]
-      : []),
+              'First invoice',
+              formatCurrency(invoice.total, currency),
+              [
+                billingStart ? `Issued ${firstOn}` : 'Issued when billing starts',
+                netTerms === 0
+                  ? 'due on receipt'
+                  : billingStart
+                    ? `due ${day(addDays(billingStart, netTerms))}`
+                    : `net ${netTerms}`,
+              ].join(' · '),
+            ] as [string, ReactNode, ReactNode],
+          ]
+        : []),
+    ...(state.skipPastInvoices ? [['Past periods', 'Not invoiced'] as [string, ReactNode]] : []),
   ]
 
   const regular = invoice?.lineItems.filter(l => l.kind !== LineItemKind.MINIMUM_SHORTFALL) ?? []
   const topUp = invoice?.lineItems.filter(l => l.kind === LineItemKind.MINIMUM_SHORTFALL) ?? []
   const topUpAmount = topUp.reduce((sum, l) => sum + Number(l.subtotal), 0)
   const regularAmount = regular.reduce((sum, l) => sum + Number(l.subtotal), 0)
-  const discount =
-    Number(invoice?.discount ?? 0) +
-    (invoice?.couponLineItems.reduce((sum, c) => sum + Number(c.total), 0) ?? 0)
+  // The invoice's discount holds its coupon rows (a start offer's among them): counted once.
+  const discount = Math.max(
+    Number(invoice?.discount ?? 0),
+    invoice?.couponLineItems.reduce((sum, c) => sum + Number(c.total), 0) ?? 0
+  )
   const prorated = invoice?.lineItems.find(l => l.isProrated)
 
   const minimums = figures
@@ -290,7 +297,10 @@ export const StepReviewAndCreate = () => {
           </div>
         ) : !invoice ? (
           <p className={cn(CONTAINER, 'px-4 py-6 text-center text-muted-foreground')}>
-            The first invoice can’t be computed
+            {/* The server's refusal, which creating would meet too (a start too far back). */}
+            {previewQuery.error && !refusal
+              ? rpcErrorMessage(previewQuery.error, 'The first invoice can’t be computed')
+              : 'The first invoice can’t be computed'}
           </p>
         ) : (
           <div className={cn(CONTAINER, 'overflow-x-auto')}>
@@ -420,15 +430,17 @@ export const StepReviewAndCreate = () => {
             [
               'Free trial',
               trialDays ? plural(trialDays, 'day') : 'None',
-              trialDays ? `billing starts ${firstOn}` : undefined,
+              trialDays
+                ? trialReviewNote(billingStart ? firstOn : trial.billingStarts, trial.note)
+                : undefined,
             ],
             ['Ends', ends[0], ends[1]],
             ...(state.term
               ? [
-                  [
-                    'Term',
-                    state.term.term ? termWords(state.term.term) : 'No term',
-                  ] as [string, ReactNode],
+                  ['Term', state.term.term ? termWords(state.term.term) : 'No term'] as [
+                    string,
+                    ReactNode,
+                  ],
                 ]
               : []),
           ]}
@@ -475,19 +487,21 @@ export const StepReviewAndCreate = () => {
                   ? 'first period prorated'
                   : undefined,
             ],
-            [
-              'Payment',
-              {
-                online: `Online (${onlineMethods})`,
-                bankTransfer: 'Bank transfer',
-                external: 'External',
-              }[state.paymentMethodsType],
-              `${netTerms ? `Net ${netTerms}` : 'Due on receipt'} · ${
-                state.chargeAutomatically && !offline
-                  ? 'collected automatically'
-                  : 'not collected automatically'
-              }`,
-            ],
+            nothingToCollect
+              ? ['Payment', 'Nothing to collect', 'no charge on this subscription']
+              : [
+                  'Payment',
+                  {
+                    online: `Online (${onlineMethods})`,
+                    bankTransfer: 'Bank transfer',
+                    external: 'External',
+                  }[state.paymentMethodsType],
+                  `${netTerms ? `Net ${netTerms}` : 'Due on receipt'} · ${
+                    state.chargeAutomatically && !offline
+                      ? 'collected automatically'
+                      : 'not collected automatically'
+                  }`,
+                ],
             [
               'Invoices',
               state.autoAdvanceInvoices ? 'Finalized automatically' : 'Reviewed before finalizing',
@@ -519,6 +533,15 @@ export const StepReviewAndCreate = () => {
       )}
 
       <StepActions>
+        {/* Refused: why, by the button, until another try (a toast is gone before it is read). */}
+        {createSubscriptionMutation.error && !refusal && (
+          <p role="alert" className="mr-auto text-xs text-destructive">
+            {rpcErrorMessage(
+              createSubscriptionMutation.error,
+              'The subscription could not be created'
+            )}
+          </p>
+        )}
         <Button type="button" variant="secondary" size="sm" onClick={previousStep}>
           Back
         </Button>

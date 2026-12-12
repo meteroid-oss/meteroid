@@ -7,7 +7,7 @@ import {
   PhaseTermsSchema,
   PlanPhaseTemplateSchema,
   QuoteTermSchema,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+} from '@/rpc/api/subscriptionphases/v1/models_pb'
 
 import type { DetailedQuote, QuoteSchedule } from '@/rpc/api/quotes/v1/models_pb'
 import type {
@@ -15,7 +15,7 @@ import type {
   PhaseTerms,
   PlanPhaseTemplate,
   QuoteTerm,
-} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+} from '@/rpc/api/subscriptionphases/v1/models_pb'
 import type { JsonValue } from '@bufbuild/protobuf'
 
 /** A quote's price schedule and contract term as the editor holds them, saved with the quote. */

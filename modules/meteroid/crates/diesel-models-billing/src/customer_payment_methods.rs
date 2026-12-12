@@ -124,4 +124,12 @@ pub struct CustomerPaymentMethodWithConnector {
     #[diesel(select_expression = crate::schema::customer_connection::connector_id)]
     #[diesel(select_expression_type = crate::schema::customer_connection::connector_id)]
     pub connector_id: ConnectorId,
+
+    #[diesel(select_expression = crate::schema::customer_payment_method::card_exp_month)]
+    #[diesel(select_expression_type = crate::schema::customer_payment_method::card_exp_month)]
+    pub card_exp_month: Option<i32>,
+
+    #[diesel(select_expression = crate::schema::customer_payment_method::card_exp_year)]
+    #[diesel(select_expression_type = crate::schema::customer_payment_method::card_exp_year)]
+    pub card_exp_year: Option<i32>,
 }

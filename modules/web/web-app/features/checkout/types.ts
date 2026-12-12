@@ -42,6 +42,8 @@ export interface PaymentPanelProps {
   customer?: Customer
   paymentMethods: CustomerPaymentMethod[]
   totalAmount: string
+  /** Nothing is charged today: a hosted flow only saves the method. */
+  nothingDue?: boolean
   /** The submit button: what paying does here ("Pay invoice", "Buy credit"). */
   submitLabel: string
   currency: string
@@ -65,8 +67,6 @@ export interface PaymentPanelProps {
   preAttemptFailedTxIds?: string[]
   /** Resolved theme of the surrounding checkout pane, so Stripe Elements match. */
   themeConfig: PortalThemeConfig
-  /** Off when the merchant's plan includes white-label. */
-  showPoweredBy: boolean
   /**
    * Called after a new payment method is confirmed and attached (Stripe setup),
    * so the parent can refetch its payment-method list. Optional.

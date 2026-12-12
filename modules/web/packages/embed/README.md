@@ -67,11 +67,11 @@ export function Billing({ token }: { token: string }) {
 
 ## Minting a portal token (proxy pattern)
 
-The `token` is a **customer-scoped, time-limited JWT** (24h by default; override
-with `expires_in_seconds`, range `60..2592000`). Never ship your tenant API key to
-the browser — mint the token on your backend with your API key and hand only the
-resulting token to the front end. There is no in-browser refresh, so mint a fresh
-token per session.
+The `token` is an **opaque, customer-scoped, time-limited token** (24h by default;
+override with `expires_in`, range `60..2592000` seconds). Never ship your tenant API
+key to the browser — mint the token on your backend with your API key and hand only
+the resulting token to the front end. Mint a fresh one before `expires_at`, or when a
+request answers `401` with the code `token_expired`.
 
 ```js
 // Node / Express — your backend, authenticated as *your* user.
@@ -80,25 +80,28 @@ import express from 'express'
 const app = express()
 
 app.post('/api/billing-token', async (req, res) => {
-  const customerId = req.user.meteroidCustomerId // your mapping
+  const customerId = req.user.meteroidCustomerId // or your external id
 
   const r = await fetch(
-    `https://app.meteroid.com/api/v1/customers/${customerId}/portal-token`,
+    `https://api.meteroid.com/api/v2/customers/${customerId}/portal-token`,
     {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${process.env.METEROID_API_KEY}`,
         'Content-Type': 'application/json',
       },
-      // Optional body — omit for the 24h default.
-      body: JSON.stringify({ expires_in_seconds: 3600 }),
+      // Optional body — omit for a day and every scope.
+      body: JSON.stringify({ expires_in: 3600 }),
     }
   )
 
-  const { token, portal_url } = await r.json()
-  res.json({ token, portalUrl: portal_url })
+  const { token, expires_at, url, api_url } = await r.json()
+  res.json({ token, expires_at, url, api_url })
 })
 ```
+
+`@meteroid/browser` and `@meteroid/react` take this answer as is, and refetch it
+themselves before it expires.
 
 The browser then fetches `/api/billing-token` and passes `token` to
 `mountBillingPortal` / `<BillingPortal>`.

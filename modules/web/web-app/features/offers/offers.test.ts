@@ -25,6 +25,7 @@ const credit: GrantForm = {
   window: { anchor: 'start', duration: 'days', count: 30 },
   currency: 'USD',
   amount: '50',
+  otherAmounts: [],
   scope: 'customer',
 }
 

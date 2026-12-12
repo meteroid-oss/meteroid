@@ -1,4 +1,4 @@
-//! Portal top-ups in money are part of every edition; promotion codes stay portal self-service.
+//! Portal top-ups in money are part of every edition.
 use meteroid::module::Modules;
 use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_grpc::meteroid::api::selfserve::v1 as selfserve;
@@ -6,7 +6,6 @@ use meteroid_grpc::meteroid::portal::wallets::v1 as portal;
 use meteroid_grpc::meteroid::portal::wallets::v1::portal_wallets_service_client::PortalWalletsServiceClient;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
-use tonic::Code;
 
 use crate::data::ids::{CUST_UBER_ID, CUST_UBER_PAYMENT_METHOD_ID, TENANT_ID};
 use crate::data::payment::{run_customer_payment_methods_seed, run_mock_payment_provider_seed};
@@ -126,16 +125,4 @@ async fn oss_customers_top_up_a_money_wallet_from_the_portal() {
         .unwrap()
         .into_inner();
     assert_eq!(charged.status(), portal::TopUpStatus::Succeeded);
-
-    let redeem = client
-        .redeem_code(portal_request(
-            &token,
-            portal::RedeemCodeRequest {
-                code: "WELCOME".to_owned(),
-                subscription_id: None,
-            },
-        ))
-        .await
-        .expect_err("promotion codes stay portal self-service");
-    assert_eq!(redeem.code(), Code::PermissionDenied);
 }

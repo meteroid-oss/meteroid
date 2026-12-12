@@ -278,7 +278,7 @@ impl Services {
                     starts_on: *starts_on,
                     ends_on: *ends_on,
                     after_trial: self.trial_first_charge(&details).await,
-                    interval: subscription.period.into(),
+                    interval: super::email_interval(subscription.period),
                     cta: blank,
                 }
             }
@@ -290,7 +290,7 @@ impl Services {
             ) => Body::TrialEnded {
                 plan_name,
                 ended_on: *ended_on,
-                outcome: (*outcome).into(),
+                outcome: super::email_trial_outcome(*outcome),
                 cta: blank,
             },
             (kind, _) => {

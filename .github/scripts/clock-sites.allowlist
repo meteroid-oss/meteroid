@@ -11,3 +11,4 @@ modules/meteroid/crates/meteroid-testkit/src/release.rs | now() | rows seeded at
 modules/meteroid/crates/meteroid-workers/src/misc/entitlement_validity_scan.rs | marked_at = clock_timestamp() | recompute marks, compared only with marks the database stamped
 modules/meteroid/crates/meteroid-testkit/src/helpers/rest_v2.rs | created_at = now() - make_interval | a REST v2 test ages an idempotency row the database stamped
 modules/meteroid/crates/meteroid-app/src/migrations.rs | DEFAULT clock_timestamp(); | the projection's commit marker for rows the release conversion writes, compared only with marks the database stamped
+modules/meteroid/crates/meteroid-testkit/src/harness/customer_emails.rs | vt - now() | how long a queued email stays hidden, against the visibility time pgmq stamped

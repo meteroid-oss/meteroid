@@ -11,8 +11,8 @@ use crate::services::subscriptions::timeline_rewrite;
 use crate::store::PgConn;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use common_domain::ids::{
-    AddOnId, BaseId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId, SubscriptionId,
-    SubscriptionPriceComponentId, TenantId,
+    AddOnId, BaseId, CouponId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId,
+    SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::plan_component_prices::PlanComponentPriceRow;
 use diesel_models::plan_version_add_ons::PlanVersionAddOnRow;
@@ -27,7 +27,7 @@ use diesel_models::subscription_components::{
     SubscriptionComponentRow, SubscriptionComponentRowNew,
 };
 use diesel_models::subscription_facts::SubscriptionEndingRow;
-use diesel_models::subscriptions::SubscriptionRow;
+use diesel_models::subscriptions::{SubscriptionCycleRowPatch, SubscriptionRow};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
@@ -1098,64 +1098,66 @@ impl Services {
 
             let mut outcome = PlanChangeOutcome::default();
             // What the change bills and gives back: its rows laid over the facts at its date; a
-            // change ending a free trial bills the new plan's first invoice.
-            let (charged, credited, incoming, outgoing, due, renewal_overlay) =
-                if prepared.is_free_trial() {
-                    let first = self
-                        .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    let charged = (
-                        first.subtotal,
-                        0,
-                        pack_charges(&first.invoice_lines, prepared.precision),
+            // change starting billing bills the new plan's first invoice.
+            let (charged, credited, incoming, outgoing, due, renewal_overlay) = if prepared
+                .starts_billing()
+            {
+                let first = self
+                    .plan_change_quote(conn, &prepared, new_plan_version_id, effective_date, &[])
+                    .await?;
+                let charged = (
+                    first.subtotal,
+                    0,
+                    pack_charges(&first.invoice_lines, prepared.precision),
+                    Default::default(),
+                    DueNow::from(&first),
+                    None,
+                );
+                if in_full {
+                    outcome.invoice = Some(first);
+                }
+                charged
+            } else {
+                let mut overlay = self
+                    .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
+                    .await?;
+                // The old packs' fees go on the notes, as the checkout's quote credits them.
+                let outgoing = self
+                    .estimate_outgoing_packs_tx(conn, &prepared, effective_date)
+                    .await?;
+                let documents = self
+                    .preview_change_documents(
+                        conn,
+                        &prepared.subscription_details,
+                        &overlay,
+                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                        outgoing.fee_credits(),
                         Default::default(),
-                        DueNow::from(&first),
-                        None,
-                    );
-                    if in_full {
-                        outcome.invoice = Some(first);
-                    }
-                    charged
-                } else {
-                    let mut overlay = self
-                        .plan_change_overlay(conn, &prepared, new_plan_version_id, effective_date)
-                        .await?;
-                    // The old packs' fees go on the notes, as the checkout's quote credits them.
-                    let outgoing = self
-                        .estimate_outgoing_packs_tx(conn, &prepared, effective_date)
-                        .await?;
-                    let documents = self
-                        .preview_change_documents(
-                            conn,
-                            &prepared.subscription_details,
-                            &overlay,
-                            Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
-                            outgoing.fee_credits(),
-                        )
-                        .await?;
-                    let incoming = documents
-                        .adjustment
-                        .as_ref()
-                        .map_or_else(Vec::new, |invoice| {
-                            pack_charges(&invoice.invoice_lines, prepared.precision)
-                        });
-                    if in_full {
-                        outcome.invoice = documents.adjustment.clone();
-                        outcome.credit_note = documents.credit_note.clone();
-                    }
-                    let due = DueNow::from(&documents.quote());
-                    // The renewal reads what the change's adjustment bills as issued, as it will
-                    // once the adjustment is written: over the same rows, so the charges match.
-                    overlay.billed = documents.billed;
-                    (
-                        documents.charged,
-                        documents.credited,
-                        incoming,
-                        outgoing,
-                        due,
-                        Some(overlay),
                     )
-                };
+                    .await?;
+                let incoming = documents
+                    .adjustment
+                    .as_ref()
+                    .map_or_else(Vec::new, |invoice| {
+                        pack_charges(&invoice.invoice_lines, prepared.precision)
+                    });
+                if in_full {
+                    outcome.invoice = documents.adjustment.clone();
+                    outcome.credit_note = documents.credit_note.clone();
+                }
+                let due = DueNow::from(&documents.quote());
+                // The renewal reads what the change's adjustment bills as issued, as it will
+                // once the adjustment is written: over the same rows, so the charges match.
+                overlay.billed = documents.billed;
+                (
+                    documents.charged,
+                    documents.credited,
+                    incoming,
+                    outgoing,
+                    due,
+                    Some(overlay),
+                )
+            };
             if in_full {
                 if rewrites_period {
                     outcome.invoice = None;
@@ -1232,6 +1234,9 @@ impl Services {
                 .current_period_end
                 .is_some_and(|end| on < end);
             if inside_period && !prepared.is_trial() {
+                if prepared.starts_billing() {
+                    crate::services::evaluate::preview::billing_from_change(&mut after, on);
+                }
                 crate::services::evaluate::preview::on_period_after(conn, &mut after, &overlay, on)
                     .await?;
             }
@@ -1666,7 +1671,7 @@ impl Services {
                 refuse_after_a_cancellation(conn, tenant_id, subscription_id, change_date).await?;
                 let customer_id = prepared.subscription_details.customer.id;
 
-                let is_free_trial = prepared.is_free_trial();
+                let starts_billing = prepared.starts_billing();
 
                 let (adjustment, credit_note_ids) = services
                     .apply_and_invoice_plan_change_tx(
@@ -1676,12 +1681,13 @@ impl Services {
                         new_plan_version_id,
                         change_date,
                         crate::services::evaluate::change::AdjustmentIssue::AsSubscription,
+                        None,
                     )
                     .await?;
                 let adjustment_invoice_id = adjustment.map(|invoice| invoice.id);
 
-                // Free trial: create first invoice at new plan rate (optimistic)
-                let first_invoice_id = if is_free_trial {
+                // Billing starts on the change: the new plan's first invoice, at its rate.
+                let first_invoice_id = if starts_billing {
                     use crate::services::InvoiceBillingMode;
 
                     let invoice = services
@@ -1736,6 +1742,7 @@ impl Services {
         new_plan_version_id: PlanVersionId,
         change_date: NaiveDate,
         issue: crate::services::evaluate::change::AdjustmentIssue,
+        codes: Option<(&[CouponId], crate::services::offers::codes::CodeUse<'_>)>,
     ) -> StoreResult<(Option<meteroid_domain::Invoice>, Vec<CreditNoteId>)> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -1751,9 +1758,34 @@ impl Services {
                     change_date,
                 )
                 .await?;
-            if prepared.is_free_trial() {
+            let checkout_coupons = match codes {
+                Some((coupon_ids, use_)) if !coupon_ids.is_empty() => {
+                    crate::services::offers::running::redeem_on_plan_change_tx(
+                        self,
+                        conn,
+                        actor,
+                        subscription.tenant_id,
+                        subscription.id,
+                        coupon_ids,
+                        &[],
+                        use_,
+                        change_date,
+                    )
+                    .await?;
+                    applied_coupons_of(conn, subscription.id, coupon_ids).await?
+                }
+                _ => Vec::new(),
+            };
+            if prepared.starts_billing() {
                 return Ok((None, notes));
             }
+            let target_plan =
+                diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
+                    conn,
+                    &[new_plan_version_id],
+                )
+                .await?
+                .remove(&new_plan_version_id);
             let bills = self
                 .plan_change_bills(conn, subscription, change_date)
                 .await?;
@@ -1766,6 +1798,11 @@ impl Services {
                     change_date,
                     &bills,
                     issue,
+                    crate::services::invoices::AdjustmentCoupons {
+                        coupons: &checkout_coupons,
+                        plan: target_plan,
+                        add_ons: &[],
+                    },
                 )
                 .await?;
             Ok((invoice, notes))
@@ -1987,6 +2024,13 @@ impl Services {
         let free_trial = ctx.subscription_details.subscription.status
             == SubscriptionStatusEnum::TrialActive
             && super::trial_is_free_tx(conn, &ctx.subscription_details.subscription).await?;
+        let leaves_free_plan = leaves_a_free_plan(
+            conn,
+            &ctx.subscription_details,
+            &component_mappings,
+            change_date,
+        )
+        .await?;
 
         let outgoing = OwnGrid::read(
             conn,
@@ -1999,6 +2043,7 @@ impl Services {
         Ok(PreparedPlanChange {
             leaving: ctx.leaving,
             free_trial,
+            leaves_free_plan,
             subscription_details: ctx.subscription_details,
             component_mappings,
             new_component_ids,
@@ -2069,8 +2114,8 @@ impl Services {
             )
             .await?;
         }
-        // Free trials settle nothing: no money changed hands.
-        let settles_outgoing = !prepared.is_free_trial() && prepared.settle_outgoing;
+        // Billing starting on the change settles nothing: no money changed hands before it.
+        let settles_outgoing = !prepared.starts_billing() && prepared.settle_outgoing;
 
         let (lifted, mut timeline) = clear_ahead_of_immediate_change_tx(
             conn,
@@ -2268,7 +2313,7 @@ impl Services {
             new_period
                 .clone()
                 .unwrap_or_else(|| prepared.subscription_details.subscription.period.into()),
-            prepared.is_trial() && prepared.is_free_trial(),
+            prepared.starts_billing(),
         )
         .await?;
         crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
@@ -2328,58 +2373,67 @@ impl Services {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
 
-        // Trial → Active transition
-        if prepared.is_trial() {
-            use diesel_models::subscriptions::SubscriptionCycleRowPatch;
+        if prepared.starts_billing() {
+            // Billing starts fresh on change_date: the period, billing start and anchor from it,
+            // and a trial it ends becomes Active.
+            let new_anchor = change_date.day();
+            let billing_period: meteroid_domain::enums::BillingPeriodEnum = renews_on.into();
+            let period_range =
+                calculate_advance_period_range(change_date, new_anchor, true, &billing_period);
 
-            if prepared.is_free_trial() {
-                // Free trial: billing starts fresh from change_date.
-                // Reset billing_start_date and anchor to the change_date so the
-                // invoice computation aligns with the new period.
-                let new_anchor = change_date.day();
-                let billing_period: meteroid_domain::enums::BillingPeriodEnum = renews_on.into();
-                let period_range =
-                    calculate_advance_period_range(change_date, new_anchor, true, &billing_period);
-
-                let patch = SubscriptionCycleRowPatch {
-                    id: subscription_id,
-                    tenant_id,
-                    status: Some(SubscriptionStatusEnum::Active.into()),
-                    current_period_start: Some(change_date),
-                    current_period_end: Some(Some(period_range.end)),
-                    pending_checkout: None,
-                    billing_start_date: Some(change_date),
-                    billing_day_anchor: Some(new_anchor as i16),
-                    terminated_at: None,
-                };
-                patch.patch(conn).await?;
-
-                log::info!(
-                    "Free trial ended via plan change for subscription {}: period [{}, {}]",
-                    subscription_id,
-                    change_date,
-                    period_range.end,
-                );
-            } else {
-                // Paid trial: keep billing period (already being billed), just transition status.
-                let patch = SubscriptionCycleRowPatch {
-                    id: subscription_id,
-                    tenant_id,
-                    status: Some(SubscriptionStatusEnum::Active.into()),
-                    current_period_start: None,
-                    current_period_end: None,
-                    pending_checkout: None,
-                    billing_start_date: None,
-                    billing_day_anchor: None,
-                    terminated_at: None,
-                };
-                patch.patch(conn).await?;
-
-                log::info!(
-                    "Paid trial ended via plan change for subscription {}",
-                    subscription_id,
-                );
+            let patch = SubscriptionCycleRowPatch {
+                id: subscription_id,
+                tenant_id,
+                status: prepared
+                    .is_trial()
+                    .then(|| SubscriptionStatusEnum::Active.into()),
+                current_period_start: Some(change_date),
+                current_period_end: Some(Some(period_range.end)),
+                pending_checkout: None,
+                billing_start_date: Some(change_date),
+                billing_day_anchor: Some(new_anchor as i16),
+                terminated_at: None,
+            };
+            patch.patch(conn).await?;
+            // Out of a trial the facts' billing start stays the subscription's: the free fees'
+            // periods up to the change are settled for good, never billed as its arrears.
+            if !prepared.is_trial() {
+                let watermarks = SubscriptionRow::reconcile_from(conn, subscription_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                let (from, arrears_from) =
+                    crate::services::evaluate::load::settled_before(watermarks, change_date);
+                SubscriptionRow::set_reconcile_from(conn, subscription_id, from, arrears_from)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
             }
+
+            log::info!(
+                "Billing started via plan change for subscription {} (trial: {}): period [{}, {}]",
+                subscription_id,
+                prepared.is_trial(),
+                change_date,
+                period_range.end,
+            );
+        } else if prepared.is_trial() {
+            // Paid trial: keep billing period (already being billed), just transition status.
+            let patch = SubscriptionCycleRowPatch {
+                id: subscription_id,
+                tenant_id,
+                status: Some(SubscriptionStatusEnum::Active.into()),
+                current_period_start: None,
+                current_period_end: None,
+                pending_checkout: None,
+                billing_start_date: None,
+                billing_day_anchor: None,
+                terminated_at: None,
+            };
+            patch.patch(conn).await?;
+
+            log::info!(
+                "Paid trial ended via plan change for subscription {}",
+                subscription_id,
+            );
         }
 
         timeline.extend(timeline_rewrite::replay_tx(self, conn, actor, lifted).await?);
@@ -2439,6 +2493,9 @@ pub struct PreparedPlanChange {
     target_minimum: Option<meteroid_domain::plan_minimums::PlanMinimum>,
     /// In a trial that bills nothing, as activation decides it (`trial_is_free_tx`).
     free_trial: bool,
+    /// Active on a plan billing nothing and never billed, moved inside its period to one that
+    /// bills.
+    leaves_free_plan: bool,
     compatible_add_on_ids: Vec<AddOnId>,
     /// The subscription's add-ons the target plan version does not offer: they end at the change.
     pub(crate) ending_add_ons: Vec<SubscriptionAddOn>,
@@ -2487,6 +2544,8 @@ impl PreparedPlanChange {
     /// change inserts the components it billed.
     pub(crate) fn adopt_legacy_adjustment(&mut self, invoice: &meteroid_domain::Invoice) {
         self.settle_outgoing = false;
+        // That invoice billed the new plan prorated on the period: its grid stays.
+        self.leaves_free_plan = false;
         for line in &invoice.line_items {
             if let (Some(target), Some(id)) = (line.price_component_id, line.sub_component_id)
                 && let Some(slot) = self.new_component_ids.get_mut(&target)
@@ -2515,10 +2574,21 @@ impl PreparedPlanChange {
         let pack_credits: i64 = outgoing.packs.iter().map(|pack| pack.fee_credit).sum();
         let credits_total_cents = -(credited + pack_credits);
         let (period_start, period_end, factor) = self.period;
+        // The opening invoice bills the new plan's first period whole: no day is prorated.
+        let opening = self.starts_billing();
+        let (proration_factor, days_remaining, days_in_period) = if opening {
+            (1.0, 0, 0)
+        } else {
+            (
+                factor.as_f64(),
+                (period_end - self.change_date).num_days().max(0) as u32,
+                (period_end - period_start).num_days().max(0) as u32,
+            )
+        };
         let mut pack_changes = incoming;
         pack_changes.extend(outgoing.packs.iter().flat_map(|pack| pack.changes()));
         ProrationSummary {
-            document: if self.free_trial {
+            document: if opening {
                 meteroid_domain::subscription_changes::ChangeDocument::OpeningInvoice
             } else {
                 meteroid_domain::subscription_changes::ChangeDocument::Adjustment
@@ -2530,9 +2600,9 @@ impl PreparedPlanChange {
             net_credit_cents: credits_total_cents,
             // Plan changes don't introduce new arrears components, so no deferred amount.
             arrears_charge_cents: 0,
-            proration_factor: factor.as_f64(),
-            days_remaining: (period_end - self.change_date).num_days().max(0) as u32,
-            days_in_period: (period_end - period_start).num_days().max(0) as u32,
+            proration_factor,
+            days_remaining,
+            days_in_period,
             pack_changes,
             due_now,
         }
@@ -2682,8 +2752,27 @@ impl PreparedPlanChange {
         Ok(())
     }
 
-    pub fn is_free_trial(&self) -> bool {
-        self.free_trial
+    /// Nothing billed before the change, billing starts on it: a free trial it ends, or a plan
+    /// billing nothing it leaves inside the period. The new plan's first period runs from its day,
+    /// billed whole on the opening invoice; nothing is prorated or given back.
+    pub fn starts_billing(&self) -> bool {
+        self.free_trial || self.leaves_free_plan
+    }
+
+    /// Follows the checkout that sold it, `quoted` whether its payment was quoted as billing
+    /// starting on the change: a plan billing nothing is left so only then. False when that quote
+    /// no longer applies (invoiced since, or its plan bills now).
+    pub(crate) fn follow_quote(&mut self, quoted: bool) -> bool {
+        if !quoted {
+            self.leaves_free_plan = false;
+        }
+        !quoted || self.starts_billing()
+    }
+
+    /// [`Self::starts_billing`] for its rows laid on `on`: a plan billing nothing left on another
+    /// day than the one prepared (a forecast at the period's end) keeps its grid.
+    pub(crate) fn starts_billing_on(&self, on: NaiveDate) -> bool {
+        self.free_trial || (self.leaves_free_plan && on == self.change_date)
     }
 
     pub fn is_trial(&self) -> bool {
@@ -2724,6 +2813,36 @@ pub(crate) async fn clear_ahead_of_immediate_change_tx(
     )
     .await?;
     Ok((lifted, timeline))
+}
+
+/// Whether a change on `on` to `mappings` moves the active, never billed subscription of `details`
+/// from a plan billing nothing to one that bills inside its period, as Stripe resets the cycle
+/// leaving a zero amount. A billed one keeps its grid: a new anchor reshapes billed periods.
+async fn leaves_a_free_plan(
+    conn: &mut PgConn,
+    details: &meteroid_domain::SubscriptionDetails,
+    mappings: &[ComponentMapping],
+    on: NaiveDate,
+) -> StoreResult<bool> {
+    let sub = &details.subscription;
+    let target_bills = mappings.iter().any(|mapping| match mapping {
+        ComponentMapping::Matched { fee, .. } | ComponentMapping::Added { fee, .. } => {
+            fee.bills_on_its_cycle()
+        }
+        ComponentMapping::Removed { .. } => false,
+    });
+    if sub.status != SubscriptionStatusEnum::Active
+        || sub.current_period_end.is_none_or(|end| on >= end)
+        || !details.cycle_bills_nothing()
+        || !target_bills
+    {
+        return Ok(false);
+    }
+    let invoiced =
+        diesel_models::invoices::InvoiceRow::subscription_billed(conn, sub.tenant_id, sub.id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    Ok(!invoiced)
 }
 
 /// A plan change taking effect once the subscription is cancelled changes nothing (R-092).
@@ -4037,4 +4156,21 @@ pub(crate) async fn listed_fees_tx(
         .map(|pva| pva.add_on_id)
         .collect();
     Ok((listed, add_ons, chosen))
+}
+
+/// The coupons of `coupon_ids` applied to `subscription_id`, as its invoices read them.
+pub(crate) async fn applied_coupons_of(
+    conn: &mut PgConn,
+    subscription_id: SubscriptionId,
+    coupon_ids: &[CouponId],
+) -> StoreResult<Vec<meteroid_domain::AppliedCouponDetailed>> {
+    diesel_models::applied_coupons::AppliedCouponDetailedRow::list_by_subscription_id(
+        conn,
+        &subscription_id,
+    )
+    .await?
+    .into_iter()
+    .filter(|row| coupon_ids.contains(&row.applied_coupon.coupon_id))
+    .map(TryInto::try_into)
+    .collect()
 }

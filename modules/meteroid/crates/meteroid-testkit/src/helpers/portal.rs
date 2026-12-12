@@ -3,8 +3,7 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{PlanId, PortalPolicyId, SubscriptionId, TenantId};
 use meteroid_domain::portal_policy::{
-    AccessMap, AccountAction, IncreasePayment, PortalAccess, PortalAction, PortalAssignment,
-    PortalPolicy,
+    AccessMap, AccountAction, PortalAccess, PortalAction, PortalAssignment, PortalPolicy,
 };
 use meteroid_store::Store;
 use meteroid_store::repositories::portal_policies::PortalPoliciesInterface;
@@ -48,8 +47,8 @@ pub async fn set_spend_limits(store: &Store, tenant_id: TenantId, enabled: bool,
         .unwrap();
 }
 
-/// A policy named `name` setting `actions` (the others allowed, increases paid at checkout),
-/// made the default of `plan_id`'s subscriptions.
+/// A policy named `name` setting `actions` (the others allowed), made the default of `plan_id`'s
+/// subscriptions.
 pub async fn plan_policy(
     store: &Store,
     tenant_id: TenantId,
@@ -61,10 +60,7 @@ pub async fn plan_policy(
         .create_portal_policy(
             tenant_id,
             name.to_owned(),
-            PortalPolicy::new(
-                &AccessMap(actions.iter().copied().collect()),
-                IncreasePayment::Checkout,
-            ),
+            PortalPolicy::new(&AccessMap(actions.iter().copied().collect())),
         )
         .await
         .unwrap();

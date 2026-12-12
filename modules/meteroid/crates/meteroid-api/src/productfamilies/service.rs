@@ -1,5 +1,6 @@
 use common_domain::ids::ProductFamilyId;
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_app::features::ensure_product_line_allowed;
 use meteroid_domain as domain;
 use meteroid_domain::PaginationRequest;
 use meteroid_grpc::meteroid::api::productfamilies::v1::{
@@ -32,6 +33,7 @@ impl ProductFamiliesService for ProductFamilyServiceComponents {
                 PaginationRequest {
                     per_page: Some(u32::MAX),
                     page: 0,
+                    exact_total: false,
                 },
                 Some("id.asc".to_string()),
                 None,
@@ -55,7 +57,16 @@ impl ProductFamiliesService for ProductFamilyServiceComponents {
     ) -> Result<Response<CreateProductFamilyResponse>, Status> {
         let actor = request.actor_typed()?;
         let tenant_id = request.tenant()?;
+        let organization = request.organization()?;
         let req = request.into_inner();
+
+        ensure_product_line_allowed(
+            self.feature_resolver.as_ref(),
+            &self.store,
+            organization,
+            tenant_id,
+        )
+        .await?;
 
         let rs = self
             .store

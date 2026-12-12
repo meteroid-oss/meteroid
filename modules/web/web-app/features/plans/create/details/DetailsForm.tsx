@@ -128,7 +128,9 @@ export const DetailsForm: FC<Props> = ({
                   value={field.value}
                   onChange={field.onChange}
                   options={PRICING_OPTIONS}
-                  className="max-w-[320px]"
+                  // The field's control column (its row is a 12-column grid): without it the
+                  // cards take one column and fold onto each other.
+                  className="col-span-8 w-full max-w-[320px]"
                 />
               )}
             />

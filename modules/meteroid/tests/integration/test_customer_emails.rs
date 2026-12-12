@@ -13,8 +13,8 @@ use tonic::Code;
 
 use common_domain::country::CountryCode;
 use common_domain::ids::{
-    BaseId, CreditOperationId, CustomerId, EntityActivityId, InvoiceId, InvoicingEntityId, QuoteId,
-    RoleId, UserId, WalletId,
+    BaseId, CreditOperationId, CustomerId, EntityActivityId, InvoiceId, InvoicingEntityId, RoleId,
+    UserId, WalletId,
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use common_domain::rbac::Permission;
@@ -24,8 +24,6 @@ use diesel_models::enums::{
     EmailSendClaimStateEnum, OrganizationUserRole as DbOrganizationUserRole,
 };
 use diesel_models::organization_members::OrganizationMemberRow;
-use diesel_models::query::sent_email::SentEmailFilter;
-use diesel_models::sent_email::SentEmailRow;
 use diesel_models::users::UserRowNew;
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
 use meteroid::services::credit_note_rendering::CreditNotePdfRenderingService;
@@ -34,6 +32,7 @@ use meteroid::workers::pgmq::processors::{
     handle_send_email_messages, run_once_credit_note_pdf_render, run_once_invoice_orchestration,
     run_once_send_email,
 };
+use meteroid_domain::InvoicingEntityPatch;
 use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
     MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
@@ -43,142 +42,30 @@ use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::{InvoicePaymentStatus, OrganizationUserRole};
 use meteroid_domain::pgmq::{EmailSendAttempts, PgmqQueue, SendEmailRequest};
 use meteroid_domain::tenants::TenantUpdate;
-use meteroid_domain::{CustomerPatch, InvoicingEntityNew, InvoicingEntityPatch};
 use meteroid_grpc::meteroid::api::customeremails::v1 as api;
-use meteroid_grpc::meteroid::api::customeremails::v1::customer_emails_service_client::CustomerEmailsServiceClient;
 use meteroid_grpc::meteroid::api::invoicingentities::v1::GetInvoicingEntityRequest;
 use meteroid_mailer::model::Email;
 use meteroid_store::adapters::payment::initialize_payment_connector;
 use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditType};
-use meteroid_store::repositories::invoicing_entities::{
-    InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
-};
+use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::{
-    CreditNoteInterface, CustomerEmailsInterface, CustomersInterface, InvoiceInterface,
-    RolesInterface, TenantInterface,
+    CreditNoteInterface, InvoiceInterface, RolesInterface, TenantInterface,
 };
 
 use crate::data::ids::*;
+pub(crate) use crate::harness::customer_emails::{
+    PLACEHOLDER_PDF, RECIPIENT, activities, clients, create_entity, delete_settings_row,
+    enable_emails, enqueue, kind_enabled, pipeline_invoice, queued_email_messages, reasons,
+    sent_rows, set_customer_extra_locales, set_customer_locale, set_recipients,
+    stored_disabled_kinds,
+};
 use crate::harness::reminders::FinalizedInvoice;
-use crate::harness::{TestEnv, subscription, test_env};
+use crate::harness::{TestEnv, test_env};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 
-const PLACEHOLDER_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
-const RECIPIENT: &str = "billing@uber.example";
-
 // ---- fixtures -----------------------------------------------------------------------------
-
-/// The seeded tenant's emails are `Off`; every send test sets the mode explicitly.
-pub(crate) async fn enable_emails(env: &TestEnv) {
-    env.set_email_delivery_mode(diesel_models::enums::EmailDeliveryModeEnum::Live)
-        .await;
-}
-
-pub(crate) async fn set_recipients(
-    env: &TestEnv,
-    customer: CustomerId,
-    emails: &[&str],
-    locales: &[&str],
-) {
-    env.store()
-        .patch_customer(
-            Actor::System,
-            TENANT_ID,
-            CustomerPatch {
-                id: customer,
-                name: None,
-                alias: None,
-                billing_email: None,
-                invoicing_emails: Some(emails.iter().map(|e| e.to_string()).collect()),
-                phone: None,
-                currency: None,
-                billing_address: None,
-                shipping_address: None,
-                invoicing_entity_id: None,
-                vat_number: None,
-                legal_number: None,
-                buyer_reference: None,
-                electronic_address: None,
-                custom_taxes: None,
-                current_payment_method_id: None,
-                tax_status: None,
-                exemption_reason: None,
-                connected_account_id: None,
-                custom_properties: None,
-                preferred_locales: Some(locales.iter().map(|l| l.to_string()).collect()),
-                customer_type: None,
-                first_name: None,
-                last_name: None,
-            },
-        )
-        .await
-        .expect("patch customer");
-}
-
-async fn set_kind(env: &TestEnv, kind: EmailKind, enabled: bool) {
-    env.store()
-        .set_email_kind_enabled(Actor::System, TENANT_ID, INVOICING_ENTITY_ID, kind, enabled)
-        .await
-        .expect("set kind");
-}
-
-/// Extra customer-facing locales of the seeded (French) entity, on top of its fr-FR default.
-async fn set_customer_extra_locales(env: &TestEnv, locales: &[&str]) {
-    env.store()
-        .patch_invoicing_entity(
-            Actor::System,
-            InvoicingEntityPatch {
-                id: INVOICING_ENTITY_ID,
-                customer_extra_locales: Some(locales.iter().map(|l| l.to_string()).collect()),
-                ..Default::default()
-            },
-            TENANT_ID,
-        )
-        .await
-        .expect("customer extra locales");
-}
-
-/// The seeded entity's customer-facing default; `None` follows the invoice language again.
-async fn set_customer_locale(env: &TestEnv, locale: Option<&str>) {
-    env.store()
-        .patch_invoicing_entity(
-            Actor::System,
-            InvoicingEntityPatch {
-                id: INVOICING_ENTITY_ID,
-                customer_locale: Some(locale.map(str::to_string)),
-                ..Default::default()
-            },
-            TENANT_ID,
-        )
-        .await
-        .expect("customer locale");
-}
-
-pub(crate) async fn clients(env: &TestEnv) -> AllClients {
-    let auth = meteroid_it::svc_auth::login(env.setup.channel.clone()).await;
-    AllClients::from_channel(
-        env.setup.channel.clone(),
-        &auth.token,
-        "TESTORG",
-        "testslug",
-    )
-}
-
-/// A finalized, unpaid invoice that went through the pipeline (PDF stored, `invoice_ready`
-/// queued for the customer's `invoicing_emails`).
-async fn pipeline_invoice(env: &TestEnv, customer: CustomerId) -> InvoiceId {
-    let sub_id = subscription()
-        .customer(customer)
-        .on_start()
-        .no_trial()
-        .no_auto_charge()
-        .create(env.services())
-        .await;
-    env.run_outbox_and_orchestration().await;
-    env.get_invoices(sub_id).await[0].id
-}
 
 /// A finalized unpaid invoice inserted directly, with a stored PDF and no queued email.
 pub(crate) async fn invoice_with_pdf(env: &TestEnv, customer: CustomerId) -> InvoiceId {
@@ -216,13 +103,6 @@ async fn send_invoice_ready(env: &TestEnv, invoice_id: InvoiceId) -> String {
     emails[0].body_html.clone()
 }
 
-async fn enqueue(env: &TestEnv, kind: EmailKind, context: EmailContext, key: &str) {
-    env.store()
-        .enqueue_customer_email(TENANT_ID, kind, context, key.to_string())
-        .await
-        .expect("enqueue");
-}
-
 async fn run_email_worker_once(env: &TestEnv) -> Vec<Email> {
     let config = &env.setup.config;
     run_once_send_email(
@@ -239,71 +119,11 @@ async fn run_email_worker_once(env: &TestEnv) -> Vec<Email> {
     env.mailer.take()
 }
 
-async fn sent_rows(env: &TestEnv) -> Vec<SentEmailRow> {
-    let mut conn = env.conn().await;
-    SentEmailRow::list(&mut conn, TENANT_ID, &SentEmailFilter::default(), None, 100)
-        .await
-        .expect("list sent_email")
-        .into_iter()
-        .map(|r| r.email)
-        .collect()
-}
-
 async fn claim(env: &TestEnv, key: &str) -> Option<EmailSendClaimRow> {
     let mut conn = env.conn().await;
     EmailSendClaimRow::find_by_dedupe_key(&mut conn, key)
         .await
         .expect("find claim")
-}
-
-async fn activities(env: &TestEnv, entity_type: &str, id: uuid::Uuid) -> Vec<EntityActivityRow> {
-    let mut conn = env.conn().await;
-    EntityActivityRow::list_by_entity(&mut conn, TENANT_ID, entity_type, id, None, 50)
-        .await
-        .expect("list activities")
-}
-
-fn reasons(rows: &[EntityActivityRow], activity_type: &str) -> Vec<String> {
-    rows.iter()
-        .filter(|a| a.activity_type == activity_type)
-        .filter_map(|a| {
-            a.metadata
-                .as_ref()
-                .and_then(|m| m.get("reason"))
-                .and_then(|r| r.as_str())
-                .map(String::from)
-        })
-        .collect()
-}
-
-/// Every message on the email queue, visible or not: `(attempts, seconds until visible)`.
-async fn queued_email_messages(env: &TestEnv) -> Vec<(EmailSendAttempts, i64)> {
-    use diesel_models::run::RunQueryDsl;
-
-    #[derive(diesel::QueryableByName)]
-    struct Row {
-        #[diesel(sql_type = diesel::sql_types::Jsonb)]
-        message: serde_json::Value,
-        #[diesel(sql_type = diesel::sql_types::BigInt)]
-        visible_in: i64,
-    }
-    let mut conn = env.conn().await;
-    diesel::sql_query(
-        "SELECT message, CAST(EXTRACT(EPOCH FROM (vt - now())) AS BIGINT) AS visible_in \
-         FROM pgmq.q_send_email_request ORDER BY msg_id",
-    )
-    .load::<Row>(&mut conn)
-    .await
-    .expect("read queue")
-    .into_iter()
-    .map(|r| {
-        let attempts = serde_json::from_value::<EmailSendAttempts>(
-            r.message["CustomerEmail"]["attempts"].clone(),
-        )
-        .unwrap_or_default();
-        (attempts, r.visible_in)
-    })
-    .collect()
 }
 
 async fn make_queue_visible(env: &TestEnv) {
@@ -315,51 +135,8 @@ async fn make_queue_visible(env: &TestEnv) {
         .expect("make visible");
 }
 
-async fn delete_settings_row(env: &TestEnv, entity: InvoicingEntityId) {
-    use diesel_models::run::RunQueryDsl;
-    let mut conn = env.conn().await;
-    diesel::sql_query("DELETE FROM invoicing_entity_email_settings WHERE invoicing_entity_id = $1")
-        .bind::<diesel::sql_types::Uuid, _>(entity.as_uuid())
-        .execute(&mut conn)
-        .await
-        .expect("delete settings row");
-}
-
-async fn stored_disabled_kinds(env: &TestEnv, entity: InvoicingEntityId) -> Option<Vec<String>> {
-    use diesel_models::invoicing_entity_email_settings::InvoicingEntityEmailSettingsRow;
-    let mut conn = env.conn().await;
-    InvoicingEntityEmailSettingsRow::find_by_entity_id(&mut conn, TENANT_ID, entity)
-        .await
-        .expect("find settings row")
-        .map(|r| r.disabled_kinds.into_iter().flatten().collect())
-}
-
-async fn create_entity(env: &TestEnv, name: &str) -> InvoicingEntityId {
-    env.store()
-        .create_invoicing_entity(
-            InvoicingEntityNew {
-                legal_name: Some(name.to_string()),
-                ..Default::default()
-            },
-            TENANT_ID,
-            ORGANIZATION_ID,
-        )
-        .await
-        .expect("create invoicing entity")
-        .id
-}
-
 fn enabled_kinds(settings: &api::EmailSettings) -> Vec<(i32, bool)> {
     settings.kinds.iter().map(|k| (k.kind, k.enabled)).collect()
-}
-
-fn kind_enabled(settings: &api::EmailSettings, kind: api::EmailKind) -> bool {
-    settings
-        .kinds
-        .iter()
-        .find(|k| k.kind == kind as i32)
-        .map(|k| k.enabled)
-        .unwrap_or_else(|| panic!("{kind:?} missing from settings"))
 }
 
 fn mock_connector() -> Connector {
@@ -404,140 +181,6 @@ fn failed_payload(tx: common_domain::ids::PaymentTransactionId, external_id: &st
 }
 
 // ---- settings -----------------------------------------------------------------------------
-
-#[rstest]
-#[tokio::test]
-async fn entity_email_settings_round_trip_and_audit(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    let mut client = clients(&env).await.customer_emails;
-    let entity_id = INVOICING_ENTITY_ID.as_proto();
-
-    let updated = client
-        .update_email_settings(api::UpdateEmailSettingsRequest {
-            invoicing_entity_id: entity_id.clone(),
-            data: Some(api::EmailSettingsData {
-                sender_name: Some("Acme Facturation".into()),
-                reply_to: Some("ar@acme.example".into()),
-                bcc: Some(api::StringList {
-                    values: vec!["audit@acme.example".into(), "Audit@acme.example".into()],
-                }),
-                timezone: Some("Europe/Paris".into()),
-                reminder_send_hour: Some(10),
-            }),
-        })
-        .await
-        .expect("update settings")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert_eq!(updated.sender_name.as_deref(), Some("Acme Facturation"));
-    assert_eq!(
-        updated.from_address,
-        "Acme Facturation <mailer@example.com>"
-    );
-    assert_eq!(updated.reply_to.as_deref(), Some("ar@acme.example"));
-    assert_eq!(updated.bcc, vec!["audit@acme.example"]);
-    assert_eq!(updated.timezone.as_deref(), Some("Europe/Paris"));
-    assert_eq!(updated.reminder_send_hour, 10);
-    assert_eq!(updated.effective_locale, "fr-FR");
-    assert!(updated.extra_locales.is_empty());
-
-    let fetched = client
-        .get_email_settings(api::GetEmailSettingsRequest {
-            invoicing_entity_id: None,
-        })
-        .await
-        .expect("get settings")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert_eq!(fetched, updated);
-
-    for (label, data) in [
-        (
-            "invalid reply-to",
-            api::EmailSettingsData {
-                reply_to: Some("not an address".into()),
-                ..Default::default()
-            },
-        ),
-        (
-            "sixth bcc",
-            api::EmailSettingsData {
-                bcc: Some(api::StringList {
-                    values: (0..6).map(|i| format!("a{i}@acme.example")).collect(),
-                }),
-                ..Default::default()
-            },
-        ),
-        (
-            "bad timezone",
-            api::EmailSettingsData {
-                timezone: Some("Mars/Olympus".into()),
-                ..Default::default()
-            },
-        ),
-    ] {
-        let err = client
-            .update_email_settings(api::UpdateEmailSettingsRequest {
-                invoicing_entity_id: entity_id.clone(),
-                data: Some(data),
-            })
-            .await
-            .expect_err(label);
-        assert_eq!(err.code(), Code::InvalidArgument, "{label}: {err}");
-    }
-
-    let audit = activities(&env, "invoicing_entity", INVOICING_ENTITY_ID.as_uuid()).await;
-    let changed: Vec<String> = audit
-        .iter()
-        .filter(|a| a.activity_type == "entity.updated")
-        .flat_map(|a| {
-            a.metadata
-                .as_ref()
-                .and_then(|m| m.get("changes"))
-                .and_then(|c| c.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|c| c.get("field").and_then(|f| f.as_str()).map(String::from))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        })
-        .collect();
-    assert!(
-        changed.contains(&"email_settings.bcc".to_string()),
-        "{changed:?}"
-    );
-    assert!(changed.contains(&"email_settings.sender_name".to_string()));
-    // A rejected save audits nothing.
-    assert_eq!(
-        audit
-            .iter()
-            .filter(|a| a.activity_type == "entity.updated")
-            .count(),
-        1
-    );
-
-    // The locales are edited on the entity; the settings only mirror them, normalized.
-    set_customer_extra_locales(&env, &["de-AT", "fr-FR", "de-DE"]).await;
-    set_customer_locale(&env, Some("en-GB")).await;
-    let mirrored = client
-        .get_email_settings(api::GetEmailSettingsRequest {
-            invoicing_entity_id: None,
-        })
-        .await
-        .expect("get settings")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert_eq!(mirrored.effective_locale, "en-US");
-    assert_eq!(
-        mirrored.extra_locales,
-        vec!["de-DE"],
-        "normalized, deduped, the invoice-language default dropped at save"
-    );
-}
 
 #[rstest]
 #[tokio::test]
@@ -642,117 +285,6 @@ async fn the_upgrade_keeps_the_cancellation_email_off_for_existing_entities(
     assert!(!stored.iter().any(|kind| kind == "subscription_cancelled"));
 }
 
-#[rstest]
-#[tokio::test]
-async fn lazy_settings_upsert_keeps_reminders_disabled(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    let mut client = clients(&env).await.customer_emails;
-    let a = create_entity(&env, "A").await;
-    let b = create_entity(&env, "B").await;
-    // Pre-feature entities: no settings row at all.
-    delete_settings_row(&env, a).await;
-    delete_settings_row(&env, b).await;
-
-    let after_name = client
-        .update_email_settings(api::UpdateEmailSettingsRequest {
-            invoicing_entity_id: a.as_proto(),
-            data: Some(api::EmailSettingsData {
-                sender_name: Some("Only a name".into()),
-                ..Default::default()
-            }),
-        })
-        .await
-        .expect("update")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert!(
-        !kind_enabled(&after_name, api::EmailKind::PaymentReminder),
-        "reminders switched on by a name save"
-    );
-    assert!(kind_enabled(&after_name, api::EmailKind::InvoicePaid));
-    assert!(kind_enabled(&after_name, api::EmailKind::PaymentFailed));
-
-    let after_toggle = client
-        .set_email_kind_enabled(api::SetEmailKindEnabledRequest {
-            invoicing_entity_id: b.as_proto(),
-            kind: api::EmailKind::InvoicePaid as i32,
-            enabled: false,
-        })
-        .await
-        .expect("toggle")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert!(!kind_enabled(&after_toggle, api::EmailKind::InvoicePaid));
-    assert!(!kind_enabled(
-        &after_toggle,
-        api::EmailKind::PaymentReminder
-    ));
-    assert!(kind_enabled(&after_toggle, api::EmailKind::InvoiceReady));
-    let mut stored = stored_disabled_kinds(&env, b).await.expect("row");
-    stored.sort();
-    assert_eq!(
-        stored,
-        vec![
-            "invoice_paid",
-            "payment_method_expiring",
-            "payment_reminder"
-        ]
-    );
-
-    // Enabling is the only path that removes a kind from the set.
-    let enabled = client
-        .set_email_kind_enabled(api::SetEmailKindEnabledRequest {
-            invoicing_entity_id: b.as_proto(),
-            kind: api::EmailKind::PaymentReminder as i32,
-            enabled: true,
-        })
-        .await
-        .expect("enable")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert!(kind_enabled(&enabled, api::EmailKind::PaymentReminder));
-    assert!(!kind_enabled(&enabled, api::EmailKind::InvoicePaid));
-
-    // Another tenant's entity id is refused, never written.
-    let other = env
-        .store()
-        .insert_tenant(
-            meteroid_domain::tenants::TenantNew {
-                name: "Other".to_string(),
-                environment: meteroid_domain::enums::TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
-                invoicing_entity: None,
-            },
-            ORGANIZATION_ID,
-        )
-        .await
-        .expect("other tenant");
-    let foreign = env
-        .store()
-        .get_invoicing_entity(other.id, None)
-        .await
-        .expect("foreign entity")
-        .id;
-    let err = client
-        .set_email_kind_enabled(api::SetEmailKindEnabledRequest {
-            invoicing_entity_id: foreign.as_proto(),
-            kind: api::EmailKind::PaymentReminder as i32,
-            enabled: true,
-        })
-        .await
-        .expect_err("cross-tenant write");
-    assert_eq!(err.code(), Code::NotFound, "{err}");
-    let foreign_settings = env
-        .store()
-        .get_email_settings(other.id, foreign)
-        .await
-        .expect("foreign settings");
-    assert!(!foreign_settings.is_enabled(EmailKind::PaymentReminder));
-}
-
 // ---- send path ----------------------------------------------------------------------------
 
 #[rstest]
@@ -775,20 +307,12 @@ async fn invoice_ready_uses_entity_sender_bcc_locale_and_footer(#[future] test_e
         )
         .await
         .expect("patch entity");
-    env.store()
-        .update_email_settings(
-            Actor::System,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            meteroid_domain::customer_emails::EmailSettingsPatch {
-                sender_name: Some(Some("Acme Facturation".into())),
-                reply_to: Some(Some("ar@acme.example".into())),
-                bcc: Some(vec!["audit@acme.example".into()]),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.sender_name = Some("Acme Facturation".into());
+        settings.reply_to = Some("ar@acme.example".into());
+        settings.bcc = vec!["audit@acme.example".into()];
+    })
+    .await;
 
     let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
     let emails = env.drain_email_queue().await;
@@ -1029,7 +553,8 @@ async fn per_kind_toggle_skips_with_activity_but_tenant_switch_wins(#[future] te
     enable_emails(&env).await;
     set_recipients(&env, CUST_UBER_ID, &[RECIPIENT], &[]).await;
     set_recipients(&env, CUST_SPOTIFY_ID, &["ap@spotify.example"], &[]).await;
-    set_kind(&env, EmailKind::InvoiceReady, false).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::InvoiceReady, false)
+        .await;
 
     let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
     assert!(env.drain_email_queue().await.is_empty(), "kind disabled");
@@ -1046,7 +571,8 @@ async fn per_kind_toggle_skips_with_activity_but_tenant_switch_wins(#[future] te
     );
 
     // Kind back on, but delivery Off holds everything, logged and unclaimed.
-    set_kind(&env, EmailKind::InvoiceReady, true).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::InvoiceReady, true)
+        .await;
     env.store()
         .update_tenant(
             Actor::System,
@@ -1177,18 +703,10 @@ async fn set_test_mode(env: &TestEnv, allowlist: &[&str]) {
 async fn test_mode_delivers_only_to_the_team_and_the_allowlist(#[future] test_env: TestEnv) {
     let env = test_env.await;
     set_test_mode(&env, &["@qa.example"]).await;
-    env.store()
-        .update_email_settings(
-            Actor::System,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            meteroid_domain::customer_emails::EmailSettingsPatch {
-                bcc: Some(vec!["audit@acme.example".into(), "books@qa.example".into()]),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.bcc = vec!["audit@acme.example".into(), "books@qa.example".into()];
+    })
+    .await;
 
     // A real customer address is withheld; the member and the allowlisted domain get it.
     set_recipients(
@@ -1329,7 +847,8 @@ async fn payment_failed_sent_only_when_invoice_marked_errored_and_not_customer_i
 ) {
     let env = test_env.await;
     enable_emails(&env).await;
-    set_kind(&env, EmailKind::PaymentFailed, true).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::PaymentFailed, true)
+        .await;
     set_recipients(&env, CUST_UBER_ID, &[RECIPIENT], &[]).await;
     env.seed_payments().await;
     let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
@@ -1449,7 +968,8 @@ async fn authentication_required_sent_once_when_charge_enters_awaiting_state(
 ) {
     let env = test_env.await;
     enable_emails(&env).await;
-    set_kind(&env, EmailKind::AuthenticationRequired, true).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::AuthenticationRequired, true)
+        .await;
     set_recipients(&env, CUST_UBER_ID, &[RECIPIENT], &[]).await;
     env.seed_payments().await;
     let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
@@ -1507,7 +1027,8 @@ async fn authentication_required_sent_once_when_charge_enters_awaiting_state(
 async fn credit_note_issued_attaches_pdf(#[future] test_env: TestEnv) {
     let env = test_env.await;
     enable_emails(&env).await;
-    set_kind(&env, EmailKind::CreditNoteIssued, true).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::CreditNoteIssued, true)
+        .await;
     set_customer_extra_locales(&env, &["en-US"]).await;
     set_recipients(&env, CUST_UBER_ID, &[RECIPIENT], &["en-US"]).await;
     let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
@@ -1656,7 +1177,8 @@ async fn prepaid_balance_notices_render_and_follow_the_kind_toggle(#[future] tes
         2
     );
 
-    set_kind(&env, EmailKind::WalletBalanceLow, false).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::WalletBalanceLow, false)
+        .await;
     enqueue(
         &env,
         EmailKind::WalletBalanceLow,
@@ -1882,40 +1404,6 @@ async fn preview_invoice_email_needs_invoices_read(#[future] test_env: TestEnv) 
 
 #[rstest]
 #[tokio::test]
-async fn send_test_goes_to_actor_without_audit_row(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    // Not gated by the tenant switch (still off here).
-    let all = clients(&env).await;
-    let response = all
-        .customer_emails
-        .clone()
-        .send_test_email(api::SendTestEmailRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: api::EmailKind::InvoiceReady as i32,
-            locale: Some("en-US".into()),
-            draft: None,
-            offset_days: None,
-        })
-        .await
-        .expect("send test")
-        .into_inner();
-    assert_eq!(response.to, meteroid_it::svc_auth::SEED_USERNAME);
-    assert!(!response.delivered, "no SMTP configured in tests");
-    let captured = env.mailer.take();
-    assert_eq!(captured.len(), 1);
-    assert_eq!(
-        captured[0].to[0].email,
-        meteroid_it::svc_auth::SEED_USERNAME
-    );
-    assert!(captured[0].subject.starts_with("[Test] "));
-    assert!(captured[0].bcc.is_empty());
-    assert!(captured[0].attachments.is_empty());
-    assert!(sent_rows(&env).await.is_empty());
-    assert!(queued_email_messages(&env).await.is_empty());
-}
-
-#[rstest]
-#[tokio::test]
 async fn resend_rerenders_live_and_links_resent_from(#[future] test_env: TestEnv) {
     let env = test_env.await;
     enable_emails(&env).await;
@@ -1926,18 +1414,10 @@ async fn resend_rerenders_live_and_links_resent_from(#[future] test_env: TestEnv
     assert_eq!(first[0].from, "ACME_UK <mailer@example.com>");
     let original = sent_rows(&env).await.remove(0);
 
-    env.store()
-        .update_email_settings(
-            Actor::System,
-            TENANT_ID,
-            INVOICING_ENTITY_ID,
-            meteroid_domain::customer_emails::EmailSettingsPatch {
-                sender_name: Some(Some("Acme Billing".into())),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("settings");
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.sender_name = Some("Acme Billing".into());
+    })
+    .await;
 
     let mut client = clients(&env).await.customer_emails;
     client
@@ -2344,7 +1824,8 @@ async fn in_flight_claim_is_looked_at_again_not_acked(#[future] test_env: TestEn
 async fn deferred_message_reclaims_after_release(#[future] test_env: TestEnv) {
     let env = test_env.await;
     enable_emails(&env).await;
-    set_kind(&env, EmailKind::PaymentReminder, true).await;
+    env.set_email_kind(INVOICING_ENTITY_ID, EmailKind::PaymentReminder, true)
+        .await;
     set_customer_extra_locales(&env, &["en-US"]).await;
     set_recipients(&env, CUST_UBER_ID, &[RECIPIENT], &["en-US"]).await;
     let invoice_id = invoice_with_pdf(&env, CUST_UBER_ID).await;
@@ -2704,738 +2185,11 @@ async fn test_recipients_are_dropped_and_the_rest_still_receive(#[future] test_e
     assert_eq!(rows[0].recipients, vec![Some(RECIPIENT.to_string())]);
 }
 
-// ---- "Send to" audience rules -------------------------------------------------------------
-
-const SPOTIFY_RECIPIENT: &str = "ap@spotify.example";
-
-fn customers_audience(ids: &[CustomerId]) -> String {
-    let ids: Vec<String> = ids.iter().map(|c| c.as_base62()).collect();
-    serde_json::json!({ "predicates": [{ "customer": { "customer_ids": ids } }] }).to_string()
-}
-
-fn invoice_kind_audience(kind: &str) -> String {
-    serde_json::json!({ "predicates": [{ "attribute": { "key": "invoice_kind", "values": [kind] } }] })
-        .to_string()
-}
-
-async fn set_audience(
-    client: &mut CustomerEmailsServiceClient<meteroid_it::clients::TestLayeredClientService>,
-    entity: InvoicingEntityId,
-    kind: api::EmailKind,
-    mode: api::EmailAudienceMode,
-    audience: String,
-) -> Result<api::EmailSettings, tonic::Status> {
-    client
-        .set_email_kind_audience(api::SetEmailKindAudienceRequest {
-            invoicing_entity_id: entity.as_proto(),
-            kind: kind as i32,
-            mode: mode as i32,
-            audience,
-        })
-        .await
-        .map(|r| r.into_inner().settings.expect("settings"))
-}
-
-fn kind_audience(
-    settings: &api::EmailSettings,
-    kind: api::EmailKind,
-) -> Option<api::EmailKindAudience> {
-    settings
-        .kinds
-        .iter()
-        .find(|k| k.kind == kind as i32)
-        .and_then(|k| k.audience.clone())
-}
-
 fn recipients_of(emails: &[Email]) -> Vec<String> {
     emails
         .iter()
         .flat_map(|e| e.to.iter().map(|r| r.email.clone()))
         .collect()
-}
-
-/// Unscoped on purpose: proves nothing was written, whichever tenant the entity belongs to.
-async fn stored_audience_rows(env: &TestEnv, entity: InvoicingEntityId) -> i64 {
-    use diesel_models::run::RunQueryDsl;
-    #[derive(diesel::QueryableByName)]
-    struct Row {
-        #[diesel(sql_type = diesel::sql_types::BigInt)]
-        count: i64,
-    }
-    let mut conn = env.conn().await;
-    diesel::sql_query(
-        "SELECT count(*) AS count FROM email_kind_audience WHERE invoicing_entity_id = $1",
-    )
-    .bind::<diesel::sql_types::Uuid, _>(entity.as_uuid())
-    .get_result::<Row>(&mut conn)
-    .await
-    .expect("count audience rows")
-    .count
-}
-
-async fn two_customers_with_recipients(env: &TestEnv) {
-    enable_emails(env).await;
-    set_recipients(env, CUST_UBER_ID, &[RECIPIENT], &["en-US"]).await;
-    set_recipients(env, CUST_SPOTIFY_ID, &[SPOTIFY_RECIPIENT], &["en-US"]).await;
-}
-
-#[rstest]
-#[tokio::test]
-async fn exclude_audience_skips_matching_customer_only(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    let mut client = clients(&env).await.customer_emails;
-
-    let settings = set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Exclude,
-        customers_audience(&[CUST_UBER_ID]),
-    )
-    .await
-    .expect("set audience");
-    let rule = kind_audience(&settings, api::EmailKind::InvoiceReady).expect("rule");
-    assert_eq!(rule.mode, api::EmailAudienceMode::Exclude as i32);
-    assert!(kind_audience(&settings, api::EmailKind::InvoicePaid).is_none());
-    assert!(
-        settings
-            .kinds
-            .iter()
-            .find(|k| k.kind == api::EmailKind::QuoteReady as i32)
-            .is_some_and(|k| k.customer_level_audience)
-    );
-
-    let uber_invoice = pipeline_invoice(&env, CUST_UBER_ID).await;
-    let spotify_invoice = pipeline_invoice(&env, CUST_SPOTIFY_ID).await;
-    let emails = env.drain_email_queue().await;
-    assert_eq!(recipients_of(&emails), vec![SPOTIFY_RECIPIENT]);
-    assert_eq!(sent_rows(&env).await.len(), 1);
-
-    let uber_acts = activities(&env, "invoice", uber_invoice.as_uuid()).await;
-    assert_eq!(
-        reasons(&uber_acts, "entity.email_skipped"),
-        vec!["audience_excluded"]
-    );
-    let spotify_acts = activities(&env, "invoice", spotify_invoice.as_uuid()).await;
-    assert!(reasons(&spotify_acts, "entity.email_skipped").is_empty());
-
-    // The invoice preview still renders but says the rule would hold it back.
-    for (invoice, suppressed) in [(uber_invoice, true), (spotify_invoice, false)] {
-        let preview = client
-            .preview_invoice_email(api::PreviewInvoiceEmailRequest {
-                invoice_id: invoice.as_proto(),
-                kind: api::EmailKind::InvoiceReady as i32,
-                locale: None,
-                offset_days: None,
-            })
-            .await
-            .expect("preview")
-            .into_inner();
-        assert!(preview.email.is_some());
-        assert_eq!(preview.suppressed_by_audience, suppressed, "{invoice}");
-    }
-
-    let preview = client
-        .preview_email_kind_audience(api::PreviewEmailKindAudienceRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: api::EmailKind::InvoiceReady as i32,
-            mode: api::EmailAudienceMode::Exclude as i32,
-            audience: customers_audience(&[CUST_UBER_ID]),
-        })
-        .await
-        .expect("preview audience")
-        .into_inner()
-        .preview
-        .expect("preview");
-    assert!(preview.matched_invoices >= 1, "{preview:?}");
-    assert_eq!(preview.matched_customers, 1);
-    assert_eq!(
-        preview.receiving_invoices,
-        preview.scanned_invoices - preview.matched_invoices
-    );
-    assert!(preview.receiving_customers >= 1);
-
-    let audit = activities(&env, "invoicing_entity", INVOICING_ENTITY_ID.as_uuid()).await;
-    assert!(audit.iter().any(|a| {
-        a.metadata.as_ref().is_some_and(|m| {
-            m["changes"][0]["field"] == "email_settings.audience.invoice_ready"
-                && m["changes"][0]["to"] == "EXCLUDE"
-        })
-    }));
-}
-
-#[rstest]
-#[tokio::test]
-async fn only_audience_sends_to_matching_customer_only(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    let mut client = clients(&env).await.customer_emails;
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Only,
-        customers_audience(&[CUST_UBER_ID]),
-    )
-    .await
-    .expect("set audience");
-
-    let uber_invoice = pipeline_invoice(&env, CUST_UBER_ID).await;
-    let spotify_invoice = pipeline_invoice(&env, CUST_SPOTIFY_ID).await;
-    let emails = env.drain_email_queue().await;
-    assert_eq!(recipients_of(&emails), vec![RECIPIENT]);
-
-    let spotify_acts = activities(&env, "invoice", spotify_invoice.as_uuid()).await;
-    assert_eq!(
-        reasons(&spotify_acts, "entity.email_skipped"),
-        vec!["audience_excluded"]
-    );
-    let uber_acts = activities(&env, "invoice", uber_invoice.as_uuid()).await;
-    assert!(reasons(&uber_acts, "entity.email_skipped").is_empty());
-}
-
-#[rstest]
-#[tokio::test]
-async fn rule_is_read_at_send_time_and_clearing_restores_everyone(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    let mut client = clients(&env).await.customer_emails;
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Exclude,
-        customers_audience(&[CUST_UBER_ID]),
-    )
-    .await
-    .expect("set audience");
-    pipeline_invoice(&env, CUST_UBER_ID).await;
-    assert!(env.drain_email_queue().await.is_empty());
-
-    // Queued while Uber was excluded, sent after the rule changed: the send reads the live rule.
-    let queued = pipeline_invoice(&env, CUST_UBER_ID).await;
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Exclude,
-        customers_audience(&[CUST_SPOTIFY_ID]),
-    )
-    .await
-    .expect("change audience");
-    let audit = activities(&env, "invoicing_entity", INVOICING_ENTITY_ID.as_uuid()).await;
-    let conditions_only = audit.iter().any(|a| {
-        a.metadata.as_ref().is_some_and(|m| {
-            m["changes"].as_array().is_some_and(|c| c.len() == 1)
-                && m["changes"][0]["field"] == "email_settings.audience.invoice_ready.conditions"
-                && m["changes"][0]["to"]["predicates"].is_array()
-        })
-    });
-    assert!(conditions_only, "same mode, new conditions is audited");
-    assert_eq!(
-        recipients_of(&env.drain_email_queue().await),
-        vec![RECIPIENT]
-    );
-    let acts = activities(&env, "invoice", queued.as_uuid()).await;
-    assert!(reasons(&acts, "entity.email_skipped").is_empty());
-
-    pipeline_invoice(&env, CUST_SPOTIFY_ID).await;
-    assert!(
-        env.drain_email_queue().await.is_empty(),
-        "Spotify now excluded"
-    );
-
-    let cleared = client
-        .clear_email_kind_audience(api::ClearEmailKindAudienceRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: api::EmailKind::InvoiceReady as i32,
-        })
-        .await
-        .expect("clear")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert!(kind_audience(&cleared, api::EmailKind::InvoiceReady).is_none());
-    assert_eq!(stored_audience_rows(&env, INVOICING_ENTITY_ID).await, 0);
-    pipeline_invoice(&env, CUST_SPOTIFY_ID).await;
-    assert_eq!(
-        recipients_of(&env.drain_email_queue().await),
-        vec![SPOTIFY_RECIPIENT]
-    );
-
-    let audit = activities(&env, "invoicing_entity", INVOICING_ENTITY_ID.as_uuid()).await;
-    let cleared_audit = audit.iter().any(|a| {
-        a.metadata.as_ref().is_some_and(|m| {
-            m["changes"][0]["field"] == "email_settings.audience.invoice_ready"
-                && m["changes"][0]["to"].is_null()
-        })
-    });
-    assert!(cleared_audit, "clearing is audited");
-}
-
-#[rstest]
-#[tokio::test]
-async fn unreadable_stored_rules_are_ignored(#[future] test_env: TestEnv) {
-    use diesel_models::run::RunQueryDsl;
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    let mut conn = env.conn().await;
-    diesel::sql_query(
-        "INSERT INTO email_kind_audience (invoicing_entity_id, tenant_id, kind, mode, audience) VALUES \
-         ($1, $2, 'retired_kind', 'EXCLUDE', '{\"predicates\": []}'), \
-         ($1, $2, 'invoice_ready', 'EXCLUDE', '{\"predicates\": [{\"bogus\": {}}]}')",
-    )
-    .bind::<diesel::sql_types::Uuid, _>(INVOICING_ENTITY_ID.as_uuid())
-    .bind::<diesel::sql_types::Uuid, _>(TENANT_ID.as_uuid())
-    .execute(&mut conn)
-    .await
-    .expect("insert unreadable rules");
-
-    let mut client = clients(&env).await.customer_emails;
-    let settings = client
-        .get_email_settings(api::GetEmailSettingsRequest {
-            invoicing_entity_id: Some(INVOICING_ENTITY_ID.as_proto()),
-        })
-        .await
-        .expect("settings still load")
-        .into_inner()
-        .settings
-        .expect("settings");
-    assert!(kind_audience(&settings, api::EmailKind::InvoiceReady).is_none());
-
-    pipeline_invoice(&env, CUST_UBER_ID).await;
-    assert_eq!(
-        recipients_of(&env.drain_email_queue().await),
-        vec![RECIPIENT],
-        "an unreadable rule sends to everyone instead of retrying"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn resend_bypasses_the_audience_rule(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    pipeline_invoice(&env, CUST_UBER_ID).await;
-    assert_eq!(env.drain_email_queue().await.len(), 1);
-    let original = sent_rows(&env).await.remove(0);
-
-    let mut client = clients(&env).await.customer_emails;
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Exclude,
-        customers_audience(&[CUST_UBER_ID]),
-    )
-    .await
-    .expect("set audience");
-    client
-        .resend_email(api::ResendEmailRequest {
-            sent_email_id: original.id.as_proto(),
-            request_id: "click-1".into(),
-        })
-        .await
-        .expect("resend");
-    assert_eq!(
-        recipients_of(&env.drain_email_queue().await),
-        vec![RECIPIENT],
-        "an explicit resend is not filtered"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn credit_note_rule_is_evaluated_on_its_invoice(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    two_customers_with_recipients(&env).await;
-    set_kind(&env, EmailKind::CreditNoteIssued, true).await;
-    let invoice_id = pipeline_invoice(&env, CUST_UBER_ID).await;
-    env.drain_email_queue().await;
-
-    let credit_note = env
-        .store()
-        .create_credit_note(
-            Actor::System,
-            TENANT_ID,
-            CreateCreditNoteParams {
-                invoice_id,
-                line_items: vec![],
-                reason: Some("Goodwill".to_string()),
-                memo: None,
-                credit_type: CreditType::DebtCancellation,
-                custom_properties: None,
-            },
-        )
-        .await
-        .expect("create credit note");
-    env.store()
-        .finalize_credit_note(Actor::System, TENANT_ID, credit_note.id)
-        .await
-        .expect("finalize credit note");
-    let pdf = env
-        .setup
-        .object_store
-        .store(
-            ObjectKind::CreditNotePdf,
-            TENANT_ID,
-            Bytes::from_static(PLACEHOLDER_PDF),
-        )
-        .await
-        .expect("store pdf");
-    env.store()
-        .save_credit_note_documents(credit_note.id, TENANT_ID, pdf, None, None)
-        .await
-        .expect("save credit note documents");
-
-    // `invoice_kind` only exists on the invoice: the credit note borrows its invoice's facts.
-    let mut client = clients(&env).await.customer_emails;
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::CreditNoteIssued,
-        api::EmailAudienceMode::Exclude,
-        invoice_kind_audience("subscription"),
-    )
-    .await
-    .expect("set audience");
-    let context = EmailContext::CreditNote {
-        credit_note_id: credit_note.id,
-    };
-    enqueue(
-        &env,
-        EmailKind::CreditNoteIssued,
-        context.clone(),
-        &format!("credit_note_issued:{}", credit_note.id),
-    )
-    .await;
-    assert!(env.drain_email_queue().await.is_empty());
-    let acts = activities(&env, "credit_note", credit_note.id.as_uuid()).await;
-    assert_eq!(
-        reasons(&acts, "entity.email_skipped"),
-        vec!["audience_excluded"]
-    );
-
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::CreditNoteIssued,
-        api::EmailAudienceMode::Only,
-        invoice_kind_audience("subscription"),
-    )
-    .await
-    .expect("flip audience");
-    enqueue(
-        &env,
-        EmailKind::CreditNoteIssued,
-        context,
-        &format!("credit_note_issued:{}:again", credit_note.id),
-    )
-    .await;
-    let emails = env.drain_email_queue().await;
-    assert_eq!(recipients_of(&emails), vec![RECIPIENT]);
-    assert!(
-        emails[0].attachments[0]
-            .filename
-            .starts_with("credit_note_")
-    );
-}
-
-async fn create_quote_for(env: &TestEnv, customer: CustomerId) -> QuoteId {
-    use meteroid_grpc::meteroid::api::quotes::v1 as quotes;
-    use meteroid_grpc::meteroid::api::subscriptions::v1 as subs;
-    let quote = clients(env)
-        .await
-        .quotes
-        .create_quote(quotes::CreateQuoteRequest {
-            quote: Some(quotes::CreateQuote {
-                volume_agreement: None,
-                offer: None,
-                option: None,
-                plan_version_id: PLAN_VERSION_NOTION_ID.as_proto(),
-                customer_id: customer.as_proto(),
-                currency: "EUR".to_string(),
-                quote_number: None,
-                trial_duration: None,
-                trial_plan_id: None,
-                trial_end_action: 0,
-                schedule: None,
-                start_date: Some(Utc::now().date_naive().to_string()),
-                billing_start_date: None,
-                end_date: None,
-                billing_day_anchor: Some(1),
-                activation_condition: subs::ActivationCondition::OnStart.into(),
-                valid_until: None,
-                expires_at: None,
-                internal_notes: None,
-                cover_image: None,
-                overview: None,
-                terms_and_services: None,
-                net_terms: Some(30),
-                attachments: vec![],
-                usage_examples: vec![],
-                minimum_commitment_override: None,
-                recipients: vec![quotes::RecipientDetails {
-                    name: "Accounts".to_string(),
-                    email: SPOTIFY_RECIPIENT.to_string(),
-                }],
-                components: Some(subs::CreateSubscriptionComponents {
-                    parameterized_components: vec![
-                        subs::create_subscription_components::ComponentParameterization {
-                            component_id: COMP_NOTION_SEATS_ID.as_proto(),
-                            billing_period: Some(
-                                meteroid_grpc::meteroid::api::shared::v1::BillingPeriod::Monthly
-                                    .into(),
-                            ),
-                            initial_slot_count: Some(5),
-                            committed_capacity: None,
-                        },
-                    ],
-                    ..Default::default()
-                }),
-                auto_advance_invoices: None,
-                charge_automatically: None,
-                invoice_memo: None,
-                create_subscription_on_acceptance: None,
-                add_ons: None,
-                coupons: None,
-                payment_methods_config: None,
-                entitlements: vec![],
-                custom_properties: None,
-                template_id: None,
-                line_details: vec![],
-                display_options: None,
-                sections: vec![],
-                signature_level: 0,
-                consent_text: None,
-                countersigners: vec![],
-                hubspot_deal_id: None,
-                customer_actions: None,
-                resource_id: None,
-            }),
-        })
-        .await
-        .expect("create quote")
-        .into_inner()
-        .quote
-        .and_then(|q| q.quote)
-        .expect("quote");
-    QuoteId::from_proto(&quote.id).expect("quote id")
-}
-
-async fn enqueue_quote_ready(env: &TestEnv, quote_id: QuoteId) {
-    let msg = SendEmailRequest::QuoteReady {
-        tenant_id: TENANT_ID,
-        quote_id,
-        invoicing_entity_id: INVOICING_ENTITY_ID,
-        quote_number: "Q-1".to_string(),
-        expires_at: None,
-        company_name: "ACME_UK".to_string(),
-        logo_attachment_id: None,
-        recipient_emails: vec![SPOTIFY_RECIPIENT.to_string()],
-        portal_url: "https://portal.example/quote".to_string(),
-        custom_message: None,
-        currency: "EUR".to_string(),
-    }
-    .try_into()
-    .expect("message");
-    env.store()
-        .pgmq_send_batch(PgmqQueue::SendEmailRequest, vec![msg])
-        .await
-        .expect("enqueue");
-}
-
-async fn set_customer_tier(env: &TestEnv, customer: CustomerId, tier: &str) {
-    use diesel_models::run::RunQueryDsl;
-    let mut conn = env.conn().await;
-    diesel::sql_query("UPDATE customer SET custom_properties = jsonb_build_object('tier', $2::text) WHERE id = $1")
-        .bind::<diesel::sql_types::Uuid, _>(customer.as_uuid())
-        .bind::<diesel::sql_types::Text, _>(tier)
-        .execute(&mut conn)
-        .await
-        .expect("set tier");
-}
-
-#[rstest]
-#[tokio::test]
-async fn quote_rule_uses_customer_level_facts_only(#[future] test_env: TestEnv) {
-    use meteroid_domain::custom_property_definitions::{
-        CustomPropertyDefinitionNew, PropertyConfig,
-    };
-    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
-    use meteroid_testkit::custom_properties::create_custom_property_definition;
-
-    let env = test_env.await;
-    enable_emails(&env).await;
-    create_custom_property_definition(
-        env.store(),
-        CustomPropertyDefinitionNew {
-            tenant_id: TENANT_ID,
-            entity_type: CustomPropertyEntityType::Customer,
-            key: "tier".to_string(),
-            name: "Tier".to_string(),
-            description: None,
-            property_type: CustomPropertyType::Text,
-            config: PropertyConfig::default(),
-            required: false,
-            default_value: None,
-            display_order: 0,
-        },
-    )
-    .await;
-    set_customer_tier(&env, CUST_SPOTIFY_ID, "enterprise").await;
-
-    let mut client = clients(&env).await.customer_emails;
-    let err = set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::QuoteReady,
-        api::EmailAudienceMode::Exclude,
-        serde_json::json!({ "predicates": [
-            { "property": { "key": "tier", "op": "in", "values": ["enterprise"] } },
-            { "attribute": { "key": "plan_type", "values": ["FREE"] } }
-        ] })
-        .to_string(),
-    )
-    .await
-    .expect_err("invoice-only leaf on a quote");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert!(err.message().contains("plan_type"), "{err}");
-    assert_eq!(stored_audience_rows(&env, INVOICING_ENTITY_ID).await, 0);
-
-    let tier_audience =
-        serde_json::json!({ "predicates": [{ "property": { "key": "tier", "op": "in", "values": ["enterprise"] } }] })
-            .to_string();
-    set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::QuoteReady,
-        api::EmailAudienceMode::Exclude,
-        tier_audience.clone(),
-    )
-    .await
-    .expect("customer-level rule");
-    let preview = client
-        .preview_email_kind_audience(api::PreviewEmailKindAudienceRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: api::EmailKind::QuoteReady as i32,
-            mode: api::EmailAudienceMode::Exclude as i32,
-            audience: tier_audience,
-        })
-        .await
-        .expect("preview")
-        .into_inner()
-        .preview
-        .expect("preview");
-    assert_eq!(preview.scanned_invoices, 0);
-    assert_eq!(preview.matched_customers, 1);
-    assert_eq!(preview.receiving_customers, preview.scanned_customers - 1);
-
-    let quote_id = create_quote_for(&env, CUST_SPOTIFY_ID).await;
-    enqueue_quote_ready(&env, quote_id).await;
-    assert!(env.drain_email_queue().await.is_empty());
-    let acts = activities(&env, "quote", quote_id.as_uuid()).await;
-    assert_eq!(
-        reasons(&acts, "entity.email_skipped"),
-        vec!["audience_excluded"]
-    );
-
-    set_customer_tier(&env, CUST_SPOTIFY_ID, "startup").await;
-    enqueue_quote_ready(&env, quote_id).await;
-    assert_eq!(
-        recipients_of(&env.drain_email_queue().await),
-        vec![SPOTIFY_RECIPIENT],
-        "live customer data"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn audience_rules_refuse_foreign_entities_and_payment_reminders(#[future] test_env: TestEnv) {
-    let env = test_env.await;
-    let mut client = clients(&env).await.customer_emails;
-
-    let other = env
-        .store()
-        .insert_tenant(
-            meteroid_domain::tenants::TenantNew {
-                name: "Other".to_string(),
-                environment: meteroid_domain::enums::TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
-                invoicing_entity: None,
-            },
-            ORGANIZATION_ID,
-        )
-        .await
-        .expect("other tenant");
-    let foreign = env
-        .store()
-        .get_invoicing_entity(other.id, None)
-        .await
-        .expect("foreign entity")
-        .id;
-    let country = serde_json::json!({ "predicates": [{ "attribute": { "key": "country", "values": ["FR"] } }] })
-        .to_string();
-    let err = set_audience(
-        &mut client,
-        foreign,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Exclude,
-        country.clone(),
-    )
-    .await
-    .expect_err("cross-tenant write");
-    assert_eq!(err.code(), Code::NotFound, "{err}");
-    assert_eq!(stored_audience_rows(&env, foreign).await, 0);
-    let err = client
-        .clear_email_kind_audience(api::ClearEmailKindAudienceRequest {
-            invoicing_entity_id: foreign.as_proto(),
-            kind: api::EmailKind::InvoiceReady as i32,
-        })
-        .await
-        .expect_err("cross-tenant clear");
-    assert_eq!(err.code(), Code::NotFound, "{err}");
-    let err = client
-        .preview_email_kind_audience(api::PreviewEmailKindAudienceRequest {
-            invoicing_entity_id: foreign.as_proto(),
-            kind: api::EmailKind::InvoiceReady as i32,
-            mode: api::EmailAudienceMode::Exclude as i32,
-            audience: country.clone(),
-        })
-        .await
-        .expect_err("cross-tenant preview");
-    assert_eq!(err.code(), Code::NotFound, "{err}");
-
-    let err = set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::PaymentReminder,
-        api::EmailAudienceMode::Exclude,
-        country.clone(),
-    )
-    .await
-    .expect_err("reminders use sequences");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = client
-        .clear_email_kind_audience(api::ClearEmailKindAudienceRequest {
-            invoicing_entity_id: INVOICING_ENTITY_ID.as_proto(),
-            kind: api::EmailKind::PaymentReminder as i32,
-        })
-        .await
-        .expect_err("reminders use sequences");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    let err = set_audience(
-        &mut client,
-        INVOICING_ENTITY_ID,
-        api::EmailKind::InvoiceReady,
-        api::EmailAudienceMode::Unspecified,
-        country,
-    )
-    .await
-    .expect_err("mode is required");
-    assert_eq!(err.code(), Code::InvalidArgument, "{err}");
-    assert_eq!(stored_audience_rows(&env, INVOICING_ENTITY_ID).await, 0);
 }
 
 /// Stands the invoice in `status` directly, as a fixture: no payment moved it.

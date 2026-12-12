@@ -14,10 +14,8 @@ common-utils = { workspace = true }
 diesel.workspace = true
 diesel-models.workspace = true
 golden.workspace = true
-meteroid-mailer = { workspace = true }
 meteroid-money = { workspace = true }
-meteroid-oauth = { workspace = true }
-meteroid-tax = { workspace = true }
+meteroid-tax-core = { workspace = true }
 
 base64 = { workspace = true }
 cached = { workspace = true, features = ["async", "tokio"] }

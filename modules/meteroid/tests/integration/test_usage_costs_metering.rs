@@ -1,4 +1,4 @@
-//! The usage-costs reads against a real metering stack: bucketed series and keyset-paged events.
+//! Metering's usage reads against a real stack: bucketed series and keyset-paged events.
 use crate::data::ids::{CUST_SPOTIFY_ID, CUST_UBER_ID, PRODUCT_FAMILY_ID, TENANT_ID};
 use crate::{helpers, metering_it, meteroid_it};
 use backon::Retryable;
@@ -133,6 +133,7 @@ async fn test_usage_series_and_event_paging_over_clickhouse() {
                 tenant_id: TENANT_ID,
                 product_family_id: PRODUCT_FAMILY_ID,
                 product_id: None,
+                measure: Default::default(),
             },
         )
         .await

@@ -1,5 +1,6 @@
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::Services;
 use crate::services::credit::ReissuedPurchase;
 use crate::services::credit::collected_payment::keep_collected_payment_tx;
@@ -17,7 +18,7 @@ use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
-use meteroid_domain::entity_activity::{Actor, AuditInput};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::outbox_event::{
     CheckoutPaymentKeptAsCreditEvent, OutboxEvent, PaymentTransactionEvent,
@@ -240,6 +241,29 @@ impl Services {
                     &None,
                 )
                 .await?;
+            }
+
+            // Money received on a written-off invoice is never refused: it is collected again.
+            if invoice.invoice.status == diesel_models::enums::InvoiceStatusEnum::Uncollectible
+                && InvoiceRow::reverse_write_off(conn, invoice_id, event.tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+            {
+                let mut activity = Activity::new(
+                    ActivityType::InvoiceWriteOffReversed,
+                    EntityType::Invoice,
+                    invoice_id.as_uuid(),
+                )
+                .with_metadata(serde_json::json!({
+                    "payment_id": event.payment_transaction_id.as_base62(),
+                }))
+                .agg_customer(invoice.invoice.customer_id);
+                if let Some(subscription_id) = subscription_id {
+                    activity = activity.agg_subscription(subscription_id);
+                }
+                self.store
+                    .record_tx(conn, event.tenant_id, &actor, AuditInput::Activity(activity))
+                    .await?;
             }
 
             // Dated at the payment that covered it, should this settlement pay it.
@@ -1154,18 +1178,24 @@ impl Services {
 
                             // Applied in a savepoint: a payment collected is never rolled back
                             // by a change that can no longer apply; it is kept as credit instead.
-                            // None: a free trial, billed by its first invoice; Some(None): the
-                            // change billed nothing.
+                            // None: billing starting on the change, billed by its first invoice;
+                            // Some(None): the change billed nothing.
                             let actor = Actor::Customer {
                                 id: session.customer_id,
                             };
+                            // Paid as quoted: billing starting on the change only when the
+                            // checkout recorded it so (an older release's checkout never did).
+                            let quoted_start = session.billing_start_date.is_some();
+                            let coupon_ids = services
+                                .paid_checkout_coupon_ids_tx(conn, event.tenant_id, &session)
+                                .await?;
                             let applied = {
-                                let (actor, event, make_billing_mode, component_params) =
-                                    (&actor, &event, &make_billing_mode, &component_params);
+                                let (actor, event, make_billing_mode, component_params, coupon_ids) =
+                                    (&actor, &event, &make_billing_mode, &component_params, &coupon_ids);
                                 services.store
                                     .transaction_with(conn, |conn| {
                                         async move {
-                                            let prepared = services
+                                            let mut prepared = services
                                                 .prepare_plan_change_tx(
                                                     conn,
                                                     subscription_id,
@@ -1175,7 +1205,15 @@ impl Services {
                                                     today,
                                                 )
                                                 .await?;
-                                            if prepared.is_free_trial() {
+                                            if !prepared.follow_quote(quoted_start) {
+                                                log::error!(
+                                                    "Plan-change checkout {checkout_session_id} of subscription {subscription_id} was paid ({} {}, transaction {}) for billing starting on the change, which no longer applies on {today}: applied within its period instead",
+                                                    event.amount,
+                                                    event.currency,
+                                                    event.payment_transaction_id,
+                                                );
+                                            }
+                                            if prepared.starts_billing() {
                                                 services.execute_plan_change_tx(
                                                     conn,
                                                     actor,
@@ -1183,6 +1221,18 @@ impl Services {
                                                     subscription_id,
                                                     event.tenant_id,
                                                     new_plan_version_id,
+                                                    today,
+                                                )
+                                                .await?;
+                                                crate::services::offers::running::redeem_on_plan_change_tx(
+                                                    services,
+                                                    conn,
+                                                    actor,
+                                                    event.tenant_id,
+                                                    subscription_id,
+                                                    coupon_ids,
+                                                    &[],
+                                                    crate::services::offers::codes::CodeUse::Settlement,
                                                     today,
                                                 )
                                                 .await?;
@@ -1204,6 +1254,10 @@ impl Services {
                                                     new_plan_version_id,
                                                     today,
                                                     crate::services::evaluate::change::AdjustmentIssue::Checkout,
+                                                    Some((
+                                                        coupon_ids.as_slice(),
+                                                        crate::services::offers::codes::CodeUse::Settlement,
+                                                    )),
                                                 )
                                                 .await?;
                                             Ok(Some(invoice.map(|invoice| invoice.id)))
@@ -1295,23 +1349,22 @@ impl Services {
                                     addon_effective_from,
                                 )
                                 .await?;
-                            let result = services
-                                .compute_addon_purchase_invoice(
-                                    conn,
-                                    event.tenant_id,
-                                    subscription_id,
-                                    &rows,
-                                    addon_effective_from,
-                                )
+                            let coupon_ids = services
+                                .paid_checkout_coupon_ids_tx(conn, event.tenant_id, &session)
                                 .await?;
                             let draft = services
-                                .record_addon_purchase_tx(
+                                .record_checkout_add_on_purchase_tx(
                                     conn,
+                                    &Actor::Customer {
+                                        id: session.customer_id,
+                                    },
                                     event.tenant_id,
                                     subscription_id,
                                     &rows,
                                     addon_effective_from,
-                                    result,
+                                    None,
+                                    &coupon_ids,
+                                    crate::services::offers::codes::CodeUse::Settlement,
                                 )
                                 .await?;
 
@@ -1381,6 +1434,25 @@ impl Services {
     ) -> StoreResult<()> {
         use diesel_models::enums::PaymentStatusEnum as DbPaymentStatus;
         use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
+
+        // Nothing was due: the hosted flow only set up the method, no payment is bound.
+        let latest = PaymentTransactionRow::get_latest_by_checkout_session_id(
+            &mut self.store.get_conn().await?,
+            checkout_session_id,
+            tenant_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        if let Some(anchor) = latest.filter(|row| row.amount == 0) {
+            return self
+                .activate_setup_only_checkout(
+                    tenant_id,
+                    checkout_session_id,
+                    &anchor,
+                    payment_method_id,
+                )
+                .await;
+        }
 
         // Bind the created payment + method to the checkout tx and read back a
         // settlement-style event. We look the tx up at ANY status (not just

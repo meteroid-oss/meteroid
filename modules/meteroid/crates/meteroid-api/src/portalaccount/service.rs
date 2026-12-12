@@ -1,5 +1,4 @@
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::{PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, gates};
 use meteroid_domain::portal_policy::{AccountAction, Action, PortalAccess};
 use meteroid_grpc::meteroid::api::selfserve::v1::portal_account_service_server::PortalAccountService;
 use meteroid_grpc::meteroid::api::selfserve::v1::{
@@ -49,7 +48,6 @@ impl PortalAccountService for PortalAccountServiceComponents {
         let tenant_id = request.tenant()?;
         let organization = request.organization()?;
         let settings = account_from_proto(request.into_inner().account);
-        // Restricting payment methods or billing details is part of portal self-service.
         let restricts = [
             AccountAction::ManagePaymentMethods,
             AccountAction::EditBillingDetails,
@@ -61,15 +59,9 @@ impl PortalAccountService for PortalAccountServiceComponents {
                 .get(*action)
                 .is_some_and(|access| access != PortalAccess::Allowed)
         });
-        ensure_change_allowed(
-            self.feature_resolver.as_ref(),
-            organization,
-            tenant_id,
-            gates::PORTAL_SELF_SERVICE,
-            restricts,
-            PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-        )
-        .await?;
+        self.self_service
+            .ensure_restrictions(organization, tenant_id, restricts)
+            .await?;
         let saved = self
             .store
             .save_portal_account_settings(tenant_id, settings)

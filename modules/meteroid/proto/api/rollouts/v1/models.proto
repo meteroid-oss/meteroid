@@ -169,6 +169,9 @@ message RolloutCounts {
   uint32 self_serve = 13;
   uint32 sales_led = 14;
   uint32 notices_sent = 15;
+  // Of `to_review`, those whose account has no owner: no one is emailed for them, any member
+  // allowed to write subscriptions decides.
+  uint32 to_review_unowned = 16;
 }
 
 // The recurring amounts of a currency's moving subscriptions, a month each.

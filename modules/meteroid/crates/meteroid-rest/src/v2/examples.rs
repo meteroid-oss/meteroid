@@ -15,7 +15,7 @@ static EXAMPLES: LazyLock<Value> = LazyLock::new(|| {
 
 /// The operations shown by example: a JSON body sent has its request, a JSON success its
 /// response (`document::tests::the_first_integration_is_shown_by_example`). The Enterprise
-/// document's (`create_offer`, `update_offer`, `apply_subscription_offer`,
+/// document's (`create_offer`, `update_offer`, `apply_subscription_offer`, `ingest_segment_events`,
 /// `redeem_subscription_coupon`) are checked by its module's tests.
 pub const SHOWN: &[&str] = &[
     "list_customers",
@@ -69,7 +69,6 @@ pub const SHOWN: &[&str] = &[
     "download_invoice_pdf",
     "download_invoice_xml",
     "ingest_events",
-    "ingest_segment_events",
     "list_webhook_endpoints",
     "create_webhook_endpoint",
     "get_webhook_endpoint",

@@ -11,6 +11,7 @@ use crate::enums::{BillingPeriodEnum, InvoiceStatusEnum, PlanStatusEnum, PlanTyp
 use crate::enums::{CreditNoteStatus, DeclineKind};
 use crate::errors::{StoreError, StoreErrorReport};
 pub use crate::feature_requests::FeatureRequestEvent;
+pub use crate::invoice_finalize_failures::InvoiceFinalizeFailedEvent;
 use crate::invoice_lines::LineItem;
 use crate::invoices::TaxBreakdownItem;
 use crate::pgmq::{PgmqMessage, PgmqMessageNew};
@@ -151,6 +152,8 @@ pub enum OutboxEvent {
     /// Queued as `RetentionRenewalUpcoming` before renewals merged into one event.
     #[serde(alias = "RetentionRenewalUpcoming")]
     SubscriptionRenewalUpcoming(Box<RenewalUpcomingEvent>),
+    /// A draft that could not be issued, as it starts failing.
+    InvoiceFinalizeFailed(Box<InvoiceFinalizeFailedEvent>),
     EntitlementOverrideEndingSoon(Box<OverrideEndingEvent>),
     EntitlementOverrideEnded(Box<OverrideEndingEvent>),
     SubscriptionTrialEndingSoon(Box<TrialEndingEvent>),
@@ -242,6 +245,7 @@ pub enum EventType {
     CheckoutPaymentKeptAsCredit,
     #[serde(alias = "RetentionRenewalUpcoming")]
     SubscriptionRenewalUpcoming,
+    InvoiceFinalizeFailed,
     EntitlementOverrideEndingSoon,
     EntitlementOverrideEnded,
     SubscriptionTrialEndingSoon,
@@ -346,6 +350,7 @@ impl OutboxEvent {
             | OutboxEvent::CustomerSignalResolved(event) => event.id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.id,
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.id,
+            OutboxEvent::InvoiceFinalizeFailed(event) => event.id,
             OutboxEvent::EntitlementOverrideEndingSoon(event)
             | OutboxEvent::EntitlementOverrideEnded(event) => event.id,
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.id,
@@ -441,6 +446,7 @@ impl OutboxEvent {
             | OutboxEvent::CustomerSignalResolved(event) => event.tenant_id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.tenant_id,
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.tenant_id,
+            OutboxEvent::InvoiceFinalizeFailed(event) => event.tenant_id,
             OutboxEvent::EntitlementOverrideEndingSoon(event)
             | OutboxEvent::EntitlementOverrideEnded(event) => event.tenant_id,
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.tenant_id,
@@ -545,6 +551,7 @@ impl OutboxEvent {
             // Its credit is funded by the ledger, which reports it.
             | OutboxEvent::CheckoutPaymentKeptAsCredit(_)
             | OutboxEvent::SubscriptionRenewalUpcoming(_)
+            | OutboxEvent::InvoiceFinalizeFailed(_)
             | OutboxEvent::EntitlementOverrideEndingSoon(_)
             | OutboxEvent::EntitlementOverrideEnded(_)
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
@@ -573,6 +580,7 @@ impl OutboxEvent {
             | OutboxEvent::SubscriptionCancelled(event)
             | OutboxEvent::SubscriptionEnded(event) => Some(event.subscription_id),
             OutboxEvent::SubscriptionRenewalUpcoming(event) => Some(event.subscription_id),
+            OutboxEvent::InvoiceFinalizeFailed(event) => event.subscription_id,
             OutboxEvent::SubscriptionTrialEndingSoon(event) => Some(event.subscription_id),
             OutboxEvent::SubscriptionTrialEnded(event) => Some(event.subscription_id),
             OutboxEvent::OfferApplied(event) => Some(event.subscription_id),
@@ -693,6 +701,7 @@ impl OutboxEvent {
             | OutboxEvent::CustomerSignalResolved(event) => event.signal_id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.checkout_session_id.as_uuid(),
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.subscription_id.as_uuid(),
+            OutboxEvent::InvoiceFinalizeFailed(event) => event.invoice_id.as_uuid(),
             OutboxEvent::EntitlementOverrideEndingSoon(event)
             | OutboxEvent::EntitlementOverrideEnded(event) => event.feature_id.as_uuid(),
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.subscription_id.as_uuid(),
@@ -790,6 +799,7 @@ impl OutboxEvent {
             | OutboxEvent::CustomerSignalEscalated(_)
             | OutboxEvent::CustomerSignalResolved(_) => "CustomerSignal".to_string(),
             OutboxEvent::CheckoutPaymentKeptAsCredit(_) => "CheckoutSession".to_string(),
+            OutboxEvent::InvoiceFinalizeFailed(_) => "Invoice".to_string(),
             OutboxEvent::SubscriptionRenewalUpcoming(_)
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
             | OutboxEvent::SubscriptionTrialEnded(_)
@@ -892,6 +902,7 @@ impl OutboxEvent {
             OutboxEvent::CustomerSignalResolved(_) => EventType::CustomerSignalResolved,
             OutboxEvent::CheckoutPaymentKeptAsCredit(_) => EventType::CheckoutPaymentKeptAsCredit,
             OutboxEvent::SubscriptionRenewalUpcoming(_) => EventType::SubscriptionRenewalUpcoming,
+            OutboxEvent::InvoiceFinalizeFailed(_) => EventType::InvoiceFinalizeFailed,
             OutboxEvent::EntitlementOverrideEndingSoon(_) => {
                 EventType::EntitlementOverrideEndingSoon
             }
@@ -1202,6 +1213,10 @@ impl OutboxEvent {
         OutboxEvent::SubscriptionRenewalUpcoming(Box::new(event))
     }
 
+    pub fn invoice_finalize_failed(event: InvoiceFinalizeFailedEvent) -> OutboxEvent {
+        OutboxEvent::InvoiceFinalizeFailed(Box::new(event))
+    }
+
     pub fn entitlement_too_many_groups(event: TooManyGroupsEvent) -> OutboxEvent {
         OutboxEvent::EntitlementTooManyGroups(Box::new(event))
     }
@@ -1354,6 +1369,8 @@ pub struct BillableMetricEvent {
     pub usage_breakdown_key: Option<String>,
     pub unit_singular: Option<String>,
     pub unit_plural: Option<String>,
+    #[serde(default)]
+    pub measure: crate::billable_metrics::Measure,
     pub created_at: NaiveDateTime,
     pub product_family_id: ProductFamilyId,
     pub product_id: Option<ProductId>,
@@ -1383,6 +1400,9 @@ pub enum SubscriptionUpdateType {
 pub enum SubscriptionOrigin {
     /// Customers with no plan, started in bulk on their product line's free sign-up plan.
     SignupPlanBackfill,
+    /// A customer whose subscription was cancelled, returned to the product line's free sign-up
+    /// plan (its journey's `returns_cancelled`).
+    CancelledReturn,
 }
 
 #[skip_serializing_none]
@@ -2018,6 +2038,7 @@ impl EventType {
             | EventType::CustomerSignalEscalated
             | EventType::CustomerSignalResolved
             | EventType::SubscriptionRenewalUpcoming
+            | EventType::InvoiceFinalizeFailed
             | EventType::EntitlementOverrideEndingSoon
             | EventType::EntitlementOverrideEnded
             | EventType::SubscriptionTrialEndingSoon
@@ -2123,6 +2144,7 @@ impl EventType {
             EventType::CustomerSignalResolved => CustomerSignalEvent::RESOLVED_ROUTING_KEY,
             EventType::CheckoutPaymentKeptAsCredit => CheckoutPaymentKeptAsCreditEvent::ROUTING_KEY,
             EventType::SubscriptionRenewalUpcoming => RenewalUpcomingEvent::ROUTING_KEY,
+            EventType::InvoiceFinalizeFailed => InvoiceFinalizeFailedEvent::ROUTING_KEY,
             EventType::EntitlementOverrideEndingSoon => {
                 OverrideEndingEvent::ENDING_SOON_ROUTING_KEY
             }
@@ -2441,6 +2463,11 @@ mod credit_inputs_tests {
             EventType::SubscriptionRenewalUpcoming,
             false,
             "a notice, changing nothing",
+        ),
+        (
+            EventType::InvoiceFinalizeFailed,
+            false,
+            "a notice: the draft is unchanged",
         ),
         (
             EventType::EntitlementOverrideEndingSoon,

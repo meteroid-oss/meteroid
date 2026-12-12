@@ -15,7 +15,7 @@ pub(crate) mod entitlements;
 pub mod model;
 pub mod payment_methods;
 pub(crate) mod read;
-pub(crate) mod resources;
+pub mod resources;
 mod write;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -57,5 +57,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(credits::list_ledger))
         .routes(routes!(credits::create_top_up))
         .routes(routes!(payment_methods::list_payment_methods))
-        .routes(routes!(payment_methods::get_payment_method))
+        .routes(routes!(
+            payment_methods::get_payment_method,
+            payment_methods::remove_payment_method
+        ))
 }

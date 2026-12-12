@@ -31,7 +31,7 @@ use rust_decimal::prelude::*;
 
 use crate::services::Services;
 use common_domain::ids::{
-    AddOnId, AppliedCouponId, CouponId, PlanVersionId, SubscriptionId, TenantId,
+    AddOnId, AppliedCouponId, CouponId, OfferId, PlanId, PlanVersionId, SubscriptionId, TenantId,
 };
 use diesel_models::offers::OfferApplicationItemRow;
 use meteroid_domain::subscription_coupons::OffPlanWindow;
@@ -807,7 +807,13 @@ pub(crate) async fn coupons_rescoped_to_plan(
         .unique()
         .collect();
     let plans = CouponPlanRow::list_by_coupon_ids(conn, &coupon_ids).await?;
-    if plans.values().all(Vec::is_empty) {
+    let unscoped: Vec<AppliedCouponId> = whole_invoice
+        .iter()
+        .filter(|(a, _)| plans.get(&a.coupon_id).is_none_or(Vec::is_empty))
+        .map(|(a, _)| a.id)
+        .collect();
+    let granted_plans = granted_plans(conn, &unscoped).await?;
+    if plans.values().all(Vec::is_empty) && granted_plans.is_empty() {
         return Ok(Vec::new());
     }
     let catalog = if whole_invoice.iter().any(|(_, recorded)| recorded.is_none()) {
@@ -826,6 +832,7 @@ pub(crate) async fn coupons_rescoped_to_plan(
         let Some(plan_ids) = plans
             .get(&applied.coupon_id)
             .filter(|plans| !plans.is_empty())
+            .or_else(|| granted_plans.get(&applied.id))
         else {
             continue;
         };
@@ -852,6 +859,72 @@ pub(crate) async fn coupons_rescoped_to_plan(
         });
     }
     Ok(rescoped)
+}
+
+/// The plans each of `applied_coupons` a grant wrote is for, its grant's coupon naming none: a
+/// plan's start offer the plans naming it, a code's offer the code's plans. Offers given to the
+/// customer (operator, API, quote, retention) and a phase's promotions are for any plan.
+async fn granted_plans(
+    conn: &mut PgConn,
+    applied_coupons: &[AppliedCouponId],
+) -> StoreResult<HashMap<AppliedCouponId, Vec<PlanId>>> {
+    use common_domain::ids::BaseId;
+    use diesel_models::offers::OfferApplicationRow;
+    use diesel_models::trial_offers::TrialOfferRow;
+    use meteroid_domain::offers::OfferSource;
+
+    let targets: Vec<uuid::Uuid> = applied_coupons.iter().map(|id| id.as_uuid()).collect();
+    let items: Vec<OfferApplicationItemRow> =
+        OfferApplicationItemRow::list_by_targets(conn, &targets)
+            .await?
+            .into_iter()
+            .filter(|item| item.kind == "APPLIED_COUPON")
+            .collect();
+    let Some(tenant_id) = items.first().map(|item| item.tenant_id) else {
+        return Ok(HashMap::new());
+    };
+    let application_ids: Vec<_> = items.iter().map(|i| i.application_id).unique().collect();
+    let applications: HashMap<_, _> = OfferApplicationRow::list_by_ids(conn, &application_ids)
+        .await?
+        .into_iter()
+        .filter(|a| a.phase_id.is_none())
+        .map(|a| (a.id, a))
+        .collect();
+    let of_plans: Vec<OfferId> = applications
+        .values()
+        .filter(|a| a.source == OfferSource::Plan.as_str())
+        .map(|a| a.offer_id)
+        .unique()
+        .collect();
+    let mut start_offer_plans: HashMap<OfferId, Vec<PlanId>> = HashMap::new();
+    for (offer, plan) in TrialOfferRow::plans_of(conn, &tenant_id, &of_plans).await? {
+        start_offer_plans.entry(offer).or_default().push(plan);
+    }
+    let codes: Vec<CouponId> = applications
+        .values()
+        .filter(|a| a.source == OfferSource::Coupon.as_str())
+        .filter_map(|a| a.coupon_id)
+        .unique()
+        .collect();
+    let code_plans = CouponPlanRow::list_by_coupon_ids(conn, &codes).await?;
+
+    let mut scoped = HashMap::new();
+    for item in items {
+        let Some(application) = applications.get(&item.application_id) else {
+            continue;
+        };
+        let plans = if application.source == OfferSource::Plan.as_str() {
+            start_offer_plans.get(&application.offer_id)
+        } else if application.source == OfferSource::Coupon.as_str() {
+            application.coupon_id.and_then(|code| code_plans.get(&code))
+        } else {
+            None
+        };
+        if let Some(plans) = plans.filter(|plans| !plans.is_empty()) {
+            scoped.insert(AppliedCouponId::from(item.target_id), plans.clone());
+        }
+    }
+    Ok(scoped)
 }
 
 /// Rescopes the discounts of `subscription_id` redeemed on its whole invoice to its plan from

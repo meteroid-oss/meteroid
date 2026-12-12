@@ -40,8 +40,8 @@ export const couponGivesLabel = (coupon: Pick<Coupon, 'discount' | 'offer'>): st
   !coupon.discount && coupon.offer?.name ? coupon.offer.name : couponDiscountLabel(coupon.discount)
 
 /**
- * How long it discounts a subscription: "Once", "Forever", "For 12 months" (the billing periods
- * starting within 12 months of the first paid period), or "First 3 invoices" for a coupon made
+ * How long it discounts a subscription: "Once", "Forever", "For 12 months" (from the first paid
+ * period; a longer billing period for its days within them), or "First 3 invoices" for a coupon made
  * before durations in months, which still counts invoices.
  */
 export const couponDurationLabel = ({

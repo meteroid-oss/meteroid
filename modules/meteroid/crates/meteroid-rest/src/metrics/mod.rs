@@ -3,6 +3,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 mod mapping;
+pub mod measure;
 pub mod model;
 pub mod router;
 

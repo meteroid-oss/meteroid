@@ -5,11 +5,11 @@ use crate::BillableMetric;
 use crate::resources::ResourceType;
 use chrono::NaiveDateTime;
 use common_domain::ids::{BaseId, BillableMetricId, ResourceTypeId, SubscriptionId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// The events of one resource: the first of `properties` an event has holds `value`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ResourceMatch {
     pub properties: Vec<String>,
     pub value: String,
@@ -56,7 +56,7 @@ fn within(from: Option<NaiveDateTime>, until: Option<NaiveDateTime>, at: NaiveDa
 }
 
 /// The events of `resource` timestamped in `[from, until)`, which another subscription bills.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct UsageClaim {
     pub resource: ResourceMatch,
     pub from: NaiveDateTime,
@@ -71,7 +71,7 @@ impl UsageClaim {
 
 /// Over `[from, until)` (unbounded when absent), the events `matching` carries (all of them
 /// without it), less those `excluded` claims.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ScopeSegment {
     pub from: Option<NaiveDateTime>,
     pub until: Option<NaiveDateTime>,
@@ -81,7 +81,7 @@ pub struct ScopeSegment {
 
 /// Which of its customer's events a usage read counts: those of the segment their timestamp
 /// falls in. No segment counts every event of the customer.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UsageScope {
     pub segments: Vec<ScopeSegment>,
 }
@@ -680,6 +680,7 @@ mod tests {
             attribution_property: property.map(str::to_owned),
             usage_scope: UsageScope::default(),
             rated_dimensions: Vec::new(),
+            measure: Default::default(),
         }
     }
 

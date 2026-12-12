@@ -12,7 +12,6 @@ import { resolveCheckoutTheme } from '@/features/checkout/resolveCheckoutTheme'
 import { BillingInfoFields } from '@/features/customers/components/BillingInfoForm'
 import { GrantChips } from '@/features/offers/GrantChips'
 import { offerChips } from '@/features/offers/offers'
-import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { solveAltcha } from '@/features/purchase/pow'
 import { levelWords } from '@/features/subscriptions/capacityLevels'
 import {
@@ -261,10 +260,7 @@ const LevelChoices = ({
   picked?: bigint
   onPick: (included: bigint) => void
 }) => {
-  const unit = {
-    money: unitIsCurrency({ plural: component.unit ?? null }, currency),
-    plural: component.unit,
-  }
+  const unit = { money: component.countsMoney, plural: component.unit }
   const chosen = levelOf(pickedFee(component, picked))?.included
   return (
     <div className="mt-2 space-y-1.5" role="radiogroup" aria-label={`${component.name} level`}>

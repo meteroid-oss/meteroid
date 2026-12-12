@@ -14,6 +14,7 @@ use super::resolve::{
     plan_stored, published_version, repath, sale, seats, within_seat_bounds,
 };
 use crate::AppState;
+use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::customers::resources::stored_resource_id;
 use crate::v2::entitlements::model::{EntitlementInput, granted_feature, spec_of};
@@ -28,10 +29,7 @@ use axum::response::{IntoResponse, Response};
 use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::{
-    PORTAL_SELF_SERVICE_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed,
-    ensure_phase_minimums_allowed, gates, minimum_commitments_open,
-};
+use meteroid_app::features::{ensure_phase_minimums_allowed, minimum_commitments_open};
 use meteroid_domain::entitlement_fold::Tier;
 use meteroid_domain::entitlements::EntitlementSpec;
 use meteroid_domain::enums::BillingPeriodEnum;
@@ -164,7 +162,7 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created; with `activation: on_checkout`, its `checkout_session`", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 403, description = "A catalog offer, phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, a trial switching to a paid plan, or a `portal`, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Phases, a contract term (a lock-in or an early-termination fee), a minimum of its own, or a `portal`, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused (a portal policy not found at `/portal/policy_id`), or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
@@ -200,23 +198,31 @@ pub async fn create_subscription(
     .map_err(|message| Problem::field("/start_date", "invalid", message))?;
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
-    // `[]` asks no phases, which needs no feature.
-    if body
-        .phases
-        .as_ref()
-        .is_some_and(|phases| !phases.is_empty())
-    {
-        phases_allowed(&state, &auth).await?;
-    }
     let term = match &body.term {
         None => CreationTerm::Plan,
         Some(None) => CreationTerm::None,
-        Some(Some(term)) => {
-            let term = term.to_domain("/term")?;
-            terms_allowed(&state, &auth, &term).await?;
-            CreationTerm::Own(term)
-        }
+        Some(Some(term)) => CreationTerm::Own(term.to_domain("/term")?),
     };
+    // `[]` asks no phases.
+    let own_term = match &term {
+        CreationTerm::Own(term) => Some(term),
+        _ => None,
+    };
+    state
+        .schedule_writes
+        .ensure_schedule(
+            auth.organization_id,
+            auth.tenant_id,
+            meteroid_app::schedule_writes::ScheduleAsk {
+                phases: body
+                    .phases
+                    .as_ref()
+                    .is_some_and(|phases| !phases.is_empty()),
+                ..meteroid_app::schedule_writes::ScheduleAsk::of_term(own_term)
+            },
+        )
+        .await
+        .map_err(Problem::gated)?;
     let (minimum_override, drop_minimum) = minimum_in(&state, &auth, body.minimum.as_ref()).await?;
     let portal = portal_assignment(&state, &auth, body.portal.as_ref()).await?;
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
@@ -285,6 +291,8 @@ pub async fn create_subscription(
     let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
         portal,
+        // Resolved and checked here: the store sells the currency `purchase` names.
+        currency: Some(purchase.currency.clone()),
         subscription: SubscriptionNew {
             customer_id: customer.id,
             plan_version_id: purchase.fp.version.id,
@@ -411,8 +419,7 @@ const READ_BACK_RETRIES: [std::time::Duration; 2] = [
 ];
 
 /// The trial asked at `pointer` for a subscription billed from `billing_start`, as the store
-/// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms. A switch
-/// to a paid plan, at its end or without a payment method, is Enterprise (decision 126).
+/// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms.
 pub(crate) async fn trial_request(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -478,29 +485,13 @@ pub(crate) async fn trial_request(
         ),
         None => None,
     };
-    let request = TrialRequest::Custom {
+    Ok(TrialRequest::Custom {
         length,
         free: None,
         trial_plan,
         at_end,
         without_card,
-    };
-    let switches_to_paid = state
-        .store
-        .trial_request_switches_to_paid(tenant_id, &request)
-        .await
-        .map_err(|error| Problem::at(pointer, error))?;
-    meteroid_app::features::ensure_change_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        meteroid_app::features::gates::OFFERS,
-        switches_to_paid,
-        crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-    )
-    .await
-    .map_err(Problem::gated)?;
-    Ok(request)
+    })
 }
 
 /// An offer or a code the store refused when writing (R-181), at its field: the coupon its
@@ -596,7 +587,7 @@ impl AddOnPurchase {
 /// A purchase resolved before anything is written: the published version bought, the option
 /// it is sold in (its currency checked), how its charges differ from the plan's (none when they do not),
 /// its add-ons and coupons.
-pub(crate) struct Purchase {
+pub struct Purchase {
     pub fp: FullPlan,
     pub option: Option<PlanOption>,
     pub currency: String,
@@ -657,14 +648,53 @@ pub(crate) async fn resolve_purchase(
         None => None,
     };
     let free = crate::v2::subscriptions::resolve::bills_nothing(&fp);
-    let tenant_currency = match customer.currency {
+    let sent = asked
+        .currency
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+    // The customer's currency, the only one sold to them; a customer without one buys in the one
+    // sent, which a plan billing something needs (ADR-0028: one billing nothing fixes none).
+    if let (Some(held), Some(sent)) = (customer.currency.as_deref(), sent.as_deref())
+        && !held.trim().eq_ignore_ascii_case(sent)
+    {
+        return Err(Problem::field(
+            "/currency",
+            "invalid",
+            format!(
+                "The customer is billed in {held}: a subscription of theirs is sold in {held}, not {sent}"
+            ),
+        ));
+    }
+    if customer.currency.is_none() && !free {
+        let Some(sent) = sent.as_deref() else {
+            return Err(Problem::field(
+                "/currency",
+                "required",
+                "The customer has no currency yet: send the one this subscription is sold in",
+            ));
+        };
+        let sold = std::iter::once(fp.version.currency.clone())
+            .chain(meteroid_domain::price_cells::currencies(
+                &fp.price_components,
+            ))
+            .any(|c| c.trim().eq_ignore_ascii_case(sent));
+        if !sold {
+            return Err(Problem::field(
+                "/currency",
+                "invalid",
+                format!("The plan is not sold in {sent}"),
+            ));
+        }
+    }
+    let chosen = customer.currency.clone().or_else(|| sent.clone());
+    let tenant_currency = match chosen {
         None if free => {
             Some(crate::v2::subscriptions::resolve::reporting_currency(state, tenant_id).await?)
         }
         _ => None,
     };
     let (currency, option) = sale(
-        customer.currency.as_deref(),
+        chosen.as_deref(),
         &fp,
         named,
         free.then(|| crate::v2::subscriptions::resolve::FreeSale {
@@ -675,28 +705,6 @@ pub(crate) async fn resolve_purchase(
                 || asked.bills_beside,
         }),
     );
-    if let Some(sent) = asked.currency
-        && !sent.trim().eq_ignore_ascii_case(&currency)
-    {
-        return Err(Problem::field(
-            "/currency",
-            "invalid",
-            match customer.currency.as_deref() {
-                Some(held) => format!(
-                    "This subscription is sold in {currency}: a customer billed in {held} is \
-                     sold only in {held}"
-                ),
-                None if free => format!(
-                    "This subscription is sold in {currency}: the plan bills nothing, and a \
-                     customer without a currency takes it in the tenant's currency until billed"
-                ),
-                None => format!(
-                    "This subscription is sold in {currency}: a customer without a currency \
-                     buys in the plan's currency when the plan sells it there"
-                ),
-            },
-        ));
-    }
     let cells = cells(&fp, option.as_ref(), &currency);
 
     let mut components = CreateSubscriptionComponents {
@@ -868,14 +876,11 @@ pub(crate) async fn resolve_purchase(
             .as_ref()
             .is_some_and(FeeStructure::is_credit)
     });
-    ensure_credit_pricing_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        introduces_credit,
-    )
-    .await
-    .map_err(Problem::gated)?;
+    state
+        .credit_policy
+        .ensure_credit_pricing(auth.organization_id, auth.tenant_id, introduces_credit)
+        .await
+        .map_err(Problem::gated)?;
 
     let add_on_ids: Vec<AddOnId> = add_ons.iter().map(|(add_on, ..)| add_on.id).collect();
     let mut coupons: Vec<CouponId> = Vec::with_capacity(asked.coupons.len());
@@ -1042,8 +1047,7 @@ pub(crate) fn bought_period(cells: &[meteroid_domain::PriceComponent]) -> Billin
         .unwrap_or(BillingPeriodEnum::Monthly)
 }
 
-/// The portal choice a creation sends, its policy checked to be the tenant's; it needs the
-/// portal self-service feature.
+/// The portal choice a creation sends, its policy checked to be the tenant's.
 async fn portal_assignment(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -1052,16 +1056,11 @@ async fn portal_assignment(
     let Some(input) = input else {
         return Ok(None);
     };
-    ensure_change_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        gates::PORTAL_SELF_SERVICE,
-        true,
-        PORTAL_SELF_SERVICE_NOT_IN_PLAN,
-    )
-    .await
-    .map_err(Problem::gated)?;
+    state
+        .portal_self_service
+        .ensure_restrictions(auth.organization_id, auth.tenant_id, true)
+        .await
+        .map_err(Problem::gated)?;
     let assignment = input.assignment();
     state
         .store
@@ -1079,44 +1078,6 @@ async fn portal_assignment(
             }
         })?;
     Ok(Some(assignment))
-}
-
-/// A creation's own phases need the `multiple_phases` feature.
-async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
-    if state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(gates::MULTIPLE_PHASES)
-    {
-        Ok(())
-    } else {
-        Err(Problem::feature_not_available(PHASES_NOT_IN_PLAN))
-    }
-}
-
-/// A creation's own term needs contract terms; a lock-in or an early-termination fee, full
-/// contract terms.
-async fn terms_allowed(
-    state: &AppState,
-    auth: &AuthorizedAsTenant,
-    term: &meteroid_domain::subscription_phases::QuoteTerm,
-) -> Result<(), Problem> {
-    let resolved = state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await;
-    if !resolved.is_enabled(gates::CONTRACT_TERMS) {
-        return Err(Problem::feature_not_available(
-            "Contract terms are not available for your plan",
-        ));
-    }
-    if !term.cancellation.is_anytime() && !resolved.is_enabled(gates::CONTRACT_TERMS_FULL) {
-        return Err(Problem::feature_not_available(
-            "Lock-ins and early-termination fees are not available for your plan",
-        ));
-    }
-    Ok(())
 }
 
 /// The minimum a creation asks: the plan's (`None, false`), none (`None, true`), or its own,
@@ -1175,13 +1136,13 @@ async fn minimum_in(
 
 /// The phases a creation states at `/phases`, in place of its plan version's. Plan charges are
 /// the version's bought, or of the plan the phase or an earlier one switches to.
-pub(crate) async fn phases_in(
-    state: &AppState,
+pub async fn phases_in(
+    state: &impl Reader,
     tenant_id: TenantId,
     asked: &[CreatePhase],
     purchase: &Purchase,
 ) -> Result<Vec<PlanPhaseTemplate>, Problem> {
-    let quantities = state.store.list_managed_quantities(tenant_id).await?;
+    let quantities = state.store().list_managed_quantities(tenant_id).await?;
     let currency = purchase.currency.as_str();
     let bought = PlanCharges {
         fp: purchase.fp.clone(),
@@ -1240,8 +1201,6 @@ pub(crate) async fn phases_in(
     }
     Ok(phases)
 }
-
-pub(crate) const PHASES_NOT_IN_PLAN: &str = "Your plan does not include subscription phases";
 
 /// Why the insert failed: a duplicate is the external id taken by a create racing this one when
 /// another subscription now holds it, else the store's error.

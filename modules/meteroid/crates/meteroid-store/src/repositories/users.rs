@@ -1,4 +1,5 @@
 use crate::Store;
+use crate::repositories::oauth::OauthConnection;
 use crate::repositories::oauth::OauthInterface;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::repositories::sso::SsoInterface;
@@ -23,7 +24,7 @@ use jsonwebtoken::{DecodingKey, Validation};
 use meteroid_domain::Organization;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::oauth::{OauthConnection, OauthVerifierData};
+use meteroid_domain::oauth::OauthVerifierData;
 use meteroid_domain::portal_tokens::{hash_portal_token, is_portal_token};
 use meteroid_domain::users::{
     InitRegistrationResponse, LoginUserRequest, LoginUserResponse, Me, MfaActivated,
@@ -898,11 +899,21 @@ impl UserInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
 
-        verify_user_password(&user, &password)?;
+        verify_current_password(&user, &password)?;
 
-        UserRow::disable_totp(&mut conn, user_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
+        self.transaction(|conn| {
+            async move {
+                UserRow::lock_second_factors(conn, user_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                UserRow::disable_totp(conn, user_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                ensure_mfa_kept(conn, user_id).await
+            }
+            .scope_boxed()
+        })
+        .await?;
 
         crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
             self,
@@ -1171,6 +1182,32 @@ fn hash_password(password: &str) -> StoreResult<String> {
         .hash_password(password.as_bytes(), &salt)
         .map_err(|_| StoreError::InvalidArgument("unable to hash password".to_string()))?;
     Ok(hash.to_string())
+}
+
+/// InvalidArgument, not LoginError: the user is signed in, and Unauthenticated logs them out.
+pub(crate) fn verify_current_password(user: &UserRow, password: &SecretString) -> StoreResult<()> {
+    verify_user_password(user, password)
+        .map_err(|_| StoreError::InvalidArgument("invalid password".into()).into())
+}
+
+/// Refuses a change that leaves a member of an organization enforcing MFA without a second factor.
+pub(crate) async fn ensure_mfa_kept(conn: &mut PgConn, user_id: UserId) -> StoreResult<()> {
+    let user = UserRow::find_by_id(conn, user_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if user.totp_enabled || user.has_passkey {
+        return Ok(());
+    }
+    let orgs = OrganizationRow::list_by_user_id(conn, user_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if let Some(org) = orgs.iter().find(|org| org.mfa_required) {
+        bail!(StoreError::InvalidArgument(format!(
+            "{} requires two-factor authentication: keep at least one passkey or authenticator app.",
+            org.trade_name
+        )));
+    }
+    Ok(())
 }
 
 pub(crate) fn verify_user_password(user: &UserRow, password: &SecretString) -> StoreResult<()> {

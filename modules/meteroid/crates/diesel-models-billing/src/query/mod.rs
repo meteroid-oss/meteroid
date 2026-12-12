@@ -4,6 +4,7 @@ pub mod credit_notes;
 pub mod customer_payment_methods;
 pub mod frozen_usage;
 pub mod invoice_finalize_failures;
+pub mod invoice_usage_snapshots;
 pub mod invoices;
 pub mod payment_transactions;
 pub mod subscription_add_ons;

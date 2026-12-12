@@ -200,7 +200,12 @@ async fn read_back(f: &Fixture, event_type: &str, data: &Value) -> Option<Value>
     };
     let read = f.get(&path).await;
     assert_eq!(read.status, StatusCode::OK, "{path}: {:#}", read.body);
-    Some(read.body)
+    let mut body = read.body;
+    // The portal's resolved access is read by the single read only, never sent.
+    if let Some(portal) = body.get_mut("portal").and_then(Value::as_object_mut) {
+        portal.remove("access");
+    }
+    Some(body)
 }
 
 /// Rules: ADR-0013 §15 (payload versions)
@@ -1148,10 +1153,15 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
     fan_out(&f).await;
     deliver(&f).await;
 
-    let read = f
+    let mut read = f
         .get(&format!("/api/v2/subscriptions/{subscription_id}"))
         .await;
     assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    // The portal's resolved access is read by the single read only.
+    read.body["portal"]
+        .as_object_mut()
+        .expect("the single read has its portal")
+        .remove("access");
     let mut seen = BTreeSet::new();
     for received in on(&log, "/v2") {
         let payload = received.json();

@@ -1449,6 +1449,54 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     );
 }
 
+/// An on/off feature per site takes overrides at its own level only: one without a resource opens
+/// it on every site, and one across all sites is refused, being unable to open it anywhere.
+/// Rules: ADR-0013 §25
+#[tokio::test]
+async fn test_rest_v2_on_off_override_applies_on_every_resource() {
+    let f = fixture().await;
+    sites(&f).await;
+    site(&f, SPOTIFY, "s1", json!({})).await;
+    feature(
+        &f,
+        json!({"code": "annex", "name": "Annex", "type": {"type": "boolean"},
+               "applies_per": "site"}),
+    )
+    .await;
+    let overrides = format!("{SPOTIFY}/entitlement-overrides");
+
+    let across = f
+        .post(
+            &overrides,
+            json!({"feature": "annex", "value": {"type": "on"}, "level": "customer"}),
+        )
+        .await;
+    refused_at(&across, StatusCode::UNPROCESSABLE_ENTITY, "/level");
+
+    let created = f
+        .post(
+            &overrides,
+            json!({"feature": "annex", "value": {"type": "on"}}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(created.body["level"], "resource_type", "{:#}", created.body);
+    for site in ["s1", "s9"] {
+        let snapshot = f
+            .get(&format!(
+                "{SPOTIFY}/entitlements?resource[type]=site&resource[key]={site}"
+            ))
+            .await;
+        assert_eq!(snapshot.status, StatusCode::OK, "{:#}", snapshot.body);
+        assert_eq!(
+            of_snapshot(&snapshot.body, "annex")["value"],
+            json!({"type": "on"}),
+            "{site}: {:#}",
+            snapshot.body
+        );
+    }
+}
+
 /// Rules: ADR-0013 §11, §25
 #[tokio::test]
 async fn test_rest_v2_portal_token_claims() {

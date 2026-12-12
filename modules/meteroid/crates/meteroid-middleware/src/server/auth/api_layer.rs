@@ -60,6 +60,7 @@ const EXPRESS_ALLOWED_SERVICES: &[&str] = &[
     // A catalog primitive a plan's prices can name, same footing as BillableMetricsService: an
     // express org must be able to define the units it prices in, not just the plans that use them.
     "CreditUnitsService",
+    "CreditUnitCatalogService",
     "ManagedQuantitiesService",
     "RateCardsService",
     "PricingPageService",
@@ -380,6 +381,9 @@ mod tests {
     fn credit_units_service_is_express_allowed_like_billable_metrics() {
         assert!(is_express_allowed_service(&gm(
             "meteroid.api.creditunits.v1.CreditUnitsService"
+        )));
+        assert!(is_express_allowed_service(&gm(
+            "meteroid.api.creditunitcatalog.v1.CreditUnitCatalogService"
         )));
         assert!(is_express_allowed_service(&gm(
             "meteroid.api.billablemetrics.v1.BillableMetricsService"

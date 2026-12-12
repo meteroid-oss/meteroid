@@ -18,7 +18,6 @@ use common_domain::ids::{
     SubscriptionAddOnId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_app::features::gates;
 use meteroid_domain::coupons::CouponDiscount;
 use meteroid_domain::entitlement_fold::{Effect, Tier};
 use meteroid_domain::enums::FeatureStatusEnum;
@@ -36,22 +35,6 @@ use utoipa::ToSchema;
 pub const MAX_GRANTS: usize = 50;
 /// The most an add-on grant gives: the store counts quantities as `i32`.
 const MAX_QUANTITY: u32 = i32::MAX as u32;
-
-pub const OFFERS_NOT_IN_PLAN: &str = "Offers are not included in your plan";
-pub const OFFER_COUPONS_NOT_IN_PLAN: &str = "Coupons giving an offer are not included in your plan";
-pub const RUNNING_OFFERS_NOT_IN_PLAN: &str =
-    "Applying offers to running subscriptions is not included in your plan";
-pub const PAID_TRIAL_SWITCH_NOT_IN_PLAN: &str =
-    "Switching a trial to a paid plan is not included in your plan";
-
-/// Whether the tenant's plan includes offers beyond a plan's own start offer.
-pub async fn offers_included(state: &AppState, auth: &AuthorizedAsTenant) -> bool {
-    state
-        .feature_resolver
-        .resolve_tenant(auth.organization_id, auth.tenant_id)
-        .await
-        .is_enabled(gates::OFFERS)
-}
 
 // ── Naming an offer ─────────────────────────────────────────────────
 
@@ -154,7 +137,7 @@ pub struct OfferOfThePlan {}
 #[serde(deny_unknown_fields)]
 pub struct NoOffer {}
 
-/// A catalog offer in place of the plan's (Enterprise): refused when the customer already had it.
+/// A catalog offer in place of the plan's: refused when the customer already had it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NamedOffer {
@@ -175,7 +158,6 @@ pub enum OfferInput {
 }
 
 /// The offer asked at `pointer`: the plan's by default when left out, asked explicitly when sent.
-/// A catalog offer is Enterprise.
 pub async fn offer_request(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -187,9 +169,6 @@ pub async fn offer_request(
         Some(OfferInput::Plan(_)) => domain::OfferRequest::PlanAsked,
         Some(OfferInput::None(_)) => domain::OfferRequest::None,
         Some(OfferInput::Offer(named)) => {
-            if !offers_included(state, auth).await {
-                return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
-            }
             let id = ids::offer_in(
                 &state.store,
                 auth.tenant_id,
@@ -315,9 +294,16 @@ pub struct OfferCreditGrant {
     #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
-    /// ISO 4217. A subscription in another currency is not given it when the offer is its plan's
-    /// asked by default, and refused it when the offer is named or given by a code.
+    /// ISO 4217. A subscription in a currency with no amount is not given it when the offer is
+    /// its plan's asked by default, and refused it when the offer is named or given by a code.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
 }
 
@@ -333,7 +319,7 @@ pub struct OfferEntitlementGrant {
     pub effect: EntitlementEffect,
 }
 
-/// An add-on given free for the window (Enterprise).
+/// An add-on given free for the window.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct OfferAddOnGrant {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -390,6 +376,13 @@ pub struct OfferCreditGrantInput {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// `customer` when left out.
     #[serde(default)]
     pub scope: Option<CreditScope>,
@@ -408,7 +401,7 @@ pub struct OfferEntitlementGrantInput {
     pub effect: Option<EntitlementEffect>,
 }
 
-/// An add-on given free for the window, as written (Enterprise).
+/// An add-on given free for the window, as written.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct OfferAddOnGrantInput {
@@ -507,22 +500,7 @@ pub fn discount_value_in(
                     "The amount is positive",
                 ));
             }
-            let mut amounts = BTreeMap::new();
-            for (code, amount) in &discount.amounts {
-                let pointer = format!("{at}/amounts_decimal/{code}");
-                let code = currency_in(code, &pointer)?;
-                if code == own {
-                    return Err(Problem::field(
-                        pointer,
-                        "invalid",
-                        format!("The discount is already in {own}: `amount_decimal`"),
-                    ));
-                }
-                if *amount <= Decimal::ZERO {
-                    return Err(Problem::field(pointer, "invalid", "The amount is positive"));
-                }
-                amounts.insert(code, *amount);
-            }
+            let amounts = other_amounts_in(&own, &discount.amounts, at)?;
             Ok((
                 CouponDiscount::Fixed {
                     currency: own,
@@ -532,6 +510,31 @@ pub fn discount_value_in(
             ))
         }
     }
+}
+
+/// `amounts` by currency besides `own`, each positive.
+pub fn other_amounts_in(
+    own: &str,
+    amounts: &BTreeMap<String, Decimal>,
+    at: &str,
+) -> Result<BTreeMap<String, Decimal>, Problem> {
+    let mut checked = BTreeMap::new();
+    for (code, amount) in amounts {
+        let pointer = format!("{at}/amounts_decimal/{code}");
+        let code = currency_in(code, &pointer)?;
+        if code == own {
+            return Err(Problem::field(
+                pointer,
+                "invalid",
+                format!("It is already in {own}: `amount_decimal`"),
+            ));
+        }
+        if *amount <= Decimal::ZERO {
+            return Err(Problem::field(pointer, "invalid", "The amount is positive"));
+        }
+        checked.insert(code, *amount);
+    }
+    Ok(checked)
 }
 
 /// A discount as v2 reads it, its amounts in other currencies beside a fixed one.
@@ -587,10 +590,12 @@ pub async fn discount_in(
     })
 }
 
-/// Promotional credit of `amount` in `currency`, for `scope` (the customer's by default).
+/// Promotional credit of `amount` in `currency` and `amounts` in others, for `scope` (the
+/// customer's by default).
 pub fn credit_in(
     amount: Decimal,
     currency: &str,
+    amounts: &BTreeMap<String, Decimal>,
     scope: Option<CreditScope>,
     at: &str,
 ) -> Result<domain::GrantCredit, Problem> {
@@ -601,8 +606,10 @@ pub fn credit_in(
             "The amount is positive",
         ));
     }
+    let currency = currency_in(currency, &format!("{at}/currency"))?;
     Ok(domain::GrantCredit {
-        currency: currency_in(currency, &format!("{at}/currency"))?,
+        amounts: other_amounts_in(&currency, amounts, at)?,
+        currency,
         amount,
         scope: scope.unwrap_or_default().into(),
     })
@@ -696,6 +703,7 @@ async fn grant_in(
             domain::GrantDefinition::Credit(credit_in(
                 grant.amount,
                 &grant.currency,
+                &grant.amounts,
                 grant.scope,
                 at,
             )?),
@@ -776,6 +784,8 @@ pub enum GrantSourceType {
     Coupon,
     Retention,
     Quote,
+    /// A promotion of one of the subscription's phases, given by an offer of its own.
+    Phase,
 }
 
 impl From<domain::OfferSource> for GrantSourceType {
@@ -793,6 +803,9 @@ impl From<domain::OfferSource> for GrantSourceType {
 impl GrantSourceType {
     /// The source an event names, as the store writes it.
     pub fn named(raw: &str) -> Option<Self> {
+        if raw == PHASE_SOURCE {
+            return Some(GrantSourceType::Phase);
+        }
         [
             domain::OfferSource::Plan,
             domain::OfferSource::Operator,
@@ -806,6 +819,9 @@ impl GrantSourceType {
         .map(Into::into)
     }
 }
+
+/// The source an `offer.applied` event names for a phase's promotions.
+pub const PHASE_SOURCE: &str = meteroid_domain::usage_alert_events::PHASE_OFFER_SOURCE;
 
 /// Where a subscription's grant came from: the offer applied, and the coupon whose code gave it.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
@@ -861,6 +877,13 @@ pub struct SubscriptionCreditGrant {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
     pub status: SubscriptionGrantStatus,
     pub dates: GrantDates,
@@ -893,7 +916,7 @@ pub struct SubscriptionEntitlementGrant {
     pub entitlement: Option<EntitlementId>,
 }
 
-/// An add-on grant on the subscription (Enterprise).
+/// An add-on grant on the subscription.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct SubscriptionAddOnGrant {
     /// The offer's grant.
@@ -1069,6 +1092,7 @@ impl GrantNames {
                 window,
                 amount: credit.amount.normalize(),
                 currency: credit.currency.clone(),
+                amounts: normalized(&credit.amounts),
                 scope: credit.scope.into(),
             }),
             domain::GrantDefinition::Entitlement(entitlement) => {
@@ -1096,7 +1120,11 @@ impl GrantNames {
 
     fn source(&self, application: &domain::OfferApplication) -> GrantSource {
         GrantSource {
-            kind: application.source.into(),
+            kind: if application.phase_id.is_some() {
+                GrantSourceType::Phase
+            } else {
+                application.source.into()
+            },
             offer: self
                 .offers
                 .get(&application.offer_id)
@@ -1171,6 +1199,7 @@ impl GrantNames {
                     window,
                     amount: credit.amount.normalize(),
                     currency: credit.currency.clone(),
+                    amounts: normalized(&credit.amounts),
                     scope: credit.scope.into(),
                     status,
                     dates,
@@ -1256,6 +1285,13 @@ pub async fn subscriptions_grants(
             )
         })
         .collect())
+}
+
+fn normalized(amounts: &BTreeMap<String, Decimal>) -> BTreeMap<String, Decimal> {
+    amounts
+        .iter()
+        .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1427,18 +1463,5 @@ mod tests {
         assert!(
             serde_json::from_value::<OfferInput>(json!({"type": "plan", "offer": "x"})).is_err()
         );
-    }
-
-    #[test]
-    fn gate_texts_name_the_feature() {
-        for text in [
-            OFFERS_NOT_IN_PLAN,
-            OFFER_COUPONS_NOT_IN_PLAN,
-            RUNNING_OFFERS_NOT_IN_PLAN,
-            PAID_TRIAL_SWITCH_NOT_IN_PLAN,
-        ] {
-            assert!(text.ends_with("not included in your plan"), "{text}");
-            assert!(!text.contains(gates::MULTIPLE_PHASES.as_str()), "{text}");
-        }
     }
 }

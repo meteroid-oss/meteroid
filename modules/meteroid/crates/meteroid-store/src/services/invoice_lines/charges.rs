@@ -137,6 +137,7 @@ mod tests {
     fn seats(row: SubscriptionPriceComponentId) -> LineItem {
         let day = |d| NaiveDate::from_ymd_opt(2026, 1, d).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: String::new(),
             name: "Seats".to_owned(),
             charge_type: None,
@@ -170,6 +171,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: Some(SubscriptionId::new()),
             credited_period: None,

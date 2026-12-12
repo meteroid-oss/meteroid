@@ -56,8 +56,8 @@ pub struct ProcessedSubscription {
     trial: Option<meteroid_domain::trials::ResolvedTrial>,
     /// Its offer, resolved with its trial (R-170); recorded after its codes.
     offer: Option<meteroid_domain::offers::ResolvedOffer>,
-    /// The later phases of its template or quote, written with it (R-154, R-155).
-    later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    /// Its template's or quote's phases, offset 0 included, written with it (R-154, R-193).
+    phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
     /// Its contract term, written with it; with whether it is its plan version's default.
     term: Option<(meteroid_domain::subscription_phases::QuoteTerm, bool)>,
     components: Vec<SubscriptionComponentRowNew>,
@@ -167,9 +167,9 @@ pub struct DetailedSubscription {
     tax_inclusive_rate: Option<rust_decimal::Decimal>,
     /// Components including a product with no price the request removes.
     excluded_components: Vec<common_domain::ids::PriceComponentId>,
-    /// The later phases of its plan version's template or its quote, written with it (R-154,
-    /// R-155).
-    later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    /// Its plan version's template's or its quote's phases, offset 0 included, written with it
+    /// (R-154, R-155, R-193).
+    phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
     term: Option<(meteroid_domain::subscription_phases::QuoteTerm, bool)>,
     /// Its trial, resolved with the context (R-153).
     pub trial: Option<meteroid_domain::trials::ResolvedTrial>,
@@ -203,7 +203,7 @@ impl DetailedSubscription {
     }
 
     /// Phases at offsets from its billing start (a template's or a quote's): the one at offset 0
-    /// prices its fees, the later ones are written with it (R-154, R-155).
+    /// prices its fees, and every one is written with it (R-154, R-155, R-193).
     pub(crate) fn with_phases(
         &mut self,
         phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
@@ -215,6 +215,11 @@ impl DetailedSubscription {
             .map(|component| (component.price_component_id, &component.fee))
             .collect();
         let precision = u32::from(self.currency.precision);
+        meteroid_domain::subscription_phases::price_cells(
+            &mut phases,
+            self.plan_option_id,
+            self.currency.code,
+        )?;
         meteroid_domain::subscription_phases::price_list_rates(&mut phases, &fees, precision)?;
         let priced =
             meteroid_domain::subscription_phases::priced_at_start(&phases, &fees, precision)?;
@@ -225,7 +230,7 @@ impl DetailedSubscription {
                 component.is_override = true;
             }
         }
-        self.later_phases = crate::services::plan_phases::written_as_phases(phases);
+        self.phases = phases;
         Ok(())
     }
 
@@ -280,6 +285,7 @@ impl Services {
 
         for (idx, params) in batch.iter().enumerate() {
             let CreateSubscription {
+                currency: _,
                 subscription,
                 option: _,
                 price_components,
@@ -410,7 +416,7 @@ impl Services {
                 entitlements: entitlements.clone(),
                 minimum_override: minimum_override.clone(),
                 drop_minimum: *drop_minimum,
-                later_phases: vec![],
+                phases: vec![],
                 term: None,
                 tax_inclusive_rate: context.tax_inclusive_rates.get(idx).copied().flatten(),
                 trial: context.trials.get(idx).cloned().flatten(),
@@ -483,7 +489,7 @@ impl Services {
             entitlements: params.entitlements.clone(),
             minimum_override: params.minimum_override.clone(),
             drop_minimum: false,
-            later_phases: vec![],
+            phases: vec![],
             term: None,
             tax_inclusive_rate: context.tax_inclusive_rates.first().copied().flatten(),
             trial: context.trials.first().cloned().flatten(),
@@ -883,7 +889,7 @@ impl Services {
             subscription: subscription_row,
             trial: sub.trial.clone(),
             offer: sub.offer.clone(),
-            later_phases: sub.later_phases.clone(),
+            phases: sub.phases.clone(),
             term: sub.term.clone(),
             components,
             add_ons: subscription_add_ons,
@@ -1371,6 +1377,11 @@ impl Services {
                                 CustomPropertyMode::Replace,
                             )
                             .await?;
+                        // A replay creates it at its start, not at the wall clock (R-215).
+                        if let Some(at) = redeemed_at {
+                            row.usage_from = (at.date_naive() == row.start_date)
+                                .then(|| at.naive_utc());
+                        }
                         owned_subscriptions.push(row);
                     }
                     // Every customer of the batch first, in id order: the resource checks, the
@@ -1595,14 +1606,14 @@ impl Services {
                         .await?;
 
                     for proc in processed {
-                        if !proc.later_phases.is_empty() {
+                        if !proc.phases.is_empty() {
                             crate::services::plan_phases::materialize_tx(
                                 services,
                                 conn,
                                 actor,
                                 &proc.subscription,
                                 proc.trial.as_ref().filter(|trial| trial.free).map(|trial| trial.days),
-                                &proc.later_phases,
+                                &proc.phases,
                             )
                             .await?;
                         }

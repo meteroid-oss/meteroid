@@ -74,6 +74,7 @@ pub mod usage_attribution;
 pub mod usage_costs;
 pub mod usage_levels;
 pub mod usage_limits;
+pub mod usage_snapshots;
 
 pub mod add_ons;
 pub mod adjustments;
@@ -123,6 +124,7 @@ pub mod home_outlook;
 pub mod home_rows;
 pub mod home_stats;
 pub mod managed_quantities;
+pub mod metric_definition_hash;
 pub mod portal_policy;
 pub mod price_cells;
 pub mod price_change_events;

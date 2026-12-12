@@ -87,6 +87,9 @@ static FAILING: std::sync::LazyLock<opentelemetry::metrics::Gauge<u64>> = std::s
 
 const ALERT_AFTER: i32 = meteroid_domain::subscriptions::BILLING_FAILURES_SHOWN;
 
+/// How often a subscription or draft held on unrated usage is tried again.
+const HOLD_RETRY: Duration = Duration::hours(1);
+
 /// Failed tries of a dunning cancellation, an hour apart, before it is given up as an error.
 const DUNNING_CANCEL_ATTEMPTS: i32 = 24;
 
@@ -375,6 +378,14 @@ impl Services {
             self.settle_missed_endings_of(Some(customer_id), STEP_BUDGET as i64)
                 .await?;
             more |= self.refresh_drafts_of(customer).await?;
+            // Once its ending is settled, a cancelled customer may return to a free plan.
+            let edge = crate::services::ServicesEdge {
+                store: self.store.clone(),
+                services: self.clone(),
+            };
+            if let Err(error) = edge.return_cancelled_customer(tenant_id, customer_id).await {
+                failed.get_or_insert(error);
+            }
         }
         match failed {
             Some(error) => Err(error),
@@ -421,7 +432,15 @@ impl Services {
                     self.subscription_took(subscription_id).await
                 }
                 Err(error) => {
-                    log::error!("subscription {subscription_id} not stepped: {error:?}");
+                    match meteroid_domain::rate_cards::UsageUnrated::of(&error) {
+                        Some(hold) => log::warn!(
+                            "subscription {subscription_id} held on unrated usage: {}",
+                            hold.0
+                        ),
+                        None => {
+                            log::error!("subscription {subscription_id} not stepped: {error:?}")
+                        }
+                    }
                     self.subscription_failed(tenant_id, subscription_id, &error)
                         .await
                 }
@@ -448,6 +467,17 @@ impl Services {
             return SubscriptionRow::set_next_wake_at(&mut conn, subscription_id, Some(retry_at))
                 .await
                 .map_err(Into::<Report<StoreError>>::into);
+        }
+        if let Some(hold) = meteroid_domain::rate_cards::UsageUnrated::of(error) {
+            // Changing the card's rates retries it at once; this is in case the usage changes.
+            return SubscriptionRow::record_billing_hold(
+                &mut conn,
+                subscription_id,
+                &hold.0,
+                now + HOLD_RETRY,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into);
         }
         let failures = SubscriptionRow::billing_failures(&mut conn, subscription_id)
             .await
@@ -619,10 +649,30 @@ impl Services {
         for invoice_id in finalizations {
             match self.finalize_after_grace(tenant_id, invoice_id).await {
                 Ok(()) => took = true,
-                Err(error) => {
-                    log::error!("draft {invoice_id} not finalized: {error:?}");
-                    failed.get_or_insert(error);
-                }
+                Err(error) => match meteroid_domain::rate_cards::UsageUnrated::of(&error) {
+                    // Waits for its rates, the customer's other work going on; a rate retries it.
+                    Some(hold) => {
+                        log::warn!("draft {invoice_id} held: {}", hold.0);
+                        let held = match self.store.get_conn().await {
+                            Ok(mut conn) => InvoiceRow::set_finalize_after(
+                                &mut conn,
+                                tenant_id,
+                                invoice_id,
+                                Some((now + HOLD_RETRY).naive_utc()),
+                            )
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into),
+                            Err(e) => Err(e),
+                        };
+                        if let Err(e) = held {
+                            log::error!("held draft {invoice_id} not deferred: {e:?}");
+                        }
+                    }
+                    None => {
+                        log::error!("draft {invoice_id} not finalized: {error:?}");
+                        failed.get_or_insert(error);
+                    }
+                },
             }
         }
         for (invoice_id, subscription_id) in attempts {
@@ -840,8 +890,8 @@ impl Services {
         let invoice = InvoiceRow::find_by_id(conn, tenant_id, invoice_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        // Written off or cancelled since.
-        if invoice.status != InvoiceStatusEnum::Finalized {
+        // Written off or cancelled since, or its automatic collection turned off.
+        if invoice.status != InvoiceStatusEnum::Finalized || !invoice.auto_collection {
             return Ok(());
         }
         // Collected since, or someone got there first (portal payment, manual charge).

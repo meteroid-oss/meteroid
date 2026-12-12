@@ -134,6 +134,10 @@ pub struct Invoice {
     /// of the total: `amount_due = total + carried_balance - applied_credits - paid`. Each carried
     /// debt is a row of its own (`InvoiceInterface::list_carry_links`).
     pub carried_balance: i64,
+    /// When the dunning policy retries the automatic charge next; `None` once none is planned.
+    pub next_payment_attempt_at: Option<NaiveDateTime>,
+    /// false: no automatic charge is made for it, neither its first nor a retry.
+    pub auto_collection: bool,
 }
 
 /// A balance carried between invoices, seen from one of them: `outgoing` when it carried it out
@@ -867,6 +871,8 @@ impl From<InvoiceNew> for Invoice {
             voided_at: None,
             marked_as_uncollectible_at: None,
             payment_disputed_at: None,
+            next_payment_attempt_at: None,
+            auto_collection: true,
             carried_balance: 0,
             invoicing_entity_id: value.invoicing_entity_id,
             parent_invoice_id: value.parent_invoice_id,
@@ -1120,6 +1126,8 @@ mod identity_tests {
             voided_at: None,
             marked_as_uncollectible_at: None,
             payment_disputed_at: None,
+            next_payment_attempt_at: None,
+            auto_collection: true,
             carried_balance: 0,
             invoicing_entity_id: InvoicingEntityId::new(),
             parent_invoice_id: None,

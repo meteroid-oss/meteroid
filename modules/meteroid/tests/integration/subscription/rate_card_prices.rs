@@ -8,6 +8,11 @@ use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, RateCardId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow;
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::invoice_finalize_failures::InvoiceFinalizeFailureReason;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_domain::price_components::UsagePricingModel;
 use meteroid_domain::products::ProductNew;
 use meteroid_domain::rate_cards::{
@@ -19,6 +24,7 @@ use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::repositories::RateCardsInterface;
+use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -330,8 +336,9 @@ async fn an_overridden_key_bills_at_the_prices_rate_through_a_card_change() {
     );
 }
 
-/// A model no entry rates holds the invoice; its first rate, dated back to the period's start,
-/// releases it.
+/// A model no entry rates leaves its draft with what is rated, its automatic finalization held
+/// and the reason kept on the draft; its first rate, dated back to the period's start, issues it
+/// right away, with no backoff to wait out.
 /// Rules: R-132, R-131
 #[tokio::test]
 async fn an_unrated_model_holds_the_invoice_until_it_is_rated() {
@@ -349,27 +356,150 @@ async fn an_unrated_model_holds_the_invoice_until_it_is_rated() {
         .create(env.services())
         .await;
     env.run_until(day(2, 3)).await;
+    let draft = held_draft(&env, sub_id).await;
+    assert_eq!(
+        describe(&draft),
+        [
+            "Tokens 2025-01-01..2025-02-01 500",
+            "  a/x 100 x 0.050 = 500"
+        ],
+        "the draft shows what is rated"
+    );
+    let failure = InvoiceFinalizeFailureRow::find(&mut env.conn().await, TENANT_ID, draft.id)
+        .await
+        .unwrap()
+        .expect("the hold is kept on the draft");
+    assert_eq!(failure.reason, "UNRATED");
     assert!(
-        env.get_invoices(sub_id).await.is_empty(),
-        "an unrated model holds the invoice"
+        failure.error.contains("no rate prices usage with model=c."),
+        "the hold names what no rate prices, readably: {}",
+        failure.error
+    );
+    assert_eq!(
+        env.get_subscription(sub_id).await.billing_last_error,
+        None,
+        "the subscription bills on"
+    );
+    env.advance(chrono::Duration::hours(2));
+    env.run_billing_controller().await;
+    let notices: Vec<_> = webhook_events(&env)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            OutboxEvent::InvoiceFinalizeFailed(e) => Some(*e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notices
+            .iter()
+            .map(|e| (e.invoice_id, e.subscription_id, e.reason))
+            .collect::<Vec<_>>(),
+        [(
+            draft.id,
+            Some(sub_id),
+            InvoiceFinalizeFailureReason::Unrated
+        )],
+        "the hold is webhooked once, not on every retry"
     );
 
     set_rates(&env, card, day(1, 1), vec![rate("c", dec!(1))], day(2, 3)).await;
-    env.run_until(day(2, 6)).await;
-    let lines: Vec<String> = env
-        .get_invoices(sub_id)
-        .await
-        .iter()
-        .flat_map(describe)
-        .collect();
+    env.advance(chrono::Duration::minutes(1));
+    env.run_billing_controller().await;
+    let invoices = env.get_invoices(sub_id).await;
     assert_eq!(
-        lines,
+        invoices.iter().map(|i| i.status).collect::<Vec<_>>(),
+        [InvoiceStatusEnum::Finalized],
+        "the rate retries the held draft without waiting out a backoff"
+    );
+    assert_eq!(
+        invoices.iter().flat_map(describe).collect::<Vec<_>>(),
         [
             "Tokens 2025-01-01..2025-02-01 1000",
             "  a/x 100 x 0.050 = 500",
             "  c 10 x 0.5 = 500",
         ]
     );
+}
+
+/// A user finalizing a held draft issues what is rated: the unrated usage is left unbilled. An
+/// API token finalizing it is refused, like the controller.
+/// Rules: R-132
+#[tokio::test]
+async fn a_user_finalizing_a_held_draft_bills_what_is_rated() {
+    let usage = MutableMockUsageClient::new();
+    let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
+    let (_, version) = rated_plan(&env, RateCardUnmatched::Hold).await;
+    set_usage(&usage, day(1, 1), day(2, 1), &[("a/x", 100), ("c", 10)]);
+
+    env.set_now(at(1, 1));
+    let sub_id = subscription()
+        .plan_version(version)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.run_until(day(2, 3)).await;
+    let draft = held_draft(&env, sub_id).await;
+
+    let by_token = env
+        .services()
+        .finalize_invoice(
+            Actor::ApiToken {
+                id: common_domain::ids::ApiTokenId::new(),
+            },
+            draft.id,
+            TENANT_ID,
+        )
+        .await;
+    assert!(
+        by_token.is_err(),
+        "an integration finalizing waits for the rates, as the controller does"
+    );
+    held_draft(&env, sub_id).await;
+
+    let issued = env.manual_finalize_invoice(draft.id).await.expect("issued");
+    assert_eq!(issued.invoice.status, InvoiceStatusEnum::Finalized);
+    assert_eq!(
+        describe(&issued.invoice),
+        [
+            "Tokens 2025-01-01..2025-02-01 500",
+            "  a/x 100 x 0.050 = 500"
+        ]
+    );
+    assert!(
+        InvoiceFinalizeFailureRow::find(&mut env.conn().await, TENANT_ID, draft.id)
+            .await
+            .unwrap()
+            .is_none(),
+        "the hold is cleared"
+    );
+}
+
+async fn webhook_events(env: &TestEnv) -> Vec<OutboxEvent> {
+    env.store()
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            common_domain::pgmq::MessageReadQty(200),
+            common_domain::pgmq::MessageReadVtSec(0),
+        )
+        .await
+        .expect("read webhook_out queue")
+        .into_iter()
+        .filter_map(|m| m.message)
+        .filter_map(|m| serde_json::from_value::<OutboxEvent>(m.0).ok())
+        .collect()
+}
+
+async fn held_draft(env: &TestEnv, sub_id: common_domain::ids::SubscriptionId) -> Invoice {
+    let mut invoices = env.get_invoices(sub_id).await;
+    assert_eq!(
+        invoices.iter().map(|i| i.status).collect::<Vec<_>>(),
+        [InvoiceStatusEnum::Draft],
+        "an unrated model holds the finalization"
+    );
+    invoices.remove(0)
 }
 
 fn totals(invoice: &Invoice) -> Vec<String> {
@@ -471,7 +601,7 @@ async fn a_card_rates_each_price_in_its_currency_per_its_unit_size() {
 }
 
 /// b has a rate in EUR only: the USD subscription's usage of b is unmatched and holds its
-/// invoice while the EUR one bills; b's first USD rate, dated back to Jan 1, releases it.
+/// draft while the EUR one bills; b's first USD rate, dated back to Jan 1, issues it.
 /// Rules: R-132, R-131
 #[tokio::test]
 async fn a_key_without_a_rate_in_the_prices_currency_is_unmatched() {
@@ -526,9 +656,11 @@ async fn a_key_without_a_rate_in_the_prices_currency_is_unmatched() {
         ["Tokens 600", "  a/x 500", "  b 100"],
         "EUR: 100 × 0.05 + 10 × 0.10"
     );
-    assert!(
-        lines(subscriptions[1]).await.is_empty(),
-        "USD: b has no rate in USD, its invoice is held"
+    let held = held_draft(&env, subscriptions[1]).await;
+    assert_eq!(
+        totals(&held),
+        ["Tokens 600", "  a/x 600"],
+        "USD: b has no rate in USD, its draft holds what is rated"
     );
 
     set_rates(

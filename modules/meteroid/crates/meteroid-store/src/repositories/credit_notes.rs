@@ -598,6 +598,7 @@ fn negate_line_items(
             let keeps = credited.keeps_grant;
 
             LineItem {
+                charge_kind: item.charge_kind,
                 local_id: item.local_id.clone(),
                 name: item.name.clone(),
                 charge_type: item.charge_type,
@@ -635,6 +636,7 @@ fn negate_line_items(
                     Vec::new()
                 },
                 credit_grant_rollover: None,
+                unit_price_is_rate: item.unit_price_is_rate,
                 promotional_credit: credited.promotional_credit,
                 subscription_id: item.subscription_id,
                 credited_period: None,
@@ -2165,6 +2167,7 @@ impl CreditNoteInterface for Store {
             items,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -2718,6 +2721,7 @@ mod tests {
         tax_details: Vec<TaxDetail>,
     ) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: local_id.to_string(),
             name: "test".to_string(),
             charge_type: None,
@@ -2751,6 +2755,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

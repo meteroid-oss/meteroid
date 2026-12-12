@@ -237,50 +237,6 @@ export function addLevel(levels: LevelRow[]): LevelRow[] {
   ]
 }
 
-const CURRENCY_NAMES = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'currency' })
-  } catch {
-    return undefined
-  }
-})()
-
-/**
- * Whether the metric counts money in `currency`: its unit is named as the currency ("EUR", "€",
- * "euros") and not scaled. Its usage is then an amount, and a rate per unit a share of it.
- */
-export function unitIsCurrency(
-  unit:
-    | { singular?: string | null; plural?: string | null; conversionFactor?: number | null }
-    | undefined,
-  currency: string
-): boolean {
-  if (!unit || (unit.conversionFactor ?? 1) !== 1) return false
-  const code = currency.trim().toUpperCase()
-  const names = new Set<string>([code.toLowerCase()])
-  try {
-    const symbol = (0)
-      .toLocaleString('en-US', {
-        style: 'currency',
-        currency: code,
-        currencyDisplay: 'narrowSymbol',
-      })
-      .replace(/[\d.,\s]/g, '')
-    if (symbol) names.add(symbol.toLowerCase())
-  } catch {
-    return false
-  }
-  const name = CURRENCY_NAMES?.of(code)?.toLowerCase()
-  if (name && name !== code.toLowerCase()) {
-    names.add(name)
-    names.add(`${name}s`)
-  }
-  const labels = [unit.singular, unit.plural]
-    .map(label => label?.trim().toLowerCase())
-    .filter((label): label is string => !!label)
-  return labels.length > 0 && labels.every(label => names.has(label))
-}
-
 /** A rate per unit of money as a share of it: 0.005 is "0.5%". */
 export const percentOf = (rate: unknown) => `${dec(rate).mul(100).toDecimalPlaces(6).toString()}%`
 
@@ -291,7 +247,7 @@ export interface SentenceContext {
   unitSingular?: string
   unitPlural?: string
   creditUnitName?: string
-  /** The metric counts money in the currency (unitIsCurrency): overage reads as a percentage. */
+  /** The metric counts money: overage reads as a percentage. */
   moneyUnit?: boolean
 }
 

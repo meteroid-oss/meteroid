@@ -1,5 +1,6 @@
 use crate::errors::MailerServiceError;
 use chrono::NaiveDate;
+use common_domain::email::is_test_address;
 use error_stack::Report;
 use itertools::Itertools;
 use lettre::message::header::{ContentDisposition, ContentType};
@@ -29,12 +30,6 @@ impl Email {
         self.to.retain(|r| !is_test_address(&r.email));
         (!self.to.is_empty()).then_some(self)
     }
-}
-
-/// RFC 2606 reserved TLDs: seeded and sandbox customers use them, nothing is ever delivered.
-pub fn is_test_address(email: &str) -> bool {
-    let email = email.trim().to_ascii_lowercase();
-    email.ends_with(".test") || email.ends_with(".invalid")
 }
 
 /// `delivered = false` means the transport short-circuited (e.g. test address);

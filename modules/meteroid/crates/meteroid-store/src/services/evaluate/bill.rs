@@ -13,7 +13,7 @@ use billing_core::pricing;
 use billing_core::proration::DayFraction;
 use billing_core::reconcile::{Adjustment, Expected, TakeBack, Term, reconcile};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use common_domain::ids::{BaseId, SubscriptionId, TenantId};
+use common_domain::ids::{BaseId, SubscriptionId};
 use diesel_models::invoices::InvoiceRow;
 use error_stack::Report;
 use rust_decimal::Decimal;
@@ -21,9 +21,10 @@ use rust_decimal::Decimal;
 use super::issued::{issued_line_of, load_billed, noted_from};
 use super::load::{LoadedFacts, Overlay, load_facts, load_facts_with};
 use super::pricer::{StoreFee, StorePricer};
-use super::usage::{BreakdownRead, attach_breakdowns, read_usage};
+use super::usage::{BreakdownRead, ReadTimes, attach_breakdowns, read_usage_timed};
 use crate::services::Services;
 use crate::services::credit::forecast::CreditBooks;
+use crate::services::evaluate::reconcile_metrics::{ReconcileFindings, record_reconcile};
 use crate::services::invoice_lines::charges::{Lineages, disambiguate, identified};
 use crate::services::invoice_lines::component::{ExistingLineKey, is_usage_based_line};
 use crate::services::invoice_lines::fees::pricing_error;
@@ -35,52 +36,10 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::enums::InvoiceType;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_snapshots::{LineUsageRead, UsageGroup, line_bills_group};
 use meteroid_domain::{
     Invoice, LineCreditUnit, LineItem, LineItemKind, SubscriptionDetails, SubscriptionFee,
 };
-
-/// Issued lines past the watermark that bill no charge the facts evaluate (or more than one):
-/// they bill nothing, and each is counted for support to look at.
-static RECONCILE_UNMATCHED: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
-    std::sync::LazyLock::new(|| {
-        common_logging::GLOBAL_METER
-            .u64_counter("billing_reconcile_unmatched_lines")
-            .with_description(
-                "Issued lines past the reconcile watermark that bill no charge of the facts",
-            )
-            .build()
-    });
-
-/// What the facts put on a document written before them that no document billed: never added to
-/// it (R-077), counted so a charge left unbilled shows.
-static RECONCILE_UNBILLED: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
-    std::sync::LazyLock::new(|| {
-        common_logging::GLOBAL_METER
-            .u64_counter("billing_reconcile_unbilled_minor")
-            .with_description(
-                "What the facts put on a written document that no document billed, in minor units",
-            )
-            .build()
-    });
-
-/// What the documents billed of a charge beyond what the facts owe it, found by a period invoice:
-/// given back by a change's notes only, counted so a charge billed too much shows.
-static RECONCILE_OVERBILLED: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
-    std::sync::LazyLock::new(|| {
-        common_logging::GLOBAL_METER
-            .u64_counter("billing_reconcile_overbilled_minor")
-            .with_description(
-                "What the documents billed of a charge beyond what the facts owe it, in minor units",
-            )
-            .build()
-    });
-
-fn count(counter: &opentelemetry::metrics::Counter<u64>, tenant: TenantId, amount: u64) {
-    counter.add(
-        amount,
-        &[common_logging::KeyValue::new("tenant", tenant.to_string())],
-    );
-}
 
 pub(crate) fn midnight(date: NaiveDate) -> DateTime<Utc> {
     date.and_time(NaiveTime::MIN).and_utc()
@@ -427,7 +386,14 @@ impl Services {
             .filter(|need| slot.carries(need.document) && need.read.window.until <= now)
             .cloned()
             .collect();
-        let reads = read_usage(conn, self.usage_client.as_ref(), &loaded, &needs).await?;
+        let (reads, read_times) = read_usage_timed(
+            conn,
+            self.usage_client.as_ref(),
+            self.served.as_deref(),
+            &loaded,
+            &needs,
+        )
+        .await?;
         let pool_bases = crate::services::volume_agreements::priced_bases(&loaded, &reads);
         let evaluation =
             evaluate(&loaded.facts, now, Some(&reads), &StorePricer).map_err(pricing_error)?;
@@ -509,19 +475,21 @@ impl Services {
             .collect();
         let watermark = loaded.facts.reconcile_from;
 
-        count_unmatched(
-            sub.tenant_id,
-            sub.id,
-            &evaluation,
-            billed
-                .lines
-                .iter()
-                .chain(&billed.unattached)
-                .map(|on| &on.line)
-                .chain(&kept_issued),
-            watermark,
-            invoice_date,
-        );
+        let mut findings = ReconcileFindings {
+            unmatched_lines: unmatched_lines(
+                sub.id,
+                &evaluation,
+                billed
+                    .lines
+                    .iter()
+                    .chain(&billed.unattached)
+                    .map(|on| &on.line)
+                    .chain(&kept_issued),
+                watermark,
+                invoice_date,
+            ),
+            ..ReconcileFindings::default()
+        };
 
         let mut to_bill: Vec<(ChargeKey, i64)> = Vec::new();
         for key in keys_of(&charges) {
@@ -605,11 +573,7 @@ impl Services {
                         "subscription {}: {key:?} billed {over} more than the facts owe, nothing billed",
                         sub.id
                     );
-                    count(
-                        &RECONCILE_OVERBILLED,
-                        sub.tenant_id,
-                        u64::try_from(over).unwrap_or(0),
-                    );
+                    findings.overbilled_minor += u64::try_from(over).unwrap_or(0);
                     continue;
                 }
                 Decision::Legacy => {
@@ -648,11 +612,7 @@ impl Services {
                         "subscription {}: {key:?} owes {owed} no document billed; the written invoice keeps its lines",
                         sub.id
                     );
-                    count(
-                        &RECONCILE_UNBILLED,
-                        sub.tenant_id,
-                        u64::try_from(owed).unwrap_or(0),
-                    );
+                    findings.unbilled_minor += u64::try_from(owed).unwrap_or(0);
                     continue;
                 }
             };
@@ -667,6 +627,7 @@ impl Services {
             }
             to_bill.push((key, difference));
         }
+        record_reconcile(sub.tenant_id, &findings);
 
         let existing: HashMap<ExistingLineKey, &LineItem> = written
             .iter()
@@ -675,7 +636,8 @@ impl Services {
             .filter_map(|line| ExistingLineKey::from_line_item(line).map(|key| (key, line)))
             .collect();
         let order = Order::of(details, &loaded.facts);
-        let mut rendered: Vec<(OrderKey, LineItem, Option<BreakdownRead>)> = Vec::new();
+        let mut rendered: Vec<(OrderKey, LineItem, Option<BreakdownRead>, PricedReads)> =
+            Vec::new();
         for (key, amount) in to_bill {
             let of_key: Vec<&Charge> = charges
                 .iter()
@@ -700,7 +662,8 @@ impl Services {
                         &lineages,
                     )?;
                     let read = BreakdownRead::of(&[&part], &part_row.fee);
-                    rendered.push((order.key(part_row, &part), line, read));
+                    let priced = priced_reads(&[&part], &line, &loaded, &reads, &read_times);
+                    rendered.push((order.key(part_row, &part), line, read, priced));
                 }
                 continue;
             }
@@ -714,18 +677,21 @@ impl Services {
                 &lineages,
             )?;
             let read = BreakdownRead::of(&of_key, &row.fee);
-            rendered.push((order.key(row, of_key[0]), line, read));
+            let priced = priced_reads(&of_key, &line, &loaded, &reads, &read_times);
+            rendered.push((order.key(row, of_key[0]), line, read, priced));
         }
         rendered.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut with_reads: Vec<(LineItem, Option<BreakdownRead>)> = rendered
-            .into_iter()
-            .map(|(_, line, read)| (line, read))
-            .collect();
+        let (mut with_reads, priced): (Vec<(LineItem, Option<BreakdownRead>)>, Vec<PricedReads>) =
+            rendered
+                .into_iter()
+                .map(|(_, line, read, priced)| ((line, read), priced))
+                .unzip();
         attach_breakdowns(self.usage_client.as_ref(), &loaded, &mut with_reads).await;
         let mut lines: Vec<LineItem> = with_reads.into_iter().map(|(line, _)| line).collect();
         lines.extend(kept);
         apply_temporal_date_range_to_names(&mut lines);
         disambiguate(&mut lines, &Lineages::of(details));
+        let usage_reads = attributed_reads(priced, &lines);
 
         let cycle_index = invoice
             .and_then(|invoice| invoice.cycle_index)
@@ -799,6 +765,7 @@ impl Services {
             true_up,
             reopened,
             pool_bases,
+            usage_reads,
         })))
     }
 
@@ -1175,16 +1142,16 @@ pub(super) fn row_of<'a>(
         .max_by_key(|row| row.from)
 }
 
-/// Counts and logs the issued lines past the watermark, in periods up to `until`, that bill no
-/// fee charge of the evaluation, or more than one.
-fn count_unmatched<'a>(
-    tenant: TenantId,
+/// How many issued lines past the watermark, in periods up to `until`, bill no fee charge of the
+/// evaluation, or more than one; each is logged.
+fn unmatched_lines<'a>(
     subscription: SubscriptionId,
     evaluation: &Evaluation,
     lines: impl Iterator<Item = &'a IssuedLine>,
     watermark: Option<NaiveDate>,
     until: NaiveDate,
-) {
+) -> u64 {
+    let mut unmatched = 0;
     let mut keys: Vec<&ChargeKey> = evaluation
         .charges
         .iter()
@@ -1220,9 +1187,10 @@ fn count_unmatched<'a>(
                 line.from,
                 line.until
             );
-            count(&RECONCILE_UNMATCHED, tenant, 1);
+            unmatched += 1;
         }
     }
+    unmatched
 }
 
 /// Where a line goes among a document's lines: components, then add-ons, then rows no longer
@@ -1279,6 +1247,80 @@ impl Order {
             format!("{:?}", charge.key.kind),
         )
     }
+}
+
+/// The reads a line's charges were priced from, its `line_id` set once ids are final; `None` when
+/// one of them cannot be told (a usage charge of no read held).
+type PricedReads = Option<Vec<LineUsageRead>>;
+
+fn priced_reads(
+    charges: &[&Charge],
+    line: &LineItem,
+    loaded: &LoadedFacts,
+    reads: &billing_core::pricer::UsageReads,
+    read_times: &ReadTimes,
+) -> PricedReads {
+    let mut priced: Vec<LineUsageRead> = Vec::new();
+    for charge in charges {
+        let ChargeKind::Usage { metric, .. } = &charge.key.kind else {
+            continue;
+        };
+        let window = charge.usage?;
+        let (window_start, window_end) = (window.from.naive_utc(), window.until.naive_utc());
+        if priced.iter().any(|read| {
+            read.metric_id == *metric
+                && (read.window_start, read.window_end) == (window_start, window_end)
+        }) {
+            continue;
+        }
+        let read = billing_core::pricer::UsageRead {
+            metric: *metric,
+            window,
+        };
+        let usage = reads.get(&read)?;
+        let read_at = *read_times.get(&read)?;
+        let definition = loaded.metrics.iter().find(|m| m.id == *metric)?;
+        let mut groups: Vec<(UsageGroup, Decimal)> = usage
+            .iter()
+            .filter(|(group, _)| line_bills_group(line.group_by_dimensions.as_ref(), group))
+            .cloned()
+            .collect();
+        // A read of no usage still records its window and definition, for later reads to compare.
+        if groups.is_empty() {
+            groups.push((UsageGroup::new(), Decimal::ZERO));
+        }
+        let mut rated_dimensions = definition.rated_dimensions.clone();
+        rated_dimensions.sort();
+        rated_dimensions.dedup();
+        priced.push(LineUsageRead {
+            line_id: String::new(),
+            metric_id: *metric,
+            definition_hash: definition.definition_hash(),
+            rated_dimensions,
+            usage_scope: definition.usage_scope.clone(),
+            window_start,
+            window_end,
+            read_at,
+            groups,
+        });
+    }
+    Some(priced)
+}
+
+/// The reads of the rendered lines, which lead `lines` in their order, by their final ids. A line
+/// one of whose reads is not held gets none: it is recorded as not captured when issued.
+fn attributed_reads(priced: Vec<PricedReads>, lines: &[LineItem]) -> Vec<LineUsageRead> {
+    priced
+        .into_iter()
+        .zip(lines)
+        .filter_map(|(reads, line)| Some((reads?, line)))
+        .flat_map(|(reads, line)| {
+            reads.into_iter().map(|read| LineUsageRead {
+                line_id: line.local_id.clone(),
+                ..read
+            })
+        })
+        .collect()
 }
 
 /// The line billing `amount` of the charges of one key, all priced from `row`.
@@ -1472,6 +1514,10 @@ pub(super) fn render(
         .filter(|until| *until != midnight(window.1));
 
     let line = LineItem {
+        charge_kind: Some(match charge.key.kind {
+            ChargeKind::Usage { .. } => meteroid_domain::ChargeKind::Usage,
+            _ => fee.fee.charge_kind(),
+        }),
         local_id: existing_line
             .map(|line| line.local_id.clone())
             .unwrap_or_default(),
@@ -1510,6 +1556,14 @@ pub(super) fn render(
         credit_grant_unit,
         credit_grant_rollover,
         credit_grant_products,
+        unit_price_is_rate: matches!(charge.key.kind, ChargeKind::Usage { .. })
+            && matches!(
+                &fee.fee,
+                SubscriptionFee::Usage {
+                    model: meteroid_domain::price_components::UsagePricingModel::Percentage { .. },
+                    ..
+                }
+            ),
         promotional_credit: None,
         subscription_id: Some(subscription),
         credited_period: None,
@@ -1598,6 +1652,7 @@ fn fixed_shown(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use billing_core::evaluate::{DerivedState, Status};
     use std::collections::BTreeMap;
 
     fn day(m: u32, d: u32) -> NaiveDate {
@@ -1686,6 +1741,45 @@ mod tests {
         assert_eq!(
             decide(&expected(ChargeKind::Fee, 1_400), &whole, None, false),
             Decision::Overbilled(1_500)
+        );
+    }
+
+    /// With the watermark on Feb 1 and no fee charge evaluated, a fee line from Feb 10 bills no
+    /// charge and is found; a voided line and one from before the watermark are not.
+    #[test]
+    fn a_line_past_the_watermark_billing_no_charge_is_found() {
+        let evaluation = Evaluation {
+            charges: Vec::new(),
+            state: DerivedState {
+                status: Status::Active,
+                current_period: None,
+                plan_version: None,
+                cadence: None,
+                pending_checkout: false,
+                first_period: None,
+            },
+            next_wake: None,
+            usage_needed: Vec::new(),
+            settled: Vec::new(),
+        };
+        let voided = IssuedLine {
+            voided: true,
+            ..line(day(2, 15), 2_900, 0)
+        };
+        let lines = [
+            line(day(2, 10), 2_900, 0),
+            voided,
+            line(day(1, 20), 2_900, 0),
+        ];
+        assert_eq!(
+            unmatched_lines(
+                uuid::Uuid::from_u128(1).into(),
+                &evaluation,
+                lines.iter(),
+                Some(day(2, 1)),
+                day(3, 1),
+            ),
+            1
         );
     }
 

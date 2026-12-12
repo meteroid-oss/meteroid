@@ -2,7 +2,6 @@ use common_domain::ids::{
     BillableMetricId, PlanOptionId, PlanVersionId, PriceComponentId, ProductId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_grpc::meteroid::api::components::v1::{
     ClearComponentPriceRequest, ClearComponentPriceResponse, CreatePriceComponentRequest,
     CreatePriceComponentResponse, EditPriceComponentRequest, EditPriceComponentResponse,
@@ -93,16 +92,16 @@ impl PriceComponentsService for PriceComponentServiceComponents {
                 req.prices.is_empty(),
             )
             .await?;
-        ensure_credit_pricing_allowed(
-            self.feature_resolver.as_ref(),
-            organization_id,
-            tenant_id,
-            fee_structure
-                .as_ref()
-                .or_else(|| product_ref.new_product_structure())
-                .is_some_and(FeeStructure::is_credit),
-        )
-        .await?;
+        self.credit_policy
+            .ensure_credit_pricing(
+                organization_id,
+                tenant_id,
+                fee_structure
+                    .as_ref()
+                    .or_else(|| product_ref.new_product_structure())
+                    .is_some_and(FeeStructure::is_credit),
+            )
+            .await?;
         let price_entries = mapping::components::price_entries_from_proto(req.prices)?;
 
         // No price includes the product, its features only (see `charge_product_ref`).
@@ -181,14 +180,14 @@ impl PriceComponentsService for PriceComponentServiceComponents {
             match mapping::components::charge_structure_from_proto(req.fee_structure)? {
                 Some(structure) => {
                     // Turning a charge into a credit pack introduces credit pricing.
-                    ensure_credit_pricing_allowed(
-                        self.feature_resolver.as_ref(),
-                        organization_id,
-                        tenant_id,
-                        structure.is_credit()
-                            && !stored.as_ref().is_some_and(FeeStructure::is_credit),
-                    )
-                    .await?;
+                    self.credit_policy
+                        .ensure_credit_pricing(
+                            organization_id,
+                            tenant_id,
+                            structure.is_credit()
+                                && !stored.as_ref().is_some_and(FeeStructure::is_credit),
+                        )
+                        .await?;
                     Some(structure)
                 }
                 None => stored,

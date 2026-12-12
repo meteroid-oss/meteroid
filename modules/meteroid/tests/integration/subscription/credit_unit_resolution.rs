@@ -10,7 +10,7 @@ use rust_decimal_macros::dec;
 use common_domain::actor::Actor;
 use common_domain::ids::{BillableMetricId, CreditUnitId, SubscriptionId};
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
-use meteroid_domain::credit_units::{CreditUnitNew, PriceCreditUnit};
+use meteroid_domain::credit_units::PriceCreditUnit;
 use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum, InvoiceStatusEnum};
 use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
 use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
@@ -27,7 +27,6 @@ use meteroid_domain::{
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 
 use super::credit_unit_wallets::pack_scenario;
@@ -87,14 +86,17 @@ async fn scenario_with_credits(credits: Option<i64>) -> Scenario {
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
     seed_usage_only_plan(&env).await;
     env.set_consolidate_and_grace(false, 720).await;
-    let unit_id = env
-        .store()
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, UNIT_CODE, "Credit", "Credits", None, 2).unwrap(),
-        )
-        .await
-        .expect("credit unit")
-        .id;
+    let unit_id = crate::helpers::credit_units::credit_unit(
+        env.store(),
+        TENANT_ID,
+        UNIT_CODE,
+        "Credit",
+        "Credits",
+        None,
+        2,
+    )
+    .await
+    .id;
     {
         let pricing =
             serde_json::to_value(Pricing::Usage(UsagePricingModel::PerUnit { rate: dec!(3) }))

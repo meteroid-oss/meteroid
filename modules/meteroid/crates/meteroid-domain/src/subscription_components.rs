@@ -512,6 +512,12 @@ impl SubscriptionFee {
         }
     }
 
+    /// Whether the fee bills on its cycle: a positive price, or credit it mints even at no charge
+    /// (ADR-0028).
+    pub fn bills_on_its_cycle(&self) -> bool {
+        self.charges() || matches!(self, SubscriptionFee::Credit { .. })
+    }
+
     /// Whether the fee sells credit for a price, as opposed to including it at no charge.
     pub fn sells_credit(&self) -> bool {
         matches!(self, SubscriptionFee::Credit { rate, .. } if *rate > rust_decimal::Decimal::ZERO)
@@ -588,6 +594,21 @@ impl SubscriptionFee {
             SubscriptionFee::Rate { .. }
             | SubscriptionFee::Recurring { .. }
             | SubscriptionFee::Slot { .. } => ChargeType::Recurring,
+        }
+    }
+
+    /// What its price charges for, as a coupon limited to some kinds of charge reads it (R-214):
+    /// a volume band's price is a fixed fee; its overage lines are usage, by their charge.
+    pub fn charge_kind(&self) -> crate::ChargeKind {
+        use crate::ChargeKind;
+        match self {
+            SubscriptionFee::Rate { .. }
+            | SubscriptionFee::Recurring { .. }
+            | SubscriptionFee::OneTime { .. }
+            | SubscriptionFee::Capacity { .. } => ChargeKind::Fixed,
+            SubscriptionFee::Slot { .. } => ChargeKind::Seats,
+            SubscriptionFee::Usage { .. } => ChargeKind::Usage,
+            SubscriptionFee::Credit { .. } => ChargeKind::Credit,
         }
     }
 

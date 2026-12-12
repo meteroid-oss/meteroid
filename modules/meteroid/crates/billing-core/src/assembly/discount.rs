@@ -1,10 +1,12 @@
 //! Coupons: what they take off a subtotal, and how that discount is spread over the lines.
 
 use chrono::NaiveDate;
-use common_domain::ids::{AddOnId, CouponId};
+use common_domain::ids::{AddOnId, CouponId, ProductId};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
+use crate::proration::DaySpan;
+use crate::rounding::round_to_minor;
 use common_utils::decimals::ToSubunit;
 use common_utils::integers::ToNonNegativeU64;
 
@@ -67,6 +69,44 @@ pub enum CouponValue {
     Credit,
 }
 
+/// What a line charges for, in the plan editor's words: a fixed fee (recurring or once), seats,
+/// usage (levels and included amounts too), or a credit pack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChargeKind {
+    Fixed,
+    Seats,
+    Usage,
+    Credit,
+}
+
+/// A line's charge as a coupon limited to some charges reads it; `None`s match no limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Charge {
+    pub kind: Option<ChargeKind>,
+    pub product: Option<ProductId>,
+}
+
+/// The charges a coupon discounts, within its add-ons and periods (R-214).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Charges {
+    #[default]
+    All,
+    Kinds(Vec<ChargeKind>),
+    Products(Vec<ProductId>),
+}
+
+impl Charges {
+    pub fn includes(&self, charge: &Charge) -> bool {
+        match self {
+            Charges::All => true,
+            Charges::Kinds(kinds) => charge.kind.is_some_and(|kind| kinds.contains(&kind)),
+            Charges::Products(products) => charge
+                .product
+                .is_some_and(|product| products.contains(&product)),
+        }
+    }
+}
+
 /// A coupon applicable to the invoice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Coupon {
@@ -76,13 +116,15 @@ pub struct Coupon {
     /// The add-ons whose lines alone it discounts; `None`: every line.
     pub add_ons: Option<Vec<AddOnId>>,
     /// A coupon lasting months discounts only the lines whose service period starts before this
-    /// day, whatever the invoice's date (R-089); `None`: every period.
+    /// day, whatever the invoice's date, a percentage only the days of it before (R-089);
+    /// `None`: every period.
     pub until: Option<NaiveDate>,
     /// Discounts only the lines whose service period starts on or after this day: a coupon added
     /// mid-life leaves the periods before it alone; `None`: from any period.
     pub from: Option<NaiveDate>,
     /// The windows its subscription spent off the plans it is restricted to, narrowed over each.
     pub off_plan: Vec<OffPlan>,
+    pub charges: Charges,
 }
 
 /// A plan switch moved the subscription off a coupon's plans on `from`, back on them on `until`
@@ -117,12 +159,47 @@ impl Coupon {
     fn discounts(&self, part: &Part) -> bool {
         self.scope(part.start)
             .is_none_or(|ids| part.add_on.is_some_and(|id| ids.contains(&id)))
+            && self.charges.includes(&part.charge)
             && self.covers(part)
     }
 
-    /// Whether it discounts `part` whatever add-on it bills.
+    /// Whether it discounts `part` whatever add-on it bills, all of its period.
     fn whole(&self, part: &Part) -> bool {
-        self.scope(part.start).is_none() && self.covers(part)
+        self.scope(part.start).is_none()
+            && self.charges.includes(&part.charge)
+            && self.covers(part)
+            && self.cut(part).is_none()
+    }
+
+    /// Whether it discounts any line, whatever it bills.
+    fn unscoped(&self, start: Option<NaiveDate>) -> bool {
+        self.scope(start).is_none() && self.charges == Charges::All
+    }
+
+    /// The days of `part`'s service period a percentage lasting months discounts, when its months
+    /// end within it: an annual line takes 50 % for 3 months on their days alone (R-089).
+    fn cut(&self, part: &Part) -> Option<DaySpan> {
+        let CouponValue::Percentage(_) = self.value else {
+            return None;
+        };
+        let (start, end, until) = (part.start?, part.end?, self.until?);
+        (until < end).then_some(DaySpan {
+            period: (start, end),
+            from: start,
+            until,
+        })
+    }
+
+    /// What it discounts of `amount`, left of `part`.
+    fn weight(&self, part: &Part, amount: i64) -> i64 {
+        self.cut(part).map_or(amount, |span| span.prorate(amount))
+    }
+
+    /// [`Self::weight`] unrounded, so its percentage is rounded once (R-001).
+    fn exact_weight(&self, part: &Part, amount: i64) -> Decimal {
+        self.cut(part).map_or(Decimal::from(amount), |span| {
+            span.fraction().prorate_decimal(Decimal::from(amount))
+        })
     }
 
     /// Whether `part`'s service period starts within its window.
@@ -146,13 +223,19 @@ impl Coupon {
     }
 }
 
-/// A line as coupons read it: its subtotal, the add-on it bills, and the day the service period
-/// it charges starts (`None`: within any coupon's months).
+/// A line as coupons read it: its subtotal, the add-on it bills, the service period it charges
+/// (`None`: within any coupon's months), and what it charges for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
     pub subtotal: i64,
     pub add_on: Option<AddOnId>,
     pub start: Option<NaiveDate>,
+    /// The day after its service period; `None`: all of it within a coupon's months.
+    pub end: Option<NaiveDate>,
+    /// A contract charge (a termination fee): billed at its signed amount, no coupon discounts
+    /// it (R-020).
+    pub contract: bool,
+    pub charge: Charge,
 }
 
 /// What one coupon took off: `coupon` indexes the coupons given.
@@ -180,9 +263,12 @@ fn precedence(coupons: &[Coupon]) -> Vec<usize> {
 /// `invoice_currency`.
 fn off(value: &CouponValue, available: Decimal, invoice_currency: &str) -> Option<Decimal> {
     match value {
-        CouponValue::Percentage(percentage) => {
-            Some((available * percentage / Decimal::ONE_HUNDRED).min(available))
-        }
+        CouponValue::Percentage(percentage) => Some(
+            Decimal::from(round_to_minor(
+                available * percentage / Decimal::ONE_HUNDRED,
+            ))
+            .min(available),
+        ),
         CouponValue::Fixed {
             amount,
             currency,
@@ -201,14 +287,14 @@ fn off(value: &CouponValue, available: Decimal, invoice_currency: &str) -> Optio
 }
 
 /// The coupons `coupons` take off `subtotal`, in the order they apply (R-020). A subtotal bills
-/// no add-on: a coupon discounting only add-ons takes nothing off it.
+/// no add-on nor known charge: a coupon discounting only add-ons or some charges takes nothing.
 pub fn calculate_coupons_discount(
     subtotal: i64,
     invoice_currency: &str,
     coupons: &[Coupon],
 ) -> Vec<CouponDiscount> {
     take_off(subtotal, invoice_currency, coupons, |coupon| {
-        coupon.scope(None).is_some()
+        !coupon.unscoped(None)
     })
 }
 
@@ -252,13 +338,23 @@ fn take_off(
 
 /// What `coupons` take off `parts`, in the order they apply (R-020), and each part's taxable
 /// amount after (R-070), `None` where it keeps its subtotal. A coupon discounting only some
-/// add-ons, or some periods, is taken off those lines alone, and takes nothing (nor a use) where
-/// none is billed.
+/// add-ons, periods or charges (R-214), is taken off those lines alone, and takes nothing (nor a use) where
+/// none is billed. A contract charge is none of the coupons' parts.
 pub fn discount_parts(
     parts: &[Part],
     invoice_currency: &str,
     coupons: &[Coupon],
 ) -> (Vec<CouponDiscount>, Vec<Option<i64>>) {
+    if parts.iter().any(|part| part.contract) {
+        let kept: Vec<usize> = (0..parts.len()).filter(|i| !parts[*i].contract).collect();
+        let discountable: Vec<Part> = kept.iter().map(|i| parts[*i]).collect();
+        let (applied, discounted) = discount_parts(&discountable, invoice_currency, coupons);
+        let mut taxable = vec![None; parts.len()];
+        for (i, amount) in kept.into_iter().zip(discounted) {
+            taxable[i] = amount;
+        }
+        return (applied, taxable);
+    }
     let subtotals: Vec<i64> = parts.iter().map(|part| part.subtotal).collect();
     if coupons
         .iter()
@@ -286,14 +382,24 @@ pub fn discount_parts(
         let lines: Vec<usize> = (0..parts.len())
             .filter(|i| coupon.discounts(&parts[*i]))
             .collect();
-        let available = if lines.len() == parts.len()
-            && parts.iter().all(|part| coupon.scope(part.start).is_none())
-        {
+        let shares: Vec<i64> = lines
+            .iter()
+            .map(|i| coupon.weight(&parts[*i], left[*i]))
+            .collect();
+        let everything = lines.len() == parts.len()
+            && parts
+                .iter()
+                .all(|part| coupon.unscoped(part.start) && coupon.cut(part).is_none());
+        let shared = Decimal::from(shares.iter().sum::<i64>()).min(subtotal_subunits);
+        let available = if everything {
             subtotal_subunits
         } else {
             // Its lines net: a credit in its scope lowers what it takes off.
-            let billed: i64 = lines.iter().map(|i| left[*i]).sum();
-            Decimal::from(billed).min(subtotal_subunits)
+            lines
+                .iter()
+                .map(|i| coupon.exact_weight(&parts[*i], left[*i]))
+                .sum::<Decimal>()
+                .min(subtotal_subunits)
         };
         if available <= Decimal::ZERO {
             continue;
@@ -301,15 +407,20 @@ pub fn discount_parts(
         let Some(discount) = off(&coupon.value, available, invoice_currency) else {
             continue;
         };
+        let discount = if everything {
+            discount
+        } else {
+            discount.min(shared)
+        };
         subtotal_subunits -= discount;
         let value = discount.to_i64().unwrap_or(0);
-        let shares: Vec<i64> = lines.iter().map(|i| left[*i]).collect();
-        for (i, taxable) in lines
+        for ((i, share), taxable) in lines
             .iter()
+            .zip(&shares)
             .zip(distribute_discount(&shares, value.to_non_negative_u64()))
         {
             if let Some(taxable) = taxable {
-                left[*i] = taxable;
+                left[*i] -= share - taxable;
                 touched[*i] = true;
             }
         }
@@ -401,6 +512,7 @@ mod tests {
             until: None,
             from: None,
             off_plan: Vec::new(),
+            charges: Charges::All,
         }
     }
 
@@ -409,6 +521,9 @@ mod tests {
             subtotal,
             add_on: None,
             start: None,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         }]
     }
 
@@ -496,16 +611,25 @@ mod tests {
             subtotal: 10_000,
             add_on: None,
             start: None,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let usage = Part {
             subtotal: 1_000,
             add_on: None,
             start: None,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let line = Part {
             subtotal: 4_000,
             add_on: Some(support),
             start: None,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let (applied, taxable) =
             discount_parts(&[plan, usage, line], "USD", std::slice::from_ref(&half));
@@ -544,11 +668,17 @@ mod tests {
                 subtotal: 6_000,
                 add_on: None,
                 start: None,
+                end: None,
+                contract: false,
+                charge: Charge::default(),
             },
             Part {
                 subtotal: 4_000,
                 add_on: Some(support),
                 start: None,
+                end: None,
+                contract: false,
+                charge: Charge::default(),
             },
         ];
         let (applied, taxable) = discount_parts(&parts, "USD", &[five, ten]);
@@ -568,6 +698,62 @@ mod tests {
         assert_eq!(taxable, vec![Some(5_400), Some(3_100)]);
     }
 
+    /// A 50.00 fee and a 100.00 termination fee: 20% takes 10.00 off the fee alone, a fixed
+    /// 60.00 the 50.00 the fee has, the termination fee billed whole either way; an invoice of
+    /// the termination fee alone takes nothing, nor a use.
+    /// Rules: R-020, R-196
+    #[test]
+    fn no_coupon_discounts_a_contract_charge() {
+        let twenty = coupon(1, CouponValue::Percentage(Decimal::from(20)));
+        let sixty = coupon(2, usd(Decimal::from(60)));
+        let fee = Part {
+            subtotal: 5_000,
+            add_on: None,
+            start: None,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
+        };
+        let termination = Part {
+            subtotal: 10_000,
+            add_on: None,
+            start: None,
+            end: None,
+            contract: true,
+            charge: Charge::default(),
+        };
+
+        let (applied, taxable) =
+            discount_parts(&[fee, termination], "USD", std::slice::from_ref(&twenty));
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 1_000
+            }]
+        );
+        assert_eq!(taxable, vec![Some(4_000), None]);
+
+        let (applied, taxable) =
+            discount_parts(&[fee, termination], "USD", std::slice::from_ref(&sixty));
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 5_000
+            }]
+        );
+        assert_eq!(taxable, vec![Some(0), None]);
+
+        let both = [twenty, sixty];
+        let (applied, taxable) = discount_parts(&[termination], "USD", &both);
+        assert!(applied.is_empty());
+        assert_eq!(taxable, vec![None]);
+        let mut uses = Uses::new(vec![Some(1), Some(1)]);
+        assert!(uses.take(&both, &[termination], "USD").is_empty());
+        assert_eq!((uses.left(0), uses.left(1)), (Some(1), Some(1)));
+    }
+
     /// "10% off for 12 months" from January 2026, on the invoice of January 2027: 1.00 off
     /// December's 10.00 of usage, nothing off January's fee, whose period starts past its months.
     /// Rules: R-089
@@ -582,11 +768,17 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2026, 12),
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let fee = Part {
             subtotal: 5_000,
             add_on: None,
             start: first(2027, 1),
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let (applied, taxable) = discount_parts(&[usage, fee], "USD", std::slice::from_ref(&ten));
         assert_eq!(
@@ -602,6 +794,66 @@ mod tests {
             uses.take(std::slice::from_ref(&ten), &[fee], "USD")
                 .is_empty()
         );
+    }
+
+    /// 50 % for 3 months, Jan 1 to Apr 1 2024: a monthly line within them takes 50 %; an annual
+    /// line their 91 of its 366 days, 29.84 of its 120.00 at 50 %, the rest whole; a fixed amount
+    /// is still taken once off the annual invoice. Rules: R-089
+    #[test]
+    fn a_percentage_lasting_months_takes_their_days_of_a_longer_period() {
+        let day = |y, m| NaiveDate::from_ymd_opt(y, m, 1);
+        let three_months = |value| Coupon {
+            until: day(2024, 4),
+            ..coupon(1, value)
+        };
+        let half = three_months(CouponValue::Percentage(Decimal::from(50)));
+        let line = |subtotal, end| Part {
+            subtotal,
+            add_on: None,
+            start: day(2024, 1),
+            end,
+            contract: false,
+            charge: Charge::default(),
+        };
+
+        let (applied, taxable) = discount_parts(
+            &[line(1_200, day(2024, 2))],
+            "USD",
+            std::slice::from_ref(&half),
+        );
+        assert_eq!(applied[0].value, 600);
+        assert_eq!(taxable, vec![Some(600)]);
+
+        let annual = [line(12_000, day(2025, 1)), line(1_000, day(2024, 2))];
+        let (applied, taxable) = discount_parts(&annual, "USD", &[half]);
+        assert_eq!(applied[0].value, 1_492 + 500);
+        assert_eq!(taxable, vec![Some(12_000 - 1_492), Some(500)]);
+
+        let (applied, _) =
+            discount_parts(&annual[..1], "USD", &[three_months(usd(Decimal::from(10)))]);
+        assert_eq!(applied[0].value, 1_000);
+    }
+
+    /// 50 % of 90 of 365 days of 120.00 is 14.7945: 14.79, not 50 % of their 29.59 (14.80).
+    /// Rules: R-001, R-089
+    #[test]
+    fn a_percentage_of_some_days_is_rounded_once() {
+        let day = |y, m| NaiveDate::from_ymd_opt(y, m, 1);
+        let half = Coupon {
+            until: day(2023, 4),
+            ..coupon(1, CouponValue::Percentage(Decimal::from(50)))
+        };
+        let annual = Part {
+            subtotal: 12_000,
+            add_on: None,
+            start: day(2023, 1),
+            end: day(2024, 1),
+            contract: false,
+            charge: Charge::default(),
+        };
+        let (applied, taxable) = discount_parts(&[annual], "USD", &[half]);
+        assert_eq!(applied[0].value, 1_479);
+        assert_eq!(taxable, vec![Some(12_000 - 1_479)]);
     }
 
     /// A phase's 10.00 off each of its periods, March to May, billing fees in advance and usage in
@@ -620,6 +872,9 @@ mod tests {
             subtotal,
             add_on: None,
             start: first(month),
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let may = [part(5_000, 5), part(1_800, 4)];
         let (applied, _) = discount_parts(&may, "USD", &[window(usd(Decimal::from(10)))]);
@@ -674,11 +929,17 @@ mod tests {
             subtotal: 1_000,
             add_on: None,
             start: first(2),
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let fee = Part {
             subtotal: 5_000,
             add_on: None,
             start: first(3),
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         };
         let (applied, taxable) = discount_parts(&[usage, fee], "USD", std::slice::from_ref(&ten));
         assert_eq!(
@@ -716,6 +977,24 @@ mod tests {
         assert_eq!(r1, r2);
         // sanity: 25% then 10% off 10000 = 7500 - 750 = 6750 -> discount 3250
         assert_eq!(r1, 3250);
+    }
+
+    /// Rules: R-001
+    #[test]
+    fn a_percentage_discount_rounds_half_away_from_zero() {
+        let fifteen = coupon(1, CouponValue::Percentage(Decimal::from(15)));
+        assert_eq!(discount(999, std::slice::from_ref(&fifteen)), 150);
+        assert_eq!(discount(990, &[fifteen]), 149);
+        let half = coupon(2, CouponValue::Percentage(Decimal::from(50)));
+        assert_eq!(discount(999, &[half]), 500);
+    }
+
+    #[test]
+    fn a_percentage_discount_is_whole_minor_units_on_the_lines() {
+        let fifteen = coupon(1, CouponValue::Percentage(Decimal::from(15)));
+        let (applied, taxable) = discount_parts(&whole(999), "USD", &[fifteen]);
+        assert_eq!(applied[0].value, 150);
+        assert_eq!(taxable, vec![Some(849)]);
     }
 
     #[test]
@@ -846,6 +1125,9 @@ mod tests {
             subtotal,
             add_on,
             start,
+            end: None,
+            contract: false,
+            charge: Charge::default(),
         }
     }
 
@@ -988,5 +1270,115 @@ mod tests {
 
         let credit_only = [part(10_000, None, None), part(-3_000, Some(support), None)];
         assert!(discount_parts(&credit_only, "USD", &[half]).0.is_empty());
+    }
+
+    fn charged(subtotal: i64, kind: ChargeKind, product: u128) -> Part {
+        Part {
+            charge: Charge {
+                kind: Some(kind),
+                product: Some(Uuid::from_u128(product).into()),
+            },
+            ..part(subtotal, None, None)
+        }
+    }
+
+    /// "20% off fixed fees": 20.00 off the 100.00 platform fee, nothing off 30.00 of seats nor
+    /// 50.00 of usage; an invoice of usage alone takes nothing, nor a use.
+    /// Rules: R-214
+    #[test]
+    fn a_coupon_on_fixed_fees_discounts_their_lines_alone() {
+        let twenty = Coupon {
+            charges: Charges::Kinds(vec![ChargeKind::Fixed]),
+            ..coupon(1, CouponValue::Percentage(Decimal::from(20)))
+        };
+        let parts = [
+            charged(10_000, ChargeKind::Fixed, 1),
+            charged(3_000, ChargeKind::Seats, 2),
+            charged(5_000, ChargeKind::Usage, 3),
+        ];
+        let (applied, taxable) = discount_parts(&parts, "USD", std::slice::from_ref(&twenty));
+        assert_eq!(
+            applied,
+            vec![CouponDiscount {
+                coupon: 0,
+                value: 2_000
+            }]
+        );
+        assert_eq!(taxable, vec![Some(8_000), None, None]);
+
+        let mut uses = Uses::new(vec![Some(1)]);
+        assert!(
+            uses.take(std::slice::from_ref(&twenty), &parts[2..], "USD")
+                .is_empty()
+        );
+        assert_eq!(uses.left(0), Some(1));
+        assert!(calculate_coupons_discount(10_000, "USD", &[twenty]).is_empty());
+    }
+
+    /// 60.00 off the Analytics product: its 40.00 of usage and 10.00 fee, 50.00 in all, are
+    /// taken whole; the 100.00 platform fee keeps its price. A line of no product matches none.
+    /// Rules: R-214
+    #[test]
+    fn a_coupon_on_some_products_stops_at_what_they_bill() {
+        let analytics: ProductId = Uuid::from_u128(9).into();
+        let sixty = Coupon {
+            charges: Charges::Products(vec![analytics]),
+            ..coupon(1, usd(Decimal::from(60)))
+        };
+        let parts = [
+            charged(10_000, ChargeKind::Fixed, 1),
+            charged(4_000, ChargeKind::Usage, 9),
+            charged(1_000, ChargeKind::Fixed, 9),
+            part(2_000, None, None),
+        ];
+        let (applied, taxable) = discount_parts(&parts, "USD", &[sixty]);
+        assert_eq!(applied[0].value, 5_000);
+        assert_eq!(taxable, vec![None, Some(0), Some(0), None]);
+    }
+
+    /// 10% off everything, then 50% off seats out of what the seats have left: 30.00 of seats
+    /// after 10% is 27.00, of which 13.50 comes off.
+    /// Rules: R-214, R-020
+    #[test]
+    fn a_coupon_on_some_charges_takes_what_is_left_of_their_lines() {
+        let ten = coupon(1, CouponValue::Percentage(Decimal::from(10)));
+        let half = Coupon {
+            charges: Charges::Kinds(vec![ChargeKind::Seats]),
+            ..coupon(2, CouponValue::Percentage(Decimal::from(50)))
+        };
+        let parts = [
+            charged(7_000, ChargeKind::Fixed, 1),
+            charged(3_000, ChargeKind::Seats, 2),
+        ];
+        let (applied, taxable) = discount_parts(&parts, "USD", &[ten, half]);
+        assert_eq!(
+            applied.iter().map(|a| a.value).collect::<Vec<_>>(),
+            vec![1_000, 1_350]
+        );
+        assert_eq!(taxable, vec![Some(6_300), Some(1_350)]);
+    }
+
+    /// A coupon on fixed fees and on the Support add-on discounts the add-on's fixed fee alone.
+    /// Rules: R-214
+    #[test]
+    fn a_charge_scope_narrows_an_add_on_scope() {
+        let support: AddOnId = Uuid::from_u128(7).into();
+        let half = Coupon {
+            add_ons: Some(vec![support]),
+            charges: Charges::Kinds(vec![ChargeKind::Fixed]),
+            ..coupon(1, CouponValue::Percentage(Decimal::from(50)))
+        };
+        let on_support = |kind| Part {
+            add_on: Some(support),
+            ..charged(2_000, kind, 3)
+        };
+        let parts = [
+            charged(5_000, ChargeKind::Fixed, 1),
+            on_support(ChargeKind::Fixed),
+            on_support(ChargeKind::Usage),
+        ];
+        let (applied, taxable) = discount_parts(&parts, "USD", &[half]);
+        assert_eq!(applied[0].value, 1_000);
+        assert_eq!(taxable, vec![None, Some(1_000), None]);
     }
 }

@@ -27,6 +27,13 @@ const durationMonthsField = z.preprocess(
     .optional()
 )
 
+// The charges an invoice discount takes off (R-214): every one, some kinds, some products.
+const chargesFields = {
+  chargeScope: z.enum(['all', 'kinds', 'products']).optional(),
+  chargeKinds: z.array(z.string()).optional(),
+  chargeProductIds: z.array(z.string()).optional(),
+}
+
 const baseCreateCouponSchema = z.object({
   code: couponCodeSchema,
   description: z.string().optional(),
@@ -45,6 +52,7 @@ const baseCreateCouponSchema = z.object({
   reusable: z.boolean().optional(),
   planIds: z.array(z.string()).optional(), // restrict coupon to specific plans (empty = all plans)
   addOnIds: z.array(z.string()).optional(), // with planIds empty too: everything
+  ...chargesFields,
 })
 
 const baseEditCouponSchema = z.object({
@@ -56,6 +64,7 @@ const baseEditCouponSchema = z.object({
   // Unset on a coupon that counts invoices (made before months) or gives credit: kept as it is.
   duration: z.enum(['forever', 'months']).optional(),
   durationMonths: durationMonthsField,
+  ...chargesFields,
 })
 
 const basePercentageDiscount = z.object({
@@ -91,7 +100,7 @@ const refineOtherAmounts = (
   data: { discountType: string; currency?: string; otherAmounts?: { currency: string }[] },
   ctx: z.RefinementCtx
 ) => {
-  if (data.discountType !== 'fixed') return
+  if (data.discountType !== 'fixed' && data.discountType !== 'credit') return
   const currencies = [data.currency, ...(data.otherAmounts ?? []).map(row => row.currency)]
   currencies.forEach((currency, index) => {
     if (index > 0 && currencies.indexOf(currency) !== index) {
@@ -121,6 +130,7 @@ const baseCreditDiscount = z.object({
   ),
   // The credit pays only the subscription the code is redeemed on, and ends with it.
   creditSubscriptionOnly: z.boolean().optional(),
+  otherAmounts: z.array(fixedAmountRow).optional(),
 })
 
 const refineCreditDiscount = (
@@ -160,6 +170,24 @@ const refineDuration = (
   }
 }
 
+const refineCharges = (
+  data: {
+    discountType: string
+    chargeScope?: string
+    chargeKinds?: string[]
+    chargeProductIds?: string[]
+  },
+  ctx: z.RefinementCtx
+) => {
+  if (data.discountType === 'credit') return
+  if (data.chargeScope === 'kinds' && !data.chargeKinds?.length) {
+    ctx.addIssue({ code: 'custom', path: ['chargeKinds'], message: 'Pick a kind of charge' })
+  }
+  if (data.chargeScope === 'products' && !data.chargeProductIds?.length) {
+    ctx.addIssue({ code: 'custom', path: ['chargeProductIds'], message: 'Pick a product' })
+  }
+}
+
 const refineValidity = (
   data: { validFrom?: Date; expiresAt?: Date },
   ctx: z.RefinementCtx
@@ -175,7 +203,7 @@ const refineValidity = (
 
 const givesDiscount = { gives: z.literal('discount') }
 
-// An offer coupon (Enterprise) gives a live catalog offer: no discount, duration or add-ons.
+// An offer coupon gives a live catalog offer: no discount, duration or add-ons.
 const givesOffer = {
   gives: z.literal('offer'),
   offerId: z.string().min(1, 'Select an offer'),
@@ -190,9 +218,17 @@ const createDiscountCouponSchema = z
   .superRefine(refineCreditDiscount)
   .superRefine(refineOtherAmounts)
   .superRefine(refineDuration)
+  .superRefine(refineCharges)
 
 const createOfferCouponSchema = baseCreateCouponSchema
-  .omit({ duration: true, durationMonths: true, addOnIds: true })
+  .omit({
+    duration: true,
+    durationMonths: true,
+    addOnIds: true,
+    chargeScope: true,
+    chargeKinds: true,
+    chargeProductIds: true,
+  })
   .extend(givesOffer)
 
 export const createCouponSchema = z
@@ -208,9 +244,17 @@ const editDiscountCouponSchema = z
   .superRefine(refineCreditDiscount)
   .superRefine(refineOtherAmounts)
   .superRefine(refineDuration)
+  .superRefine(refineCharges)
 
 const editOfferCouponSchema = baseEditCouponSchema
-  .omit({ duration: true, durationMonths: true, addOnIds: true })
+  .omit({
+    duration: true,
+    durationMonths: true,
+    addOnIds: true,
+    chargeScope: true,
+    chargeKinds: true,
+    chargeProductIds: true,
+  })
   .extend(givesOffer)
 
 // A coupon keeps what it gives: the edit form's `gives` is the coupon's, never switched.

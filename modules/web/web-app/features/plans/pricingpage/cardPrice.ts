@@ -113,6 +113,7 @@ const extraParts = (
       }
     case CardExtra_Kind.PER_SEAT:
     case CardExtra_Kind.USAGE:
+      if (extra.percent) return { figure: percentOf(extra), label: extra.name || undefined }
       if (!money) {
         return { label: extra.kind === CardExtra_Kind.USAGE ? 'usage' : extra.name || 'seats' }
       }
@@ -144,8 +145,12 @@ export const extraLabel = (
   period?: BillingPeriod
 ): string => joined(extraParts(extra, currency, locale, period))
 
+/** `0.7%`: a share of the amount the usage sums. */
+const percentOf = (extra: Pick<CardExtra, 'percent'>) => `${Number(extra.percent)}%`
+
 /** Usage priced in a way one rate can't say (rates by dimension, a rate card): read by name. */
-const unpricedUsage = (extra: CardExtra) => extra.kind === CardExtra_Kind.USAGE && !extra.amount
+const unpricedUsage = (extra: CardExtra) =>
+  extra.kind === CardExtra_Kind.USAGE && !extra.amount && !extra.percent
 
 /** `+ LLM tokens`, `+ usage` when it has no name. */
 export const usageLabel = (extra: Pick<CardExtra, 'name'>): string =>
@@ -196,6 +201,8 @@ export type PriceDisplay =
   /** A sales-led plan whose price is not shown: "Custom pricing". */
   | { kind: 'custom' }
   | { kind: 'unavailable'; label: string }
+  /** As the operator wrote it, for the option and currency shown. */
+  | { kind: 'written'; amount: string; detail?: string; hint?: string; lines: string[] }
   | {
       kind: 'priced'
       amount: string
@@ -218,10 +225,23 @@ export type PriceDisplay =
 /** What a card's price block shows, in the page's currency: the item leading (the server marks
  * the first of its order that can), the others below it in that order. */
 export const priceDisplay = (
-  card: Pick<PricingCard, 'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed'>,
+  card: Pick<
+    PricingCard,
+    'free' | 'price' | 'hidePrice' | 'optionNote' | 'salesLed' | 'customPrice'
+  >,
   currency: string,
   locale?: string
 ): PriceDisplay => {
+  const written = card.customPrice
+  if (written) {
+    return {
+      kind: 'written',
+      amount: written.amount,
+      detail: written.detail,
+      hint: written.detailHint,
+      lines: written.lines,
+    }
+  }
   if (card.hidePrice) return { kind: 'custom' }
   if (card.free) return { kind: 'free' }
   const price = card.price
@@ -276,6 +296,22 @@ export const priceDisplay = (
       extras: labels(items.filter(extra => extra !== lead)),
       note,
       lead,
+    }
+  }
+  // Nothing fixed due and usage billed as a share: the share leads ("0.7% of invoiced volume").
+  const share =
+    !lead && Number(price.amount) === 0
+      ? items.find(e => e.kind === CardExtra_Kind.USAGE && e.percent)
+      : undefined
+  if (share) {
+    return {
+      kind: 'priced',
+      amount: percentOf(share),
+      per: share.name ? `of ${share.name.toLowerCase()}` : '',
+      saving,
+      extras: labels(items.filter(extra => extra !== share && extra.kind !== CardExtra_Kind.BASE)),
+      note,
+      lead: share,
     }
   }
   const extras = labels(items.filter(extra => extra.kind !== CardExtra_Kind.BASE))

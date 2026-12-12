@@ -228,6 +228,7 @@ impl BatchJobsService for BatchJobsServiceComponents {
         let pagination = meteroid_domain::PaginationRequest {
             page,
             per_page: Some(per_page),
+            exact_total: false,
         };
 
         let res = self

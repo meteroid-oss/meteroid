@@ -25,6 +25,16 @@ export const readPrice = (
     const shown = priceDisplay(card, currency)
     if (shown.kind === 'free') return { headline: 'Free', extras: [] }
     if (shown.kind === 'custom') return { headline: muted('Custom'), extras: [] }
+    if (shown.kind === 'written')
+      return {
+        headline: (
+          <>
+            {shown.amount}
+            {shown.detail && muted(` ${shown.detail}`)}
+          </>
+        ),
+        extras: shown.lines,
+      }
     if (shown.kind === 'priced')
       return {
         headline: (

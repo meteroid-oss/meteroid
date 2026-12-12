@@ -1,12 +1,20 @@
 //! Editions for tests, deciding what the modules under test are entitled to.
 use std::sync::Arc;
 
-use common_domain::ids::{OrganizationId, SubscriptionId, TenantId};
+use common_domain::ids::{OrganizationId, ProductFamilyId, SubscriptionId, TenantId};
 use meteroid::module::{ApiModule, Edition, Modules, PortalPolicies};
-use meteroid_app::features::{Entitlements, FeatureGate, ResolvedEntitlements, gates};
+use meteroid_app::credit_policy::CreditPolicy;
+use meteroid_app::features::{
+    Entitlements, FeatureCode, FeatureGate, OssEntitlements, ResolvedEntitlements,
+    ensure_change_allowed, gates, quotas,
+};
+use meteroid_app::portal::self_service::{PortalSelfService, SignupRefusal};
+use meteroid_app::schedule_writes::{ScheduleAsk, ScheduleWrites};
 use meteroid_domain::portal_policy::PortalPolicy;
-use meteroid_store::Store;
+use meteroid_domain::usage_levels::ChosenLevel;
 use meteroid_store::repositories::PortalPoliciesInterface;
+use meteroid_store::services::signup::SignupOffer;
+use meteroid_store::{Services, Store};
 
 /// Every gate open and nothing capped, as a legacy license grants.
 pub struct OpenEdition;
@@ -26,17 +34,11 @@ impl Entitlements for OpenEntitlements {
     }
 }
 
-static CORE_TESTED: [FeatureGate; 6] = [
-    FeatureGate::bundled(gates::CREDIT_PRICING),
-    FeatureGate::bundled(gates::SCOPED_CREDIT),
-    FeatureGate::bundled(gates::USAGE_COSTS),
-    FeatureGate::bundled(gates::CUSTOMER_EMAILS),
-    FeatureGate::bundled(gates::PORTAL_SELF_SERVICE),
-    FeatureGate::bundled(gates::CPQ),
-];
+static CORE_TESTED: [FeatureGate; 1] = [FeatureGate::bundled(gates::CPQ)];
 
-/// Opens portal self-service, so it also resolves portal policies as the module bringing that
-/// gate does: a subscription's own policy, else its plan's, else the built-in.
+/// Resolves portal policies as the portal module does: a subscription's own policy, else its
+/// plan's, else the built-in. Allows what core tests set up in credits, portal policies and
+/// sign-up plans.
 struct CoreTestedGates;
 
 #[async_trait::async_trait]
@@ -53,6 +55,133 @@ impl ApiModule for CoreTestedGates {
         Some(Arc::new(StorePortalPolicies {
             store: store.clone(),
         }))
+    }
+
+    fn credit_policy(
+        &self,
+        _store: &Store,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn CreditPolicy>> {
+        Some(Arc::new(AllowedCredit))
+    }
+
+    fn portal_self_service(
+        &self,
+        _store: &Store,
+        services: &Services,
+        _feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn PortalSelfService>> {
+        Some(Arc::new(SignupAndRestrictions {
+            services: services.clone(),
+        }))
+    }
+
+    fn schedule_writes(
+        &self,
+        feature_resolver: &Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn ScheduleWrites>> {
+        Some(Arc::new(EntitledSchedules {
+            feature_resolver: feature_resolver.clone(),
+        }))
+    }
+}
+
+/// Schedules as the edition's entitlements open them: all under [`OpenEdition`], none in core.
+struct EntitledSchedules {
+    feature_resolver: Arc<dyn Entitlements>,
+}
+
+#[async_trait::async_trait]
+impl ScheduleWrites for EntitledSchedules {
+    async fn ensure_schedule(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        ask: ScheduleAsk,
+    ) -> Result<(), tonic::Status> {
+        for (code, asked) in [
+            ("multiple_phases", ask.phases),
+            ("contract_terms", ask.term),
+            ("enforced_terms", ask.enforced),
+        ] {
+            ensure_change_allowed(
+                self.feature_resolver.as_ref(),
+                organization_id,
+                tenant_id,
+                FeatureCode::new(code),
+                asked,
+                "Not available for your plan",
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Sign-up plans and portal restrictions, without the customer's own changes.
+struct SignupAndRestrictions {
+    services: Services,
+}
+
+#[async_trait::async_trait]
+impl PortalSelfService for SignupAndRestrictions {
+    async fn ensure_restrictions(
+        &self,
+        _organization_id: OrganizationId,
+        _tenant_id: TenantId,
+        _restricts: bool,
+    ) -> Result<(), tonic::Status> {
+        Ok(())
+    }
+
+    async fn signup_offer(
+        &self,
+        _organization_id: OrganizationId,
+        tenant_id: TenantId,
+        product_family_id: Option<ProductFamilyId>,
+        currency: Option<&str>,
+        levels: &[ChosenLevel],
+    ) -> Result<SignupOffer, SignupRefusal> {
+        self.services
+            .signup_offer_for(tenant_id, product_family_id, currency, levels)
+            .await
+            .map_err(SignupRefusal::Store)
+    }
+}
+
+struct AllowedCredit;
+
+#[async_trait::async_trait]
+impl CreditPolicy for AllowedCredit {
+    async fn ensure_credit_pricing(
+        &self,
+        _organization_id: OrganizationId,
+        _tenant_id: TenantId,
+        _introduces: bool,
+    ) -> Result<(), tonic::Status> {
+        Ok(())
+    }
+
+    async fn ensure_scoped_credit(
+        &self,
+        _organization_id: OrganizationId,
+        _tenant_id: TenantId,
+        _scoped: bool,
+    ) -> Result<(), tonic::Status> {
+        Ok(())
+    }
+
+    async fn ensure_credit_limits(
+        &self,
+        _organization_id: OrganizationId,
+        _tenant_id: TenantId,
+        _introduces: bool,
+    ) -> Result<(), tonic::Status> {
+        Ok(())
+    }
+
+    async fn portal_unit_top_ups(&self, _tenant_id: TenantId) -> Result<bool, tonic::Status> {
+        Ok(true)
     }
 }
 
@@ -80,7 +209,39 @@ impl PortalPolicies for StorePortalPolicies {
 pub fn core_test_modules() -> Modules {
     Modules {
         api: vec![Arc::new(CoreTestedGates)],
-        ..Modules::core()
+        ..Modules::new(Arc::new(CoreTestEdition))
+    }
+}
+
+/// OSS, but with as many workspace tenants and product lines as a test makes: OSS holds one of
+/// each, which tests of isolation and catalogs would trip (the real edition's caps are checked by
+/// `test_organization` and `test_product_family`).
+struct CoreTestEdition;
+
+impl Edition for CoreTestEdition {
+    fn entitlements(&self, _store: &Store) -> Arc<dyn Entitlements> {
+        Arc::new(UncappedWorkspace)
+    }
+}
+
+struct UncappedWorkspace;
+
+#[async_trait::async_trait]
+impl Entitlements for UncappedWorkspace {
+    async fn resolve(&self, org_id: OrganizationId) -> ResolvedEntitlements {
+        OssEntitlements.resolve(org_id).await
+    }
+
+    async fn limit(
+        &self,
+        org_id: OrganizationId,
+        tenant_id: Option<TenantId>,
+        gate: &FeatureGate,
+    ) -> Option<u32> {
+        if [quotas::TENANTS.code, quotas::PRODUCT_LINES.code].contains(&gate.code) {
+            return None;
+        }
+        OssEntitlements.limit(org_id, tenant_id, gate).await
     }
 }
 

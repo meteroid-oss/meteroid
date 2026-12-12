@@ -14,8 +14,6 @@ use crate::test_credit_promotional::{
 use common_domain::ids::{CreditGrantId, ProductId};
 use meteroid_domain::LineItem;
 use meteroid_domain::credit::{CreditApplication, GrantClassification};
-use meteroid_domain::credit_units::CreditUnitNew;
-use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
 
@@ -195,14 +193,16 @@ async fn restricted_credit_reads_a_tax_inclusive_charge_gross() -> TestResult {
 #[tokio::test]
 async fn credit_unit_grants_cannot_be_restricted_to_products() -> TestResult {
     let setup = setup().await;
-    setup
-        .store
-        .create_credit_unit(
-            CreditUnitNew::new(TENANT_ID, "TOKENS", "Token", "Tokens", None, 0)
-                .map_err(test_error)?,
-        )
-        .await
-        .map_err(test_error)?;
+    crate::helpers::credit_units::credit_unit(
+        &setup.store,
+        TENANT_ID,
+        "TOKENS",
+        "Token",
+        "Tokens",
+        None,
+        0,
+    )
+    .await;
     let wallet = setup
         .store
         .create_customer_credit_wallet(TENANT_ID, CUST_UBER_ID, "TOKENS")

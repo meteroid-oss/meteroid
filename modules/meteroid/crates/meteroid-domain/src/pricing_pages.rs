@@ -14,6 +14,9 @@ pub const MAX_HIDDEN_CHARGES: usize = 50;
 pub const MAX_ORDERED_CHARGES: usize = 100;
 pub const MAX_PAGE_OPTIONS: usize = 10;
 pub const MAX_PAGE_CURRENCIES: usize = 20;
+pub const MAX_CUSTOM_PRICES: usize = 50;
+pub const MAX_CUSTOM_PRICE_LINES: usize = 8;
+pub const MAX_CUSTOM_AMOUNT_CHARS: usize = 30;
 
 /// One line of a plan's card, stored as `{"feature": id}` or `{"text": "..."}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +40,8 @@ pub struct PlanPricingPage {
     pub sales_led: bool,
     /// A sales-led plan's price stays off the page.
     pub hide_price: bool,
+    /// Left off pricing pages; still on the self-serve ladder, so its subscribers change plans.
+    pub unlisted: bool,
     /// Where a sales-led plan's button leads, an absolute http(s) URL.
     pub contact_url: Option<String>,
     /// The order the card reads its charges in, by product (charges are new in each version,
@@ -45,6 +50,60 @@ pub struct PlanPricingPage {
     pub product_order: Vec<ProductId>,
     /// Usage charges left off the card, by product: they read together as "+ usage".
     pub hidden_product_ids: Vec<ProductId>,
+    /// The card's price as written instead of computed, by option and currency.
+    pub custom_prices: Vec<CustomPrice>,
+}
+
+/// A price a card reads as written ("0.7%", "of what you invoice"), for an option alias and a
+/// currency, each none for any.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomPrice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(flatten)]
+    pub price: CardCustomPrice,
+}
+
+/// What a card reads in place of its computed price.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardCustomPrice {
+    /// "0.7%", "€15,000", "Custom".
+    pub amount: String,
+    /// The line under it: "per year · up to €3M a year".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// A tooltip on `detail`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_hint: Option<String>,
+    /// The lines below, in place of the computed ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
+}
+
+/// The custom price of a card showing `option` (none: the plan sells none in the currency) in
+/// `currency`: the one naming both, else the option, else the currency, else neither.
+pub fn custom_price_for<'a>(
+    prices: &'a [CustomPrice],
+    option: Option<&str>,
+    currency: &str,
+) -> Option<&'a CardCustomPrice> {
+    let matches = |wanted: Option<&str>, given: Option<&str>| match wanted {
+        None => Some(false),
+        Some(wanted) => given
+            .filter(|given| given.eq_ignore_ascii_case(wanted))
+            .map(|_| true),
+    };
+    prices
+        .iter()
+        .filter_map(|custom| {
+            let by_option = matches(custom.option.as_deref(), option)?;
+            let by_currency = matches(custom.currency.as_deref(), Some(currency))?;
+            Some(((by_option, by_currency), &custom.price))
+        })
+        .max_by_key(|(specificity, _)| *specificity)
+        .map(|(_, price)| price)
 }
 
 /// How a charge reads on a card, by what its product bills; in the order a card lists them.
@@ -211,6 +270,8 @@ pub struct PricingCard {
     /// with `plan`, `currency` and `option` appended (`with_card_params`); a usage-levels card
     /// appends `capacity` per level. None for a sales-led card, or no sign-up URL yet.
     pub cta_url: Option<String>,
+    /// The price as written, read in place of `price` and of a hidden price's "Custom pricing".
+    pub custom_price: Option<CardCustomPrice>,
 }
 
 #[derive(Clone, Debug)]
@@ -257,6 +318,8 @@ pub struct CardExtra {
     pub included: Option<u64>,
     /// `amount` is per this many units: "$30 / 10 units".
     pub block_size: Option<u64>,
+    /// A share of the amount usage sums, 0.7 for 0.7%; `amount` is then none.
+    pub percent: Option<Decimal>,
     pub unit: Option<String>,
     /// How often it is charged, for a recurring extra.
     pub period: Option<BillingPeriodEnum>,
@@ -277,12 +340,13 @@ pub struct CardLevels {
     pub name: String,
     /// By the usage they include, smallest first.
     pub levels: Vec<CardLevel>,
-    /// What the charge counts, as its metric names it: a page reads usage counting money in the
-    /// card's currency as an amount, and its overage as a share of it.
+    /// What the charge counts, as its metric names it.
     pub metric_name: Option<String>,
     pub unit_singular: Option<String>,
     pub unit_plural: Option<String>,
     pub unit_conversion_factor: Option<i32>,
+    /// Its metric counts money: a level reads as an amount, its overage as a share of it.
+    pub counts_money: bool,
     /// A last stop past the largest level, sold by contacting sales; none when the ladder sells
     /// nothing so.
     pub more: Option<LevelsMore>,
@@ -423,6 +487,41 @@ pub fn saving_percent(amount: Decimal, period: BillingPeriodEnum, monthly: Decim
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn the_most_specific_custom_price_wins_the_option_before_the_currency() {
+        let custom = |option: Option<&str>, currency: Option<&str>, amount: &str| CustomPrice {
+            option: option.map(str::to_owned),
+            currency: currency.map(str::to_owned),
+            price: CardCustomPrice {
+                amount: amount.to_owned(),
+                detail: None,
+                detail_hint: None,
+                lines: vec![],
+            },
+        };
+        let prices = [
+            custom(None, None, "any"),
+            custom(None, Some("EUR"), "eur"),
+            custom(Some("yearly"), None, "yearly"),
+            custom(Some("yearly"), Some("EUR"), "yearly eur"),
+        ];
+        let read = |option, currency| {
+            custom_price_for(&prices, option, currency).map(|price| price.amount.as_str())
+        };
+        assert_eq!(read(Some("yearly"), "eur"), Some("yearly eur"));
+        assert_eq!(read(Some("yearly"), "USD"), Some("yearly"));
+        assert_eq!(read(Some("monthly"), "EUR"), Some("eur"));
+        assert_eq!(
+            read(None, "USD"),
+            Some("any"),
+            "no option sold: any option only"
+        );
+        assert_eq!(
+            custom_price_for(&prices[1..2], Some("monthly"), "USD"),
+            None
+        );
+    }
 
     #[test]
     fn amounts_and_quantities_read_as_a_page_shows_them() {

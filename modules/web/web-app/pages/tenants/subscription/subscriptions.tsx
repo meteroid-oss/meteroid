@@ -326,6 +326,7 @@ export const Subscriptions = () => {
           columnState={savedViews.columnState}
           data={data}
           totalCount={count}
+          totalIsLowerBound={subscriptionsQuery.data?.paginationMeta?.totalIsLowerBound}
           pagination={pagination}
           setPagination={setPagination}
           isLoading={isLoading}

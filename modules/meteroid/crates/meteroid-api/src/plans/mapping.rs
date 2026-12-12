@@ -390,6 +390,7 @@ pub mod plans {
                 options: value.options.iter().map(plan_option_to_proto).collect(),
                 sales_led: value.pricing_sales_led,
                 hide_price: value.pricing_hide_price,
+                unlisted: value.pricing_unlisted,
                 mrr: value.mrr.map(|mrr| mrr.to_string()),
                 free: value.free,
                 unpriced: value.unpriced,

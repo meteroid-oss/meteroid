@@ -63,6 +63,17 @@ pub struct StoreFee {
 }
 
 impl StoreFee {
+    /// What its lines charge for, as a coupon limited to some charges reads them (R-214).
+    pub fn charge(&self) -> billing_core::assembly::discount::Charge {
+        billing_core::assembly::discount::Charge {
+            kind: Some(self.fee.charge_kind().into()),
+            product: crate::services::subscriptions::utils::fee_tax_product(
+                &self.fee,
+                self.product_id,
+            ),
+        }
+    }
+
     /// The metric whose usage the fee bills: a usage fee's, a capacity fee's when it has overage.
     pub fn metric(&self) -> Option<BillableMetricId> {
         match &self.fee {
@@ -220,7 +231,7 @@ pub fn fee_of<T: SubscriptionFeeInterface>(
                 )))
             })?;
         fee.conversion = UnitConversion {
-            factor: metric.unit_conversion_factor,
+            factor: metric.conversion_factor(resolved.currency.precision),
             rounding: metric.unit_conversion_rounding.as_ref().map(Into::into),
         };
         if fee.rate_card.is_none() {
@@ -433,12 +444,22 @@ fn usage_rates(
     let (denomination, precision) = fee.usage_denomination();
     let lines = match &fee.fee {
         SubscriptionFee::Usage { model, .. } => {
+            let leave = LeaveUnrated::active();
             let model = match &fee.rate_card {
                 Some(card) => pricing::UsageModel::RateCard(pricing::CardRates {
                     on: window.from.date_naive(),
+                    ignore_unrated: card.ignore_unrated || leave,
                     ..card.clone()
                 }),
-                None => model.into(),
+                None => match model.into() {
+                    pricing::UsageModel::RateCard(card) => {
+                        pricing::UsageModel::RateCard(pricing::CardRates {
+                            ignore_unrated: card.ignore_unrated || leave,
+                            ..card
+                        })
+                    }
+                    model => model,
+                },
             };
             let basis = reads.basis(&UsageRead {
                 metric,
@@ -450,7 +471,8 @@ fn usage_rates(
                 precision,
                 |dimensions| fee.pinned.get(&sorted(dimensions)).copied(),
                 basis,
-            )?
+            )
+            .map_err(|error| error.of_charge(&fee.name))?
         }
         SubscriptionFee::Capacity {
             included,
@@ -495,6 +517,25 @@ fn usage_rate(
             dimensions: line.dimensions,
         },
     })
+}
+
+tokio::task_local! {
+    static LEAVE_UNRATED: ();
+}
+
+/// Usage no rate prices left out instead of holding the bill, for what runs in its scope: a
+/// draft shows what is rated, and a user finalizing it bills that. Only an automatic
+/// finalization, outside any scope, waits for the rates (R-132).
+pub struct LeaveUnrated;
+
+impl LeaveUnrated {
+    pub async fn scope<F: std::future::Future>(fut: F) -> F::Output {
+        LEAVE_UNRATED.scope((), fut).await
+    }
+
+    fn active() -> bool {
+        LEAVE_UNRATED.try_with(|_| ()).is_ok()
+    }
 }
 
 /// Prices [`StoreFee`]s; a price out of range fails the whole segment.
@@ -1367,6 +1408,7 @@ mod tests {
             usage_breakdown_key: None,
             attributed_to_type_id: None,
             attribution_property: None,
+            measure: Default::default(),
             created_at: NaiveDateTime::default(),
             updated_at: None,
             archived_at: None,
@@ -1427,6 +1469,7 @@ mod tests {
                 .sum();
             let converted = convert_usage_units(
                 &metric,
+                2,
                 UsageData {
                     data: grouped(usage),
                     period: UsagePeriod {
@@ -1523,6 +1566,7 @@ mod tests {
         unit_price: Decimal,
     ) -> LineItem {
         LineItem {
+            charge_kind: None,
             local_id: "l".to_owned(),
             name: "API calls".to_owned(),
             charge_type: None,
@@ -1561,6 +1605,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

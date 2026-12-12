@@ -12,7 +12,6 @@ use diesel_models::enums::ReminderEnrolledViaEnum;
 use diesel_models::payment_reminders::InvoicePaymentReminderRow;
 use diesel_models::query::payment_reminders::InvoiceReminderUpdates;
 use meteroid::services::storage::ObjectKind;
-use meteroid_domain::customer_emails::EmailKind;
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::payment_reminders::{
@@ -322,13 +321,7 @@ impl TestEnv {
 
     pub async fn set_reminder_kind(&self, entity: InvoicingEntityId, enabled: bool) {
         self.store()
-            .set_email_kind_enabled(
-                Actor::System,
-                TENANT_ID,
-                entity,
-                EmailKind::PaymentReminder,
-                enabled,
-            )
+            .set_payment_reminder_emails_enabled(Actor::System, TENANT_ID, entity, enabled)
             .await
             .expect("set kind");
     }

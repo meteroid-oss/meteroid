@@ -816,6 +816,7 @@ impl InvoiceRow {
 
         Ok(PaginatedVec {
             total_results: paginated_rows.total_results,
+            total_is_lower_bound: paginated_rows.total_is_lower_bound,
             total_pages: paginated_rows.total_pages,
             items,
         })
@@ -1354,6 +1355,31 @@ impl InvoiceRow {
             .into_db_result()
     }
 
+    /// A written-off invoice collected again: issued and due as before it was written off.
+    /// False when it was not written off.
+    pub async fn reverse_write_off(
+        conn: &mut PgConn,
+        id: InvoiceId,
+        tenant_id: TenantId,
+    ) -> DbResult<bool> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(i_dsl::invoice)
+            .filter(i_dsl::id.eq(id))
+            .filter(i_dsl::tenant_id.eq(tenant_id))
+            .filter(i_dsl::status.eq(InvoiceStatusEnum::Uncollectible))
+            .set((
+                i_dsl::status.eq(InvoiceStatusEnum::Finalized),
+                i_dsl::marked_as_uncollectible_at.eq(None::<NaiveDateTime>),
+            ))
+            .execute(conn)
+            .await
+            .map(|updated| updated > 0)
+            .attach("Error while reversing an invoice's write-off")
+            .into_db_result()
+    }
+
     pub async fn find_last_by_subscription_id(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
@@ -1403,6 +1429,37 @@ impl InvoiceRow {
             .await
             .attach("Error while listing the invoices of a subscription")
             .into_db_result()
+    }
+
+    /// Whether an invoice of the subscription's own (a consolidated member's included) billed it or
+    /// may still: a draft, a voided one, or one issued for an amount. One closed with nothing to
+    /// bill, or issued at zero, did not.
+    pub async fn subscription_billed(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        param_subscription_id: SubscriptionId,
+    ) -> DbResult<bool> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel::dsl::exists;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::select(exists(
+            i_dsl::invoice
+                .filter(i_dsl::tenant_id.eq(param_tenant_id))
+                .filter(i_dsl::subscription_id.eq(param_subscription_id))
+                .filter(i_dsl::status.ne(InvoiceStatusEnum::Closed))
+                .filter(
+                    i_dsl::status
+                        .eq(InvoiceStatusEnum::Draft)
+                        .or(i_dsl::status.eq(InvoiceStatusEnum::Void))
+                        .or(i_dsl::subtotal.ne(0))
+                        .or(i_dsl::total.ne(0)),
+                ),
+        ))
+        .get_result(conn)
+        .await
+        .attach("Error while checking whether the subscription was billed")
+        .into_db_result()
     }
 
     /// The consolidated invoices the subscription's drafts were merged into: they bill it, though
@@ -1469,6 +1526,59 @@ impl InvoiceRow {
             .await
             .attach("Error while listing the unsettled invoices of a subscription")
             .into_db_result()
+    }
+
+    /// Those of `subscription_ids` past due on `today`: an open invoice billing them (a
+    /// consolidated one their invoices went into included) is overdue, or its last payment failed.
+    pub async fn list_past_due_subscription_ids(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_ids: &[SubscriptionId],
+        today: chrono::NaiveDate,
+    ) -> DbResult<Vec<SubscriptionId>> {
+        use diesel::sql_types;
+        use diesel_models_core::run::RunQueryDsl;
+
+        #[derive(diesel::QueryableByName)]
+        struct PastDue {
+            #[diesel(sql_type = sql_types::Uuid)]
+            subscription_id: SubscriptionId,
+        }
+
+        if subscription_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        diesel::sql_query(
+            r#"
+            SELECT DISTINCT COALESCE(m.subscription_id, i.subscription_id) AS subscription_id
+            FROM invoice i
+            LEFT JOIN invoice m
+              ON i.subscription_id IS NULL
+             AND m.tenant_id = i.tenant_id
+             AND m.consolidated_into_invoice_id = i.id
+            WHERE i.tenant_id = $1
+              AND COALESCE(m.subscription_id, i.subscription_id) = ANY($2)
+              AND i.status = 'FINALIZED'
+              AND i.payment_status IN ('UNPAID', 'PARTIALLY_PAID', 'ERRORED')
+              AND i.amount_due > 0
+              AND i.voided_at IS NULL
+              AND i.marked_as_uncollectible_at IS NULL
+              AND i.consolidated_into_invoice_id IS NULL
+              AND (i.due_at::date < $3
+                   OR EXISTS (SELECT 1 FROM payment_transaction t
+                              WHERE t.tenant_id = $1 AND t.invoice_id = i.id
+                                AND t.status = 'FAILED'
+                                AND t.payment_type IN ('PAYMENT', 'TOP_UP', 'AUTO_TOPUP')))
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Array<sql_types::Uuid>, _>(subscription_ids)
+        .bind::<sql_types::Date, _>(today)
+        .load::<PastDue>(conn)
+        .await
+        .map(|rows| rows.into_iter().map(|row| row.subscription_id).collect())
+        .attach("Error while listing past-due subscriptions")
+        .into_db_result()
     }
 
     /// The lines the subscription contributed to each of `parent_ids`.
@@ -2853,6 +2963,39 @@ impl InvoiceRow {
             .map(|taken| taken > 0)
             .attach("Error while taking a draft's finalization")
             .into_db_result()
+    }
+
+    /// Turns its automatic collection on or off; off, no attempt stays planned.
+    pub async fn set_auto_collection(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: InvoiceId,
+        enabled: bool,
+    ) -> DbResult<()> {
+        use crate::schema::invoice::dsl as i_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let target = i_dsl::invoice
+            .filter(i_dsl::id.eq(id))
+            .filter(i_dsl::tenant_id.eq(tenant_id));
+        let updated = if enabled {
+            diesel::update(target)
+                .set(i_dsl::auto_collection.eq(true))
+                .execute(conn)
+                .await
+        } else {
+            diesel::update(target)
+                .set((
+                    i_dsl::auto_collection.eq(false),
+                    i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
+                ))
+                .execute(conn)
+                .await
+        };
+        updated
+            .attach("Error while setting an invoice's automatic collection")
+            .into_db_result()
+            .map(|_| ())
     }
 
     /// When the invoice's payment is tried again; None once no attempt is left to make.

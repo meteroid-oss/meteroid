@@ -47,8 +47,7 @@ async fn discount_coupon(f: &Fixture, code: &str, limit: Option<i32>) -> String 
     created.body["id"].as_str().unwrap().to_owned()
 }
 
-/// A catalog offer giving 25.00 of credit for 90 days, and a code giving it (Enterprise in the
-/// API; written in the store here).
+/// A catalog offer giving 25.00 of credit for 90 days, and a code giving it, written in the store.
 async fn offer_code(f: &Fixture, code: &str) -> (OfferId, CouponId) {
     let offer = f
         .setup
@@ -68,6 +67,7 @@ async fn offer_code(f: &Fixture, code: &str) -> (OfferId, CouponId) {
                         currency: "EUR".to_owned(),
                         amount: dec!(25),
                         scope: Default::default(),
+                        amounts: Default::default(),
                     }),
                 }],
                 eligibility: TrialEligibility::None,
@@ -199,7 +199,7 @@ async fn creation_refusals_name_their_field_and_code() {
 
 /// A plan's start offer is read on the plan and written through `offer`: what an `own` write
 /// leaves out is kept (an eligibility alone keeps the grants and their ids), `trial: null`
-/// removes the trial, nothing left removes the offer, `null` too; Enterprise parts refused.
+/// removes the trial, nothing left removes the offer, `null` too; any eligibility is written.
 /// Rules: R-188
 #[tokio::test]
 async fn plan_offer_reads_and_writes_trial_grants_and_eligibility() {
@@ -281,32 +281,17 @@ async fn plan_offer_reads_and_writes_trial_grants_and_eligibility() {
     assert_eq!(removed.status, StatusCode::OK, "{:#}", removed.body);
     assert!(removed.body.get("offer").is_none(), "{:#}", removed.body);
 
-    // Enterprise: another eligibility, a catalog offer.
-    for (body, what) in [
-        (
+    let unlimited = f
+        .patch(
+            "/api/v2/plans/studio",
             json!({"offer": {"type": "own", "trial": {"days": 7}, "eligibility": {"once_per": "unlimited"}}}),
-            "eligibility",
-        ),
-        (
-            json!({"offer": {"type": "catalog", "offer": "ofr_7n42DGM5Tflk9n8mt7Fhc7"}}),
-            "catalog",
-        ),
-    ] {
-        let refused = f.patch("/api/v2/plans/studio", body).await;
-        assert_eq!(
-            refused.status,
-            StatusCode::FORBIDDEN,
-            "{what}: {:#}",
-            refused.body
-        );
-        assert_eq!(refused.body["code"], "feature_not_available");
-    }
-    assert!(
-        f.get("/api/v2/plans/studio")
-            .await
-            .body
-            .get("offer")
-            .is_none()
+        )
+        .await;
+    assert_eq!(unlimited.status, StatusCode::OK, "{:#}", unlimited.body);
+    assert_eq!(
+        unlimited.body["offer"]["eligibility"]["once_per"], "unlimited",
+        "{:#}",
+        unlimited.body
     );
     // The plan's trial is its offer's: no `trial` to write.
     let legacy = f

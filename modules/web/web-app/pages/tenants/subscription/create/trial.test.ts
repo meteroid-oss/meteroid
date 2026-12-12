@@ -16,10 +16,13 @@ import {
   ownTrialSchema,
   pickStartOffer,
   startOfferIssue,
+  trialDaysOf,
   trialEndNote,
   trialEndOf,
+  trialInDays,
   trialRefusal,
   trialRequest,
+  trialReviewNote,
 } from './trial'
 
 import type { TrialEnd } from './trial'
@@ -83,7 +86,9 @@ describe('offerRequest', () => {
   })
 
   it('asks none, or a catalog offer once picked', () => {
-    expect(offerRequest({ startOfferMode: 'none' })).toEqual({ offer: { case: 'none', value: true } })
+    expect(offerRequest({ startOfferMode: 'none' })).toEqual({
+      offer: { case: 'none', value: true },
+    })
     expect(offerRequest({ startOfferMode: 'catalog', startOfferId: 'ofr_1' })).toEqual({
       offer: { case: 'offerId', value: 'ofr_1' },
     })
@@ -190,6 +195,63 @@ describe('a trial of its own’s end', () => {
   })
 })
 
+describe('trialReviewNote', () => {
+  const name = () => undefined
+
+  it('says when billing starts, then the end as the trial card does', () => {
+    const cancels = trialEndNote({ ...converts, atEnd: 'cancel' }, name)
+    expect(trialReviewNote('Dec 15, 2026', cancels)).toBe(
+      'billing starts Dec 15, 2026 · cancels at the end'
+    )
+    expect(trialReviewNote('after 14 days', 'no card → cancels')).toBe(
+      'billing starts after 14 days · no card → cancels'
+    )
+  })
+
+  it('says only when billing starts for a trial that converts, or a free plan’s', () => {
+    expect(trialReviewNote('Dec 15, 2026', trialEndNote(converts, name))).toBe(
+      'billing starts Dec 15, 2026'
+    )
+    expect(trialReviewNote('Dec 15, 2026', undefined)).toBe('billing starts Dec 15, 2026')
+  })
+})
+
+describe('trialDaysOf', () => {
+  const start = new Date(2026, 11, 1, 15, 30)
+
+  it('counts a trial until a date from the start, its end excluded', () => {
+    expect(trialDaysOf({ trialMode: 'custom', trialUntil: new Date(2026, 11, 15) }, start)).toBe(14)
+  })
+
+  it('takes its own days, the offer’s, or none', () => {
+    const offer = create(TrialTermsSchema, { durationDays: 30 })
+    expect(trialDaysOf({ trialMode: 'custom', trialDuration: 7 }, start, offer)).toBe(7)
+    expect(trialDaysOf({ trialMode: 'plan' }, start, offer)).toBe(30)
+    expect(trialDaysOf({ trialMode: 'plan' }, start)).toBe(0)
+    expect(trialDaysOf({ trialMode: 'none', trialDuration: 7 }, start, offer)).toBe(0)
+  })
+})
+
+describe('trialInDays', () => {
+  const start = new Date(2026, 11, 1)
+
+  it('turns an end date into the days it lasts from the start', () => {
+    const inDays = trialInDays({ trialMode: 'custom', trialUntil: new Date(2026, 11, 22) }, start)
+    expect(inDays).toEqual({ trialMode: 'custom', trialDuration: 21, trialUntil: undefined })
+    expect(trialRequest(inDays)?.trial).toEqual({
+      case: 'custom',
+      value: expect.objectContaining({ length: { case: 'days', value: 21 } }),
+    })
+  })
+
+  it('leaves a trial in days, the offer’s and none as they are', () => {
+    const days = { trialMode: 'custom' as const, trialDuration: 7 }
+    expect(trialInDays(days, start)).toBe(days)
+    const plan = { trialMode: 'plan' as const }
+    expect(trialInDays(plan, start)).toBe(plan)
+  })
+})
+
 describe('trialRefusal', () => {
   it('reads the server’s refusal of a trial already had', () => {
     const refused = new ConnectError(
@@ -215,9 +277,7 @@ describe('a trial of its own, until a date', () => {
     expect(ownTrialChoice({ ...offered, until }, offered)).toEqual(
       expect.objectContaining({ trialMode: 'custom', trialUntil: until, trialDuration: undefined })
     )
-    expect(
-      trialRequest(ownTrialChoice({ ...offered, until }, offered))?.trial
-    ).toEqual({
+    expect(trialRequest(ownTrialChoice({ ...offered, until }, offered))?.trial).toEqual({
       case: 'custom',
       value: expect.objectContaining({ length: { case: 'until', value: '2027-01-20' } }),
     })
@@ -255,7 +315,11 @@ describe('a start offer picked', () => {
   it('gives a catalog offer’s trial, asked as the offer’s, never as none', () => {
     const choice = { ...noTrialYet, ...pickStartOffer({ mode: 'catalog', id: 'ofr_1' }, true) }
     expect(choice).toEqual(
-      expect.objectContaining({ startOfferMode: 'catalog', startOfferId: 'ofr_1', trialMode: 'plan' })
+      expect.objectContaining({
+        startOfferMode: 'catalog',
+        startOfferId: 'ofr_1',
+        trialMode: 'plan',
+      })
     )
     expect(offerRequest(choice)).toEqual({ offer: { case: 'offerId', value: 'ofr_1' } })
     expect(trialRequest(choice)).toBeUndefined()
@@ -287,7 +351,11 @@ describe('a start offer picked', () => {
   it('gives the plan’s trial back when the plan’s offer is picked again', () => {
     const choice = { ...noTrialYet, ...pickStartOffer({ mode: 'plan' }, true) }
     expect(choice).toEqual(
-      expect.objectContaining({ startOfferMode: 'plan', startOfferId: undefined, trialMode: 'plan' })
+      expect.objectContaining({
+        startOfferMode: 'plan',
+        startOfferId: undefined,
+        trialMode: 'plan',
+      })
     )
     expect(offerRequest(choice)).toBeUndefined()
     expect(trialRequest(choice)).toBeUndefined()

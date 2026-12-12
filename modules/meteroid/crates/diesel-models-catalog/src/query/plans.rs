@@ -263,9 +263,11 @@ impl PlanRow {
         highlights: serde_json::Value,
         sales_led: bool,
         hide_price: bool,
+        unlisted: bool,
         contact_url: Option<String>,
         product_order: Vec<ProductId>,
         hidden_product_ids: Vec<ProductId>,
+        custom_prices: serde_json::Value,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
         use diesel_models_core::run::RunQueryDsl;
@@ -280,11 +282,13 @@ impl PlanRow {
                 p_dsl::pricing_highlights.eq(highlights),
                 p_dsl::pricing_sales_led.eq(sales_led),
                 p_dsl::pricing_hide_price.eq(hide_price),
+                p_dsl::pricing_unlisted.eq(unlisted),
                 p_dsl::pricing_contact_url.eq(contact_url),
                 p_dsl::pricing_product_order
                     .eq(product_order.into_iter().map(Some).collect::<Vec<_>>()),
                 p_dsl::pricing_hidden_product_ids
                     .eq(hidden_product_ids.into_iter().map(Some).collect::<Vec<_>>()),
+                p_dsl::pricing_custom_prices.eq(custom_prices),
                 p_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ))
             .returning(PlanRow::as_select());
@@ -419,6 +423,7 @@ impl PlanRow {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ));
 
         let query = crate::debug_sql(query);
@@ -719,6 +724,7 @@ impl FullPlanRow {
 
         Ok(PaginatedVec {
             total_results: paginated_rows.total_results,
+            total_is_lower_bound: paginated_rows.total_is_lower_bound,
             total_pages: paginated_rows.total_pages,
             items: full_rows,
         })
@@ -880,6 +886,7 @@ impl PlanRowOverview {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ))
             .into_boxed();
 
@@ -966,6 +973,7 @@ impl PlanRowOverview {
                 p_dsl::pricing_sales_led,
                 p_dsl::pricing_hide_price,
                 p_dsl::sold_for_resource_type_id,
+                p_dsl::pricing_unlisted,
             ))
             .into_boxed();
 

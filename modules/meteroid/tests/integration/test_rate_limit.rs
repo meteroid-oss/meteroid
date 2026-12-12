@@ -359,36 +359,6 @@ async fn test_rate_limit() {
         "the batch is let through after its Retry-After"
     );
 
-    // Above ten buckets (1,000 events), a batch would lock the tenant out for over ten seconds:
-    // refused whole before it is counted, to be split.
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    let oversized: Vec<serde_json::Value> = (0..1_001)
-        .map(|i| {
-            serde_json::json!({
-                "messageId": format!("seg-{i}"),
-                "type": "track",
-                "event": "api_calls",
-                "groupId": "any",
-            })
-        })
-        .collect();
-    let resp = http_client
-        .post(format!(
-            "{}/api/v2/events/segment",
-            setup.config.rest_api_external_url
-        ))
-        .bearer_auth(&api_key)
-        .json(&oversized)
-        .send()
-        .await
-        .expect("HTTP request failed");
-    assert_eq!(resp.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
-    let body = resp.text().await.unwrap();
-    assert!(
-        body.contains("split it into batches of at most 1000 events"),
-        "{body}"
-    );
-
     // ── gRPC rate limit ──────────────────────────────────────────────────────
 
     let mut grpc_rate_limited = None;
@@ -585,7 +555,7 @@ async fn checkout_promo_codes_draw_on_the_customer_code_budget() {
 }
 
 #[tokio::test]
-async fn test_usage_cost_reads_share_a_per_minute_quota() {
+async fn test_usage_reads_share_a_per_minute_quota() {
     helpers::init::logging();
 
     let postgres_connection_string =
@@ -626,7 +596,7 @@ async fn test_usage_cost_reads_share_a_per_minute_quota() {
     .api_tokens
     .clone()
     .create_api_token(tonic::Request::new(CreateApiTokenRequest {
-        name: "usage-costs-quota".to_string(),
+        name: "usage-quota".to_string(),
         ..Default::default()
     }))
     .await
@@ -647,7 +617,7 @@ async fn test_usage_cost_reads_share_a_per_minute_quota() {
         assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
     }
     let status = get(format!(
-        "{base}/api/v1/usage/customer/{}/costs?metric=bandwidth&granularity=DAY&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z",
+        "{base}/api/v1/usage/customer/{}?start_date=2026-01-01&end_date=2026-01-02",
         CUST_UBER_ID.as_base62()
     ))
     .await;

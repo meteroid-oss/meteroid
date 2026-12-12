@@ -1,3 +1,4 @@
+pub use super::measure::{AmountsIn, MetricMeasure};
 use common_domain::identifiers::validator_code;
 use common_domain::ids::{
     BillableMetricId, ProductFamilyId, ProductId, ResourceTypeId, string_serde, string_serde_opt,
@@ -201,6 +202,10 @@ pub struct Metric {
     )]
     pub product_id: Option<ProductId>,
     pub attributed_to: AttributedTo,
+    pub measures: MetricMeasure,
+    /// For a metric of money only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amounts_in: Option<AmountsIn>,
     pub created_at: ApiDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
@@ -252,6 +257,10 @@ pub struct MetricSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_plural: Option<String>,
     pub attributed_to: AttributedTo,
+    pub measures: MetricMeasure,
+    /// For a metric of money only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amounts_in: Option<AmountsIn>,
     pub created_at: ApiDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
@@ -296,6 +305,13 @@ pub struct CreateMetricRequest {
     pub product_id: Option<ProductId>,
     #[serde(default)]
     pub attributed_to: AttributedTo,
+    /// `quantity` when left out.
+    #[serde(default)]
+    pub measures: Option<MetricMeasure>,
+    /// For a metric of money only: `whole_units` when left out. A metric of money takes no
+    /// `unit_conversion`.
+    #[serde(default)]
+    pub amounts_in: Option<AmountsIn>,
 }
 
 #[derive(Clone, Debug, Deserialize, Validate, ToSchema)]
@@ -328,6 +344,12 @@ pub struct UpdateMetricRequest {
     /// metric instead. Otherwise the customers' drafts are recomputed; finalized invoices stay.
     #[serde(default)]
     pub attributed_to: Option<AttributedTo>,
+    /// Absent = unchanged.
+    #[serde(default)]
+    pub measures: Option<MetricMeasure>,
+    /// Absent = unchanged. For a metric of money only; sent alone, the metric stays one of money.
+    #[serde(default)]
+    pub amounts_in: Option<AmountsIn>,
 }
 
 #[derive(Clone, Debug, Deserialize, Validate, IntoParams)]

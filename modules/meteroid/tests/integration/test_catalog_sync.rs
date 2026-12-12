@@ -1,6 +1,7 @@
 //! `catalog-sync` against API v2: a first apply creates the catalog, a second plan finds nothing
 //! to write, and edits to the file come back as updates or, for fixed fields, as conflicts; with
-//! `prune`, what the file no longer names is archived and a feature whose type changed replaced.
+//! `prune`, what the file no longer names is archived and a feature whose type or level changed
+//! replaced.
 use crate::data::ids::CUST_UBER_ID;
 use crate::helpers::rest_v2::fixture;
 use catalog_sync::sync::Change;
@@ -191,8 +192,13 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
         "outside its environments the default gives nothing"
     );
 
-    // Edits: a name, a default and a product's description are updates; a type is a conflict.
+    // Edits: a name, a default and a product's description are updates; a type, or the level of a
+    // feature holding rows (its defaults), is a conflict.
     let edited_text = CATALOG
+        .replace(
+            "[features.mfa]\nname = \"Required MFA\"\ntype = \"boolean\"",
+            "[features.mfa]\nname = \"Required MFA\"\ntype = \"boolean\"\napplies_per = \"tenant\"",
+        )
         .replace("name = \"Signals\"", "name = \"Customer signals\"")
         .replace("defaults = [{ limit = 1 }]", "defaults = [{ limit = 2 }]")
         .replace("Know your revenue.", "Know where revenue comes from.")
@@ -208,9 +214,17 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
         [
             "~ update product intel: description",
             "~ update feature entities: defaults",
+            "~ update feature mfa: defaults",
             "~ update feature rate: defaults",
             "~ update feature signals: name",
         ]
+    );
+    assert!(
+        third
+            .conflicts
+            .iter()
+            .any(|c| c.starts_with("feature mfa: applies per customer, the file says tenant")),
+        "{third}"
     );
     assert!(
         third
@@ -222,7 +236,10 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
     let without_conflict: Vec<Change> = third
         .changes
         .into_iter()
-        .filter(|c| !c.to_string().contains("feature rate"))
+        .filter(|c| {
+            let c = c.to_string();
+            !c.contains("feature rate") && !c.contains("feature mfa")
+        })
         .collect();
     apply(
         &client,
@@ -234,10 +251,24 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
     .await
     .unwrap();
     let fourth = plan(&client, &edited, false).await.unwrap();
-    assert_eq!(codes(&fourth), ["~ update feature rate: defaults"]);
+    assert_eq!(
+        codes(&fourth),
+        [
+            "~ update feature mfa: defaults",
+            "~ update feature rate: defaults"
+        ]
+    );
 
     // Prune: alerts left the file and is archived, after everything else; rate, whose type
-    // changed, is archived and created again under its code.
+    // changed, and mfa, whose level changed, are archived and created again under their code. A
+    // product made outside the file, as plans' charges are, is only listed.
+    let charged = f
+        .post(
+            "/api/v2/products",
+            serde_json::json!({"code": "platform_fee", "name": "Platform fee"}),
+        )
+        .await;
+    assert!(charged.status.is_success(), "{:#}", charged.body);
     let pruned = Catalog::parse(&without(&edited_text, "[features.alerts]")).unwrap();
     let kept = plan(&client, &pruned, false).await.unwrap();
     assert!(
@@ -257,12 +288,17 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
         at("+ create feature rate"),
         at("- archive feature rate") + 1
     );
+    assert_eq!(at("+ create feature mfa"), at("- archive feature mfa") + 1);
     assert!(at("- archive feature alerts") > at("+ create feature rate"));
     assert!(
-        changes
-            .iter()
-            .all(|c| c != "- archive product intel" && c != "- archive resource type tenant"),
+        changes.iter().all(|c| c != "- archive product intel"
+            && c != "- archive product platform_fee"
+            && c != "- archive resource type tenant"),
         "{changes:?}"
+    );
+    assert!(
+        fifth.unmanaged.iter().any(|u| u == "product platform_fee"),
+        "{fifth}"
     );
     apply(&client, &fifth).await.unwrap();
 
@@ -271,6 +307,9 @@ async fn test_catalog_sync_applies_then_finds_nothing_to_write() {
     let rate = f.get("/api/v2/features/rate").await;
     assert_eq!(rate.body["status"], "active", "{:#}", rate.body);
     assert_eq!(rate.body["type"]["type"], "limit", "{:#}", rate.body);
+    let mfa = f.get("/api/v2/features/mfa").await;
+    assert_eq!(mfa.body["status"], "active", "{:#}", mfa.body);
+    assert_eq!(mfa.body["applies_per"]["code"], "tenant", "{:#}", mfa.body);
     let sixth = plan(&client, &pruned, true).await.unwrap();
     assert!(sixth.is_empty(), "{sixth}");
 }

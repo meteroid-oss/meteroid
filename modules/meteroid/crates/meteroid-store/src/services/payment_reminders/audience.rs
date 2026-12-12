@@ -278,6 +278,10 @@ fn bound_query<'a>(
     compiled: &CompiledPredicate,
     segments: &HashMap<SegmentId, Vec<Uuid>>,
 ) -> BoxedSqlQuery<'a, Pg, SqlQuery> {
+    // The billing date, not the database's: an instance's test clock can run ahead.
+    let today_placeholder = format!("${}::date", compiled.binds.len() + 3);
+    let binds_today = facts_sql.contains("{today}");
+    let facts_sql = facts_sql.replace("{today}", &today_placeholder);
     let sql = format!(
         "{facts_sql} SELECT {projection} FROM f WHERE {}",
         compiled.sql
@@ -298,6 +302,9 @@ fn bound_query<'a>(
                 segments.get(&id).cloned().unwrap_or_default(),
             ),
         };
+    }
+    if binds_today {
+        query = query.bind::<sql_types::Date, _>(common_clock::now().date_naive());
     }
     query
 }

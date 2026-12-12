@@ -106,7 +106,10 @@ pub(crate) fn subscription_grant_to_proto(
         status: status_to_proto(grant.status) as i32,
         from: grant.from.as_proto(),
         until: grant.until.map(|until| until.as_proto()),
-        source: source_to_proto(grant.application.source) as i32,
+        source: match grant.application.phase_id {
+            Some(_) => proto::subscription_grant::Source::Phase,
+            None => source_to_proto(grant.application.source),
+        } as i32,
         offer_id: grant.application.offer_id.as_proto(),
         coupon_id: grant.application.coupon_id.map(|id| id.as_proto()),
         application_id: grant.application.id.as_proto(),

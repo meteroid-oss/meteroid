@@ -101,6 +101,12 @@ const GrantDialogShell = ({
 const creditSchema = z.object({
   amount: z.string().trim().refine(isPositive, { message: 'Enter a positive amount' }),
   currency: z.string().min(1, 'Select a currency'),
+  otherAmounts: z.array(
+    z.object({
+      currency: z.string().min(1, 'Select a currency'),
+      amount: z.string().trim().refine(isPositive, { message: 'Enter a positive amount' }),
+    })
+  ),
   scope: z.enum(['customer', 'subscription']),
 })
 
@@ -120,9 +126,11 @@ export const CreditGrantDialog = ({
     defaultValues: {
       amount: initial?.amount ?? '',
       currency: initial?.currency ?? defaultCurrency ?? '',
+      otherAmounts: initial?.otherAmounts ?? [],
       scope: initial?.scope ?? 'customer',
     },
   })
+  const amountsControl = methods.control as unknown as Control<CouponTermsFormFields>
   return (
     <Form {...methods}>
       <GrantDialogShell
@@ -145,6 +153,7 @@ export const CreditGrantDialog = ({
           />
           <CurrencySelect control={methods.control} name="currency" layout="vertical" />
         </div>
+        <OtherAmountsField control={amountsControl} />
         <ChoiceCardsFormField
           control={methods.control}
           name="scope"

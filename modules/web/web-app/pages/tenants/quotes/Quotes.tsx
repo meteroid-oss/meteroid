@@ -178,6 +178,7 @@ export const Quotes = () => {
           <QuotesTable
             data={quotes}
             totalCount={totalCount}
+            totalIsLowerBound={quotesQuery.data?.paginationMeta?.totalIsLowerBound}
             pagination={pagination}
             setPagination={setPagination}
             sorting={sorting}

@@ -55,6 +55,7 @@ interface InvoicesTableProps {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  totalIsLowerBound?: boolean
   isLoading?: boolean
   sorting?: SortingState
   onSortingChange?: OnChangeFn<SortingState>
@@ -214,6 +215,7 @@ export const InvoicesTable = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
   isLoading,
   sorting,
   onSortingChange,
@@ -361,6 +363,7 @@ export const InvoicesTable = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
       rowLink={row => `${basePath}/invoices/${row.original.id}`}
       onRowIntent={row => prefetch(getInvoice, { id: row.original.id })}

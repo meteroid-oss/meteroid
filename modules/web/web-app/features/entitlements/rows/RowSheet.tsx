@@ -144,7 +144,7 @@ export type RowScope = {
   soldForTypeId?: string
   /** An add-on bought several times: Add is preselected. */
   multiInstance?: boolean
-  /** The owner as the preview names it: "Each site on Growth". */
+  /** The owner as the preview names it: "Every site on Growth". */
   ownerName?: string
   /** A draft plan version, whose credits a credit limit's grant writes. */
   isDraftVersion?: boolean
@@ -1024,6 +1024,11 @@ function Warnings({
   )
     notes.push(
       `Needs a ${isLimit(feature) ? 'limit' : 'value'} across all ${lower(own.pluralName)} on the plan.`
+    )
+  // Written before on/off features took their feature's level only: such a row only switches off.
+  if (isOnOff(feature) && level !== 'feature')
+    notes.push(
+      `An on/off feature applies ${own ? `to every ${lower(own.name)}` : 'to the whole customer'}: remove this row and add it again.`
     )
   if (!notes.length) return null
   return (

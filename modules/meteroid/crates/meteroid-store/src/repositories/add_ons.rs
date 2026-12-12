@@ -596,6 +596,7 @@ impl AddOnInterface for Store {
             items,
             total_pages: paginated.total_pages,
             total_results: paginated.total_results,
+            total_is_lower_bound: paginated.total_is_lower_bound,
         })
     }
 

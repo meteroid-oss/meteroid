@@ -16,6 +16,7 @@ use common_domain::ids::{AliasOr, BaseId, CustomerId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
+use meteroid_app::portal::self_service::SignupRefusal;
 use meteroid_domain::api_key_permissions::ApiResource;
 use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
@@ -173,26 +174,21 @@ pub async fn create_customer(
     }
     let customer_new = create_req_to_domain(payload)?;
     let signup_offer = if signup {
-        if !app_state
-            .feature_resolver
-            .resolve_tenant(authorized_state.organization_id, authorized_state.tenant_id)
+        let offer = app_state
+            .portal_self_service
+            .signup_offer(
+                authorized_state.organization_id,
+                authorized_state.tenant_id,
+                signup_family,
+                customer_new.currency.as_deref(),
+                &[],
+            )
             .await
-            .is_enabled(meteroid_app::features::gates::PORTAL_SELF_SERVICE)
-        {
-            return Err(RestApiError::Forbidden);
-        }
-        Some(
-            app_state
-                .services
-                .signup_offer_for(
-                    authorized_state.tenant_id,
-                    signup_family,
-                    customer_new.currency.as_deref(),
-                    &[],
-                )
-                .await
-                .map_err(RestApiError::from)?,
-        )
+            .map_err(|refusal| match refusal {
+                SignupRefusal::Unavailable => RestApiError::Forbidden,
+                SignupRefusal::Store(report) => RestApiError::from(report),
+            })?;
+        Some(offer)
     } else {
         None
     };

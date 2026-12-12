@@ -27,6 +27,7 @@ impl From<PaginatedRequest> for domain::PaginationRequest {
         domain::PaginationRequest {
             page: val.page.unwrap_or(0),
             per_page: val.per_page,
+            exact_total: true,
         }
     }
 }

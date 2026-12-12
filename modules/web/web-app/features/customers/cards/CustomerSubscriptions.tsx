@@ -127,8 +127,8 @@ const SubscriptionRow = ({ subscription: s }: { subscription: Subscription }) =>
             <span className="truncate font-medium text-foreground">
               {s.planName} v{s.version}
             </span>
-            {s.status !== SubscriptionStatus.ACTIVE && (
-              <SubscriptionStatusBadge status={s.status} />
+            {(s.status !== SubscriptionStatus.ACTIVE || s.pastDue) && (
+              <SubscriptionStatusBadge status={s.status} pastDue={s.pastDue} />
             )}
           </div>
           {s.resourceId && (

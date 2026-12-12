@@ -106,6 +106,19 @@ impl MollieClient {
         self.execute(request_builder, retry_strategy)
     }
 
+    /// A `DELETE` answered with `204 No Content`.
+    pub(crate) async fn delete_no_content(
+        &self,
+        path: &str,
+        api_key: &SecretString,
+        retry_strategy: RetryStrategy,
+    ) -> Result<(), MollieError> {
+        let url = self.url(path);
+        let request_builder = self.create_init_request(Method::DELETE, url, api_key);
+        Self::send_inner(request_builder, retry_strategy).await?;
+        Ok(())
+    }
+
     fn create_init_request(
         &self,
         method: Method,

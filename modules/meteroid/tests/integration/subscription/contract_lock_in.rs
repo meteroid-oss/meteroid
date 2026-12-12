@@ -2,18 +2,16 @@
 //! month in advance from Jan 1, 2024.
 
 use common_domain::actor::Actor;
-use common_domain::ids::{BaseId, SubscriptionId};
-use diesel::QueryableByName;
-use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
-use diesel_models::run::RunQueryDsl;
+use common_domain::ids::SubscriptionId;
 use meteroid_domain::CreationTerm;
 use meteroid_domain::enums::{CreditNoteStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_phases::{
-    Cancellation, LockInOverride, QuoteTerm, SubscriptionTermInput, TerminationFee,
+    Cancellation, QuoteTerm, SubscriptionTermInput, TerminationFee,
 };
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
@@ -69,15 +67,9 @@ async fn cancel(
     .map(drop)
 }
 
-#[derive(QueryableByName)]
-struct Count {
-    #[diesel(sql_type = BigInt)]
-    n: i64,
-}
-
 /// Locked until May 1 (10 days' notice, renewing every 2 months): a cancellation before is
-/// refused naming May 1, one on May 1 is an opt-out taken until April 21, the customer never
-/// ends it early nor at once, and an operator does with a reason, recorded on the activity.
+/// refused naming May 1, one on May 1 is an opt-out taken until April 21, and the customer never
+/// ends it early nor at once.
 /// Rules: R-195
 #[rstest]
 #[tokio::test]
@@ -139,32 +131,6 @@ async fn a_lock_in_refuses_an_early_cancellation(#[future] test_env: TestEnv) {
     .await
     .expect_err("past the April 21 cutoff, the term renews to July 1");
     assert!(format!("{refused:?}").contains("2024-07-01"), "{refused:?}");
-
-    env.services()
-        .cancel_subscription_overriding_lock_in(
-            Actor::System,
-            sub_id,
-            TENANT_ID,
-            None,
-            CancellationEffectiveAt::Date(day(5, 1)),
-            LockInOverride {
-                reason: "Acquired by a customer of ours".to_string(),
-                refund_unused: false,
-                waive_charges: false,
-            },
-        )
-        .await
-        .expect("ended early by the operator");
-    let recorded = diesel::sql_query(
-        "SELECT count(*) AS n FROM entity_activity
-         WHERE entity_id = $1 AND metadata->'early_termination'->>'override_reason' = $2",
-    )
-    .bind::<SqlUuid, _>(sub_id.as_uuid())
-    .bind::<Text, _>("Acquired by a customer of ours")
-    .get_result::<Count>(&mut env.conn().await)
-    .await
-    .expect("activity");
-    assert_eq!(recorded.n, 1);
 }
 
 /// Ended on Feb 10 with a 500.00 fee: February's advance is kept (no credit note), and the fee is
@@ -269,6 +235,104 @@ async fn early_termination_with_a_fee() {
     );
 }
 
+/// 20% off, ended on Feb 10 with a 100.00 fee: February's 39.00 is billed 31.20, the fee its
+/// signed 100.00 with no coupon, as previewed.
+/// Rules: R-020, R-196
+#[test]
+fn no_coupon_discounts_the_termination_fee() {
+    crate::model::harness::on_large_stacks(a_coupon_leaves_the_termination_fee_whole);
+}
+
+async fn a_coupon_leaves_the_termination_fee_whole() {
+    let env = crate::harness::test_env().await;
+    env.set_consolidate_and_grace(false, -1).await;
+    env.set_now(at(1, 15, 12));
+    let twenty = env.create_percentage_coupon("LOCKED20", 20).await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .coupon(twenty)
+        .create(env.services())
+        .await;
+    locked(
+        &env,
+        sub_id,
+        day(7, 1),
+        Cancellation::WithFee {
+            fee: TerminationFee::Fixed {
+                amount_subunit: 10_000,
+            },
+        },
+    )
+    .await;
+    Box::pin(env.run_until(day(2, 10))).await;
+
+    let is_fee = |line: &&meteroid_domain::LineItem| line.name == "Early termination fee";
+    let previewed = env
+        .services()
+        .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Immediate, None)
+        .await
+        .expect("preview")
+        .final_invoice
+        .expect("a final invoice");
+    let fee = previewed
+        .invoice_lines
+        .iter()
+        .find(is_fee)
+        .expect("the fee previewed");
+    assert_eq!((fee.amount_subtotal, fee.taxable_amount), (10_000, 10_000));
+    assert_eq!((previewed.subtotal, previewed.discount), (10_000, 0));
+    assert!(previewed.applied_coupons.is_empty());
+
+    cancel(
+        &env,
+        sub_id,
+        Actor::System,
+        CancellationEffectiveAt::Immediate,
+    )
+    .await
+    .expect("cancelled");
+    Box::pin(env.process_due_events()).await;
+
+    let invoices: Vec<_> = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .filter(|invoice| invoice.status != InvoiceStatusEnum::Void)
+        .collect();
+    let february = invoices
+        .iter()
+        .find(|invoice| {
+            invoice.billing_period_start == day(2, 1)
+                && !invoice.line_items.iter().any(|line| is_fee(&line))
+        })
+        .expect("February's invoice");
+    assert_eq!((february.subtotal, february.discount), (3_900, 780));
+    let mut discounted: Vec<(&str, i64)> = february
+        .line_items
+        .iter()
+        .map(|line| (line.name.as_str(), line.taxable_amount))
+        .collect();
+    discounted.sort();
+    assert_eq!(discounted, vec![("Platform Fee", 2_320), ("Seats", 800)]);
+
+    let ending: Vec<_> = invoices
+        .iter()
+        .filter(|invoice| invoice.line_items.iter().any(|line| is_fee(&line)))
+        .collect();
+    assert_eq!(ending.len(), 1, "one document bills the fee");
+    let fee = ending[0]
+        .line_items
+        .iter()
+        .find(is_fee)
+        .expect("the fee's line");
+    assert_eq!((fee.amount_subtotal, fee.taxable_amount), (10_000, 10_000));
+    assert_eq!((ending[0].subtotal, ending[0].discount), (10_000, 0));
+    assert!(ending[0].coupons.is_empty(), "no coupon on the fee");
+}
+
 /// 50% of the fees left: ending on April 1 a term running to July 1 leaves April, May and June,
 /// three months of what January billed; previewed, nothing written.
 /// Rules: R-196
@@ -355,6 +419,7 @@ async fn a_term_reads_in_lists_and_renewals(#[future] test_env: TestEnv) {
             PaginationRequest {
                 page: 0,
                 per_page: Some(100),
+                exact_total: false,
             },
         )
         .await

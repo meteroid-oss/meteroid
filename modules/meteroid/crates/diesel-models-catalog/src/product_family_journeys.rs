@@ -27,6 +27,9 @@ pub struct ProductFamilyJourneyRow {
     pub checkout_only_buyer_type: Option<CustomerTypeEnum>,
     pub checkout_success_url: Option<String>,
     pub checkout_cancel_url: Option<String>,
+    /// Since when a cancelled subscription returns its customer to the free sign-up plan; none:
+    /// it does not.
+    pub cancelled_return_since: Option<DateTime<Utc>>,
 }
 
 /// The pricing page's switches, kept in the journey's row and written apart from it.

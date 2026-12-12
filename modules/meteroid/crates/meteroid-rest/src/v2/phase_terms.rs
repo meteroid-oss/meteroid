@@ -43,7 +43,7 @@ use meteroid_store::repositories::prices::PriceInterface;
 use meteroid_store::repositories::{CatalogCodesInterface, PlansInterface};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use utoipa::ToSchema;
 
 /// The longest a phase's promotion lasts, in months.
@@ -72,8 +72,9 @@ pub fn kept() -> PhaseMinimum {
 
 /// A charge a phase prices, adds or removes: one of the subscription's (`charge`), one of the
 /// plan's (`plan_charge`), or one it adds (`added`, or `new_product` for a product it makes). A
-/// charge named is priced by one amount (`price`), a price of any model (`model`) or a catalog
-/// price of its product (`price_id`), or `removed`.
+/// charge named is priced by one amount (`price`), an amount in each option and currency the plan
+/// sells it in (`prices`, a plan's phases, as its charges list them), a price of any model
+/// (`model`) or a catalog price of its product (`price_id`), or `removed`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone)]
 pub struct PhaseCharge {
     /// The subscription's charge, in a subscription's timeline: the `id` its charge reads on
@@ -121,6 +122,12 @@ pub struct PhaseCharge {
     /// Billed nothing over the phase; the next phase not removing it bills it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
+    /// A plan's phase: the plan charge's price in each option and currency the plan sells it in,
+    /// as its `charges` list them (any model; `option` `*` for every option), every one of them;
+    /// a subscription takes its own option's and currency's. Needed for a charge sold at several
+    /// prices, where one `price` or `model` would name none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prices: Vec<ChargePrice>,
 }
 
 /// A charge for a product the phase makes, in the plan's product family and outside the
@@ -271,6 +278,13 @@ pub struct PhaseCreditInput {
     pub amount: Decimal,
     /// ISO 4217.
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// `customer` when left out.
     #[serde(default)]
     pub scope: Option<CreditScope>,
@@ -329,6 +343,13 @@ pub struct PhaseCredit {
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     pub currency: String,
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     pub scope: CreditScope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub months: Option<u32>,
@@ -725,6 +746,79 @@ async fn row_entry(
     })
 }
 
+/// `prices` as a plan phase's prices by option and currency for the plan charge `component`, each
+/// option named by its alias (`*` every option) and each model read as the plan's charges read
+/// theirs.
+async fn cells_in(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    plan: &PlanCharges,
+    component: PriceComponentId,
+    prices: &[ChargePrice],
+    at: &str,
+) -> Result<Vec<domain::PhaseCell>, Problem> {
+    bounds::count(prices.len(), bounds::MAX_CHARGES, at, "prices")?;
+    let full = plan
+        .fp
+        .price_components
+        .iter()
+        .find(|c| c.id == component)
+        .ok_or_else(|| Problem::field(at, "not_found", "The plan has no such charge"))?;
+    let stored = plan_stored(full, at)?;
+    let mut cells = Vec::new();
+    for (k, price) in prices.iter().enumerate() {
+        let path = format!("{at}/{k}");
+        if price.credit_unit.is_some() || price.grant.is_some() {
+            return Err(Problem::field(
+                path,
+                "invalid",
+                "A phase's price by option and currency is in money: it takes no credit unit or \
+                 grant",
+            ));
+        }
+        let raw = price.option.trim();
+        let options: Vec<_> = if raw == crate::v2::charges::EVERY_OPTION {
+            plan.fp.version.options.iter().collect()
+        } else {
+            let option = plan
+                .fp
+                .version
+                .options
+                .iter()
+                .find(|option| {
+                    option.alias.eq_ignore_ascii_case(raw) || option.id.to_string() == raw
+                })
+                .ok_or_else(|| {
+                    Problem::field(
+                        format!("{path}/option"),
+                        "not_found",
+                        format!("The plan has no option {raw}"),
+                    )
+                })?;
+            vec![option]
+        };
+        let currency = price.currency.trim().to_ascii_uppercase();
+        let input = override_price(
+            reader,
+            tenant_id,
+            &stored,
+            &price.model,
+            price.cadence,
+            &currency,
+            &path,
+        )
+        .await?;
+        for option in options {
+            cells.push(domain::PhaseCell {
+                option: option.id,
+                currency: currency.clone(),
+                price: PriceEntry::New(input.clone()),
+            });
+        }
+    }
+    Ok(cells)
+}
+
 async fn charges_in(
     reader: &impl Reader,
     tenant_id: TenantId,
@@ -757,6 +851,7 @@ async fn charges_in(
         }
         let priced = [
             charge.price.is_some(),
+            !charge.prices.is_empty(),
             charge.model.is_some(),
             charge.price_id.is_some(),
             charge.removed,
@@ -765,8 +860,16 @@ async fn charges_in(
             return Err(Problem::field(
                 path,
                 "invalid",
-                "A phase prices a charge by `price`, `model` or `price_id`, or removes it: one \
-                 of them",
+                "A phase prices a charge by `price`, `prices`, `model` or `price_id`, or removes \
+                 it: one of them",
+            ));
+        }
+        if !charge.prices.is_empty() && (charge.plan_charge.is_none() || scope.plan.is_none()) {
+            return Err(Problem::field(
+                format!("{path}/prices"),
+                "invalid",
+                "`prices` price a plan's charge, named by `plan_charge`, in each option and \
+                 currency the plan sells it in",
             ));
         }
         if let Some(added) = &charge.added {
@@ -893,6 +996,17 @@ async fn charges_in(
                 }
             };
             component.plan_component = Some(id);
+            if let Some(plan) = scope.plan.filter(|_| !charge.prices.is_empty()) {
+                component.cells = cells_in(
+                    reader,
+                    tenant_id,
+                    plan,
+                    id,
+                    &charge.prices,
+                    &format!("{path}/prices"),
+                )
+                .await?;
+            }
         }
         components.push(component);
     }
@@ -1063,9 +1177,13 @@ async fn promotions_in(
                     discount_in(reader, tenant_id, &p.discount, &add_ons, &path).await?,
                 )
             }
-            PhasePromotionInput::Credit(p) => {
-                GrantDefinition::Credit(credit_in(p.amount, &p.currency, p.scope, &path)?)
-            }
+            PhasePromotionInput::Credit(p) => GrantDefinition::Credit(credit_in(
+                p.amount,
+                &p.currency,
+                &p.amounts,
+                p.scope,
+                &path,
+            )?),
             PhasePromotionInput::Entitlement(p) => GrantDefinition::Entitlement(
                 entitlement_in(
                     reader,
@@ -1120,11 +1238,15 @@ fn promotion_in_currency(
             }
             _ => Ok(()),
         },
-        GrantDefinition::Credit(credit) if !same(&credit.currency) => Err(Problem::field(
-            format!("{path}/currency"),
-            "invalid",
-            format!("A credit is in the subscription's currency, {currency}"),
-        )),
+        GrantDefinition::Credit(credit)
+            if !same(&credit.currency) && !credit.amounts.keys().any(|c| same(c)) =>
+        {
+            Err(Problem::field(
+                format!("{path}/currency"),
+                "invalid",
+                format!("A credit has an amount in the subscription's currency, {currency}"),
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -1316,6 +1438,85 @@ fn model_of(stored: Option<StoredCharge>, names: &CatalogNames) -> Option<PriceM
     charge.prices.into_iter().next().map(|price| price.model)
 }
 
+/// Each plan phase charge's prices by option and currency as stored charges to read, by phase and
+/// charge as `phases` hold them: its plan component's product and structure, the price of each
+/// cell (its own, or the catalog price it names), by option id.
+async fn cells_stored(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    phases: &[&domain::PhaseTerms],
+) -> Result<Vec<Vec<Vec<(String, StoredCharge)>>>, Problem> {
+    let mut out = Vec::with_capacity(phases.len());
+    for terms in phases {
+        let mut charges = Vec::with_capacity(terms.components.len());
+        for component in &terms.components {
+            charges.push(component_cells(reader, tenant_id, component).await?);
+        }
+        out.push(charges);
+    }
+    Ok(out)
+}
+
+/// A plan phase charge's prices by option and currency as stored charges to read; none for a
+/// charge priced otherwise.
+async fn component_cells(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    component: &domain::PhaseComponent,
+) -> Result<Vec<(String, StoredCharge)>, Problem> {
+    use meteroid_store::repositories::price_components::PriceComponentInterface;
+    let Some(plan_component) = component
+        .plan_component
+        .filter(|_| !component.cells.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let charge = reader
+        .store()
+        .get_price_component_by_id(tenant_id, plan_component)
+        .await?;
+    let Some(product_id) = charge.product_id else {
+        return Ok(Vec::new());
+    };
+    let existing: Vec<PriceId> = component
+        .cells
+        .iter()
+        .filter_map(|cell| cell.price.existing_price_id())
+        .collect();
+    let catalog = if existing.is_empty() {
+        Vec::new()
+    } else {
+        reader
+            .store()
+            .list_prices_by_ids(&existing, tenant_id)
+            .await?
+    };
+    let mut cells = Vec::new();
+    for cell in &component.cells {
+        let price = match &cell.price {
+            PriceEntry::New(_) => own_price(Some(&cell.price)),
+            PriceEntry::Existing(id) => catalog.iter().find(|p| p.id == *id).map(|p| StoredPrice {
+                cadence: p.cadence,
+                currency: p.currency.clone(),
+                pricing: p.pricing.clone(),
+                credit_unit: None,
+                options: OptionSet::Every,
+            }),
+        };
+        let Some(price) = price else { continue };
+        cells.push((
+            cell.option.to_string(),
+            StoredCharge {
+                name: charge.name.clone(),
+                product_id,
+                structure: charge.fee_structure.clone(),
+                prices: vec![price],
+            },
+        ));
+    }
+    Ok(cells)
+}
+
 /// Each of `phases`' terms as a response reads them; `subscription` is the subscription whose
 /// rows give its charges' structures.
 pub async fn terms_out(
@@ -1368,11 +1569,19 @@ pub async fn terms_out(
                 .collect()
         })
         .collect();
+    let cells_stored = cells_stored(reader, tenant_id, phases).await?;
     let named: Vec<&StoredCharge> = stored
         .iter()
         .chain(&add_ons_stored)
         .flatten()
         .flatten()
+        .chain(
+            cells_stored
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|(_, stored)| stored),
+        )
         .collect();
     let names = CatalogNames::load(reader, tenant_id, named).await?;
     let definitions: Vec<&GrantDefinition> = phases
@@ -1386,78 +1595,97 @@ pub async fn terms_out(
         .iter()
         .zip(stored)
         .zip(add_ons_stored)
-        .map(|((terms, stored), add_ons_stored)| TermsRead {
-            charges: terms
-                .components
-                .iter()
-                .zip(stored)
-                .map(|(component, stored)| {
-                    let price_id = component
-                        .price_entry
-                        .as_ref()
-                        .and_then(PriceEntry::existing_price_id);
-                    let (added, new_product, model) = match &component.product {
-                        Some(product) => {
-                            let rendered = stored
-                                .and_then(|stored| render(&stored, &[], &names, "/charges").ok());
-                            match product.product_id {
-                                Some(_) => (rendered, None, None),
-                                None => {
-                                    let name = product
-                                        .new_product_name
-                                        .clone()
-                                        .or_else(|| component.name.clone())
-                                        .unwrap_or_default();
-                                    (
-                                        None,
-                                        rendered.map(|charge| PhaseNewProduct::of(name, charge)),
-                                        None,
-                                    )
+        .zip(&cells_stored)
+        .map(
+            |(((terms, stored), add_ons_stored), phase_cells)| TermsRead {
+                charges: terms
+                    .components
+                    .iter()
+                    .zip(stored)
+                    .zip(phase_cells)
+                    .map(|((component, stored), cells)| {
+                        let price_id = component
+                            .price_entry
+                            .as_ref()
+                            .and_then(PriceEntry::existing_price_id);
+                        let (added, new_product, model) = match &component.product {
+                            Some(product) => {
+                                let rendered = stored.and_then(|stored| {
+                                    render(&stored, &[], &names, "/charges").ok()
+                                });
+                                match product.product_id {
+                                    Some(_) => (rendered, None, None),
+                                    None => {
+                                        let name = product
+                                            .new_product_name
+                                            .clone()
+                                            .or_else(|| component.name.clone())
+                                            .unwrap_or_default();
+                                        (
+                                            None,
+                                            rendered
+                                                .map(|charge| PhaseNewProduct::of(name, charge)),
+                                            None,
+                                        )
+                                    }
                                 }
                             }
+                            None => (None, None, model_of(stored, &names)),
+                        };
+                        PhaseCharge {
+                            charge: component.lineage,
+                            plan_charge: component.plan_component.map(|id| id.to_string()),
+                            added,
+                            new_product,
+                            name: component.name.clone(),
+                            price: component.price,
+                            model,
+                            price_id,
+                            removed: component.removed,
+                            // By option id: a plan's reading names them by alias.
+                            prices: cells
+                                .iter()
+                                .filter_map(|(option, stored)| {
+                                    let mut price = render(stored, &[], &names, "/prices")
+                                        .ok()?
+                                        .prices
+                                        .into_iter()
+                                        .next()?;
+                                    price.option = option.clone();
+                                    Some(price)
+                                })
+                                .collect(),
                         }
-                        None => (None, None, model_of(stored, &names)),
-                    };
-                    PhaseCharge {
-                        charge: component.lineage,
-                        plan_charge: component.plan_component.map(|id| id.to_string()),
-                        added,
-                        new_product,
-                        name: component.name.clone(),
-                        price: component.price,
-                        model,
-                        price_id,
-                        removed: component.removed,
-                    }
-                })
-                .collect(),
-            add_ons: terms
-                .add_ons
-                .iter()
-                .zip(add_ons_stored)
-                .map(|(add_on, stored)| PhaseAddOn {
-                    add_on: add_ons
-                        .get(&add_on.add_on_id)
-                        .map(|definition| definition.code.clone())
-                        .unwrap_or_else(|| add_on.add_on_id.to_string()),
-                    quantity: add_on.quantity,
-                    price: add_on.price,
-                    model: model_of(stored, &names),
-                    price_id: add_on
-                        .price_entry
-                        .as_ref()
-                        .and_then(PriceEntry::existing_price_id),
-                    free: add_on.free,
-                    removed: add_on.removed,
-                    name: add_on.name.clone(),
-                })
-                .collect(),
-            promotions: terms
-                .promotions
-                .iter()
-                .filter_map(|promotion| promotion_out(&grant_names, promotion))
-                .collect(),
-        })
+                    })
+                    .collect(),
+                add_ons: terms
+                    .add_ons
+                    .iter()
+                    .zip(add_ons_stored)
+                    .map(|(add_on, stored)| PhaseAddOn {
+                        add_on: add_ons
+                            .get(&add_on.add_on_id)
+                            .map(|definition| definition.code.clone())
+                            .unwrap_or_else(|| add_on.add_on_id.to_string()),
+                        quantity: add_on.quantity,
+                        price: add_on.price,
+                        model: model_of(stored, &names),
+                        price_id: add_on
+                            .price_entry
+                            .as_ref()
+                            .and_then(PriceEntry::existing_price_id),
+                        free: add_on.free,
+                        removed: add_on.removed,
+                        name: add_on.name.clone(),
+                    })
+                    .collect(),
+                promotions: terms
+                    .promotions
+                    .iter()
+                    .filter_map(|promotion| promotion_out(&grant_names, promotion))
+                    .collect(),
+            },
+        )
         .collect())
 }
 
@@ -1472,6 +1700,11 @@ fn promotion_out(names: &GrantNames, promotion: &domain::PhasePromotion) -> Opti
         GrantDefinition::Credit(c) => PhasePromotion::Credit(PhaseCredit {
             amount: c.amount.normalize(),
             currency: c.currency.clone(),
+            amounts: c
+                .amounts
+                .iter()
+                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+                .collect(),
             scope: c.scope.into(),
             months,
         }),
@@ -1540,6 +1773,7 @@ mod tests {
             currency: currency.to_string(),
             amount: Decimal::TEN,
             scope: CouponCreditScope::Customer,
+            amounts: Default::default(),
         })
     }
 

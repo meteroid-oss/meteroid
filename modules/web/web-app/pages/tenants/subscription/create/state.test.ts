@@ -4,13 +4,16 @@ import { describe, expect, it } from 'vitest'
 import { PriceComponentSchema } from '@/rpc/api/pricecomponents/v1/models_pb'
 import { PriceSchema } from '@/rpc/api/prices/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
+import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import {
   billsNothing,
   chargesNothing,
+  createSubscriptionAtom,
   effectiveSubscriptionPrices,
   resourceFor,
   soldPrices,
+  withStart,
 } from './state'
 
 const pack = (id: string, cadence: BillingPeriod, unitPrice: string) =>
@@ -45,8 +48,12 @@ describe('resourceFor', () => {
   it('keeps the URL resource for the URL customer only', () => {
     expect(resourceFor('cus_a', {}, 'cus_a', 'res_1')).toBe('res_1')
     expect(resourceFor('cus_b', {}, 'cus_a', 'res_1')).toBeUndefined()
-    expect(resourceFor('cus_b', { customerId: 'cus_a', resourceId: 'res_1' }, 'cus_a', 'res_1')).toBeUndefined()
-    expect(resourceFor('cus_a', { customerId: 'cus_a', resourceId: 'res_2' }, 'cus_a', 'res_1')).toBe('res_2')
+    expect(
+      resourceFor('cus_b', { customerId: 'cus_a', resourceId: 'res_1' }, 'cus_a', 'res_1')
+    ).toBeUndefined()
+    expect(
+      resourceFor('cus_a', { customerId: 'cus_a', resourceId: 'res_2' }, 'cus_a', 'res_1')
+    ).toBe('res_2')
   })
 })
 
@@ -73,16 +80,22 @@ describe('a sale that charges nothing', () => {
   })
 
   it('charges once a price is positive, usage is billed or a price is unknown', () => {
-    expect(chargesNothing(soldPrices(plan(rate('base', '0'), rate('pro', '9')), none, [], 'EUR'))).toBe(false)
+    expect(
+      chargesNothing(soldPrices(plan(rate('base', '0'), rate('pro', '9')), none, [], 'EUR'))
+    ).toBe(false)
     expect(chargesNothing(soldPrices(plan(usage), none, [], 'EUR'))).toBe(false)
     expect(chargesNothing(soldPrices(plan(rate('base', '0')), none, [{}], 'EUR'))).toBe(false)
   })
 
   it('reads the editor: a removed charge is not sold, an added add-on is', () => {
     const components = plan(rate('base', '0'), rate('pro', '9'))
-    expect(chargesNothing(soldPrices(components, { ...none, removed: ['pc_1'] }, [], 'EUR'))).toBe(true)
+    expect(chargesNothing(soldPrices(components, { ...none, removed: ['pc_1'] }, [], 'EUR'))).toBe(
+      true
+    )
     expect(
-      chargesNothing(soldPrices(plan(rate('base', '0')), none, [{ price: rate('addon', '5') }], 'EUR'))
+      chargesNothing(
+        soldPrices(plan(rate('base', '0')), none, [{ price: rate('addon', '5') }], 'EUR')
+      )
     ).toBe(false)
   })
 
@@ -90,5 +103,43 @@ describe('a sale that charges nothing', () => {
     const prices = soldPrices([{ ...component, prices: [component.prices[0]] }], none, [], 'EUR')
     expect(chargesNothing(prices)).toBe(true)
     expect(billsNothing(prices)).toBe(false)
+  })
+})
+
+describe('withStart', () => {
+  const untilDec22 = {
+    ...createSubscriptionAtom.init,
+    startDate: new Date(2026, 11, 1),
+    startsToday: false,
+    trialMode: 'custom' as const,
+    trialUntil: new Date(2026, 11, 22),
+  }
+
+  it('keeps the length seen, in days, once it starts at checkout or when activated', () => {
+    const later = [ActivationCondition.ON_CHECKOUT, ActivationCondition.MANUAL]
+    for (const activationCondition of later) {
+      const next = withStart(untilDec22, { activationCondition })
+      expect(next).toEqual(
+        expect.objectContaining({ activationCondition, trialDuration: 21, trialUntil: undefined })
+      )
+    }
+  })
+
+  it('keeps an end date while it starts on a date', () => {
+    const startDate = new Date(2026, 11, 5)
+    const next = withStart(untilDec22, {
+      startDate,
+      activationCondition: ActivationCondition.ON_START,
+    })
+    expect(next).toEqual(
+      expect.objectContaining({ startDate, trialUntil: untilDec22.trialUntil, startsToday: false })
+    )
+  })
+
+  it('leaves a trial in days as it is', () => {
+    const inDays = { ...untilDec22, trialUntil: undefined, trialDuration: 7 }
+    expect(withStart(inDays, { activationCondition: ActivationCondition.ON_CHECKOUT })).toEqual(
+      expect.objectContaining({ trialDuration: 7, trialUntil: undefined })
+    )
   })
 })

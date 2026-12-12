@@ -4,6 +4,7 @@ import { Elements, useElements, useStripe } from '@stripe/react-stripe-js'
 import { AlertCircle, Building, CreditCard, ExternalLink } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 
+import { Slot, hasSlot } from '@/edition'
 import { paymentMethodLabel, paymentMethodParts } from '@/features/credit/paymentMethods'
 import { connectorDisplayName } from '@/features/payments/providers'
 import { useQuery } from '@/lib/connectrpc'
@@ -34,6 +35,8 @@ import {
   stashHostedDeparture,
   stashHostedPreAttempt,
 } from './utils/hostedReturn'
+
+const attribution = 'Powered by Meteroid'
 
 const railIcon = (rail: HostedRail) => (rail === 'card' ? CreditCard : Building)
 
@@ -296,7 +299,6 @@ const PaymentPanelInner: React.FC<
   confirmNewMethod,
   providerNotReady,
   newMethodKey,
-  showPoweredBy,
   onNewMethodDiscarded,
   initialError,
 }) => {
@@ -536,7 +538,13 @@ const PaymentPanelInner: React.FC<
         className="mt-8 flex items-center justify-between text-xs"
         style={{ color: 'var(--mtp-text-2)' }}
       >
-        <div>{showPoweredBy && 'Powered by Meteroid'}</div>
+        <div>
+          {hasSlot('paymentPanel.attribution') ? (
+            <Slot name="paymentPanel.attribution" attribution={attribution} />
+          ) : (
+            attribution
+          )}
+        </div>
         <div className="flex space-x-4">
           <a
             href="https://meteroid.com/terms"
@@ -748,6 +756,7 @@ export const PaymentPanel: React.FC<PaymentPanelProps> = props => {
       return (
         <HostedCheckoutPanel
           totalAmount={props.totalAmount}
+          nothingDue={props.nothingDue}
           connectionId={activeConnectionId}
           onInitiate={startHostedCheckout}
           providerLabel={
@@ -820,6 +829,7 @@ export const PaymentPanel: React.FC<PaymentPanelProps> = props => {
         return (
           <HostedCheckoutPanel
             totalAmount={props.totalAmount}
+            nothingDue={props.nothingDue}
             connectionId={connectionId}
             onInitiate={async id => {
               beforeHostedRedirect()
@@ -1018,11 +1028,12 @@ const HostedRedirectPanel: React.FC<{
  */
 const HostedCheckoutPanel: React.FC<{
   totalAmount: string
+  nothingDue?: boolean
   connectionId: string
   onInitiate: (connectionId: string, rail: HostedRail) => Promise<void>
   providerLabel: string
   rail: HostedRail
-}> = ({ totalAmount, connectionId, onInitiate, providerLabel, rail }) => {
+}> = ({ totalAmount, nothingDue, connectionId, onInitiate, providerLabel, rail }) => {
   const [state, setState] = useState<PaymentState>(PaymentState.INITIAL)
   const [error, setError] = useState<string | null>(null)
   const railLabel = rail === 'card' ? 'card' : 'direct debit'
@@ -1052,9 +1063,11 @@ const HostedCheckoutPanel: React.FC<{
         </div>
       </div>
       <p className="text-sm text-muted-foreground mb-6">
-        {rail === 'card'
-          ? `You'll be securely redirected to enter your card details and pay ${totalAmount}.`
-          : `You'll be securely redirected to set up your bank details and pay ${totalAmount}.`}
+        {nothingDue
+          ? `You'll be securely redirected to save your ${rail === 'card' ? 'card' : 'bank details'}. Nothing is charged today.`
+          : rail === 'card'
+            ? `You'll be securely redirected to enter your card details and pay ${totalAmount}.`
+            : `You'll be securely redirected to set up your bank details and pay ${totalAmount}.`}
       </p>
 
       {error && (
@@ -1082,7 +1095,7 @@ const HostedCheckoutPanel: React.FC<{
         ) : (
           <>
             <ExternalLink size={16} />
-            Pay {totalAmount} by {railLabel}
+            {nothingDue ? `Continue by ${railLabel}` : `Pay ${totalAmount} by ${railLabel}`}
           </>
         )}
       </button>

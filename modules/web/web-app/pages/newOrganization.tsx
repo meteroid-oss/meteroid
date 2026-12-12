@@ -59,7 +59,7 @@ export const NewOrganization = () => {
 
       <main className="flex flex-1 flex-col items-center justify-center px-6 pb-24">
         <div className="flex w-full max-w-[400px] flex-col items-center">
-          <AsciiArt scene="products" fontSize={6} className="mb-6" />
+          <AsciiArt scene="workspace" fontSize={6} className="mb-6" />
           {blocked ? (
             <OnboardingStep
               title="You can't create another organization"

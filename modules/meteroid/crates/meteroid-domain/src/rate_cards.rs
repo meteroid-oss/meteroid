@@ -22,6 +22,52 @@ pub enum RateCardUnmatched {
     Ignore,
 }
 
+/// Attached to the error of a bill that usage no rate prices, holding it (R-132): what to tell
+/// the user. Not a failure of the system, so it is shown at once and never alerts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageUnrated(pub String);
+
+impl UsageUnrated {
+    const KEYS_SHOWN: usize = 5;
+
+    pub fn new(unrated: &billing_core::pricing::Unrated) -> Self {
+        let key = |key: &Vec<(String, String)>| {
+            key.iter()
+                .map(|(dimension, value)| match value.as_str() {
+                    "" => format!("{dimension} unset"),
+                    value => format!("{dimension}={value}"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut keys: Vec<String> = unrated
+            .keys
+            .iter()
+            .take(Self::KEYS_SHOWN)
+            .map(key)
+            .collect();
+        if unrated.keys.len() > Self::KEYS_SHOWN {
+            keys.push(format!("{} more", unrated.keys.len() - Self::KEYS_SHOWN));
+        }
+        let charge = unrated
+            .charge
+            .as_deref()
+            .map_or_else(String::new, |charge| format!("{charge}: "));
+        Self(format!(
+            "{charge}no rate prices usage with {}. Add a rate for it, or set the rate card to leave \
+             unmatched usage unbilled: billing resumes as soon as you do.",
+            keys.join("; ")
+        ))
+    }
+
+    /// The hold an error of a bill tells, if any.
+    pub fn of(error: &error_stack::Report<StoreError>) -> Option<&Self> {
+        error
+            .frames()
+            .find_map(|frame| frame.downcast_ref::<Self>())
+    }
+}
+
 /// What a card's rates are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, o2o, Serialize, Deserialize)]
 #[map_owned(RateCardPurposeEnum)]
@@ -587,6 +633,26 @@ fn rerated<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hold_names_the_charge_and_the_keys_no_rate_prices() {
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let mut keys: Vec<Vec<(String, String)>> = (0..7)
+            .map(|i| vec![pair("model", &format!("m{i}")), pair("region", "eu")])
+            .collect();
+        keys[0][1].1 = String::new();
+        let unrated = billing_core::pricing::Unrated {
+            charge: Some("Tokens".to_owned()),
+            keys,
+        };
+        assert_eq!(
+            super::UsageUnrated::new(&unrated).0,
+            "Tokens: no rate prices usage with model=m0, region unset; model=m1, region=eu; \
+             model=m2, region=eu; model=m3, region=eu; model=m4, region=eu; 2 more. Add a rate \
+             for it, or set the rate card to leave unmatched usage unbilled: billing resumes as \
+             soon as you do."
+        );
+    }
+
     use super::*;
     use rust_decimal_macros::dec;
 

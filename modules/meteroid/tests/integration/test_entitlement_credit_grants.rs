@@ -7,7 +7,6 @@ use common_domain::actor::Actor;
 use common_domain::ids::{CreditUnitId, EntitlementEntityId, PlanVersionId, PriceComponentId};
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_grants::{Agreed, CreditGrantWrite, CreditPeriod};
-use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy, Resets};
 use meteroid_domain::entitlements::{Feature, FeatureKind, FeatureNew, LimitCountedBy};
 use meteroid_domain::enums::BillingPeriodEnum;
@@ -20,9 +19,7 @@ use meteroid_store::Store;
 use meteroid_store::repositories::price_components::{
     PriceComponentInterface, PriceComponentInterfaceAuto,
 };
-use meteroid_store::repositories::{
-    CreditUnitsInterface, EntitlementsInterface, PlanOptionInterface,
-};
+use meteroid_store::repositories::{EntitlementsInterface, PlanOptionInterface};
 use meteroid_testkit::halyard::{Halyard, Tax, at, day, expiring, lines, money};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -50,22 +47,17 @@ impl Env {
         crate::helpers::init::logging();
         let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
         let setup = meteroid_it::container::start_meteroid(database, SeedLevel::PLANS).await;
-        let unit = setup
-            .store
-            .create_credit_unit(
-                CreditUnitNew::new(
-                    TENANT_ID,
-                    "EMAILS",
-                    "Email credit",
-                    "Email credits",
-                    None,
-                    0,
-                )
-                .unwrap(),
-            )
-            .await
-            .unwrap()
-            .id;
+        let unit = crate::helpers::credit_units::credit_unit(
+            &setup.store,
+            TENANT_ID,
+            "EMAILS",
+            "Email credit",
+            "Email credits",
+            None,
+            0,
+        )
+        .await
+        .id;
         let env = Self { setup, unit };
         env.set_draft().await;
         env

@@ -1,6 +1,7 @@
 //! A quote's stored payment schedule (R-197), no longer authored through the API until its
 //! redesign: kept by the quote's updates, never carried by a duplicate, valued by the preview.
 
+use meteroid_testkit::schedules::ScheduleFixtures;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -145,7 +146,7 @@ async fn quote_count(env: &TestEnv) -> i64 {
         .n
 }
 
-/// Without `contract_terms_full`, a draft's update keeps its stored schedule and takes the edit.
+/// Without `enforced_terms`, a draft's update keeps its stored schedule and takes the edit.
 #[tokio::test]
 async fn an_update_keeps_the_stored_payment_schedule() {
     let (env, clients) = core_env().await;
@@ -226,7 +227,7 @@ async fn a_duplicate_leaves_the_payment_schedule_out() {
 }
 
 #[tokio::test]
-async fn a_duplicate_without_contract_terms_full_leaves_the_payment_schedule_out() {
+async fn a_duplicate_without_enforced_terms_leaves_the_payment_schedule_out() {
     let (env, clients) = core_env().await;
     assert_the_duplicate_leaves_the_schedule_out(&env, &clients).await;
 }

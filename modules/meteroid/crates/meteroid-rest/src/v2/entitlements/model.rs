@@ -1,6 +1,5 @@
 //! The shapes v2's entitlement reads and writes share (ADR-0013 §25, on ADR-0011's model):
 //! values, policies, levels, rows and their owners, and the codes rows are read with.
-use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::charges::{Cadence, Expiry, ExpiryUnit};
@@ -847,7 +846,8 @@ pub struct EntitlementInput {
     #[serde(default)]
     pub effect: Option<EntitlementEffect>,
     /// Left out, the feature's level: per resource of its `applies_per` type, else the customer.
-    /// Set it for a value at another level, e.g. a cap across all sites on a feature per site.
+    /// Set it for a value at another level, e.g. a cap across all sites on a feature per site;
+    /// an on/off feature takes none.
     #[serde(default)]
     pub level: Option<LevelKind>,
     /// With `level: resource_type`: the type, by code or id.
@@ -1090,7 +1090,7 @@ impl Codes {
 
 /// The feature a row names, at `pointer`: not found, or archived, is refused there.
 pub async fn granted_feature(
-    state: &AppState,
+    state: &impl crate::v2::Reader,
     tenant_id: TenantId,
     raw: &str,
     pointer: &str,
@@ -1185,6 +1185,14 @@ pub fn spec_of(
             "invalid",
             "A text, json or unordered select value applies at its feature's level only: leave \
              `level` out",
+        ));
+    }
+    if matches!(feature.kind, DomainKind::Boolean) && level != DomainRowLevel::Feature {
+        return Err(Problem::field(
+            at("level"),
+            "invalid",
+            "An on/off feature applies at its feature's level only: leave `level` out. A row \
+             without a resource applies to each resource without a row of its own",
         ));
     }
     let effect = input

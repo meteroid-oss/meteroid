@@ -77,6 +77,20 @@ struct PackLines {
 }
 
 impl ServicesEdge {
+    /// Those of `subscription_ids` past due on `today`, as [`Self::subscription_receivables`]
+    /// counts it: an open invoice overdue, or one whose last payment failed.
+    pub async fn past_due_subscriptions(
+        &self,
+        tenant_id: TenantId,
+        subscription_ids: &[SubscriptionId],
+        today: chrono::NaiveDate,
+    ) -> StoreResult<Vec<SubscriptionId>> {
+        let mut conn = self.store.get_conn().await?;
+        InvoiceRow::list_past_due_subscription_ids(&mut conn, tenant_id, subscription_ids, today)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)
+    }
+
     pub async fn subscription_receivables(
         &self,
         tenant_id: TenantId,

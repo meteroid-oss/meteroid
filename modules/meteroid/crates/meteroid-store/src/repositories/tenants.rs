@@ -652,6 +652,16 @@ impl TenantInterface for Store {
                             .map_err(Into::<Report<StoreError>>::into)?;
                     }
 
+                    if let Some(name) = tenant.name.as_ref().filter(|name| **name != before.name)
+                        && TenantRow::list_names_by_organization_id(conn, organization_id)
+                            .await?
+                            .contains(name)
+                    {
+                        return Err(StoreError::InvalidArgument(format!(
+                            "A tenant of this organization is already named \"{name}\": choose another name"
+                        ))
+                        .into());
+                    }
                     let patch: TenantRowPatch = tenant.into();
 
                     let updated_tenant = patch
@@ -1446,6 +1456,17 @@ impl StoreInternal {
         let existing_tenant_slugs =
             TenantRow::list_slugs_by_organization_id(conn, organization_id).await?;
         let slug = next_available_slug(tenant.environment.slug_base(), &existing_tenant_slugs);
+        // Names are unique in the organization, archived tenants included.
+        if TenantRow::list_names_by_organization_id(conn, organization_id)
+            .await?
+            .contains(&tenant.name)
+        {
+            return Err(StoreError::InvalidArgument(format!(
+                "A tenant of this organization is already named \"{}\": choose another name",
+                tenant.name
+            ))
+            .into());
+        }
 
         let email_delivery_mode = tenant
             .email_delivery_mode

@@ -12,7 +12,8 @@ impl InvoiceFinalizeFailureRow {
     /// A failed attempt at issuing the draft: the first one inserts the row, a later one counts
     /// and keeps its first date. Only a draft not merged into another is recorded, read under
     /// `FOR KEY SHARE` so an attempt racing a successful one waits for it and then records
-    /// nothing. False when nothing was recorded (no such draft, or no longer a draft).
+    /// nothing. The failures in a row, none when nothing was recorded (no such draft, or no
+    /// longer a draft).
     pub async fn record(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -20,7 +21,12 @@ impl InvoiceFinalizeFailureRow {
         reason: &str,
         error: &str,
         at: DateTime<Utc>,
-    ) -> DbResult<bool> {
+    ) -> DbResult<Option<i32>> {
+        #[derive(diesel::QueryableByName)]
+        struct Recorded {
+            #[diesel(sql_type = diesel::sql_types::Integer)]
+            attempts: i32,
+        }
         diesel::sql_query(
             "INSERT INTO invoice_finalize_failure \
                  (invoice_id, tenant_id, reason, error, attempts, first_failed_at, last_failed_at) \
@@ -33,16 +39,18 @@ impl InvoiceFinalizeFailureRow {
                  reason = EXCLUDED.reason, \
                  error = EXCLUDED.error, \
                  attempts = invoice_finalize_failure.attempts + 1, \
-                 last_failed_at = EXCLUDED.last_failed_at",
+                 last_failed_at = EXCLUDED.last_failed_at \
+             RETURNING attempts",
         )
         .bind::<SqlUuid, _>(invoice_id)
         .bind::<SqlUuid, _>(tenant_id)
         .bind::<Text, _>(reason)
         .bind::<Text, _>(error)
         .bind::<Timestamptz, _>(at)
-        .execute(conn)
+        .get_result::<Recorded>(conn)
         .await
-        .map(|recorded| recorded > 0)
+        .optional()
+        .map(|recorded| recorded.map(|row| row.attempts))
         .attach("Error while recording a draft's failed finalization")
         .into_db_result()
     }

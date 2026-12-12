@@ -47,11 +47,19 @@ impl ServicesEdge {
                 .remove(&id),
             None => None,
         };
+        // Starting today, it counts usage from no earlier than now (R-215).
+        let now = common_clock::now().naive_utc();
+        let from = subscription.start_date.and_time(chrono::NaiveTime::MIN);
+        let from = if from.date() == now.date() {
+            from.max(now)
+        } else {
+            from
+        };
         Ok(billing_overlaps(
             &siblings,
             resource.as_ref(),
             &metric_ids,
-            subscription.start_date.and_time(chrono::NaiveTime::MIN),
+            from,
             subscription
                 .end_date
                 .map(|end| end.and_time(chrono::NaiveTime::MIN)),

@@ -12,6 +12,7 @@ use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
+use meteroid_testkit::schedules::ScheduleFixtures;
 use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;

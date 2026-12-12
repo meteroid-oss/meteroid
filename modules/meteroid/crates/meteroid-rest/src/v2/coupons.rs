@@ -1,14 +1,13 @@
 //! `/api/v2/coupons`: codes customers redeem, each giving its own discount or promotional credit,
-//! or a catalog offer (Enterprise). A coupon is addressed by its id or its code: the live coupon
-//! of that code, else the newest archived one (a code is free again once its coupon is archived).
+//! or a catalog offer. A coupon is addressed by its id or its code: the live coupon of that code,
+//! else the newest archived one (a code is free again once its coupon is archived).
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::offers::{
-    OFFER_COUPONS_NOT_IN_PLAN, OfferRef, RUNNING_OFFERS_NOT_IN_PLAN, discount_value_in,
-    discount_value_out, offer_ref, offer_refs, offers_included, unread_offer_ref,
+    OfferRef, discount_value_in, discount_value_out, offer_ref, offer_refs, unread_offer_ref,
 };
 use crate::v2::pagination::{ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
@@ -22,13 +21,16 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
-use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    AddOnId, BaseId, CouponId, OfferId, PlanId, ProductId, SubscriptionId, TenantId,
+};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
 use meteroid_domain::coupons::{
-    Coupon as DomainCoupon, CouponDiscount, CouponDuration, CouponFilter, CouponNew, CouponOptions,
-    CouponPatch, CouponShape, CouponStatusPatch, CouponTerms, MAX_COUPON_DURATION_MONTHS,
+    Coupon as DomainCoupon, CouponCharges, CouponDiscount, CouponDuration, CouponFilter, CouponNew,
+    CouponOptions, CouponPatch, CouponShape, CouponStatusPatch, CouponTerms,
+    MAX_COUPON_DURATION_MONTHS,
 };
 use meteroid_domain::eligibility::{
     Eligibility as DomainEligibility, PropertyMatch as DomainPropertyMatch,
@@ -39,6 +41,7 @@ use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::services::{CodeAsk, CodeContext, CodeRefusal, CodeUse};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -60,6 +63,14 @@ pub struct CreditDiscount {
     #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
+    /// The same credit in other currencies.
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[schema(schema_with = crate::v2::vocab::other_amounts)]
+    pub amounts: BTreeMap<String, Decimal>,
     /// Days the credit stays spendable, 1 to 3660; none: it never expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(minimum = 1, maximum = 3660)]
@@ -81,8 +92,9 @@ pub enum Discount {
     Credit(CreditDiscount),
 }
 
-/// What a coupon may be redeemed with. Neither plans nor add-ons: anything. Scoped to add-ons
-/// only, it discounts their lines alone. A coupon giving an offer is scoped to plans only.
+/// What a coupon may be redeemed with, and the charges it discounts. Neither plans nor add-ons:
+/// anything. Scoped to add-ons only, it discounts their lines alone. A coupon giving an offer is
+/// scoped to plans only.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[schema(as = CouponAppliesTo)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +105,47 @@ pub struct AppliesTo {
     /// By code (id or code on input).
     #[serde(default)]
     pub add_ons: Vec<String>,
+    /// The kinds of charge alone its discount takes off ("fixed fees only"); neither these nor
+    /// `products`: every charge. Not with `products`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charge_kinds: Vec<CouponChargeKind>,
+    /// The products whose charges alone its discount takes off, by code (id or code on input).
+    /// Not with `charge_kinds`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub products: Vec<String>,
+}
+
+/// What a charge bills for, as the plan editor names it: a fixed fee (every period or once),
+/// seats, usage (its levels and included amounts too), or a credit pack.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouponChargeKind {
+    Fixed,
+    Seats,
+    Usage,
+    Credit,
+}
+
+impl From<CouponChargeKind> for meteroid_domain::ChargeKind {
+    fn from(kind: CouponChargeKind) -> Self {
+        match kind {
+            CouponChargeKind::Fixed => Self::Fixed,
+            CouponChargeKind::Seats => Self::Seats,
+            CouponChargeKind::Usage => Self::Usage,
+            CouponChargeKind::Credit => Self::Credit,
+        }
+    }
+}
+
+impl From<meteroid_domain::ChargeKind> for CouponChargeKind {
+    fn from(kind: meteroid_domain::ChargeKind) -> Self {
+        match kind {
+            meteroid_domain::ChargeKind::Fixed => Self::Fixed,
+            meteroid_domain::ChargeKind::Seats => Self::Seats,
+            meteroid_domain::ChargeKind::Usage => Self::Usage,
+            meteroid_domain::ChargeKind::Credit => Self::Credit,
+        }
+    }
 }
 
 /// A merge patch of the scope: a list sent replaces it.
@@ -106,6 +159,13 @@ pub struct AppliesToPatch {
     /// The add-ons, by id or code; replaces the list.
     #[serde(default)]
     pub add_ons: Option<Vec<String>>,
+    /// Sent alone or with `products`, the charges it discounts are what was sent; past
+    /// redemptions keep theirs.
+    #[serde(default)]
+    pub charge_kinds: Option<Vec<CouponChargeKind>>,
+    /// The products, by id or code; see `charge_kinds`.
+    #[serde(default)]
+    pub products: Option<Vec<String>>,
 }
 
 /// The customer's custom property `key` holds one of `values`.
@@ -132,8 +192,8 @@ pub struct Eligibility {
     pub properties: Vec<PropertyMatch>,
 }
 
-/// A code customers redeem: it gives its own discount or promotional credit, or a catalog offer
-/// (Enterprise), fixed when it is created.
+/// A code customers redeem: it gives its own discount or promotional credit, or a catalog offer,
+/// fixed when it is created.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Coupon {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -229,7 +289,7 @@ pub struct CreateCoupon {
     /// giving an offer take none.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives, by code or id (Enterprise): live, not archived.
+    /// The catalog offer it gives, by code or id: live, not archived.
     #[serde(default)]
     pub offer: Option<String>,
     /// The plans and add-ons it may be redeemed with; anything when left out. A coupon giving
@@ -269,8 +329,8 @@ pub struct UpdateCoupon {
     /// `forever` or `months`; past redemptions keep theirs.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives from its next redemption, by code or id (Enterprise); past
-    /// redemptions keep what they were given.
+    /// The catalog offer it gives from its next redemption, by code or id; past redemptions keep
+    /// what they were given.
     #[serde(default)]
     pub offer: Option<String>,
     #[serde(default)]
@@ -286,9 +346,8 @@ pub struct UpdateCoupon {
     pub expires_at: Option<Option<ApiDateTime>>,
 }
 
-/// What a code is checked for. With `subscription`, its redemption on that running subscription
-/// (Enterprise); else with `plan`, a new subscription's; else the code alone, and the customer's
-/// when named.
+/// What a code is checked for. With `subscription`, its redemption on that running subscription;
+/// else with `plan`, a new subscription's; else the code alone, and the customer's when named.
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCoupon {
@@ -392,6 +451,11 @@ fn discount_to_api(coupon: &DomainCoupon) -> Option<Discount> {
         } => Discount::Credit(CreditDiscount {
             currency: currency.clone(),
             amount: amount.normalize(),
+            amounts: coupon
+                .fixed_amounts
+                .iter()
+                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+                .collect(),
             expires_in_days: *expires_in_days,
             scope: (*scope).into(),
         }),
@@ -433,6 +497,7 @@ fn offer_of(coupon: &DomainCoupon, offers: &HashMap<OfferId, OfferRef>) -> Optio
 struct CouponNames {
     plans: HashMap<PlanId, String>,
     add_ons: HashMap<AddOnId, String>,
+    products: HashMap<ProductId, String>,
     offers: HashMap<OfferId, OfferRef>,
 }
 
@@ -469,9 +534,30 @@ async fn names(
         .filter_map(|coupon| coupon.offer_id)
         .collect();
     let offers = offer_refs(state, tenant_id, &offer_ids).await?;
+    let mut product_ids: Vec<ProductId> = coupons
+        .iter()
+        .flat_map(|c| match &c.charges {
+            CouponCharges::Products(products) => products.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    product_ids.sort();
+    product_ids.dedup();
+    let products = if product_ids.is_empty() {
+        HashMap::new()
+    } else {
+        state
+            .store()
+            .find_products_by_ids(&product_ids, tenant_id)
+            .await?
+            .into_iter()
+            .map(|product| (product.id, product.code))
+            .collect()
+    };
     Ok(CouponNames {
         plans,
         add_ons,
+        products,
         offers,
     })
 }
@@ -505,6 +591,23 @@ fn to_api(coupon: DomainCoupon, names: &CouponNames) -> Coupon {
                         .unwrap_or_else(|| id.to_string())
                 })
                 .collect(),
+            charge_kinds: match &coupon.charges {
+                CouponCharges::Kinds(kinds) => kinds.iter().map(|k| (*k).into()).collect(),
+                _ => Vec::new(),
+            },
+            products: match &coupon.charges {
+                CouponCharges::Products(products) => products
+                    .iter()
+                    .map(|id| {
+                        names
+                            .products
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_else(|| id.to_string())
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
         },
         eligibility: coupon.eligibility.map(|rule| Eligibility {
             countries: rule.countries,
@@ -604,6 +707,7 @@ pub(crate) const MAX_CODE_CHARS: usize = 64;
 fn coupon_lists(
     plans: Option<&Vec<String>>,
     add_ons: Option<&Vec<String>>,
+    products: Option<&Vec<String>>,
     eligibility: Option<&Eligibility>,
 ) -> Result<(), Problem> {
     use crate::v2::bounds::{MAX_ADD_ONS, MAX_COUNTRIES, MAX_PLANS, MAX_VALUES, count};
@@ -612,6 +716,14 @@ fn coupon_lists(
     }
     if let Some(add_ons) = add_ons {
         count(add_ons.len(), MAX_ADD_ONS, "/applies_to/add_ons", "add-ons")?;
+    }
+    if let Some(products) = products {
+        count(
+            products.len(),
+            MAX_PLANS,
+            "/applies_to/products",
+            "products",
+        )?;
     }
     if let Some(eligibility) = eligibility {
         count(
@@ -676,8 +788,10 @@ fn discount_to_domain(
         Discount::Percentage(p) => discount_value_in(&DiscountValue::Percentage(p.clone()), path),
         Discount::Fixed(f) => discount_value_in(&DiscountValue::Fixed(f.clone()), path),
         Discount::Credit(c) => {
+            let own = currency(&c.currency, &format!("{path}/currency"))?;
+            let amounts = crate::v2::offers::other_amounts_in(&own, &c.amounts, path)?;
             let discount = CouponDiscount::Credit {
-                currency: currency(&c.currency, &format!("{path}/currency"))?,
+                currency: own,
                 amount: c.amount,
                 expires_in_days: c.expires_in_days,
                 scope: c.scope.into(),
@@ -685,7 +799,7 @@ fn discount_to_domain(
             discount.validate().map_err(|error| {
                 Problem::field(path, "invalid", crate::v2::problem::store_message(&error))
             })?;
-            Ok((discount, BTreeMap::new()))
+            Ok((discount, amounts))
         }
     }
 }
@@ -775,6 +889,38 @@ async fn add_on_ids_of(
     Ok(found)
 }
 
+/// The charges a coupon is limited to, `kinds` or `products` (by code or id) at `path`.
+async fn charges_of(
+    state: &AppState,
+    tenant_id: TenantId,
+    kinds: &[CouponChargeKind],
+    products: &[String],
+    path: &str,
+) -> Result<CouponCharges, Problem> {
+    if !kinds.is_empty() && !products.is_empty() {
+        return Err(Problem::field(
+            format!("{path}/products"),
+            "invalid",
+            "A coupon is limited to kinds of charge or to products, not both",
+        ));
+    }
+    if !kinds.is_empty() {
+        return Ok(CouponCharges::Kinds(kinds.iter().map(|k| (*k).into()).collect()).normalized());
+    }
+    let mut found = Vec::with_capacity(products.len());
+    for (index, product) in products.iter().enumerate() {
+        let id = ids::product_id(state, tenant_id, product)
+            .await
+            .map_err(not_found_at(
+                format!("{path}/products/{index}"),
+                "product",
+                product,
+            ))?;
+        found.push(id);
+    }
+    Ok(CouponCharges::Products(found).normalized())
+}
+
 fn refuse_valid_after_expiry(
     valid_from: Option<chrono::NaiveDateTime>,
     expires_at: Option<chrono::NaiveDateTime>,
@@ -791,17 +937,14 @@ fn refuse_valid_after_expiry(
     Ok(())
 }
 
-/// The catalog offer a coupon is made to give, at `/offer`: Enterprise, live, and not giving
-/// credit to a reusable code.
+/// The catalog offer a coupon is made to give, at `/offer`: live, and not giving credit to a
+/// reusable code.
 async fn offer_given(
     state: &AppState,
     auth: &AuthorizedAsTenant,
     raw: &str,
     reusable: bool,
 ) -> Result<OfferId, Problem> {
-    if !offers_included(state, auth).await {
-        return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
-    }
     let raw = raw.trim();
     let id = ids::offer_in(&state.store, auth.tenant_id, raw, "/offer").await?;
     let not_found = || Problem::field("/offer", "not_found", format!("No catalog offer {raw}"));
@@ -1135,7 +1278,7 @@ pub async fn get_coupon(
 /// Create a coupon
 ///
 /// Creates an enabled coupon giving either a `discount` (or promotional credit) or a catalog
-/// `offer` (Enterprise), never both. A code a live coupon holds, ignoring case, is refused
+/// `offer`, never both. A code a live coupon holds, ignoring case, is refused
 /// (`409 code_taken`). Promotional credit takes no duration and is never `reusable`; an offer
 /// takes no duration or add-ons, and is not `reusable` when it gives credit.
 #[utoipa::path(
@@ -1144,14 +1287,13 @@ pub async fn get_coupon(
     path = "/api/v2/coupons",
     request_body(content = CreateCoupon, examples(
         ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::create_discount_request()))),
-        ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::create_offer_request()))),
+        ("offer" = (summary = "A coupon giving a catalog offer", value = json!(examples::create_offer_request()))),
     )),
     responses(
         (status = 201, description = "Created", body = Coupon, examples(
             ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::discount_coupon()))),
-            ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::offer_coupon()))),
+            ("offer" = (summary = "A coupon giving a catalog offer", value = json!(examples::offer_coupon()))),
         )),
-        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "A live coupon holds the code", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1169,6 +1311,7 @@ pub async fn create_coupon(
     coupon_lists(
         Some(&body.applies_to.plans),
         Some(&body.applies_to.add_ons),
+        Some(&body.applies_to.products),
         body.eligibility.as_ref(),
     )?;
     let (terms, fixed_amounts, duration_months) = match (&body.discount, &body.offer) {
@@ -1215,9 +1358,6 @@ pub async fn create_coupon(
             )
         }
         (None, Some(raw)) => {
-            if !offers_included(&state, &auth).await {
-                return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
-            }
             if body.duration.is_some() {
                 return Err(Problem::not_expressible(
                     "/duration",
@@ -1251,6 +1391,14 @@ pub async fn create_coupon(
     let plan_ids = plan_ids_of(&state, tenant_id, &body.applies_to.plans, "/applies_to").await?;
     let add_on_ids =
         add_on_ids_of(&state, tenant_id, &body.applies_to.add_ons, "/applies_to").await?;
+    let charges = charges_of(
+        &state,
+        tenant_id,
+        &body.applies_to.charge_kinds,
+        &body.applies_to.products,
+        "/applies_to",
+    )
+    .await?;
     let created = state
         .store
         .create_coupon_with_terms(
@@ -1272,6 +1420,7 @@ pub async fn create_coupon(
                 valid_from,
                 fixed_amounts,
                 duration_months,
+                charges,
             },
         )
         .await
@@ -1296,7 +1445,6 @@ pub async fn create_coupon(
     request_body(content = UpdateCoupon, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_coupon"))),
     responses(
         (status = 200, description = "Updated", body = Coupon),
-        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "An open quote offers the coupon", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -1317,6 +1465,7 @@ pub async fn update_coupon(
     coupon_lists(
         body.applies_to.as_ref().and_then(|to| to.plans.as_ref()),
         body.applies_to.as_ref().and_then(|to| to.add_ons.as_ref()),
+        body.applies_to.as_ref().and_then(|to| to.products.as_ref()),
         body.eligibility.as_ref().and_then(Option::as_ref),
     )?;
     let current = coupon(&state, tenant_id, &id_or_code).await?;
@@ -1395,6 +1544,20 @@ pub async fn update_coupon(
         None => None,
         Some(add_ons) => Some(add_on_ids_of(&state, tenant_id, add_ons, "/applies_to").await?),
     };
+    let charges = if scope.charge_kinds.is_some() || scope.products.is_some() {
+        Some(
+            charges_of(
+                &state,
+                tenant_id,
+                scope.charge_kinds.as_deref().unwrap_or_default(),
+                scope.products.as_deref().unwrap_or_default(),
+                "/applies_to",
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let updated = state
         .store
         .update_coupon(
@@ -1414,6 +1577,7 @@ pub async fn update_coupon(
                 fixed_amounts,
                 duration_months,
                 offer_id,
+                charges,
             },
         )
         .await
@@ -1430,8 +1594,8 @@ pub async fn update_coupon(
 /// Check a code
 ///
 /// Whether the code would be redeemed now, and what it would give; nothing is written or held.
-/// Checked on a running `subscription` (Enterprise), a new subscription of a `plan`, or the code
-/// alone, with the `customer`'s eligibility if sent. Always `200` for a well-formed request, even
+/// Checked on a running `subscription`, a new subscription of a `plan`, or the code alone, with
+/// the `customer`'s eligibility if sent. Always `200` for a well-formed request, even
 /// for an unknown code (`valid: false`, `not_found`).
 #[utoipa::path(
     post,
@@ -1444,7 +1608,6 @@ pub async fn update_coupon(
             ("valid" = (summary = "A code that would be redeemed", value = json!(examples::check_valid()))),
             ("refused" = (summary = "A code refused", value = json!(examples::check_refused()))),
         )),
-        (status = 403, description = "Applying offers to running subscriptions is not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The subscription has a cancellation or a plan change pending", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "The customer, subscription, plan, option or an add-on is unknown, or the subscription is not running", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1480,17 +1643,6 @@ pub async fn check_coupon(
                     error,
                 ))
             })?;
-        // A discount on a running subscription is Core; a catalog offer needs `offers`.
-        let gives_offer = match &checked {
-            Ok(checked) => checked.coupon.discount.is_none(),
-            Err(refused) => refused
-                .coupon
-                .as_ref()
-                .is_some_and(|coupon| coupon.discount.is_none()),
-        };
-        if gives_offer && !offers_included(&state, &auth).await {
-            return Err(Problem::feature_not_available(RUNNING_OFFERS_NOT_IN_PLAN));
-        }
         return Ok(Json(check_out(&state, tenant_id, checked).await?));
     }
 

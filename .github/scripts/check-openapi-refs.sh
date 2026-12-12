@@ -22,7 +22,8 @@ set -euo pipefail
 if [[ $# -eq 0 ]]; then
   for spec in \
     spec/api/v1/openapi.json spec/api/v2/openapi.json spec/client/v1/openapi.json \
-    ee/spec/api/v1/openapi.json ee/spec/api/v2/openapi.json ee/spec/client/v1/openapi.json; do
+    ee/spec/api/v1/openapi.json ee/spec/api/v2/openapi.json ee/spec/client/v1/openapi.json \
+    spec/client/v2/openapi.json ee/spec/client/v2/openapi.json; do
     if [[ -f "$spec" ]]; then
       set -- "$@" "$spec"
     elif [[ "$spec" != ee/* ]]; then

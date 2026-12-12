@@ -6,6 +6,34 @@
       <errorlog>/dev/null</errorlog>
       <console>1</console>
   </logger -->
+  <!-- Idle CPU: each async insert thread wakes every 10ms even when async inserts are off, and the
+       system log tables are flushed and merged with no traffic. Keep query_log, with a TTL. -->
+  <async_insert_threads>1</async_insert_threads>
+  <asynchronous_metric_log remove="1"/>
+  <asynchronous_insert_log remove="1"/>
+  <backup_log remove="1"/>
+  <blob_storage_log remove="1"/>
+  <error_log remove="1"/>
+  <latency_log remove="1"/>
+  <metric_log remove="1"/>
+  <opentelemetry_span_log remove="1"/>
+  <part_log remove="1"/>
+  <processors_profile_log remove="1"/>
+  <query_metric_log remove="1"/>
+  <query_thread_log remove="1"/>
+  <query_views_log remove="1"/>
+  <session_log remove="1"/>
+  <s3queue_log remove="1"/>
+  <text_log remove="1"/>
+  <trace_log remove="1"/>
+  <query_log replace="1">
+    <database>system</database>
+    <table>query_log</table>
+    <engine>ENGINE = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + INTERVAL 7 DAY</engine>
+    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+  </query_log>
+  <asynchronous_metrics_update_period_s>60</asynchronous_metrics_update_period_s>
+
   <!-- Embedded Keeper (single node, no separate ZooKeeper needed) -->
   <keeper_server>
     <tcp_port>9181</tcp_port>

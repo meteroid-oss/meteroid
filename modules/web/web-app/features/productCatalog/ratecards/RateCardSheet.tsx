@@ -1,5 +1,8 @@
-import { createQueryOptions, skipToken, useTransport } from '@connectrpc/connect-query'
+import { createQueryOptions, skipToken, useMutation, useTransport } from '@connectrpc/connect-query'
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   DatePicker,
@@ -15,6 +18,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   SidePanel,
   SidePanelBody,
   SidePanelCancel,
@@ -55,8 +63,10 @@ import { formatCurrencyNoRounding } from '@/lib/utils/numbers'
 import { getBillableMetric } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
 import { discoverPropertyValues } from '@/rpc/api/eventinsights/v1/eventinsights-EventInsightsService_connectquery'
 import { RateCardUnmatched, type RateCard } from '@/rpc/api/ratecards/v1/models_pb'
+import { updateRateCard } from '@/rpc/api/ratecards/v1/ratecards-RateCardsService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
+import { UNMATCHED_OPTIONS } from './NewRateCardDialog'
 import { RateCardHistory } from './RateCardHistory'
 import { shortDay } from './history'
 import { parseRateLines, type RateLine } from './rateLines'
@@ -79,6 +89,7 @@ import {
   sameRate,
   unitOf,
   unitSizeLabel,
+  unratedAfter,
   type Draft,
   type Row,
 } from './rateTable'
@@ -90,6 +101,40 @@ const isoDay = (date: Date) => format(date, 'yyyy-MM-dd')
 
 export const unmatchedLabel = (card: RateCard) =>
   card.onUnmatched === RateCardUnmatched.IGNORE ? 'Left unbilled' : 'Holds the invoice'
+
+/** What a price card's unmatched usage does, changed in place; held invoices are retried. */
+const UnmatchedSelect = ({ card, onChanged }: { card: RateCard; onChanged: () => void }) => {
+  const update = useMutation(updateRateCard, {
+    onSuccess: () => {
+      toast.success('Saved: held invoices are retried')
+      onChanged()
+    },
+    onError: error => toast.error(rpcErrorMessage(error, 'The rate card could not be saved')),
+  })
+  return (
+    <Select
+      value={card.onUnmatched === RateCardUnmatched.IGNORE ? 'ignore' : 'hold'}
+      disabled={update.isPending}
+      onValueChange={value =>
+        update.mutate({
+          id: card.id,
+          onUnmatched: value === 'ignore' ? RateCardUnmatched.IGNORE : RateCardUnmatched.HOLD,
+        })
+      }
+    >
+      <SelectTrigger className="mt-1 h-7 w-[170px] text-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {UNMATCHED_OPTIONS.map(option => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 /** The values seen of each dimension on the metric's events, most frequent first. */
 function useSeenValues(eventCode: string | undefined, dimensions: string[]) {
@@ -277,6 +322,14 @@ export const RateCardSheet = ({
     return `${each}, e.g. ${key} → ${rate} ${per}.`
   }
 
+  // Seen values left unrated always warn; a card merely without Anything else, while saving.
+  const unratedCheck =
+    card && service.purpose === 'price' && card.onUnmatched !== RateCardUnmatched.IGNORE
+      ? unratedAfter(rows, draft, card.dimensions, seen)
+      : undefined
+  const unrated =
+    unratedCheck && (unratedCheck.values.length > 0 || staged) ? unratedCheck : undefined
+
   const unmatchedHint =
     card?.onUnmatched === RateCardUnmatched.IGNORE
       ? 'Leave it empty to leave that usage unbilled.'
@@ -328,6 +381,9 @@ export const RateCardSheet = ({
             <p className="text-[11px] text-muted-foreground">
               Usage no row above matches. {unmatchedHint}
             </p>
+            {service.purpose === 'price' && canEdit && !removed && (
+              <UnmatchedSelect card={card} onChanged={() => cardQuery.refetch()} />
+            )}
             {asides}
           </TableCell>
         ) : row.added ? (
@@ -489,6 +545,31 @@ export const RateCardSheet = ({
               <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
             <TabsContent value="rates" className="mt-0">
+              {unrated && (
+                <Alert variant="warning" className="mb-3">
+                  <AlertTitle>
+                    {unrated.values.length
+                      ? 'Usage seen on this metric has no rate'
+                      : 'Anything else has no rate'}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {unrated.values.length > 0 && (
+                      <p>
+                        {unrated.values
+                          .map(
+                            ({ dimension, values }) =>
+                              `${dimensionName(dimension)}: ${values.join(', ')}`
+                          )
+                          .join(' · ')}
+                      </p>
+                    )}
+                    <p>
+                      Invoices with usage no row matches wait for a rate before they are issued.
+                      Rate it, give Anything else a rate, or leave such usage unbilled.
+                    </p>
+                  </AlertDescription>
+                </Alert>
+              )}
               {card.dimensions.map(dimension => (
                 <datalist key={dimension} id={`rate-card-values-${dimension}`}>
                   {seen[dimension]?.map(value => (

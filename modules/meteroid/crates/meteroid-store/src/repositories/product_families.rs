@@ -56,6 +56,8 @@ pub trait ProductFamilyInterface {
         auth_tenant_id: TenantId,
     ) -> StoreResult<domain::ProductFamily>;
 
+    async fn count_live_product_families(&self, tenant_id: TenantId) -> StoreResult<usize>;
+
     /// The tenant's first live family: where a product or a plan naming none goes.
     async fn find_default_product_family(
         &self,
@@ -193,6 +195,7 @@ impl ProductFamilyInterface for Store {
             items: rows.items.into_iter().map(Into::into).collect(),
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         };
 
         Ok(res)
@@ -220,6 +223,14 @@ impl ProductFamilyInterface for Store {
         .into_iter()
         .map(Into::into)
         .collect())
+    }
+
+    async fn count_live_product_families(&self, tenant_id: TenantId) -> StoreResult<usize> {
+        let mut conn = self.get_conn().await?;
+        let count = ProductFamilyRow::count_live(&mut conn, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        Ok(usize::try_from(count).unwrap_or(usize::MAX))
     }
 
     async fn find_product_family_by_id(

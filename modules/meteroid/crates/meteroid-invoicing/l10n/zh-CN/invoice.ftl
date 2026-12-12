@@ -15,6 +15,7 @@ quantity = 数量
 unit-price = 单价
 prorated = 按比例计费
 credits-usage = 已使用{ $used }，其中{ $covered }由余额抵扣
+rate-of-amount = { $amount }的{ $rate }%
 usage-breakdown-others = 其他
 usage-breakdown-by = 按
 tax-rate = 税率

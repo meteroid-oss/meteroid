@@ -9,7 +9,7 @@ import "api/invoicingentities/v1/models.proto";
 import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 import "api/plans/v1/models.proto";
-import "api/subscriptionphases/v1/subscriptionphases.proto";
+import "api/subscriptionphases/v1/models.proto";
 
 enum QuoteSignatureLevel {
   // Typed or drawn signature, with the signer's IP address and browser.
@@ -325,7 +325,7 @@ message QuoteOffer {
   oneof asked {
     // Its plan's start offer.
     bool plan = 1;
-    // A catalog offer (Enterprise).
+    // A catalog offer.
     string offer_id = 2;
   }
 }
@@ -483,7 +483,7 @@ message QuoteCouponTerms {
   // Billing periods the discount applies to, for coupons made before `duration_months`; neither:
   // every period.
   optional uint32 recurring_value = 4;
-  // Months the discount applies to from the subscription's start: periods starting within them.
+  // Months the discount applies to from the subscription's start, as a coupon's months (R-089).
   optional uint32 duration_months = 5;
   // A code giving an offer (it has no `discount`): that offer and its grants.
   optional QuoteCouponOffer offer = 6;

@@ -533,6 +533,7 @@ impl CustomersInterface for Store {
                 .collect::<Result<Vec<_>, _>>()?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         };
 
         Ok(res)
@@ -576,6 +577,7 @@ impl CustomersInterface for Store {
                 .collect::<Result<Vec<_>, Report<StoreError>>>()?,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
+            total_is_lower_bound: rows.total_is_lower_bound,
         })
     }
 
@@ -622,6 +624,7 @@ impl CustomersInterface for Store {
                 diesel_models::extend::pagination::PaginationRequest {
                     per_page: Some(PAGE),
                     page,
+                    exact_total: false,
                 },
                 Some("name.asc"),
                 query.clone(),
@@ -1335,6 +1338,7 @@ impl CustomersInterface for Store {
             PaginationRequest {
                 per_page: Some(1), // We only need to know if any exist
                 page: 0,
+                exact_total: false,
             }
             .into(),
         )

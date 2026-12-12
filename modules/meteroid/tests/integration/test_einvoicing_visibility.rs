@@ -33,6 +33,7 @@ async fn failed_invoices(env: &TestEnv, status: Option<EInvoicingStatus>) -> Vec
             PaginationRequest {
                 page: 0,
                 per_page: None,
+                exact_total: false,
             },
         )
         .await
@@ -119,6 +120,7 @@ async fn failed_einvoicing_is_listable_and_reported_on_the_documents_webhook(
                 PaginationRequest {
                     page: 0,
                     per_page: None,
+                    exact_total: false,
                 },
             )
             .await

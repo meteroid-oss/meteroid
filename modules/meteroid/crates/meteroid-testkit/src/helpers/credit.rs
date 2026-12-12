@@ -477,6 +477,7 @@ pub async fn pack_subscription(
             resource_id: None,
             sold_via: None,
             currency_provisional: false,
+            usage_from: None,
         }
         .insert(tx)
         .await?;
@@ -520,8 +521,6 @@ pub async fn reduced_tax_unit_product(
     use crate::data::ids::{INVOICING_ENTITY_ID, PRODUCT_FAMILY_ID, TENANT_ID};
     use diesel_models::products::ProductRowNew;
     use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
-    use meteroid_domain::credit_units::CreditUnitPatch;
-    use meteroid_store::repositories::CreditUnitsInterface;
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
     use std::str::FromStr;
@@ -567,14 +566,7 @@ pub async fn reduced_tax_unit_product(
     .await
     .expect("the unit's tax product");
     drop(conn);
-    store
-        .update_credit_unit(
-            CreditUnitPatch::new(TENANT_ID, unit_id, None, None, None, None)
-                .expect("patch")
-                .with_product_id(Some(product_id)),
-        )
-        .await
-        .expect("the unit's product");
+    crate::helpers::credit_units::set_product(store, TENANT_ID, unit_id, Some(product_id)).await;
     product_id
 }
 

@@ -8,7 +8,12 @@ import {
 } from '@/rpc/api/offers/v1/offers_pb'
 
 import type { EntitlementEffect, EntitlementValue } from '@/rpc/api/entitlements/v1/models_pb'
-import type { Grant, GrantNewSchema, GrantWindow, GrantWindowSchema } from '@/rpc/api/offers/v1/offers_pb'
+import type {
+  Grant,
+  GrantNewSchema,
+  GrantWindow,
+  GrantWindowSchema,
+} from '@/rpc/api/offers/v1/offers_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export type GrantKind = 'discount' | 'credit' | 'entitlement' | 'addOn'
@@ -46,6 +51,8 @@ export type CreditGrantForm = GrantBase & {
   kind: 'credit'
   currency: string
   amount: string
+  /** The same credit in other currencies. */
+  otherAmounts?: AmountRow[]
   scope: 'customer' | 'subscription'
 }
 export type EntitlementGrantForm = GrantBase & {
@@ -130,8 +137,7 @@ export const windowIssue = (kind: GrantKind, window: WindowForm): string | undef
   return undefined
 }
 
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 /** "30 days from start", "3 months from billing", "until the trial ends", "forever". */
 export const windowLabel = (window: WindowForm): string => {
@@ -148,6 +154,33 @@ export const windowLabel = (window: WindowForm): string => {
       return `${plural(count, 'month', 'months')} ${from}`
     case 'invoices':
       return `first ${plural(count, 'invoice', 'invoices')}`
+  }
+}
+
+/** Days in a month, to set a trial or a window in days against months from billing start. */
+const MONTH_DAYS = 30.44
+
+/** A trial's length in months, before billing start. */
+export const trialMonths = (days?: number) => (days ?? 0) / MONTH_DAYS
+
+/**
+ * When a start offer's grant runs, in months from billing start: from the start (minus the
+ * trial's months) or from billing start, until its window ends; `to` is unset for one that never
+ * does. Invoices are counted as months.
+ */
+export const grantMonths = (window: WindowForm, trialDays?: number) => {
+  const from = window.anchor === 'start' ? -trialMonths(trialDays) : 0
+  const count = window.count ?? 0
+  switch (window.duration) {
+    case 'forever':
+      return { from, to: undefined }
+    case 'untilBilling':
+      return { from, to: 0 }
+    case 'days':
+      return { from, to: from + count / MONTH_DAYS }
+    case 'months':
+    case 'invoices':
+      return { from, to: from + count }
   }
 }
 
@@ -169,7 +202,8 @@ export const shortWindowLabel = (window: WindowForm): string => {
 }
 
 export const windowToProto = (window: WindowForm): MessageInitShape<typeof GrantWindowSchema> => {
-  const anchor = window.anchor === 'start' ? GrantWindow_Anchor.START : GrantWindow_Anchor.BILLING_START
+  const anchor =
+    window.anchor === 'start' ? GrantWindow_Anchor.START : GrantWindow_Anchor.BILLING_START
   const count = window.count ?? 0
   switch (window.duration) {
     case 'forever':
@@ -186,7 +220,8 @@ export const windowToProto = (window: WindowForm): MessageInitShape<typeof Grant
 }
 
 export const windowFromProto = (window: GrantWindow | undefined): WindowForm => {
-  const anchor: WindowAnchor = window?.anchor === GrantWindow_Anchor.BILLING_START ? 'billing' : 'start'
+  const anchor: WindowAnchor =
+    window?.anchor === GrantWindow_Anchor.BILLING_START ? 'billing' : 'start'
   const duration = window?.duration
   switch (duration?.case) {
     case 'days':
@@ -216,15 +251,16 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
           case: 'discount',
           value:
             d.type === 'percentage'
-              ? { discount: { case: 'percentage', value: d.percentage.trim() }, addOnIds: grant.addOnIds }
+              ? {
+                  discount: { case: 'percentage', value: d.percentage.trim() },
+                  addOnIds: grant.addOnIds,
+                }
               : {
                   discount: {
                     case: 'fixed',
                     value: { currency: d.currency, amount: d.amount.trim() },
                   },
-                  fixedAmounts: d.otherAmounts
-                    .map(row => ({ currency: row.currency, amount: row.amount.trim() }))
-                    .filter(row => row.currency && row.amount && row.currency !== d.currency),
+                  fixedAmounts: otherAmountsToProto(d.currency, d.otherAmounts),
                   addOnIds: grant.addOnIds,
                 },
         },
@@ -238,6 +274,7 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
           value: {
             currency: grant.currency,
             amount: grant.amount.trim(),
+            amounts: otherAmountsToProto(grant.currency, grant.otherAmounts ?? []),
             scope:
               grant.scope === 'subscription'
                 ? GrantCredit_Scope.SUBSCRIPTION
@@ -268,6 +305,11 @@ export const grantToProto = (grant: GrantForm): MessageInitShape<typeof GrantNew
   }
 }
 
+const otherAmountsToProto = (currency: string, rows: AmountRow[]) =>
+  rows
+    .map(row => ({ currency: row.currency, amount: row.amount.trim() }))
+    .filter(row => row.currency && row.amount && row.currency !== currency)
+
 /** A stored grant as the editor holds it; one without a definition is left out. */
 export const grantFromProto = (grant: Grant): GrantForm | undefined => {
   const base = { key: grant.id || newGrantKey(), window: windowFromProto(grant.window) }
@@ -281,7 +323,10 @@ export const grantFromProto = (grant: Grant): GrantForm | undefined => {
               type: 'fixed',
               currency: inner.value.currency,
               amount: inner.value.amount,
-              otherAmounts: def.value.fixedAmounts.map(a => ({ currency: a.currency, amount: a.amount })),
+              otherAmounts: def.value.fixedAmounts.map(a => ({
+                currency: a.currency,
+                amount: a.amount,
+              })),
             }
           : { type: 'percentage', percentage: inner.case === 'percentage' ? inner.value : '' }
       return { ...base, kind: 'discount', discount, addOnIds: [...def.value.addOnIds] }
@@ -292,6 +337,7 @@ export const grantFromProto = (grant: Grant): GrantForm | undefined => {
         kind: 'credit',
         currency: def.value.currency,
         amount: def.value.amount,
+        otherAmounts: def.value.amounts.map(a => ({ currency: a.currency, amount: a.amount })),
         scope: def.value.scope === GrantCredit_Scope.SUBSCRIPTION ? 'subscription' : 'customer',
       }
     case 'entitlement':
@@ -331,7 +377,9 @@ export interface GrantNames {
 
 const money = (amount: string, currency: string) => {
   const parsed = Number(amount)
-  return Number.isFinite(parsed) && currency ? formatCurrencyNoRounding(amount, currency) : `${amount} ${currency}`.trim()
+  return Number.isFinite(parsed) && currency
+    ? formatCurrencyNoRounding(amount, currency)
+    : `${amount} ${currency}`.trim()
 }
 
 /** "enabled", "10,000", "unlimited": the value when its feature isn't loaded. */
@@ -355,7 +403,8 @@ export const plainEntitlementValue = (value: EntitlementValue | undefined): stri
 
 const discountText = (grant: DiscountGrantForm) => {
   const d = grant.discount
-  const off = d.type === 'percentage' ? `${d.percentage.trim()}% off` : `${money(d.amount, d.currency)} off`
+  const off =
+    d.type === 'percentage' ? `${d.percentage.trim()}% off` : `${money(d.amount, d.currency)} off`
   const scope =
     grant.addOnIds.length === 0
       ? undefined
@@ -440,10 +489,11 @@ export const GRANT_SOURCE_LABELS: Record<SubscriptionGrant_Source, string> = {
   [SubscriptionGrant_Source.RETENTION]: 'Retention',
   [SubscriptionGrant_Source.QUOTE]: 'Quote',
   [SubscriptionGrant_Source.API]: 'API',
+  [SubscriptionGrant_Source.PHASE]: 'Phase',
 }
 
-/** The kinds an editor offers: add-ons only where allowed, features only with entitlements on. */
-export const grantKinds = ({ addOns, features }: { addOns: boolean; features: boolean }): GrantKind[] =>
+/** The kinds an editor offers: features only with entitlements on. */
+export const grantKinds = ({ features }: { features: boolean }): GrantKind[] =>
   (['credit', 'entitlement', 'discount', 'addOn'] as const).filter(
-    kind => (kind !== 'addOn' || addOns) && (kind !== 'entitlement' || features)
+    kind => kind !== 'entitlement' || features
   )

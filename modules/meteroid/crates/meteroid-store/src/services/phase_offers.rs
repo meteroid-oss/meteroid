@@ -39,6 +39,27 @@ pub(crate) fn validate(promotion: &PhasePromotion) -> StoreResult<()> {
             "an add-on over a phase is one of the phase's add-ons, not a promotion",
         ));
     }
+    match &promotion.definition {
+        GrantDefinition::Discount(discount) => {
+            meteroid_domain::coupons::validate_fixed_amounts(
+                &discount.discount,
+                &discount.fixed_amounts,
+            )
+            .map_err(Report::new)?;
+        }
+        GrantDefinition::Credit(credit) => {
+            let discount = meteroid_domain::coupons::CouponDiscount::Credit {
+                currency: credit.currency.clone(),
+                amount: credit.amount,
+                expires_in_days: None,
+                scope: credit.scope,
+            };
+            discount.validate().map_err(Report::new)?;
+            meteroid_domain::coupons::validate_fixed_amounts(&discount, &credit.amounts)
+                .map_err(Report::new)?;
+        }
+        GrantDefinition::Entitlement(_) | GrantDefinition::AddOn(_) => {}
+    }
     window(promotion)
         .validate(promotion.definition.kind())
         .map_err(Report::new)
@@ -167,7 +188,8 @@ async fn write_offer_tx(
                 .collect(),
             eligibility: TrialEligibility::None,
         },
-        None,
+        // Never the phase's name, which a catalog offer would want for its own code.
+        Some(format!("phase-{}", offer.as_uuid().simple())),
         false,
     )
     .await

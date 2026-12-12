@@ -18,6 +18,7 @@ mod tests {
     fn credit_line() -> LineItem {
         let day = NaiveDate::from_ymd_opt(2026, 9, 15).unwrap();
         LineItem {
+            charge_kind: None,
             local_id: "c".to_owned(),
             name: "Purchase credits".to_owned(),
             charge_type: None,
@@ -51,6 +52,7 @@ mod tests {
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),
+            unit_price_is_rate: false,
             promotional_credit: None,
             subscription_id: None,
             credited_period: None,

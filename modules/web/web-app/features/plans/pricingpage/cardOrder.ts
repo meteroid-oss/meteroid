@@ -67,26 +67,21 @@ export const orderRows = (
     hidden: false,
     lead: item.lead,
   }))
-  // Left off, a charge is not on the card: its row stays, to be put back.
-  const shown = new Set(price.extras.flatMap(item => item.productIds))
+  // Left off, a charge is not on the card: its row stays, to be put back. A product the card
+  // still reads only through its price (a level's fee, its overage left off) is left off too.
+  const shownHideable = new Set(rows.filter(row => row.hideable).flatMap(row => row.productIds))
   const left = hidden
-    .filter(id => !shown.has(id))
-    .flatMap((id): OrderRow[] => {
-      const known = charge(id)
-      return known
-        ? [
-            {
-              id,
-              productIds: [id],
-              name: known.name,
-              reading: 'Not on the card',
-              hideable: true,
-              hidden: true,
-              lead: false,
-            },
-          ]
-        : []
-    })
+    .filter(id => !shownHideable.has(id))
+    .map((id): OrderRow => ({
+      // Apart from the row of the price reading the same product.
+      id: rows.some(row => row.id === id) ? `hidden-${id}` : id,
+      productIds: [id],
+      name: charge(id)?.name ?? 'Charge',
+      reading: 'Not on the card',
+      hideable: true,
+      hidden: true,
+      lead: false,
+    }))
   return [...rows, ...left]
 }
 

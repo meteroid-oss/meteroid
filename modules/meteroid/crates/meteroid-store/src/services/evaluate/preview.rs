@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::services::invoices::AdjustmentCoupons;
 use billing_core::charge::ChargeKey;
 use billing_core::evaluate::{Charge, DocumentSlot, evaluate};
 use billing_core::pricer::UsageReads;
@@ -158,6 +159,12 @@ pub(in crate::services) async fn details_after(
     Ok(after)
 }
 
+/// `after` billing from `on`, on its day, as a change starting billing writes its row.
+pub(in crate::services) fn billing_from_change(after: &mut SubscriptionDetails, on: NaiveDate) {
+    after.subscription.billing_start_date = Some(on);
+    after.subscription.billing_day_anchor = on.day() as u16;
+}
+
 /// `after`, the subscription a change dated `on` leaves, put on the period that change stores:
 /// the one its facts hold at `on`, read as the step writing the change derives it. A change of
 /// cadence inside the period moves it onto the new cadence's period, whose end is the renewal.
@@ -286,6 +293,7 @@ impl Services {
         overlay: &Overlay,
         change: Change,
         also: Vec<(InvoiceId, CreditLineItem)>,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<ChangeDocuments> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -299,7 +307,7 @@ impl Services {
                 Some(self.usage_client.as_ref()),
             )
             .await?;
-            self.preview_documents(conn, details, change.on, documents, also)
+            self.preview_documents(conn, details, change.on, documents, also, coupons)
                 .await
         })
         .await
@@ -315,6 +323,7 @@ impl Services {
         on: NaiveDate,
         documents: super::change::ChangeDocuments,
         also: Vec<(InvoiceId, CreditLineItem)>,
+        coupons: AdjustmentCoupons<'_>,
     ) -> StoreResult<ChangeDocuments> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
@@ -341,6 +350,7 @@ impl Services {
                         &details.customer,
                         on,
                         &documents.bills,
+                        coupons,
                     )
                     .await?
                     .computed,
@@ -389,7 +399,7 @@ impl Services {
 
     /// The rows an immediate plan change prepared as `prepared` writes on `change_date`: those a
     /// scheduled one would, a component billed as before continuing its lineage, and a change
-    /// ending a free trial starting the grid on its day.
+    /// starting billing starting the grid on its day, as created (R-084).
     pub(in crate::services) async fn plan_change_overlay(
         &self,
         conn: &mut PgConn,
@@ -420,31 +430,51 @@ impl Services {
                 row.lineage_id = Some(*root);
             }
         }
-        if prepared.is_trial() && prepared.is_free_trial() {
+        if prepared.starts_billing_on(change_date) {
             if let Some(window) = overlay.rows.plan_window.as_mut() {
                 window.cadence_origin = window.from_date;
+                window.cadence = crate::services::facts::cadence_of_change(
+                    conn,
+                    sub.id,
+                    change_date,
+                    window.cadence.into(),
+                    true,
+                    &overlay.rows.closes_add_ons,
+                )
+                .await?
+                .into();
             }
             overlay.billing_day_anchor = Some(change_date.day());
+            if !prepared.is_trial() {
+                overlay.settled_before = Some(change_date);
+            }
         }
         Ok(overlay)
     }
 
-    /// What paying for an immediate plan change settles: the first invoice of the new plan when
-    /// it ends a free trial, else its adjustment, after what its notes return to the balance.
+    /// What paying for an immediate plan change settles, with the checkout's `coupons`: the first
+    /// invoice of the new plan when it starts billing, else its adjustment, after what its notes
+    /// return to the balance.
     pub(in crate::services) async fn plan_change_quote(
         &self,
         conn: &mut PgConn,
         prepared: &PreparedPlanChange,
         new_plan_version_id: PlanVersionId,
         change_date: NaiveDate,
+        coupons: &[meteroid_domain::AppliedCouponDetailed],
     ) -> StoreResult<ComputedInvoiceContent> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
             let overlay = self
                 .plan_change_overlay(conn, prepared, new_plan_version_id, change_date)
                 .await?;
-            if prepared.is_free_trial() {
-                let after = details_after(conn, &prepared.subscription_details, &overlay).await?;
+            if prepared.starts_billing() {
+                let mut after =
+                    details_after(conn, &prepared.subscription_details, &overlay).await?;
+                after.applied_coupons.extend(coupons.iter().cloned());
+                billing_from_change(&mut after, change_date);
+                after.subscription.current_period_start = change_date;
+                after.subscription.cycle_index = Some(0);
                 return self
                     .compute_invoice_from_facts_with(
                         conn,
@@ -462,6 +492,15 @@ impl Services {
             let packs = self
                 .outgoing_pack_credits_tx(conn, prepared, change_date)
                 .await?;
+            let plan = match coupons.is_empty() {
+                true => None,
+                false => diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
+                    conn,
+                    &[new_plan_version_id],
+                )
+                .await?
+                .remove(&new_plan_version_id),
+            };
             Ok(self
                 .preview_change_documents(
                     conn,
@@ -469,6 +508,11 @@ impl Services {
                     &overlay,
                     Change::of_rows(change_date, GiveBack::Unused, "plan change"),
                     packs,
+                    AdjustmentCoupons {
+                        coupons,
+                        plan,
+                        add_ons: &[],
+                    },
                 )
                 .await?
                 .quote())
@@ -476,8 +520,8 @@ impl Services {
         .await
     }
 
-    /// What buying `add_ons` on `on` bills, as the purchase's completion prices it; and the
-    /// add-ons as the purchase stores them.
+    /// What buying `add_ons` on `on` bills with the code typed, as the purchase's completion
+    /// prices it; and the add-ons as the purchase stores them.
     pub(in crate::services) async fn add_on_purchase_quote(
         &self,
         conn: &mut PgConn,
@@ -485,6 +529,8 @@ impl Services {
         subscription_id: SubscriptionId,
         add_ons: &[CreateSubscriptionAddOn],
         on: NaiveDate,
+        coupon_code: Option<&str>,
+        session: Option<common_domain::ids::CheckoutSessionId>,
     ) -> StoreResult<(ComputedInvoiceContent, Vec<SubscriptionAddOn>)> {
         let rows = crate::repositories::subscription_add_ons::checkout_add_on_rows(
             conn,
@@ -502,8 +548,26 @@ impl Services {
             on,
         )
         .await?;
+        let asks: Vec<crate::services::offers::codes::CodeAsk<'_>> = coupon_code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .map(crate::services::offers::codes::CodeAsk::Code)
+            .into_iter()
+            .collect();
+        let coupons = self
+            .add_on_purchase_coupons_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                &rows,
+                &asks,
+                session,
+                false,
+                on,
+            )
+            .await?;
         let quote = self
-            .compute_addon_purchase_invoice(conn, tenant_id, subscription_id, &rows, on)
+            .compute_addon_purchase_invoice(conn, tenant_id, subscription_id, &rows, on, &coupons)
             .await?
             .invoice_content;
         Ok((quote, bought))
@@ -653,7 +717,14 @@ impl Services {
             );
             let documents = bought.map(|bought| bought.documents).unwrap_or_default();
             let previewed = self
-                .preview_documents(&mut conn, &details, today, documents, Vec::new())
+                .preview_documents(
+                    &mut conn,
+                    &details,
+                    today,
+                    documents,
+                    Vec::new(),
+                    Default::default(),
+                )
                 .await?;
             (prorated, previewed.adjustment)
         } else {
@@ -692,6 +763,7 @@ impl Services {
             days_remaining: (period_end - today).num_days() as i32,
             days_total: (period_end - period_start).num_days() as i32,
             effective_at: if deferred { period_end } else { today },
+            deferred,
             current_period_end: period_end,
             next_invoice_delta: prorated_amount,
             adjustment_invoice,
@@ -751,6 +823,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -833,6 +906,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -948,6 +1022,7 @@ impl Services {
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
                 pool_bases: Vec::new(),
+                usage_reads: Vec::new(),
             };
             let content = self
                 .finish_invoice_content(conn, details, priced, common_clock::now(), None)

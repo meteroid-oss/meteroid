@@ -44,40 +44,6 @@ impl Services {
         let mut conn = self.store.get_conn().await?;
         list_phases_tx(&mut conn, tenant_id, subscription_id).await
     }
-
-    /// Sets the phases starting after today: those unchanged are kept, the first changed one and
-    /// every later one are withdrawn newest first and written again from their terms, in order.
-    /// A phase already started is never rewritten.
-    pub(in crate::services) async fn set_subscription_phases(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        phases: Vec<SubscriptionPhaseInput>,
-    ) -> StoreResult<Vec<SubscriptionPhase>> {
-        self.store
-            .transaction(|conn| {
-                let actor = &actor;
-                let phases = &phases;
-                async move {
-                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
-                        .await?;
-                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    set_phases_tx(self, conn, actor, tenant_id, subscription_id, phases).await?;
-                    self.derive_state_tx(
-                        conn,
-                        actor,
-                        tenant_id,
-                        subscription_id,
-                        common_clock::now(),
-                    )
-                    .await?;
-                    list_phases_tx(conn, tenant_id, subscription_id).await
-                }
-                .scope_boxed()
-            })
-            .await
-    }
 }
 
 impl Services {
@@ -366,7 +332,7 @@ fn validate_terms(phase: &SubscriptionPhaseInput) -> StoreResult<()> {
         )
     };
     for component in &phase.terms.components {
-        if component.list_rate.is_some() {
+        if component.list_rate.is_some() || !component.cells.is_empty() {
             return Err(share());
         }
         let pricing = component.pricing().map_err(Report::new)?;

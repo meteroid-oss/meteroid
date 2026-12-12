@@ -56,6 +56,8 @@ pub struct Start {
     pub settled: Option<DateTime<Utc>>,
     /// A checkout session of the subscription not completed: unsettled, it awaits that checkout.
     pub checkout: bool,
+    /// Created on its start date, usage counts from its creation, however late it settles (R-215).
+    pub usage_from: Option<DateTime<Utc>>,
 }
 
 /// `[from, until)`; a free trial bills nothing, its freeness read from the plan version in

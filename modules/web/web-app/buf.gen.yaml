@@ -29,11 +29,11 @@ types:
     - meteroid.api.pricingsimulation.v1.PricingSimulationService
     - meteroid.api.rollouts.v1.RolloutsService
     - meteroid.api.pricingpage.v1.PricingPageService
-    - meteroid.api.selfserve.v1.SelfServeJourneyService
     - meteroid.api.selfserve.v1.PortalAccountService
+    - meteroid.api.selfserve.v1.PortalChoice
+    - meteroid.api.selfserve.v1.PortalPolicy
     - meteroid.api.events.v1.EventsService
     - meteroid.api.eventinsights.v1.EventInsightsService
-    - meteroid.api.featurerequests.v1.FeatureRequestsService
     - meteroid.api.features.v1.FeaturesService
     - meteroid.api.financeexports.v1.FinanceExportsService
     - meteroid.api.entitlements.v1.EntitlementsService
@@ -73,7 +73,7 @@ types:
     - meteroid.api.sso.v1.SsoService
     - meteroid.api.stats.v1.StatsService
     - meteroid.api.subscriptions.v1.SubscriptionsService
-    - meteroid.api.subscriptionphases.v1.SubscriptionPhasesService
+    - meteroid.api.subscriptionphases.v1.Milestone
     - meteroid.api.targets.v1.TargetsService
     - meteroid.api.trials.v1.SubscriptionTrialsService
     - meteroid.api.offers.v1.OffersService

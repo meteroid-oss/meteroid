@@ -437,6 +437,7 @@ async fn seed_sandbox_data(
                     description: None,
                     product_family_id: product_family.id,
                     product_id: None,
+                    measure: metric.measure,
                 },
             )
             .await?;
@@ -607,9 +608,13 @@ async fn seed_sandbox_data(
                 .await?;
         }
         if let Some(term) = &plan.default_term {
-            services
-                .set_plan_version_term(tenant.id, created.version.id, Some(quote_term(term)))
-                .await?;
+            crate::schedules::write_plan_version_term(
+                services,
+                tenant.id,
+                created.version.id,
+                Some(quote_term(term)),
+            )
+            .await?;
         }
         let options = cadence_options(
             store,
@@ -644,13 +649,13 @@ async fn seed_sandbox_data(
                 .await?;
         }
         if !plan.phases.is_empty() {
-            services
-                .set_plan_version_phases(
-                    tenant.id,
-                    created.version.id,
-                    phase_templates(&plan.phases, &created, &feature_ids)?,
-                )
-                .await?;
+            crate::schedules::write_plan_version_phases(
+                services,
+                tenant.id,
+                created.version.id,
+                phase_templates(&plan.phases, &created, &feature_ids)?,
+            )
+            .await?;
         }
 
         if let Some(rank) = plan.self_service_rank {
@@ -694,9 +699,11 @@ async fn seed_sandbox_data(
                         highlights,
                         sales_led: page.sales_led,
                         hide_price: page.hide_price,
+                        unlisted: page.unlisted,
                         contact_url: page.contact_url.map(str::to_string),
                         product_order: vec![],
                         hidden_product_ids: vec![],
+                        custom_prices: vec![],
                     },
                 )
                 .await?;
@@ -1080,6 +1087,7 @@ async fn seed_sandbox_data(
                 })?;
 
             subscriptions_to_create.push(store_domain::CreateSubscription {
+                currency: None,
                 portal: None,
                 subscription,
                 option: sub
@@ -1560,6 +1568,7 @@ async fn create_coupons(
                     valid_from: coupon.valid_from.map(|day| day.and_time(NaiveTime::MIN)),
                     fixed_amounts: Default::default(),
                     duration_months: coupon.months.map(|n| n as i32),
+                    charges: Default::default(),
                 },
             )
             .await?;
@@ -1600,6 +1609,7 @@ async fn create_offers(
                 currency: currency.to_string(),
                 amount,
                 scope: Default::default(),
+                amounts: Default::default(),
             }),
         });
         services

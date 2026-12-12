@@ -10,6 +10,7 @@ import {
   SettingsRowGroup,
   SettingsSection,
 } from '@/features/settings/components/SettingsSection'
+import { useFeaturesQuery } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -33,6 +34,9 @@ const useRefreshProductFamilies = () => {
 export const ProductLinesSection = () => {
   const families = useQuery(listProductFamilies).data?.productFamilies ?? []
   const canManage = usePermissions().has('catalog:manage')
+  const limit = useFeaturesQuery().data?.productLineLimit
+  const live = families.filter(family => !family.archived).length
+  const canCreate = canManage && (limit === undefined || live < limit)
   const refresh = useRefreshProductFamilies()
   const [draft, setDraft] = useState('')
 
@@ -58,7 +62,7 @@ export const ProductLinesSection = () => {
         {families.map(family => (
           <ProductLineRow key={family.id} family={family} canManage={canManage} />
         ))}
-        {canManage && (
+        {canCreate && (
           <SettingsRow
             title={
               <Input

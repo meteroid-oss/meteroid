@@ -1134,3 +1134,699 @@ async fn test_rest_v2_a_void_or_closed_invoice_refuses_payments_and_has_no_numbe
     assert_eq!(closed.body["status"], "closed");
     assert!(closed.body.get("number").is_none(), "{:#}", closed.body);
 }
+
+/// A one-off invoice for 300.00 typed at 20%, issued at once.
+fn workshop(customer: &str) -> Value {
+    json!({
+        "customer": customer,
+        "status": "finalized",
+        "lines": [{"name": "Workshop", "quantity": "1", "unit_price": "300", "tax_rate": "20"}]
+    })
+}
+
+/// Rules: a one-off invoice is taxed by its customer's tax status, as a subscription's is
+#[tokio::test]
+async fn test_rest_v2_one_off_invoice_follows_the_customer_tax_status() {
+    let f = fixture().await;
+    seed(&f).await;
+
+    let taxable = f
+        .post_once("/api/v2/invoices", "tax-taxable", workshop("spotify"))
+        .await;
+    assert_eq!(taxable.status, StatusCode::CREATED, "{:#}", taxable.body);
+    assert_eq!(amount(&taxable.body["tax"]), 6_000);
+    assert_eq!(amount(&taxable.body["total"]), 36_000);
+    assert!(taxable.body["taxes"][0].get("exemption").is_none());
+
+    let mention = "Steuerbefreit nach § 4 Nr. 22 UStG";
+    for (status, exemption) in [
+        ("exempt", "tax_exempt"),
+        ("reverse_charge", "reverse_charge"),
+    ] {
+        let patched = patch(
+            &f,
+            "/api/v2/customers/spotify",
+            json!({"tax": {"status": status, "exemption_reason": mention, "custom_rates": []}}),
+        )
+        .await;
+        assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
+        let invoice = f
+            .post_once(
+                "/api/v2/invoices",
+                &format!("tax-{status}"),
+                workshop("spotify"),
+            )
+            .await;
+        assert_eq!(invoice.status, StatusCode::CREATED, "{:#}", invoice.body);
+        assert_eq!(
+            amount(&invoice.body["tax"]),
+            0,
+            "{status}: {:#}",
+            invoice.body
+        );
+        assert_eq!(amount(&invoice.body["total"]), 30_000);
+        assert_eq!(invoice.body["lines"][0]["tax_rate"], "0");
+        assert_eq!(invoice.body["taxes"][0]["exemption"], exemption);
+        assert_eq!(invoice.body["taxes"][0]["exemption_reason"], mention);
+    }
+
+    let patched = patch(
+        &f,
+        "/api/v2/customers/spotify",
+        json!({"tax": {"status": "taxable", "exemption_reason": null,
+            "custom_rates": [{"tax_code": "VAT-RED", "name": "VAT", "rate": "10"}]}}),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
+    let custom = f
+        .post_once("/api/v2/invoices", "tax-custom", workshop("spotify"))
+        .await;
+    assert_eq!(custom.status, StatusCode::CREATED, "{:#}", custom.body);
+    assert_eq!(amount(&custom.body["tax"]), 3_000);
+    assert_eq!(amount(&custom.body["total"]), 33_000);
+    assert_eq!(custom.body["taxes"][0]["rate"], "10");
+    assert_eq!(custom.body["taxes"][0]["reference"], "VAT-RED");
+}
+
+/// Rules: a one-off draft's lines edited are taxed by its customer's tax status, as created
+#[tokio::test]
+async fn test_rest_v2_one_off_draft_edited_follows_the_customer_tax_status() {
+    let f = fixture().await;
+    seed(&f).await;
+
+    let mention = "Steuerbefreit nach § 4 Nr. 22 UStG";
+    for (status, exemption) in [
+        ("exempt", "tax_exempt"),
+        ("reverse_charge", "reverse_charge"),
+    ] {
+        let taxable = patch(
+            &f,
+            "/api/v2/customers/spotify",
+            json!({"tax": {"status": "taxable", "exemption_reason": null, "custom_rates": []}}),
+        )
+        .await;
+        assert_eq!(taxable.status, StatusCode::OK, "{:#}", taxable.body);
+        let created = f
+            .post_once(
+                "/api/v2/invoices",
+                &format!("edit-tax-{status}"),
+                one_off("draft"),
+            )
+            .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+        assert_eq!(amount(&created.body["tax"]), 6_000);
+        let id = created.body["id"].as_str().unwrap().to_owned();
+        let onboarding = created.body["lines"][0]["id"].as_str().unwrap().to_owned();
+
+        let patched = patch(
+            &f,
+            "/api/v2/customers/spotify",
+            json!({"tax": {"status": status, "exemption_reason": mention, "custom_rates": []}}),
+        )
+        .await;
+        assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
+
+        // Onboarding 3 × 15000 and Support 1 × 5000, both sent at 20%: 50000, untaxed.
+        let edited = patch(
+            &f,
+            &format!("/api/v2/invoices/{id}"),
+            json!({"lines": [
+                {"id": onboarding, "quantity": "3"},
+                {"name": "Support", "quantity": "1", "unit_price": "50", "tax_rate": "20"}
+            ]}),
+        )
+        .await;
+        assert_eq!(edited.status, StatusCode::OK, "{status}: {:#}", edited.body);
+        let lines = edited.body["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 2, "{:#}", edited.body);
+        for line in lines {
+            assert_eq!(line["tax_rate"], "0", "{status}: {line:#}");
+            assert_eq!(amount(&line["tax"]), 0, "{status}: {line:#}");
+        }
+        assert_eq!(
+            (amount(&lines[0]["amount"]), amount(&lines[1]["amount"])),
+            (45_000, 5_000)
+        );
+        assert_eq!(amount(&edited.body["subtotal"]), 50_000);
+        assert_eq!(
+            amount(&edited.body["tax"]),
+            0,
+            "{status}: {:#}",
+            edited.body
+        );
+        assert_eq!(amount(&edited.body["total"]), 50_000);
+        assert_eq!(amount(&edited.body["amount_due"]), 50_000);
+        assert_eq!(edited.body["taxes"][0]["exemption"], exemption);
+        assert_eq!(edited.body["taxes"][0]["exemption_reason"], mention);
+    }
+}
+
+/// Rules: an invoice reads where the retries of its failed automatic charge stand
+#[tokio::test]
+async fn test_rest_v2_invoice_reads_its_payment_retries() {
+    use crate::data::ids::{CUST_UBER_PAYMENT_METHOD_ID, PLAN_VERSION_1_LEETCODE_ID};
+    use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+    use std::sync::Arc;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let pool = &f.setup.store.pool;
+    crate::data::payment::run_mock_payment_provider_seed(pool, false).await;
+    crate::data::payment::run_customer_payment_methods_seed(pool).await;
+    let subscription = crate::harness::subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(common_clock::now().date_naive())
+        .on_start()
+        .no_trial()
+        .no_auto_charge()
+        .create(&f.setup.services)
+        .await;
+    let page = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    let id = ids_of(&page)[0].clone();
+    let path = format!("/api/v2/invoices/{id}");
+
+    let unpaid = f.get(&path).await;
+    assert_eq!(unpaid.status, StatusCode::OK, "{:#}", unpaid.body);
+    assert_eq!(unpaid.body["payment_attempt_count"], 0);
+    assert!(
+        unpaid.body.get("dunning_status").is_none(),
+        "{:#}",
+        unpaid.body
+    );
+    assert!(unpaid.body.get("next_payment_attempt_at").is_none());
+
+    crate::data::payment::set_mock_charge_behavior(
+        pool,
+        meteroid_domain::connectors::MockChargeBehavior::Failed,
+    )
+    .await;
+    f.setup
+        .services
+        .complete_invoice_payment_automatic(
+            TENANT_ID,
+            InvoiceId::from_str(&id).unwrap(),
+            CUST_UBER_PAYMENT_METHOD_ID,
+            None,
+        )
+        .await
+        .expect("the decline is an outcome");
+    let (store, services) = (
+        Arc::new(f.setup.store.clone()),
+        Arc::new(f.setup.services.clone()),
+    );
+    for _ in 0..2 {
+        run_once_invoice_orchestration(store.clone(), services.clone()).await;
+    }
+
+    let retrying = f.get(&path).await;
+    assert_eq!(
+        retrying.body["payment_attempt_count"], 1,
+        "{:#}",
+        retrying.body
+    );
+    assert_eq!(retrying.body["dunning_status"], "retrying");
+    let next = retrying.body["next_payment_attempt_at"]
+        .as_str()
+        .expect("a retry planned")
+        .to_owned();
+    let listed = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    let summary = &listed.body["data"][0];
+    assert_eq!(summary["next_payment_attempt_at"], next.as_str());
+    assert!(
+        summary.get("payment_attempt_count").is_none(),
+        "{summary:#}"
+    );
+    assert!(summary.get("dunning_status").is_none());
+}
+
+/// Rules: a draft credit note finalized through v2, a finalized one voided; each only from its
+/// own status
+#[tokio::test]
+async fn test_rest_v2_credit_note_finalized_and_voided() {
+    let f = fixture().await;
+    seed(&f).await;
+    let invoice = f
+        .post_once(
+            "/api/v2/invoices",
+            "void-note-invoice",
+            one_off("finalized"),
+        )
+        .await;
+    assert_eq!(invoice.status, StatusCode::CREATED, "{:#}", invoice.body);
+    let id = invoice.body["id"].as_str().unwrap().to_owned();
+    let onboarding = invoice.body["lines"][0]["id"].as_str().unwrap().to_owned();
+    let draft = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "void-note-draft",
+            json!({
+                "invoice": id,
+                "lines": [{"line": onboarding, "quantity": "1"}],
+                "type": "debt_cancellation",
+                "status": "draft"
+            }),
+        )
+        .await;
+    assert_eq!(draft.status, StatusCode::CREATED, "{:#}", draft.body);
+    assert_eq!(draft.body["status"], "draft");
+    let base = format!(
+        "/api/v2/credit-notes/{}",
+        draft.body["id"].as_str().unwrap()
+    );
+
+    let early = f.post(&format!("{base}/void"), json!({})).await;
+    assert_eq!(early.status, StatusCode::CONFLICT, "{:#}", early.body);
+    assert_eq!(early.body["code"], "conflict");
+
+    let finalized = f.post(&format!("{base}/finalize"), json!({})).await;
+    assert_eq!(finalized.status, StatusCode::OK, "{:#}", finalized.body);
+    assert_eq!(finalized.body["status"], "finalized");
+    assert!(finalized.body["number"].is_string(), "{:#}", finalized.body);
+    let credited = f.get(&format!("/api/v2/invoices/{id}")).await;
+    assert_eq!(amount(&credited.body["amount_due"]), 45_999 - 18_000);
+    let again = f.post(&format!("{base}/finalize"), json!({})).await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
+
+    let voided = f.post(&format!("{base}/void"), json!({})).await;
+    assert_eq!(voided.status, StatusCode::OK, "{:#}", voided.body);
+    assert_eq!(voided.body["status"], "voided");
+    let owed_again = f.get(&format!("/api/v2/invoices/{id}")).await;
+    assert_eq!(amount(&owed_again.body["amount_due"]), 45_999);
+    let twice = f.post(&format!("{base}/void"), json!({})).await;
+    assert_eq!(twice.status, StatusCode::CONFLICT, "{:#}", twice.body);
+
+    let missing = f
+        .post("/api/v2/credit-notes/crn_missing/finalize", json!({}))
+        .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND, "{:#}", missing.body);
+}
+
+#[derive(diesel::QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
+/// Rules: a payment on a written-off invoice is taken, and reverses the write-off; a void
+/// invoice still refuses it
+#[tokio::test]
+async fn test_rest_v2_payment_on_a_written_off_invoice() {
+    use diesel_models::run::RunQueryDsl;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let invoice = f
+        .post_once("/api/v2/invoices", "written-off", one_off("finalized"))
+        .await;
+    assert_eq!(invoice.status, StatusCode::CREATED, "{:#}", invoice.body);
+    let id = invoice.body["id"].as_str().unwrap().to_owned();
+    let base = format!("/api/v2/invoices/{id}");
+    let written_off = f
+        .post(&format!("{base}/mark-uncollectible"), json!({}))
+        .await;
+    assert_eq!(written_off.body["status"], "uncollectible");
+
+    // Short of what is due: collected again, partly paid.
+    let part = f
+        .post_once(
+            &format!("{base}/payments"),
+            "written-off-part",
+            json!({"amount": 10_000, "reference": "late-wire-1"}),
+        )
+        .await;
+    assert_eq!(part.status, StatusCode::OK, "{:#}", part.body);
+    assert_eq!(part.body["status"], "finalized");
+    assert_eq!(part.body["payment_status"], "partially_paid");
+    assert!(
+        part.body.get("marked_uncollectible_at").is_none(),
+        "{:#}",
+        part.body
+    );
+    assert_eq!(amount(&part.body["amount_due"]), 45_999 - 10_000);
+    let reversals = diesel::sql_query(
+        "SELECT count(*) AS n FROM entity_activity \
+         WHERE activity_type = 'invoice.write_off_reversed' AND entity_id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(InvoiceId::from_str(&id).unwrap().as_uuid())
+    .get_result::<Count>(&mut f.setup.store.pool.get().await.unwrap())
+    .await
+    .unwrap()
+    .n;
+    assert_eq!(reversals, 1);
+
+    // Written off again, then paid in full.
+    let again = f
+        .post(&format!("{base}/mark-uncollectible"), json!({}))
+        .await;
+    assert_eq!(again.body["status"], "uncollectible", "{:#}", again.body);
+    let paid = f
+        .post_once(
+            &format!("{base}/mark-paid"),
+            "written-off-rest",
+            json!({"reference": "late-wire-2"}),
+        )
+        .await;
+    assert_eq!(paid.status, StatusCode::OK, "{:#}", paid.body);
+    assert_eq!(paid.body["status"], "finalized");
+    assert_eq!(paid.body["payment_status"], "paid");
+    assert_eq!(amount(&paid.body["amount_due"]), 0);
+
+    // A void invoice takes nothing.
+    let other = f
+        .post_once("/api/v2/invoices", "voided-then-paid", one_off("finalized"))
+        .await;
+    let other_base = format!("/api/v2/invoices/{}", other.body["id"].as_str().unwrap());
+    let voided = f.post(&format!("{other_base}/void"), json!({})).await;
+    assert_eq!(voided.status, StatusCode::OK, "{:#}", voided.body);
+    let refused = f
+        .post_once(
+            &format!("{other_base}/payments"),
+            "voided-payment",
+            json!({"amount": 100}),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{:#}", refused.body);
+    assert_eq!(refused.body["code"], "invoice_not_finalized");
+}
+
+/// Rules: a refund note gives its money back as it is issued, through the payment provider or
+/// recorded as refunded outside Meteroid; its refund status says whether the money moved
+#[tokio::test]
+async fn test_rest_v2_refund_credit_note_moves_the_money() {
+    use crate::data::ids::CUST_SPOTIFY_PAYMENT_METHOD_ID;
+    use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+    use std::sync::Arc;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let pool = &f.setup.store.pool;
+    crate::data::payment::run_mock_payment_provider_seed(pool, false).await;
+    crate::data::payment::run_customer_payment_methods_seed(pool).await;
+
+    // Paid by card.
+    let by_card = f
+        .post_once("/api/v2/invoices", "refund-card", one_off("finalized"))
+        .await;
+    let card_id = by_card.body["id"].as_str().unwrap().to_owned();
+    let (tx, _) = f
+        .setup
+        .services
+        .complete_invoice_payment_automatic(
+            TENANT_ID,
+            InvoiceId::from_str(&card_id).unwrap(),
+            CUST_SPOTIFY_PAYMENT_METHOD_ID,
+            None,
+        )
+        .await
+        .expect("charged");
+    for _ in 0..2 {
+        run_once_invoice_orchestration(
+            Arc::new(f.setup.store.clone()),
+            Arc::new(f.setup.services.clone()),
+        )
+        .await;
+    }
+    let training = by_card.body["lines"][1]["id"].as_str().unwrap().to_owned();
+    let refund_note = |invoice: &str, refund: Value| {
+        json!({
+            "invoice": invoice,
+            "lines": [{"line": training, "amount": 5000}],
+            "type": "refund",
+            "refund": refund
+        })
+    };
+
+    // Not a refund note, or left a draft: refused at `/refund`.
+    let to_balance = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "refund-to-balance",
+            json!({"invoice": card_id, "refund": {"method": "payment_method"}}),
+        )
+        .await;
+    assert_eq!(to_balance.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(to_balance.body["errors"][0]["path"], "/refund");
+
+    let refunded = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "refund-by-card",
+            refund_note(&card_id, json!({"method": "payment_method"})),
+        )
+        .await;
+    assert_eq!(refunded.status, StatusCode::CREATED, "{:#}", refunded.body);
+    assert_eq!(amount(&refunded.body["refunded"]), 5_000);
+    assert_eq!(
+        refunded.body["refund_status"], "succeeded",
+        "{:#}",
+        refunded.body
+    );
+    let invoice = f.get(&format!("/api/v2/invoices/{card_id}")).await;
+    let refund = invoice.body["payments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|payment| payment["type"] == "refund")
+        .unwrap_or_else(|| panic!("a refund: {:#}", invoice.body));
+    assert_eq!(refund["refunds_payment"], tx.id.to_string());
+    assert_eq!(refund["credit_note"]["id"], refunded.body["id"]);
+
+    // Paid by transfer: no provider refunds it; recorded as refunded outside Meteroid.
+    let by_hand = f
+        .post_once("/api/v2/invoices", "refund-wire", one_off("finalized"))
+        .await;
+    let wire_id = by_hand.body["id"].as_str().unwrap().to_owned();
+    let paid = f
+        .post_once(
+            &format!("/api/v2/invoices/{wire_id}/mark-paid"),
+            "refund-wire-paid",
+            json!({}),
+        )
+        .await;
+    assert_eq!(paid.status, StatusCode::OK, "{:#}", paid.body);
+    let training = by_hand.body["lines"][1]["id"].as_str().unwrap().to_owned();
+    let wire_note = |refund: Value| {
+        json!({
+            "invoice": wire_id,
+            "lines": [{"line": training, "amount": 5000}],
+            "type": "refund",
+            "refund": refund
+        })
+    };
+    let no_card = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "refund-wire-card",
+            wire_note(json!({"method": "payment_method"})),
+        )
+        .await;
+    assert_eq!(
+        no_card.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        no_card.body
+    );
+    assert_eq!(no_card.body["errors"][0]["path"], "/refund");
+    let external = f
+        .post_once(
+            "/api/v2/credit-notes",
+            "refund-wire-external",
+            wire_note(json!({"method": "external", "reference": "wire-back-1"})),
+        )
+        .await;
+    assert_eq!(external.status, StatusCode::CREATED, "{:#}", external.body);
+    assert_eq!(
+        external.body["refund_status"], "succeeded",
+        "{:#}",
+        external.body
+    );
+
+    // Without `refund`, nothing moves and the note says so.
+    let unmoved = f
+        .post_once("/api/v2/credit-notes", "refund-unmoved", {
+            let mut body = wire_note(Value::Null);
+            body.as_object_mut().unwrap().remove("refund");
+            body["lines"][0]["amount"] = json!(1000);
+            body
+        })
+        .await;
+    assert_eq!(unmoved.status, StatusCode::CREATED, "{:#}", unmoved.body);
+    assert_eq!(unmoved.body["refund_status"], "not_started");
+}
+
+/// Rules: a one-off draft refreshes its tax by the customer's tax status, its lines as written
+#[tokio::test]
+async fn test_rest_v2_one_off_draft_refreshed() {
+    let f = fixture().await;
+    seed(&f).await;
+
+    let mut draft = workshop("spotify");
+    draft["status"] = json!("draft");
+    let created = f
+        .post_once("/api/v2/invoices", "refresh-draft", draft)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(amount(&created.body["tax"]), 6_000);
+    let base = format!("/api/v2/invoices/{}", created.body["id"].as_str().unwrap());
+
+    let mention = "Steuerbefreit nach § 4 Nr. 22 UStG";
+    let patched = patch(
+        &f,
+        "/api/v2/customers/spotify",
+        json!({"tax": {"status": "exempt", "exemption_reason": mention, "custom_rates": []}}),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{:#}", patched.body);
+
+    let refreshed = f.post(&format!("{base}/refresh"), json!({})).await;
+    assert_eq!(refreshed.status, StatusCode::OK, "{:#}", refreshed.body);
+    assert_eq!(amount(&refreshed.body["tax"]), 0);
+    assert_eq!(amount(&refreshed.body["total"]), 30_000);
+    assert_eq!(refreshed.body["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(refreshed.body["lines"][0]["name"], "Workshop");
+    assert_eq!(refreshed.body["taxes"][0]["exemption"], "tax_exempt");
+    assert_eq!(refreshed.body["taxes"][0]["exemption_reason"], mention);
+
+    let finalized = f.post(&format!("{base}/finalize"), json!({})).await;
+    assert_eq!(finalized.status, StatusCode::OK, "{:#}", finalized.body);
+    let refused = f.post(&format!("{base}/refresh"), json!({})).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{:#}", refused.body);
+    assert_eq!(refused.body["code"], "invoice_not_draft");
+}
+
+/// Rules: an invoice's automatic collection is turned off and on by a patch while it is a draft
+/// or due, never once paid or void
+#[tokio::test]
+async fn test_rest_v2_invoice_auto_collection_patched() {
+    let f = fixture().await;
+    seed(&f).await;
+    let draft = f
+        .post_once("/api/v2/invoices", "auto-draft", one_off("draft"))
+        .await;
+    assert_eq!(draft.status, StatusCode::CREATED, "{:#}", draft.body);
+    assert_eq!(draft.body["auto_collection"], true);
+    let draft_path = format!("/api/v2/invoices/{}", draft.body["id"].as_str().unwrap());
+    let off = patch(&f, &draft_path, json!({"auto_collection": false})).await;
+    assert_eq!(off.status, StatusCode::OK, "{:#}", off.body);
+    assert_eq!(off.body["auto_collection"], false);
+
+    let issued = f
+        .post_once("/api/v2/invoices", "auto-issued", one_off("finalized"))
+        .await;
+    let base = format!("/api/v2/invoices/{}", issued.body["id"].as_str().unwrap());
+    let paused = patch(&f, &base, json!({"auto_collection": false})).await;
+    assert_eq!(paused.status, StatusCode::OK, "{:#}", paused.body);
+    assert_eq!(paused.body["auto_collection"], false);
+    assert_eq!(paused.body["dunning_status"], "paused");
+    assert!(paused.body.get("next_payment_attempt_at").is_none());
+    let resumed = patch(&f, &base, json!({"auto_collection": true})).await;
+    assert_eq!(resumed.status, StatusCode::OK, "{:#}", resumed.body);
+    assert_eq!(resumed.body["auto_collection"], true);
+    assert!(resumed.body.get("dunning_status").is_none());
+
+    let paid = f.post(&format!("{base}/mark-paid"), json!({})).await;
+    assert_eq!(paid.status, StatusCode::OK, "{:#}", paid.body);
+    let refused = patch(&f, &base, json!({"auto_collection": false})).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{:#}", refused.body);
+    assert_eq!(refused.body["code"], "conflict");
+}
+
+/// A draft refreshed is priced again from its lines: totals drifted in storage are put back. A
+/// one-off draft keeps its lines. Only a draft is refreshed; an unknown id is not found.
+/// Rules: ADR-0013 §11 (refresh_invoice)
+#[tokio::test]
+async fn test_rest_v2_refresh_prices_a_draft_again() {
+    use diesel::{ExpressionMethods, QueryDsl};
+    use diesel_models::run::RunQueryDsl;
+    use diesel_models::schema::invoice::dsl as i;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "create-refreshed",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "external_id": "inv-refreshed",
+                "quantities": {"users": "3"},
+                "levels": {"api": "1000"},
+                "invoicing": {"charge_automatically": false, "auto_finalize": false}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let page = f.get("/api/v2/invoices?subscription=inv-refreshed").await;
+    let id = ids_of(&page)[0].clone();
+    let draft = f.get(&format!("/api/v2/invoices/{id}")).await.body;
+    assert_eq!(draft["status"], "draft", "{draft:#}");
+    let total = amount(&draft["total"]);
+    assert!(total > 0, "{draft:#}");
+
+    let invoice_id = InvoiceId::from_str(&id).unwrap();
+    diesel::update(i::invoice.filter(i::id.eq(invoice_id)))
+        .set((i::total.eq(1), i::subtotal.eq(1), i::amount_due.eq(1)))
+        .execute(&mut f.setup.store.pool.get().await.unwrap())
+        .await
+        .expect("drift the stored totals");
+    let refreshed = f
+        .post(&format!("/api/v2/invoices/{id}/refresh"), json!({}))
+        .await;
+    assert_eq!(refreshed.status, StatusCode::OK, "{:#}", refreshed.body);
+    assert_eq!(refreshed.body["id"], id.as_str());
+    assert_eq!(refreshed.body["status"], "draft");
+    assert_eq!(amount(&refreshed.body["total"]), total);
+    assert_eq!(
+        amount(&refreshed.body["amount_due"]),
+        amount(&draft["amount_due"])
+    );
+    assert_eq!(refreshed.body["lines"], draft["lines"]);
+    assert_eq!(
+        f.get(&format!("/api/v2/invoices/{id}")).await.body["total"],
+        total
+    );
+
+    let finalized = f
+        .post(&format!("/api/v2/invoices/{id}/finalize"), json!({}))
+        .await;
+    assert_eq!(finalized.status, StatusCode::OK, "{:#}", finalized.body);
+    let issued = f
+        .post(&format!("/api/v2/invoices/{id}/refresh"), json!({}))
+        .await;
+    assert_eq!(issued.status, StatusCode::CONFLICT, "{:#}", issued.body);
+    assert_eq!(issued.body["code"], "invoice_not_draft");
+    let one_off = f
+        .post_once("/api/v2/invoices", "refresh-one-off", one_off("draft"))
+        .await;
+    assert_eq!(one_off.status, StatusCode::CREATED, "{:#}", one_off.body);
+    let one_off_refreshed = f
+        .post(
+            &format!(
+                "/api/v2/invoices/{}/refresh",
+                one_off.body["id"].as_str().unwrap()
+            ),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        one_off_refreshed.status,
+        StatusCode::OK,
+        "a one-off draft keeps its lines as written: {:#}",
+        one_off_refreshed.body
+    );
+    assert_eq!(one_off_refreshed.body["lines"], one_off.body["lines"]);
+    assert_eq!(amount(&one_off_refreshed.body["total"]), 45_999);
+    let missing = f
+        .post(
+            &format!("/api/v2/invoices/{}/refresh", InvoiceId::new()),
+            json!({}),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND, "{:#}", missing.body);
+}

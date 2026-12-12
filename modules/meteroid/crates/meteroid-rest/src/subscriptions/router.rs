@@ -19,11 +19,11 @@ use common_domain::ids::{AliasOr, BaseId, CustomerId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
-use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::subscriptions::{
     CancellationEffectiveAt, SubscriptionInterfaceAuto,
 };
@@ -172,8 +172,8 @@ pub async fn subscription_details(
                 "subscription_details: failed to fetch subscription {subscription_id}: {e}"
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let res = details_to_rest(&app_state, res).await?;
     let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let warnings = app_state
         .store
@@ -310,18 +310,19 @@ pub async fn create_subscription(
     )
     .await
     .map_err(RestApiError::InvalidInput)?;
-    ensure_credit_pricing_allowed(
-        app_state.feature_resolver.as_ref(),
-        authorized_state.organization_id,
-        authorized_state.tenant_id,
-        create.price_components.as_ref().is_some_and(|components| {
-            components
-                .extra_components
-                .iter()
-                .any(|e| e.product_ref.creates_credit_product())
-        }),
-    )
-    .await?;
+    app_state
+        .credit_policy
+        .ensure_credit_pricing(
+            authorized_state.organization_id,
+            authorized_state.tenant_id,
+            create.price_components.as_ref().is_some_and(|components| {
+                components
+                    .extra_components
+                    .iter()
+                    .any(|e| e.product_ref.creates_credit_product())
+            }),
+        )
+        .await?;
     if let Some(filter) = usage_filter.as_ref() {
         create.subscription.resource_id = Some(
             usage_filter::create_filter_resource(
@@ -367,8 +368,8 @@ pub async fn create_subscription(
                 created.id
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let res = details_to_rest(&app_state, res).await?;
     let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let res = SubscriptionDetails {
         warnings: created.warnings,
@@ -533,8 +534,8 @@ pub async fn update_subscription(
                 "update_subscription: failed to fetch updated subscription {subscription_id}: {e}"
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest_details)?;
+        })?;
+    let details = details_to_rest(&app_state, details).await?;
     let details = details_with_filter(&app_state, &authorized_state, details).await?;
     let warnings = app_state
         .store
@@ -545,6 +546,19 @@ pub async fn update_subscription(
     Ok(Json(SubscriptionUpdateResponse {
         subscription: with_warnings(details, warnings),
     }))
+}
+
+/// The subscription as the API answers it, with its hosted checkout when it awaits one.
+async fn details_to_rest(
+    app_state: &AppState,
+    details: meteroid_domain::SubscriptionDetails,
+) -> Result<SubscriptionDetails, RestApiError> {
+    let checkout_url = app_state
+        .store
+        .pending_checkout_url(&details.subscription)
+        .await
+        .map_err(RestApiError::from)?;
+    domain_to_rest_details(details, checkout_url)
 }
 
 async fn subscription_with_filter(

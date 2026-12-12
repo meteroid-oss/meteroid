@@ -1,4 +1,5 @@
 use crate::helpers;
+use crate::helpers::tenants::{add_customer, production_tenant};
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use meteroid_grpc::meteroid::api;
@@ -51,39 +52,84 @@ async fn test_delete_organization() {
     assert!(after.is_empty());
 }
 
+/// Every new organization gets a Production tenant: while it has no customer nor invoice, the
+/// organization can still be deleted, the tenant leaving production first.
 #[tokio::test]
-async fn test_delete_organization_blocked_by_production_tenant() {
+async fn test_delete_organization_with_an_empty_production_tenant() {
+    use common_domain::ids::TenantId;
+    use diesel_models::tenants::TenantRow;
+    use std::str::FromStr;
+
     helpers::init::logging();
     let postgres_connection_string =
         meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
     let setup =
         meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
             .await;
-
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
-
     let clients = meteroid_it::clients::AllClients::from_channel(
         setup.channel.clone(),
         auth.token.clone().as_str(),
         "TESTORG",
         "testslug",
     );
+    let prod = production_tenant(&clients).await;
 
-    // 0 == PRODUCTION
     clients
-        .tenants
+        .organizations
         .clone()
-        .create_tenant(api::tenants::v1::CreateTenantRequest {
-            name: "Production".to_string(),
-            environment: 0,
-            disable_emails: None,
-            email_delivery_mode: None,
-            sandbox_preset: 0,
-            copy_from: None,
-            sandbox_template: None,
-        })
+        .delete_organization(api::organizations::v1::DeleteOrganizationRequest {})
         .await
         .unwrap();
+
+    let orgs = clients
+        .organizations
+        .clone()
+        .list_organizations(api::organizations::v1::ListOrganizationsRequest {})
+        .await
+        .unwrap()
+        .into_inner()
+        .organizations;
+    assert!(orgs.is_empty());
+    let row = TenantRow::find_by_id(
+        &mut setup.store.get_conn().await.unwrap(),
+        TenantId::from_str(&prod.id).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (row.environment, row.status),
+        (
+            diesel_models::enums::TenantEnvironmentEnum::Development,
+            diesel_models::enums::TenantStatusEnum::PendingDeletion
+        )
+    );
+}
+
+/// A Production tenant that has billed someone keeps its organization.
+#[tokio::test]
+async fn test_delete_organization_blocked_by_a_production_tenant_with_customers() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.clone().as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let prod = production_tenant(&clients).await;
+    add_customer(&meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.clone().as_str(),
+        "TESTORG",
+        &prod.slug,
+    ))
+    .await;
 
     let err = clients
         .organizations
@@ -91,8 +137,11 @@ async fn test_delete_organization_blocked_by_production_tenant() {
         .delete_organization(api::organizations::v1::DeleteOrganizationRequest {})
         .await
         .unwrap_err();
-
     assert_eq!(err.code(), tonic::Code::FailedPrecondition);
+    assert!(
+        err.message().contains("has customers or invoices"),
+        "{err:?}"
+    );
 
     // The organization is untouched.
     let orgs = clients
@@ -104,6 +153,49 @@ async fn test_delete_organization_blocked_by_production_tenant() {
         .into_inner()
         .organizations;
     assert_eq!(orgs.len(), 1);
+}
+
+#[tokio::test]
+async fn test_oss_holds_one_workspace_tenant() {
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let modules = meteroid::module::Modules::core();
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::MINIMAL,
+        instance,
+        modules,
+    )
+    .await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+
+    // The seed's Development tenant is the one.
+    let refused = clients
+        .tenants
+        .clone()
+        .create_tenant(api::tenants::v1::CreateTenantRequest {
+            name: "Staging".to_string(),
+            environment: api::tenants::v1::TenantEnvironmentEnum::Staging as i32,
+            disable_emails: None,
+            email_delivery_mode: None,
+            sandbox_preset: 0,
+            copy_from: None,
+            sandbox_template: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        tonic::Code::FailedPrecondition,
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]

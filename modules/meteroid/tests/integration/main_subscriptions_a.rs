@@ -19,7 +19,6 @@ mod subscription {
     mod coupon_terms;
     mod coupons;
     mod credit_scope_previews;
-    mod currency_portal;
     mod currency_pricing;
     mod currency_signup;
     mod dated_prices;
@@ -28,6 +27,7 @@ mod subscription {
     mod free_plan_currency;
     mod free_plan_every_currency;
     mod free_plan_leaving;
+    mod free_plan_upgrade;
     mod grpc_creation;
     mod hosted_invoice_payment;
     mod invoice_deadlines;
@@ -48,11 +48,10 @@ mod subscription {
     mod plan_change;
     mod plan_change_addons;
     mod plan_change_checkout;
-    mod portal_add_ons;
-    mod portal_plan_change;
     mod previews_from_facts;
     mod priced_at_nothing;
     mod promo_credit;
+    mod promotion_code_on_change;
     mod quote_offers;
     mod quote_value;
     mod rate_card_prices;
@@ -65,4 +64,5 @@ mod subscription {
     mod trial_offers;
     mod trial_resolution;
     mod trials;
+    mod two_invoices_after_a_change;
 }

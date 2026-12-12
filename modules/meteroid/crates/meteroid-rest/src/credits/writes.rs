@@ -17,7 +17,7 @@ use axum::http::{HeaderMap, StatusCode};
 use common_domain::ids::{AliasOr, CustomerId, InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantActor};
 use meteroid_app::errors::RestApiError;
-use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, ensure_change_allowed, gates};
+use meteroid_app::features::gates;
 use meteroid_app::rest::denomination::{Denominations, requested_code};
 use meteroid_app::rest::writes::{fingerprint, idempotency_key, invalid, store_error};
 use meteroid_domain::PaymentStatusEnum;
@@ -124,17 +124,16 @@ pub async fn create_credit_grant(
         customer.currency.as_deref(),
     )?;
     let application = CreditApplication::from(request.applies_to);
-    ensure_change_allowed(
-        state.feature_resolver.as_ref(),
-        auth.organization_id,
-        auth.tenant_id,
-        gates::SCOPED_CREDIT,
-        request.subscription_id.is_some()
-            || matches!(application, CreditApplication::Usage)
-            || request.applicable_product_ids.is_some(),
-        SCOPED_CREDIT_NOT_IN_PLAN,
-    )
-    .await?;
+    state
+        .credit_policy
+        .ensure_scoped_credit(
+            auth.organization_id,
+            auth.tenant_id,
+            request.subscription_id.is_some()
+                || matches!(application, CreditApplication::Usage)
+                || request.applicable_product_ids.is_some(),
+        )
+        .await?;
     // Refused before the wallet is opened, so a refused grant leaves no empty wallet behind.
     if let Some(subscription_id) = request.subscription_id {
         state

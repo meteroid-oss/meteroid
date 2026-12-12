@@ -142,9 +142,9 @@ async fn test_coupons_basic() {
 }
 
 /// A code is checked without being redeemed (R-181): unknown, it is `not_found`; live, valid;
-/// disabled, `not_redeemable` for being disabled. A code giving a catalog offer is Enterprise.
+/// disabled, `not_redeemable` for being disabled. A coupon may give a catalog offer.
 #[tokio::test]
-async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterprise() {
+async fn a_coupon_code_check_answers_its_refusal_and_a_coupon_gives_an_offer() {
     helpers::init::logging();
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
     let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
@@ -257,7 +257,7 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
         )
         .await
         .expect("a catalog offer");
-    let refused = coupons
+    let launch = coupons
         .create_coupon(api::coupons::v1::CreateCouponRequest {
             code: "LAUNCH".into(),
             terms: Some(api::coupons::v1::create_coupon_request::Terms::OfferId(
@@ -266,10 +266,87 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
             ..Default::default()
         })
         .await
-        .expect_err("a coupon giving an offer is Enterprise");
-    assert_eq!(refused.code(), tonic::Code::PermissionDenied, "{refused:?}");
+        .expect("a coupon giving an offer")
+        .into_inner()
+        .coupon
+        .expect("the coupon");
+    assert_eq!(launch.offer.map(|o| o.id), Some(offer.id.as_proto()));
+}
+
+/// A check naming a customer and no currency reads the customer's, as their subscription bills:
+/// a fixed discount in euros only is refused for a customer billed in dollars.
+#[tokio::test]
+async fn a_coupon_code_check_reads_the_customer_s_currency() {
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let mut coupons = clients.coupons.clone();
+    coupons
+        .create_coupon(api::coupons::v1::CreateCouponRequest {
+            code: "EUROS10".into(),
+            terms: Some(api::coupons::v1::create_coupon_request::Terms::Discount(
+                api::coupons::v1::CouponDiscount {
+                    discount_type: Some(api::coupons::v1::coupon_discount::DiscountType::Fixed(
+                        api::coupons::v1::coupon_discount::FixedDiscount {
+                            amount: "10".into(),
+                            currency: "EUR".into(),
+                            amounts: vec![],
+                        },
+                    )),
+                },
+            )),
+            reusable: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let in_dollars = clients
+        .customers
+        .clone()
+        .create_customer(api::customers::v1::CreateCustomerRequest {
+            data: Some(api::customers::v1::CustomerNew {
+                name: "Dollar Co".to_string(),
+                customer_type: api::customers::v1::CustomerType::Company as i32,
+                alias: Some("dollar-co".to_string()),
+                billing_email: Some("dollar@meteroid.com".to_string()),
+                currency: Some("USD".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .customer
+        .unwrap();
+    let check = |customer_id: Option<String>| api::coupons::v1::CheckCouponCodeRequest {
+        code: "EUROS10".to_owned(),
+        customer_id,
+        ..Default::default()
+    };
+
+    let anyone = coupons
+        .check_coupon_code(check(None))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(anyone.valid, "{anyone:?}");
+
+    let dollars = coupons
+        .check_coupon_code(check(Some(in_dollars.id)))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!dollars.valid, "{dollars:?}");
     assert_eq!(
-        refused.message(),
-        "Coupons giving an offer are not included in your plan"
+        dollars.refusal.map(|r| r.code),
+        Some("not_applicable".to_owned())
     );
 }

@@ -26,6 +26,7 @@ export type SceneName =
   | 'addons'
   | 'wallet'
   | 'webhooks'
+  | 'workspace'
 
 const W = COLS
 const H = ROWS
@@ -1244,6 +1245,116 @@ function offers(t: number): Frame {
   return f
 }
 
+/** Workspace: a lumpy, cratered meteoroid tumbling through space while the stars drift past. */
+function workspace(t: number): Frame {
+  const f = mk()
+  const AR = 1.82
+  // Stars drift diagonally past, so the rock seems to travel
+  for (let k = 0; k < 16; k++) {
+    const sx = (k * 97.3) % W,
+      sy = (k * 53.9) % H
+    const c = Math.floor((sx + t * 0.12 * (1 + (k % 3) * 0.5)) % W)
+    const r = Math.floor((sy + t * 0.05 * (1 + (k % 3) * 0.5)) % H)
+    const v = Math.sin(t * 0.17 + k * 2.3)
+    const i = r * W + c
+    f.ch[i] = v > 0.6 ? '+' : k % 3 === 2 ? '·' : '.'
+    f.lv[i] = v > 0.6 ? 2 : 0
+  }
+  const cx = W / 2 + 1,
+    cy = H / 2 - 0.5,
+    R0 = 11
+  // Tumble: spin around an axis tilted towards the viewer
+  const spin = t * 0.04
+  const ax = [0.35, 0.85, 0.4],
+    an = Math.hypot(ax[0], ax[1], ax[2])
+  const kx = ax[0] / an,
+    ky = ax[1] / an,
+    kz = ax[2] / an
+  const cs = Math.cos(-spin),
+    sn = Math.sin(-spin)
+  // Rodrigues rotation: world-space normal -> rock (body) space
+  const toBody = (x: number, y: number, z: number): [number, number, number] => {
+    const dot = kx * x + ky * y + kz * z
+    const cxp = ky * z - kz * y,
+      cyp = kz * x - kx * z,
+      czp = kx * y - ky * x
+    return [
+      x * cs + cxp * sn + kx * dot * (1 - cs),
+      y * cs + cyp * sn + ky * dot * (1 - cs),
+      z * cs + czp * sn + kz * dot * (1 - cs),
+    ]
+  }
+  // Lumpy outline: radius per screen angle, shifting as the rock turns
+  const radius = (a: number) =>
+    R0 *
+    (1 +
+      0.09 * Math.sin(3 * a + spin * 1.3) +
+      0.06 * Math.sin(5 * a - spin * 0.9 + 1.2) +
+      0.04 * Math.sin(7 * a + spin * 2.1))
+  const craters: [number, number, number, number][] = [
+    [0.6, 0.3, 0.74, 0.42],
+    [-0.5, 0.5, 0.7, 0.32],
+    [0.1, -0.8, 0.6, 0.38],
+    [-0.7, -0.4, 0.6, 0.28],
+    [0.2, 0.9, -0.4, 0.3],
+    [-0.3, 0.1, -0.95, 0.45],
+    [0.9, -0.2, -0.4, 0.26],
+    [-0.9, 0.3, -0.3, 0.3],
+  ].map(([x, y, z, rad]) => {
+    const n = Math.hypot(x, y, z)
+    return [x / n, y / n, z / n, rad]
+  })
+  const L = [-0.55, -0.6, 0.58],
+    Ln = Math.hypot(L[0], L[1], L[2])
+  const RAMP = ' .:-=+*#%@'
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const dx = c - cx,
+        dy = (r - cy) * AR
+      const rr = radius(Math.atan2(dy, dx))
+      const q = dx * dx + dy * dy
+      if (q > rr * rr) continue
+      const nx = dx / rr,
+        ny = dy / rr,
+        nz = Math.sqrt(Math.max(0, 1 - (nx * nx + ny * ny)))
+      let lum = (nx * L[0] + ny * L[1] + nz * L[2]) / Ln
+      const [bx, by, bz] = toBody(nx, ny, nz)
+      let rim = false
+      for (const [px, py, pz, rad] of craters) {
+        const d = Math.acos(Math.max(-1, Math.min(1, bx * px + by * py + bz * pz)))
+        if (d < rad) {
+          const depth = 1 - d / rad
+          lum = lum * (0.2 + 0.35 * (1 - depth)) - 0.1 * depth // shadowed bowl
+          if (d > rad * 0.75) rim = true
+        }
+      }
+      lum += 0.07 * Math.sin(bx * 9 + by * 4) * Math.cos(bz * 7 - bx * 3) // rocky texture
+      const i = r * W + c
+      const edge = q > (rr - 1.1) * (rr - 1.1)
+      if (lum <= 0.03) {
+        f.ch[i] = edge ? '.' : ' '
+        f.lv[i] = edge ? 1 : 0
+        continue
+      }
+      let k = Math.max(1, Math.min(9, Math.round(lum * 8.5)))
+      if (rim && lum > 0.15) k = Math.min(9, k + 3)
+      f.ch[i] = RAMP[k]
+      f.lv[i] = k >= 7 ? 2 : k >= 4 ? 1 : 0
+    }
+  }
+  // A few small fragments tumbling along
+  for (let k = 0; k < 3; k++) {
+    const a = t * 0.03 * (k % 2 ? 1 : -1) + k * 2.1
+    const c = Math.round(cx + Math.cos(a) * (15 + k * 2)),
+      r = Math.round(cy + (Math.sin(a) * (12 + k * 2)) / AR)
+    if (r >= 0 && r < H && c >= 0 && c < W && f.ch[r * W + c] === ' ') {
+      f.ch[r * W + c] = k === 0 ? '*' : 'o'
+      f.lv[r * W + c] = 1
+    }
+  }
+  return f
+}
+
 /** Webhooks: events fly from Meteroid to the endpoint, 200s fly back and land in a delivery log. */
 function webhooks(t: number): Frame {
   const f = mk(),
@@ -1344,6 +1455,7 @@ export const scenes: Record<SceneName, (t: number) => Frame> = {
   addons: lighter(addons),
   wallet,
   webhooks,
+  workspace,
 }
 
 /** Splits a frame into three strings (dim, mid, bright) for three stacked <pre> layers. */

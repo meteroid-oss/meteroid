@@ -94,9 +94,11 @@ impl CreditNotesService for CreditNoteServiceComponents {
             .collect();
 
         let response = ListCreditNotesResponse {
-            pagination_meta: inner
-                .pagination
-                .into_response(res.total_pages, res.total_results),
+            pagination_meta: inner.pagination.into_response(
+                res.total_pages,
+                res.total_results,
+                res.total_is_lower_bound,
+            ),
             credit_notes,
         };
 

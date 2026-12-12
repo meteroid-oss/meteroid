@@ -32,6 +32,9 @@ use meteroid_domain::alert_events::AlertTriggeredEvent;
 use meteroid_domain::feature_requests::{
     FeatureRequestEvent, FeatureRequestSource, FeatureRequestStatus, RequestTarget,
 };
+use meteroid_domain::invoice_finalize_failures::{
+    InvoiceFinalizeFailedEvent, InvoiceFinalizeFailureReason,
+};
 use meteroid_domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, CheckoutPaymentKeptAsCreditEvent, CouponEvent,
     CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
@@ -154,6 +157,9 @@ pub enum SubscriptionOrigin {
     /// Customers with no plan, started in bulk on the product line's free sign-up plan: no
     /// customer asked for it, so skip any welcome flow.
     SignupPlanBackfill,
+    /// A customer whose subscription was cancelled, returned to the product line's free sign-up
+    /// plan: not a new customer, so skip any welcome flow.
+    CancelledReturn,
 }
 
 #[skip_serializing_none]
@@ -231,6 +237,11 @@ pub struct WebhookOutMetricEventData {
     pub unit_singular: Option<String>,
     /// What several units of the metric are called, e.g. `tokens`.
     pub unit_plural: Option<String>,
+    #[from(crate::metrics::measure::api_measure(@.measure).0)]
+    pub measures: crate::metrics::measure::MetricMeasure,
+    /// For a metric of money only.
+    #[from(crate::metrics::measure::api_measure(@.measure).1)]
+    pub amounts_in: Option<crate::metrics::measure::AmountsIn>,
     #[from(~.into())]
     pub created_at: ApiDateTime,
     #[serde(serialize_with = "string_serde::serialize")]
@@ -1991,6 +2002,57 @@ impl From<RenewalSource> for WebhookOutRenewalSource {
     }
 }
 
+/// Why a draft could not be issued.
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = InvoiceFinalizeFailureReason)]
+pub enum WebhookOutInvoiceFinalizeFailureReason {
+    /// Usage could not be read or priced.
+    Usage,
+    Tax,
+    /// Credit could not be settled against the invoice.
+    Credit,
+    /// Usage no rate of its rate card prices: issued once rated, or when a user finalizes it.
+    Unrated,
+    Other,
+}
+
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = InvoiceFinalizeFailedEventData)]
+pub struct WebhookOutInvoiceFinalizeFailedEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub invoice_id: InvoiceId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    #[serde(serialize_with = "string_serde_opt::serialize")]
+    pub subscription_id: Option<SubscriptionId>,
+    pub reason: WebhookOutInvoiceFinalizeFailureReason,
+    /// What to fix, fit to show a user.
+    pub error: String,
+    pub failed_at: ApiDateTime,
+}
+
+impl From<InvoiceFinalizeFailedEvent> for WebhookOutInvoiceFinalizeFailedEventData {
+    fn from(event: InvoiceFinalizeFailedEvent) -> Self {
+        use WebhookOutInvoiceFinalizeFailureReason as Out;
+        Self {
+            invoice_id: event.invoice_id,
+            customer_id: event.customer_id,
+            subscription_id: event.subscription_id,
+            reason: match event.reason {
+                InvoiceFinalizeFailureReason::Usage => Out::Usage,
+                InvoiceFinalizeFailureReason::Tax => Out::Tax,
+                InvoiceFinalizeFailureReason::Credit => Out::Credit,
+                InvoiceFinalizeFailureReason::Unrated => Out::Unrated,
+                InvoiceFinalizeFailureReason::Other => Out::Other,
+            },
+            error: event.error,
+            failed_at: event.failed_at.into(),
+        }
+    }
+}
+
 #[skip_serializing_none]
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = RenewalUpcomingEventData)]
@@ -2540,6 +2602,8 @@ wallet_webhook_event!(
         as CustomerActivationWebhookEvent,
     WebhookOutRenewalUpcomingEvent(WebhookOutRenewalUpcomingEventData)
         as RenewalUpcomingWebhookEvent,
+    WebhookOutInvoiceFinalizeFailedEvent(WebhookOutInvoiceFinalizeFailedEventData)
+        as InvoiceFinalizeFailedWebhookEvent,
     WebhookOutWorkflowRunEvent(WebhookOutWorkflowRunEventData) as WorkflowRunWebhookEvent,
     WebhookOutCustomerSignalEvent(WebhookOutCustomerSignalEventData) as CustomerSignalWebhookEvent,
     WebhookOutOverrideEndingEvent(WebhookOutOverrideEndingEventData) as OverrideEndingWebhookEvent,
@@ -3006,6 +3070,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "subscription.renewal_upcoming")]
     #[serde(rename = "subscription.renewal_upcoming")]
     SubscriptionRenewalUpcoming,
+    #[strum(serialize = "invoice.finalize_failed")]
+    #[serde(rename = "invoice.finalize_failed")]
+    InvoiceFinalizeFailed,
     #[strum(serialize = "entitlement.override_ending_soon")]
     #[serde(rename = "entitlement.override_ending_soon")]
     EntitlementOverrideEndingSoon,
@@ -3219,8 +3286,8 @@ impl WebhookOutEventGroupEnum {
 }
 
 impl WebhookOutEventTypeEnum {
-    /// Emitted by the live usage controls (alerts, spend limits, pause at zero, automatic top-ups),
-    /// which only a module runs: published when the edition's modules emit it.
+    /// Emitted by what only a module runs (the live usage controls, feature requests…): published
+    /// when the edition's modules emit it.
     pub fn needs_module(&self) -> bool {
         matches!(
             self,
@@ -3240,6 +3307,8 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::SpendLimitCleared
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
                 | WebhookOutEventTypeEnum::RetentionContactRequested
+                | WebhookOutEventTypeEnum::FeatureRequestCreated
+                | WebhookOutEventTypeEnum::FeatureRequestResolved
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
                 | WebhookOutEventTypeEnum::AlertTriggered
                 | WebhookOutEventTypeEnum::CustomerMilestoneReached
@@ -3284,6 +3353,7 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::InvoiceClosed => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceConsolidated => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceDeleted => WebhookOutEventGroupEnum::Invoice,
+            WebhookOutEventTypeEnum::InvoiceFinalizeFailed => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceAccountingPdfGenerated => {
                 WebhookOutEventGroupEnum::InvoiceDocuments
             }
@@ -3393,6 +3463,7 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::AutoTopUpCapReached => "AutoTopUpCapReachedEvent",
             WebhookOutEventTypeEnum::EntitlementTooManyGroups => "TooManyGroupsWebhookEvent",
             WebhookOutEventTypeEnum::SubscriptionRenewalUpcoming => "RenewalUpcomingWebhookEvent",
+            WebhookOutEventTypeEnum::InvoiceFinalizeFailed => "InvoiceFinalizeFailedWebhookEvent",
             WebhookOutEventTypeEnum::EntitlementOverrideEndingSoon
             | WebhookOutEventTypeEnum::EntitlementOverrideEnded => "OverrideEndingWebhookEvent",
             WebhookOutEventTypeEnum::SubscriptionTrialEndingSoon => "TrialEndingWebhookEvent",
@@ -3644,6 +3715,10 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::AlertTriggered => {
                 "A monitor crossed its condition, or customers entered a signal's segment"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::InvoiceFinalizeFailed => {
+                "A draft could not be issued automatically, e.g. usage no rate prices: sent once as it starts failing; it is retried, and issued once fixed"
                     .to_string()
             }
             WebhookOutEventTypeEnum::SubscriptionRenewalUpcoming => {

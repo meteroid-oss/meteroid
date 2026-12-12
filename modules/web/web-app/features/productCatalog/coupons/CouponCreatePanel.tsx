@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { DiscardChangesDialog, PanelFooter, PanelHead } from '@/components/layouts'
+import { hasSlot } from '@/edition'
 import { emptyEligibility, fromDraft, isOpen } from '@/features/eligibility/eligibility'
 import {
   CouponDiscountField,
@@ -16,7 +17,11 @@ import {
   CouponOfferField,
   MoreConditions,
 } from '@/features/productCatalog/coupons/CouponTermsFields'
-import { couponDate, couponDiscountOf } from '@/features/productCatalog/coupons/couponTerms'
+import {
+  couponChargesOf,
+  couponDate,
+  couponDiscountOf,
+} from '@/features/productCatalog/coupons/couponTerms'
 import { CatalogEditPanel } from '@/features/productCatalog/generic/CatalogEditPanel'
 import { useZodForm } from '@/hooks/useZodForm'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -84,6 +89,9 @@ export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
       planIds: planId ? [planId] : [],
       addOnIds: [],
       otherAmounts: [],
+      chargeScope: 'all',
+      chargeKinds: [],
+      chargeProductIds: [],
     },
   })
   const termsControl = methods.control as unknown as Control<CouponTermsFormFields>
@@ -132,6 +140,7 @@ export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
               a.discountType !== 'credit' && a.duration === 'months' ? a.durationMonths : undefined,
             reusable: a.discountType === 'credit' ? false : (a.reusable ?? false),
             addOnIds: a.addOnIds ?? [],
+            charges: a.discountType === 'credit' ? undefined : couponChargesOf(a),
           }
     return createCouponMut.mutateAsync(request).then(() => void 0)
   }
@@ -156,7 +165,8 @@ export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
         />
       </div>
 
-      <CouponGivesField control={termsControl} />
+      {/* Without the offers editor's module there is no catalog offer to give. */}
+      {hasSlot('offers.editor') && <CouponGivesField control={termsControl} />}
 
       {gives === 'offer' ? (
         <CouponOfferField control={termsControl} />

@@ -20,6 +20,7 @@ interface CustomersTableProps {
   pagination: PaginationState
   setPagination: OnChangeFn<PaginationState>
   totalCount: number
+  totalIsLowerBound?: boolean
   isLoading?: boolean
   sorting?: SortingState
   onSortingChange?: OnChangeFn<SortingState>
@@ -34,6 +35,7 @@ export const CustomersTable: FunctionComponent<CustomersTableProps> = ({
   pagination,
   setPagination,
   totalCount,
+  totalIsLowerBound,
   isLoading,
   sorting,
   onSortingChange,
@@ -64,6 +66,7 @@ export const CustomersTable: FunctionComponent<CustomersTableProps> = ({
       pagination={pagination}
       setPagination={setPagination}
       totalCount={totalCount}
+      totalIsLowerBound={totalIsLowerBound}
       isLoading={isLoading}
       defaultHidden={hiddenIds}
       rowLink={row => `${basePath}/customers/${row.original.id}`}

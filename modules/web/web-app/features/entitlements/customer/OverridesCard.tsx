@@ -1,4 +1,12 @@
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Badge,
   DropdownMenu,
   DropdownMenuContent,
@@ -6,8 +14,10 @@ import {
   DropdownMenuTrigger,
   cn,
 } from '@md/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { useMembers } from '@/features/accounts/hooks/useMembers'
 import {
@@ -38,7 +48,10 @@ import { useResourceTypes } from '@/features/resources/hooks'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from '@/hooks/useQueryState'
 import { useQuery } from '@/lib/connectrpc'
-import { listEntitlementsByEntity } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
+import {
+  deleteEntitlement,
+  listEntitlementsByEntity,
+} from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { parseUtc } from '@/utils/date'
 
 import type { Actor, Entitlement, Feature } from '@/rpc/api/entitlements/v1/models_pb'
@@ -51,7 +64,21 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
   const owner: Owner = { case: 'customerId', value: customerId }
   const query = useQuery(listEntitlementsByEntity, { entity: { EntityId: owner } })
   const [editing, setEditing] = useState<Editing>()
+  const [removing, setRemoving] = useState<Entitlement>()
   const [showEnded, setShowEnded] = useState(false)
+  const queryClient = useQueryClient()
+  const remove = useMutation(deleteEntitlement, {
+    onSuccess: () => {
+      setRemoving(undefined)
+      return queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listEntitlementsByEntity.parent,
+          cardinality: undefined,
+        }),
+      })
+    },
+    onError: err => toast.error(err.message),
+  })
   // `?override=temporary` opens a temporary override, once per navigation: closing the sheet
   // must not reopen it while the param is still in the URL.
   const [requested, setRequested] = useQueryState('override', '', { replace: true })
@@ -86,6 +113,7 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
       onOpen={
         canEdit ? () => setEditing({ existing: e, feature: features.get(e.featureId) }) : undefined
       }
+      onRemove={canEdit ? () => setRemoving(e) : undefined}
     />
   )
   const list = (items: Entitlement[]) => {
@@ -159,6 +187,24 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
       )}
 
       {editing && <RowSheet owner={owner} {...editing} onClose={() => setEditing(undefined)} />}
+      <AlertDialog open={!!removing} onOpenChange={open => !open && setRemoving(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove the {removing ? (features.get(removing.featureId)?.name ?? '') : ''} override?
+            </AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={remove.isPending}
+              onClick={() => removing && remove.mutate({ id: removing.id })}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </TabSection>
   )
 }
@@ -168,11 +214,13 @@ const OverrideItem = ({
   feature,
   now,
   onOpen,
+  onRemove,
 }: {
   row: Entitlement
   feature?: Feature
   now: number
   onOpen?: () => void
+  onRemove?: () => void
 }) => {
   const { byId: types } = useResourceTypes()
   const { byId: members } = useMembers()
@@ -238,6 +286,11 @@ const OverrideItem = ({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
               <DropdownMenuItem onSelect={onOpen}>Edit override</DropdownMenuItem>
+              {onRemove && (
+                <DropdownMenuItem className="text-destructive" onSelect={onRemove}>
+                  Remove override
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
