@@ -19,6 +19,7 @@ mod bundle {
             ("l10n/pt-BR/email.ftl", "pt-BR"),
             ("l10n/zh-CN/email.ftl", "zh-CN"),
             ("l10n/ja-JP/email.ftl", "ja-JP"),
+            ("l10n/sv-SE/email.ftl", "sv-SE"),
         ],
         default_language = "en-US")]
     pub struct EmailL10n;
@@ -42,7 +43,7 @@ mod tests {
     use fluent_syntax::ast::Entry;
     use std::collections::BTreeSet;
 
-    const FTL: [(&str, &str); 10] = [
+    const FTL: [(&str, &str); SUPPORTED.len()] = [
         ("en-US", include_str!("../l10n/en-US/email.ftl")),
         ("fr-FR", include_str!("../l10n/fr-FR/email.ftl")),
         ("de-DE", include_str!("../l10n/de-DE/email.ftl")),
@@ -53,6 +54,7 @@ mod tests {
         ("pt-BR", include_str!("../l10n/pt-BR/email.ftl")),
         ("zh-CN", include_str!("../l10n/zh-CN/email.ftl")),
         ("ja-JP", include_str!("../l10n/ja-JP/email.ftl")),
+        ("sv-SE", include_str!("../l10n/sv-SE/email.ftl")),
     ];
 
     /// The operator-copy variables; the seeded reminders may use nothing else.

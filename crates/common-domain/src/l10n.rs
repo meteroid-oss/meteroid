@@ -15,6 +15,7 @@ pub fn chrono_locale(lang: &str) -> Option<Locale> {
         "pt-BR" => Some(Locale::pt_BR),
         "zh-CN" => Some(Locale::zh_CN),
         "ja-JP" => Some(Locale::ja_JP),
+        "sv-SE" => Some(Locale::sv_SE),
         _ => None,
     }
 }
@@ -116,6 +117,7 @@ mod tests {
         assert_eq!(long_date("nl-NL", &date), "4 januari 2024");
         assert_eq!(long_date("pt-PT", &date), "4 de janeiro de 2024");
         assert_eq!(long_date("pt-BR", &date), "4 de janeiro de 2024");
+        assert_eq!(long_date("sv-SE", &date), "4 januari 2024");
         assert_eq!(long_date("zz", &date), "January 4, 2024");
     }
 

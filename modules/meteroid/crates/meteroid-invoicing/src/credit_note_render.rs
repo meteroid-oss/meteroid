@@ -38,6 +38,7 @@ mod l10n {
             ("l10n/pt-BR/invoice.ftl", "pt-BR"),
             ("l10n/zh-CN/invoice.ftl", "zh-CN"),
             ("l10n/ja-JP/invoice.ftl", "ja-JP"),
+            ("l10n/sv-SE/invoice.ftl", "sv-SE"),
         ],
         default_language = "en-US")]
     pub struct CreditNoteL10n;
