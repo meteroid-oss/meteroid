@@ -13,6 +13,7 @@ quantity = Antal
 unit-price = Enhetspris
 prorated = proportionellt beräknat
 credits-usage = Använt: { $used } · Täcks av tillgodohavandet: { $covered }
+rate-of-amount = { $rate } % av { $amount }
 usage-breakdown-others = Övrigt
 usage-breakdown-by = Per
 tax-rate = Skattesats

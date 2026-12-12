@@ -543,6 +543,7 @@ fn a_percentage_line_says_what_its_quantity_and_unit_price_are() {
         ("en-US", "EUR", "1234.56", "2.9% of € 1,234.56"),
         ("fr-FR", "EUR", "1234.56", "2,9 % de 1 234,56 €"),
         ("de-DE", "EUR", "1234.56", "2,9 % von € 1.234,56"),
+        ("sv-SE", "SEK", "1234.56", "2,9 % av 1 234,56 kr"),
         ("ja-JP", "JPY", "123456", "¥123,456の2.9%"),
         ("en-US", "BHD", "12.3", "12.300"),
     ] {
