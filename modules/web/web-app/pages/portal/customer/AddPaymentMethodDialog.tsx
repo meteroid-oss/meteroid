@@ -27,7 +27,10 @@ import {
 } from '@/features/checkout/utils/hostedReturn'
 import { connectorDisplayName } from '@/features/payments/providers'
 import { useQuery } from '@/lib/connectrpc'
-import { usePortalConfig } from '@/pages/portal/experience/PortalThemeProvider'
+import {
+  usePortalConfig,
+  usePortalTokenStyle,
+} from '@/pages/portal/experience/PortalThemeProvider'
 import { getCustomerPortalOverview } from '@/rpc/portal/customer/v1/customer-PortalCustomerService_connectquery'
 import { ConnectionTypeEnum } from '@/rpc/portal/shared/v1/models_pb'
 import {
@@ -245,6 +248,8 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
   // appearance from the resolved portal config.
   const portalConfig = usePortalConfig()
   const stripeAppearance = buildStripeAppearance(portalConfig)
+  // The dialog is portaled out of the provider's element, so it carries the tokens itself.
+  const tokenStyle = usePortalTokenStyle()
 
   // Hosted-redirect providers bounce back to this page; the server threads
   // the page URL through as the return target (minus stale provider params).
@@ -350,7 +355,10 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px] max-h-[calc(100vh-2rem)] overflow-y-auto">
+      <DialogContent
+        style={tokenStyle}
+        className="sm:max-w-[500px] max-h-[calc(100vh-2rem)] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>Add payment method</DialogTitle>
         </DialogHeader>

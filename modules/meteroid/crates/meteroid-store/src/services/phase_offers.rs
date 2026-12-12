@@ -165,10 +165,11 @@ async fn write_offer_tx(
     {
         return Ok(());
     }
+    // Grant coupons print the offer name on invoices.
     let name = phase
         .label
         .clone()
-        .unwrap_or_else(|| format!("Phase from {}", phase.start_date));
+        .unwrap_or_else(|| "Discount".to_string());
     crate::services::offers::catalog::create_as_tx(
         conn,
         tenant_id,
