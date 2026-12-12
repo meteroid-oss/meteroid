@@ -84,13 +84,15 @@ fn format_date(date: chrono::NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
-/// `amount` minor units of `currency`, with the symbol a reader of `lang` tells apart
+/// `amount` minor units of `currency`, written as `lang` writes amounts, with the symbol a
+/// reader of `lang` tells apart
 /// (`CN¥`, `JP¥`, see `common_domain::l10n::document_currency_symbol`).
 pub fn format_currency(amount: i64, currency: &str, lang: &str) -> String {
     use meteroid_money::FormattableCurrency;
     let cur = meteroid_money::iso::find(currency).unwrap_or(meteroid_money::iso::USD);
     let symbol = common_domain::l10n::document_currency_symbol(cur.code(), cur.symbol(), lang);
-    meteroid_money::Money::from_minor(amount, cur).format_with_symbol(symbol)
+    let money = meteroid_money::Money::from_minor(amount, cur);
+    common_domain::l10n::number_format(lang).amount(&money.amount().to_string(), symbol)
 }
 
 /// `amount` in major units of `currency`; a rate priced finer than its minor unit keeps its

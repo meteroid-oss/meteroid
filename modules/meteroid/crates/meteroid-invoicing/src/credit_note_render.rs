@@ -284,6 +284,7 @@ typst_dict_struct! {
     #[derive(Debug, Clone)]
     pub struct TypstCreditNoteContent {
         pub lang: String,
+        pub number_format: Dict,
         pub organization: TypstOrganization,
         pub customer: TypstCustomer,
         pub number: String,
@@ -606,9 +607,8 @@ impl TryFrom<&CreditNote> for TypstCreditNoteContent {
         ))?;
 
         Ok(TypstCreditNoteContent {
-            // Normalized, so the template's own language branches (amount layout) can
-            // never disagree with the message bundle we actually resolved.
             lang: lang.to_string(),
+            number_format: format::typst_number_format(lang, currency_symbol),
             organization: TypstOrganization::from_org_with_lang(
                 credit_note.organization.clone(),
                 lang,
@@ -730,6 +730,10 @@ impl TypstCreditNoteRenderer {
                 "no bundled font covers the currency symbol; falling back to the ISO code"
             );
             credit_note_content.currency_symbol = credit_note_content.currency_code.clone();
+            credit_note_content.number_format = format::typst_number_format(
+                &credit_note_content.lang,
+                &credit_note_content.currency_symbol,
+            );
         }
 
         let mut inputs = self.coverage.sanitize_dict(credit_note_content.into_dict());

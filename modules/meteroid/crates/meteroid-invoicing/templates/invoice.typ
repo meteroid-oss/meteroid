@@ -9,6 +9,7 @@
 // Main invoice function with modern, clean design
 #let invoice(
   lang,
+  number_format,
   organization,
   customer,
   number,
@@ -73,9 +74,9 @@
     unpaid: rgb(244, 67, 54),
   )
 
-  let format_amount = (amount) => numbers.format_amount(lang, currency_symbol, amount)
-  let format_number = (value) => numbers.format_number(lang, value)
-  let format_percent = (rate) => numbers.format_percent(lang, rate)
+  let format_amount = (amount) => numbers.format_amount(number_format, currency_symbol, amount)
+  let format_number = (value) => numbers.format_number(number_format, value)
+  let format_percent = (rate) => numbers.format_percent(number_format, rate)
   // Below the minimum charge: owed, but collected with the customer's next invoice.
   let carried = carried_forward > 0
   let due_summary = if nothing_due {

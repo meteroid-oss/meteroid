@@ -213,6 +213,7 @@
 // Call the invoice function with example data
 #invoice(
   "en-US",                 // lang
+  (group: ",", decimal: ".", symbol_after: false, symbol_gap: false), // number_format
   example_organization,    // organization
   example_customer,        // customer
   "INV-2025-001",          // number

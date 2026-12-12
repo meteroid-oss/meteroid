@@ -186,7 +186,7 @@ fn test_sub_cent_unit_prices_reach_the_laid_out_page() {
         "amount not padded to the currency exponent: {text}"
     );
     assert!(
-        text.contains("\u{00A0}0.0025"),
+        text.contains("€0.0025"),
         "amount and currency symbol must stay on one line: {text}"
     );
 }
@@ -540,9 +540,9 @@ fn words(text: &str) -> String {
 #[test]
 fn a_percentage_line_says_what_its_quantity_and_unit_price_are() {
     for (lang, currency, amount, expected) in [
-        ("en-US", "EUR", "1234.56", "2.9% of € 1,234.56"),
+        ("en-US", "EUR", "1234.56", "2.9% of €1,234.56"),
         ("fr-FR", "EUR", "1234.56", "2,9 % de 1 234,56 €"),
-        ("de-DE", "EUR", "1234.56", "2,9 % von € 1.234,56"),
+        ("de-DE", "EUR", "1234.56", "2,9 % von 1.234,56 €"),
         ("ja-JP", "JPY", "123456", "¥123,456の2.9%"),
         ("en-US", "BHD", "12.3", "12.300"),
     ] {
@@ -613,12 +613,9 @@ fn a_usage_breakdown_lists_each_value_with_its_share_of_the_line() {
         ],
     });
     let text = render_text(&invoice);
-    assert!(
-        text.contains("By project_id apollo120€\u{a0}16.00"),
-        "{text}"
-    );
-    assert!(text.contains("—20€\u{a0}3.00"), "{text}");
-    assert!(text.contains("Other10€\u{a0}1.00"), "{text}");
+    assert!(text.contains("By project_id apollo120€16.00"), "{text}");
+    assert!(text.contains("—20€3.00"), "{text}");
+    assert!(text.contains("Other10€1.00"), "{text}");
 }
 
 /// A long breakdown runs onto the next pages instead of pushing its whole line off the first one.
@@ -1206,11 +1203,11 @@ fn a_sub_yen_unit_price_keeps_its_decimals() {
 /// The yuan and the yen share a glyph; a document names the one its reader does not mean.
 #[test]
 fn the_yuan_and_the_yen_are_told_apart() {
-    assert!(render_text(&cjk_invoice("en-US", "CNY")).contains("CN¥\u{a0}1,234.56"));
+    assert!(render_text(&cjk_invoice("en-US", "CNY")).contains("CN¥1,234.56"));
     assert!(render_text(&cjk_invoice("fr-FR", "CNY")).contains("1\u{a0}234,56\u{a0}CN¥"));
     assert!(render_text(&cjk_invoice("ja-JP", "CNY")).contains("CN¥1,234.56"));
     assert!(render_text(&cjk_invoice("zh-CN", "JPY")).contains("JP¥1,235"));
-    assert!(render_text(&cjk_invoice("en-US", "JPY")).contains("¥\u{a0}1,235"));
+    assert!(render_text(&cjk_invoice("en-US", "JPY")).contains("¥1,235"));
 }
 
 #[test]
@@ -2612,7 +2609,7 @@ fn a_debt_cancellation_of_a_discounted_line_states_the_discount_and_the_debt() {
 
     let text = render_credit_note_text(&note);
     assert!(text.contains("Discount"), "discount row: {text}");
-    assert!(text.contains("+€\u{a0}20.00"), "{text}");
+    assert!(text.contains("+€20.00"), "{text}");
     assert!(!text.contains("Promotional credit"), "{text}");
     assert!(text.contains("Debt Cancelled"), "{text}");
     assert!(text.contains("96.00"), "{text}");
@@ -2655,7 +2652,7 @@ fn amounts_are_written_in_the_documents_number_format() {
     invoice.metadata.total_amount = Money::from_decimal(Decimal::from_str("1234.5").unwrap(), eur);
 
     let text = render_text(&invoice);
-    assert!(text.contains("€\u{a0}1,234.50"), "{text}");
+    assert!(text.contains("€1,234.50"), "{text}");
 
     invoice.lang = "fr-FR".to_string();
     let text = render_text(&invoice);
@@ -2663,7 +2660,7 @@ fn amounts_are_written_in_the_documents_number_format() {
 
     invoice.lang = "de-DE".to_string();
     let text = render_text(&invoice);
-    assert!(text.contains("€\u{a0}1.234,50"), "{text}");
+    assert!(text.contains("1.234,50\u{a0}€"), "{text}");
 }
 
 /// Quantities, tax rates, annex amounts and the exchange rate follow the same marks as amounts.

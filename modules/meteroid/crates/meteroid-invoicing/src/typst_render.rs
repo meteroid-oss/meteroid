@@ -568,6 +568,7 @@ typst_dict_struct! {
     #[derive(Debug, Clone)]
     pub struct TypstInvoiceContent {
         pub lang: String,
+        pub number_format: Dict,
         pub organization: TypstOrganization,
         pub customer: TypstCustomer,
         pub number: String,
@@ -1040,9 +1041,8 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
         };
 
         Ok(TypstInvoiceContent {
-            // Normalized, so the template's own language branches (amount layout) can
-            // never disagree with the message bundle we actually resolved.
             lang: lang.to_string(),
+            number_format: format::typst_number_format(lang, currency_symbol),
             // Use the new methods with language parameter
             organization: TypstOrganization::from_org_with_lang(invoice.organization.clone(), lang),
             customer: TypstCustomer::from_customer_with_lang(&invoice.customer, lang),
@@ -1194,6 +1194,10 @@ impl TypstInvoiceRenderer {
                 "no bundled font covers the currency symbol; falling back to the ISO code"
             );
             invoice_content.currency_symbol = invoice_content.currency_code.clone();
+            invoice_content.number_format = format::typst_number_format(
+                &invoice_content.lang,
+                &invoice_content.currency_symbol,
+            );
         }
 
         // Sanitization is for text the fonts must render; the payload is bytes and

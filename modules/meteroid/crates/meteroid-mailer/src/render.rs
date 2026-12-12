@@ -1758,7 +1758,7 @@ mod tests {
         .unwrap()
         .body_html;
         assert!(
-            reversed.contains("car €50,00 d&#039;un paiement de recharge"),
+            reversed.contains("car 50,00\u{a0}€ d&#039;un paiement de recharge"),
             "the amount reversed: {reversed}"
         );
         assert!(reversed.contains("remboursés ou contestés"), "{reversed}");
@@ -2241,7 +2241,7 @@ mod tests {
             method: Some("Visa •••• 4242".into()),
         });
         assert!(
-            charged.contains("will then be charged €49,00."),
+            charged.contains("will then be charged €49.00."),
             "{charged}"
         );
         assert!(charged.contains(">Visa •••• 4242</td>"), "{charged}");
@@ -2298,7 +2298,7 @@ mod tests {
         assert_eq!(en.subject, "Your Acme trial has started");
         assert!(
             en.body_html
-                .contains("charged €49,00 per month until you cancel."),
+                .contains("charged €49.00 per month until you cancel."),
             "{}",
             en.body_html
         );
@@ -2630,12 +2630,12 @@ mod tests {
         assert_eq!(en.subject, "Your Acme invoice is ready");
         assert!(en.body_html.contains("March 31, 2026"), "{}", en.body_html);
         assert!(en.body_html.contains(">Due March 31, 2026</td>"));
-        assert!(en.body_html.contains(">€1.200,00</td>"));
+        assert!(en.body_html.contains(">€1,200.00</td>"));
         assert!(en.body_html.contains(">Amount due</td>"));
         assert!(en.body_html.contains(">Scale plan</p>"));
         assert!(
             en.body_html
-                .contains("€1.200,00 · Due March 31, 2026 · INV-2026-0042")
+                .contains("€1,200.00 · Due March 31, 2026 · INV-2026-0042")
         );
         let fr = inv("fr-FR");
         assert_eq!(fr.subject, "Votre facture Acme est disponible");
@@ -2704,7 +2704,7 @@ mod tests {
         assert!(paid.contains(">Amount paid</td>"), "{paid}");
         assert!(paid.contains("class=\"status\""), "{paid}");
         assert!(paid.contains(">Paid</td>"), "{paid}");
-        assert!(paid.contains(">€1.200,00</td>"), "{paid}");
+        assert!(paid.contains(">€1,200.00</td>"), "{paid}");
         assert!(!paid.contains("Due March"), "{paid}");
         assert!(!paid.contains("class=\"button\""), "{paid}");
 
@@ -2717,7 +2717,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(auth.body_html.contains("before charging €1.200,00"));
+        assert!(auth.body_html.contains("before charging €1,200.00"));
         assert!(
             auth.body_html
                 .contains("If you have already paid, please disregard this email.")

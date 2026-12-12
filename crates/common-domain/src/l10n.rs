@@ -89,6 +89,105 @@ pub fn document_currency_symbol<'a>(currency_code: &str, symbol: &'a str, lang: 
     }
 }
 
+/// Where a currency symbol goes around the number, per CLDR (`€1,234.50`, `€ 1.234,50`,
+/// `1.234,50 €`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolPosition {
+    Before,
+    BeforeSpaced,
+    After,
+}
+
+/// How a language writes numbers and amounts. The one table behind invoices, credit notes,
+/// quotes and emails; the Typst templates receive it through [`NumberFormat::symbol_layout`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NumberFormat {
+    pub group: &'static str,
+    pub decimal: &'static str,
+    pub symbol: SymbolPosition,
+}
+
+/// English is the default, so a language added without its own arms cannot inherit
+/// another's marks by accident.
+pub fn number_format(lang: &str) -> NumberFormat {
+    let (group, decimal) = match lang {
+        "fr-FR" | "pt-PT" => ("\u{00A0}", ","),
+        "de-DE" | "es-ES" | "it-IT" | "nl-NL" | "pt-BR" => (".", ","),
+        _ => (",", "."),
+    };
+    let symbol = match lang {
+        "fr-FR" | "de-DE" | "es-ES" | "it-IT" | "pt-PT" => SymbolPosition::After,
+        "nl-NL" | "pt-BR" => SymbolPosition::BeforeSpaced,
+        _ => SymbolPosition::Before,
+    };
+    NumberFormat {
+        group,
+        decimal,
+        symbol,
+    }
+}
+
+impl NumberFormat {
+    /// `plain` (`-1234.5`, as `Decimal` prints) with this language's marks: `-1 234,5`.
+    pub fn number(&self, plain: &str) -> String {
+        let (sign, unsigned) = plain
+            .strip_prefix('-')
+            .map_or(("", plain), |rest| ("-", rest));
+        let (whole, fraction) = unsigned
+            .split_once('.')
+            .map_or((unsigned, None), |(whole, fraction)| {
+                (whole, Some(fraction))
+            });
+        let mut grouped = String::with_capacity(whole.len() * 2);
+        for (index, digit) in whole.chars().enumerate() {
+            if index > 0 && (whole.len() - index) % 3 == 0 {
+                grouped.push_str(self.group);
+            }
+            grouped.push(digit);
+        }
+        match fraction {
+            Some(fraction) => format!("{sign}{grouped}{}{fraction}", self.decimal),
+            None => format!("{sign}{grouped}"),
+        }
+    }
+
+    /// A plain decimal already at the currency's scale, as an amount: `−€1,234.50`.
+    pub fn amount(&self, plain: &str, symbol: &str) -> String {
+        self.place(&self.number(plain), symbol)
+    }
+
+    /// An already grouped number with `symbol` placed, the sign written `−` (U+2212) ahead of
+    /// both. A zero (`-0.00`) loses its sign.
+    pub fn place(&self, grouped: &str, symbol: &str) -> String {
+        let (negative, digits) = match grouped
+            .strip_prefix('-')
+            .or_else(|| grouped.strip_prefix('\u{2212}'))
+        {
+            Some(rest) => (rest.chars().any(|c| c.is_ascii_digit() && c != '0'), rest),
+            None => (false, grouped),
+        };
+        let sign = if negative { "\u{2212}" } else { "" };
+        let (after, gap) = self.symbol_layout(symbol);
+        let gap = if gap { "\u{00A0}" } else { "" };
+        if after {
+            format!("{sign}{digits}{gap}{symbol}")
+        } else {
+            format!("{sign}{symbol}{gap}{digits}")
+        }
+    }
+
+    /// Whether `symbol` follows the number, and whether a space parts them. A code or a
+    /// word (`CHF`, `kr`) never touches the digits: `CHF 5.00`, but `CN¥5.00`.
+    pub fn symbol_layout(&self, symbol: &str) -> (bool, bool) {
+        let word = symbol.chars().count() > 1 && symbol.chars().all(char::is_alphabetic);
+        match self.symbol {
+            SymbolPosition::After => (true, true),
+            SymbolPosition::BeforeSpaced => (false, true),
+            SymbolPosition::Before => (false, word),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +260,24 @@ mod tests {
         assert_eq!(jpy("en-US"), "¥");
         assert_eq!(document_currency_symbol("EUR", "€", "zh-CN"), "€");
         assert_eq!(document_currency_symbol("USD", "$", "ja-JP"), "$");
+    }
+
+    #[test]
+    fn amounts_follow_the_language() {
+        let amount = |lang, plain, symbol| number_format(lang).amount(plain, symbol);
+        assert_eq!(amount("en-US", "1234.50", "€"), "€1,234.50");
+        assert_eq!(amount("en-US", "-1234.50", "$"), "\u{2212}$1,234.50");
+        assert_eq!(amount("en-US", "5.00", "CHF"), "CHF\u{00A0}5.00");
+        assert_eq!(amount("en-US", "-0.00", "€"), "€0.00");
+        assert_eq!(
+            amount("fr-FR", "-1234.5", "€"),
+            "\u{2212}1\u{00A0}234,5\u{00A0}€"
+        );
+        assert_eq!(amount("de-DE", "1234567.00", "€"), "1.234.567,00\u{00A0}€");
+        assert_eq!(amount("nl-NL", "1234.50", "€"), "€\u{00A0}1.234,50");
+        assert_eq!(amount("pt-BR", "1234.50", "R$"), "R$\u{00A0}1.234,50");
+        assert_eq!(amount("ja-JP", "-1234", "¥"), "\u{2212}¥1,234");
+        assert_eq!(amount("zh-CN", "1234.50", "CNY"), "CNY\u{00A0}1,234.50");
+        assert_eq!(amount("pl-PL", "1234.50", "€"), "€1,234.50");
     }
 }

@@ -20,6 +20,7 @@
 
 #invoice(
   inputs.lang,
+  inputs.number_format,
   inputs.organization,
   inputs.customer,
   inputs.number,

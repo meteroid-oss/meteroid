@@ -1,9 +1,11 @@
 use crate::errors::{InvoicingError, InvoicingResult};
+use common_domain::l10n::number_format;
 pub use common_domain::l10n::{long_date, pattern_date};
 use meteroid_money::{FormattableCurrency, iso};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 use typst::foundations::Decimal as TypstDecimal;
+use typst::foundations::{Dict, IntoValue};
 
 pub(crate) type Price = meteroid_money::Money<'static, iso::Currency>;
 
@@ -38,11 +40,6 @@ pub fn isolates_placeables(lang: &str) -> bool {
     !matches!(lang, "zh-CN" | "ja-JP")
 }
 
-/// Whether `lang` sets a currency symbol straight against the digits (`¥1,234`).
-pub fn symbol_touches_digits(lang: &str) -> bool {
-    matches!(lang, "zh-CN" | "ja-JP")
-}
-
 /// A count written out in `lang`'s digit grouping and decimal mark: `1,000.5` in English is
 /// `1 000,5` in French, where `1,000` would read as one.
 pub fn grouped_number(lang: &str, value: Decimal) -> String {
@@ -57,50 +54,23 @@ pub fn grouped_amount(lang: &str, value: Decimal) -> String {
 /// `value` at the currency exponent, as the templates print amounts (`numbers.typ`).
 pub(crate) fn amount(lang: &str, value: Decimal, currency: &iso::Currency) -> String {
     let value = at_exponent(value, currency.exponent());
-    let digits = grouped(lang, value.abs().to_string());
-    let sign = if value.is_sign_negative() && !value.is_zero() {
-        "\u{2212}"
-    } else {
-        ""
-    };
-    let number = format!("{sign}{digits}");
-    let symbol = document_symbol(currency, lang);
-    if lang.starts_with("fr") {
-        format!("{number}\u{00A0}{symbol}")
-    } else if symbol_touches_digits(lang) && !symbol.chars().all(char::is_alphabetic) {
-        format!("{sign}{symbol}{digits}")
-    } else {
-        format!("{symbol}\u{00A0}{number}")
-    }
+    number_format(lang).amount(&value.to_string(), document_symbol(currency, lang))
 }
 
-/// English marks are the default, so a language added without its own arm cannot
-/// inherit the German ones by accident.
+/// The number marks and symbol placement the templates format with, for `symbol`.
+pub(crate) fn typst_number_format(lang: &str, symbol: &str) -> Dict {
+    let format = number_format(lang);
+    let (symbol_after, symbol_gap) = format.symbol_layout(symbol);
+    let mut dict = Dict::new();
+    dict.insert("group".into(), format.group.into_value());
+    dict.insert("decimal".into(), format.decimal.into_value());
+    dict.insert("symbol_after".into(), symbol_after.into_value());
+    dict.insert("symbol_gap".into(), symbol_gap.into_value());
+    dict
+}
+
 fn grouped(lang: &str, text: String) -> String {
-    let (group, decimal) = match lang {
-        "fr-FR" | "pt-PT" => ("\u{00A0}", ","),
-        "de-DE" | "es-ES" | "it-IT" | "nl-NL" | "pt-BR" => (".", ","),
-        _ => (",", "."),
-    };
-    let (sign, unsigned) = text
-        .strip_prefix('-')
-        .map_or(("", text.as_str()), |rest| ("-", rest));
-    let (whole, fraction) = unsigned
-        .split_once('.')
-        .map_or((unsigned, None), |(whole, fraction)| {
-            (whole, Some(fraction))
-        });
-    let mut grouped = String::with_capacity(whole.len() * 2);
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index) % 3 == 0 {
-            grouped.push_str(group);
-        }
-        grouped.push(digit);
-    }
-    match fraction {
-        Some(fraction) => format!("{sign}{grouped}{decimal}{fraction}"),
-        None => format!("{sign}{grouped}"),
-    }
+    number_format(lang).number(&text)
 }
 
 fn at_exponent(amount: Decimal, scale: u32) -> Decimal {
@@ -142,23 +112,17 @@ mod tests {
     #[test]
     fn amounts_are_written_like_the_templates_write_them() {
         let dec = |value: &str| Decimal::from_str(value).unwrap();
-        assert_eq!(
-            amount("en-US", dec("1234.5"), iso::EUR),
-            "€\u{00A0}1,234.50"
-        );
+        assert_eq!(amount("en-US", dec("1234.5"), iso::EUR), "€1,234.50");
         assert_eq!(
             amount("fr-FR", dec("-1234.5"), iso::EUR),
             "\u{2212}1\u{00A0}234,50\u{00A0}€"
         );
         assert_eq!(
             amount("de-DE", dec("1234567"), iso::EUR),
-            "€\u{00A0}1.234.567,00"
+            "1.234.567,00\u{00A0}€"
         );
-        assert_eq!(amount("en-US", dec("-0.001"), iso::EUR), "€\u{00A0}0.00");
-        assert_eq!(
-            amount("en-US", Decimal::from(1234), iso::JPY),
-            "¥\u{00A0}1,234"
-        );
+        assert_eq!(amount("en-US", dec("-0.001"), iso::EUR), "€0.00");
+        assert_eq!(amount("en-US", Decimal::from(1234), iso::JPY), "¥1,234");
     }
 
     #[test]
@@ -199,10 +163,7 @@ mod tests {
             amount("ja-JP", dec("-1234.5"), iso::EUR),
             "\u{2212}€1,234.50"
         );
-        assert_eq!(
-            amount("en-US", dec("1234.5"), iso::CNY),
-            "CN¥\u{00A0}1,234.50"
-        );
+        assert_eq!(amount("en-US", dec("1234.5"), iso::CNY), "CN¥1,234.50");
         assert_eq!(
             amount("fr-FR", dec("1234.5"), iso::CNY),
             "1\u{00A0}234,50\u{00A0}CN¥"

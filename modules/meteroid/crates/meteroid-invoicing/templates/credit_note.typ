@@ -9,6 +9,7 @@
 // Main credit note function with modern, clean design
 #let credit_note(
   lang,
+  number_format,
   organization,
   customer,
   number,
@@ -56,9 +57,9 @@
     debt_cancellation_badge: rgb(107, 114, 128),
   )
 
-  let format_amount = (amount) => numbers.format_amount(lang, currency_symbol, amount)
-  let format_number = (value) => numbers.format_number(lang, value)
-  let format_percent = (rate) => numbers.format_percent(lang, rate)
+  let format_amount = (amount) => numbers.format_amount(number_format, currency_symbol, amount)
+  let format_number = (value) => numbers.format_number(number_format, value)
+  let format_percent = (rate) => numbers.format_percent(number_format, rate)
 
   // A summary adjustment carries its sign: on a negative note a reversed reduction adds back.
   let format_signed = (amount) => {
