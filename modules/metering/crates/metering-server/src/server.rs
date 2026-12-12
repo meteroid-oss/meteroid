@@ -8,10 +8,12 @@ use common_grpc::middleware::common::filters::Filter;
 use common_grpc::middleware::server as common_middleware;
 use metering::archive::{Archive, writer};
 use metering::auth::ExternalApiAuthLayer;
-use metering::config::Config;
+use metering::config::{Config, IngestSink};
 use metering::connectors::clickhouse::ClickhouseConnector;
 use metering::ingest;
 use metering::ingest::rejections::{RejectionCounter, RejectionFlusher, RejectionWriter};
+use metering::ingest::sinks::Sink;
+use metering::ingest::sinks::clickhouse::ClickhouseSink;
 use metering::ingest::sinks::kafka::KafkaSink;
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
 use tonic::service::{Routes, RoutesBuilder};
@@ -118,7 +120,7 @@ async fn serve(
     // The ingest plane owns the Kafka -> ClickHouse consumer. It writes to tables the query
     // plane migrates: it waits for those migrations when this server runs them.
     let (migrated, wait_migrated) = tokio::sync::oneshot::channel::<()>();
-    if mode.serves_ingest() {
+    if mode.serves_ingest() && config.ingest_sink == IngestSink::Kafka {
         let kafka_cfg = config.kafka.clone();
         let ch_cfg = config.clickhouse.clone();
         let consumer_cfg = config.consumer.clone();
@@ -214,7 +216,19 @@ async fn start_api_server(
     let _ = migrated.send(());
 
     let ingest_services = if mode.serves_ingest() {
-        let sink = Arc::new(KafkaSink::new(&config.kafka)?);
+        let sink: Arc<dyn Sink + Send + Sync> = match config.ingest_sink {
+            IngestSink::Kafka => Arc::new(KafkaSink::new(&config.kafka)?),
+            IngestSink::Clickhouse => {
+                if config.archive.url.is_some() {
+                    log::warn!("EVENTS_ARCHIVE_URL is ignored: the archive copies the Kafka topic");
+                }
+                Arc::new(
+                    ClickhouseSink::start(&config.clickhouse, &config.consumer)
+                        .await
+                        .map_err(|e| -> Box<dyn Error> { e })?,
+                )
+            }
+        };
         Some((
             ingest::service(
                 internal_client.clone(),

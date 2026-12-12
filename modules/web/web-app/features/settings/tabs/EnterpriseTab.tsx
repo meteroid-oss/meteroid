@@ -35,9 +35,9 @@ interface EnterpriseArea {
 const HIGHLIGHTS: { icon: LucideIcon; title: string; description: string }[] = [
   {
     icon: GiftIcon,
-    title: 'Free for small companies',
+    title: 'Free to run for small companies',
     description:
-      'The Enterprise images are free under 50 employees and €2M in annual revenue. A license unlocks the paid features.',
+      'Free below 50 employees and €2M in annual revenue, group-wide. The paid features come with the Scale plan.',
   },
   {
     icon: FlaskConicalIcon,

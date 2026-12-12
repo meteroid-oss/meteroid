@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::time::{self, Instant};
 use uuid::Uuid;
 
-const BATCH_MAX_ROWS: usize = 2000;
+pub(crate) const BATCH_MAX_ROWS: usize = 2000;
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 /// Keeps each id lookup well under ClickHouse's 256 KiB `max_query_size`.
 const LOOKUP_QUERY_BYTES: usize = 64 * 1024;
@@ -47,7 +47,7 @@ pub async fn run(
 }
 
 #[derive(Debug, thiserror::Error)]
-enum ConsumerError {
+pub(crate) enum ConsumerError {
     #[error("ClickHouse error: {0}")]
     Clickhouse(#[from] clickhouse::error::Error),
     #[error("Kafka error: {0}")]
@@ -152,25 +152,8 @@ async fn run_inner(
         flag,
     );
 
-    let client = Client::default()
-        .with_url(&clickhouse_config.http_address)
-        .with_user(&clickhouse_config.username)
-        .with_password(&clickhouse_config.password)
-        .with_database(&clickhouse_config.database);
+    let client = connect(clickhouse_config, consumer_config).await?;
     let cluster = &clickhouse_config.cluster_name;
-    event_rows::check_access(&client, cluster, &consumer_config.tables)
-        .await
-        .map_err(|e| {
-            ConsumerError::Config(format!(
-                "the consumer user needs REMOTE and SELECT grants (ADR-0012 rollout): {e}"
-            ))
-        })?;
-    let quorum = insert_quorum(&client, consumer_config).await?;
-    log::info!("Consumer inserts with insert_quorum={quorum}");
-    let client = client.with_setting("insert_quorum", quorum).with_setting(
-        "insert_quorum_timeout",
-        consumer_config.insert_quorum_timeout_ms.to_string(),
-    );
 
     let mut batch = Batch::default();
     let commit = |offsets: Offsets| -> Result<(), ConsumerError> {
@@ -223,6 +206,35 @@ async fn run_inner(
     }
 }
 
+/// A client that inserts with the resolved quorum, once the user's grants are checked.
+pub(crate) async fn connect(
+    clickhouse_config: &ClickhouseConfig,
+    consumer_config: &ConsumerConfig,
+) -> Result<Client, ConsumerError> {
+    let client = Client::default()
+        .with_url(&clickhouse_config.http_address)
+        .with_user(&clickhouse_config.username)
+        .with_password(&clickhouse_config.password)
+        .with_database(&clickhouse_config.database);
+    event_rows::check_access(
+        &client,
+        &clickhouse_config.cluster_name,
+        &consumer_config.tables,
+    )
+    .await
+    .map_err(|e| {
+        ConsumerError::Config(format!(
+            "the consumer user needs REMOTE and SELECT grants (ADR-0012 rollout): {e}"
+        ))
+    })?;
+    let quorum = insert_quorum(&client, consumer_config).await?;
+    log::info!("Consumer inserts with insert_quorum={quorum}");
+    Ok(client.with_setting("insert_quorum", quorum).with_setting(
+        "insert_quorum_timeout",
+        consumer_config.insert_quorum_timeout_ms.to_string(),
+    ))
+}
+
 /// ClickHouse's own `auto` waits for a quorum that never completes on a single replica (25.6, 25.8),
 /// so `auto` is resolved here, at each consumer start, to a majority of the raw table's replicas.
 /// A replica without its Keeper session reports 0 replicas: refuse to start rather than use 1.
@@ -251,8 +263,7 @@ fn quorum_for(replicas: u32) -> u32 {
     replicas / 2 + 1
 }
 
-/// Drops already-seen events, inserts the rest in one insert, applies the batch's changes, then
-/// commits the offsets.
+/// Stores the batch, then commits its offsets.
 async fn flush(
     client: &Client,
     cluster: &str,
@@ -272,6 +283,26 @@ async fn flush(
         unreadable,
     } = std::mem::take(batch);
     let mut budget = InsertBudget::new(config);
+    store(client, cluster, config, events, &changes, &mut budget).await?;
+
+    commit(offsets)?;
+
+    let now = Utc::now();
+    for tenant_id in unreadable {
+        rejections.record(tenant_id, now, [RejectionReason::Other]);
+    }
+    Ok(())
+}
+
+/// Drops already-seen events, inserts the rest in one insert, then applies the changes.
+pub(crate) async fn store(
+    client: &Client,
+    cluster: &str,
+    config: &ConsumerConfig,
+    events: Vec<RawEvent>,
+    changes: &[RawEvent],
+    budget: &mut InsertBudget,
+) -> Result<(), ConsumerError> {
     let received = events.len();
     let events = dedup_in_batch(events);
     let seen = lookup_seen(
@@ -287,17 +318,10 @@ async fn flush(
         .collect();
 
     if !rows.is_empty() {
-        insert_with_retries(client, config, &rows, &mut budget).await?;
+        insert_with_retries(client, config, &rows, budget).await?;
     }
     if !changes.is_empty() {
-        apply_changes(client, cluster, config, &changes, &mut budget).await?;
-    }
-
-    commit(offsets)?;
-
-    let now = Utc::now();
-    for tenant_id in unreadable {
-        rejections.record(tenant_id, now, [RejectionReason::Other]);
+        apply_changes(client, cluster, config, changes, budget).await?;
     }
 
     log::info!(
@@ -311,7 +335,7 @@ async fn flush(
 
 /// One flush's inserts share the retry budget; an insert after the first starts only if its attempt
 /// fits, so a flush stays under Kafka's 300 s `max.poll.interval.ms`.
-struct InsertBudget {
+pub(crate) struct InsertBudget {
     deadline: Instant,
     attempt: Duration,
     first: bool,
@@ -319,8 +343,12 @@ struct InsertBudget {
 
 impl InsertBudget {
     fn new(config: &ConsumerConfig) -> Self {
+        Self::within(config, Duration::from_millis(config.insert_retry_budget_ms))
+    }
+
+    pub(crate) fn within(config: &ConsumerConfig, budget: Duration) -> Self {
         InsertBudget {
-            deadline: Instant::now() + Duration::from_millis(config.insert_retry_budget_ms),
+            deadline: Instant::now() + budget,
             attempt: Duration::from_millis(config.insert_quorum_timeout_ms) * 2,
             first: true,
         }

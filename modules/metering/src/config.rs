@@ -23,6 +23,10 @@ pub struct Config {
     #[envconfig(nested)]
     pub kafka: KafkaConfig,
 
+    /// `kafka`, or `clickhouse` to write events straight to ClickHouse (single node, no Kafka).
+    #[envconfig(from = "METERING_INGEST_SINK", default = "kafka")]
+    pub ingest_sink: IngestSink,
+
     #[cfg(feature = "clickhouse")]
     #[envconfig(nested)]
     pub clickhouse: ClickhouseConfig,
@@ -44,6 +48,26 @@ pub struct Config {
     /// Dates events in billing's present, which meteroid's test clock may have moved.
     #[envconfig(from = "TEST_CLOCK_ENABLED", default = "false")]
     pub test_clock: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IngestSink {
+    Kafka,
+    Clickhouse,
+}
+
+impl std::str::FromStr for IngestSink {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "kafka" => Ok(IngestSink::Kafka),
+            "clickhouse" => Ok(IngestSink::Clickhouse),
+            other => Err(format!(
+                "unknown ingest sink {other:?}, expected kafka or clickhouse"
+            )),
+        }
+    }
 }
 
 #[cfg(feature = "clickhouse")]

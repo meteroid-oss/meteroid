@@ -45,6 +45,7 @@ mod test_list_filters;
 mod test_list_totals;
 mod test_list_views;
 mod test_metering_backfill_totals;
+mod test_metering_direct_sink;
 mod test_metering_ingestion;
 mod test_metering_legacy_history;
 mod test_metering_query_parity;

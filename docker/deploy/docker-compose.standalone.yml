@@ -1,0 +1,179 @@
+# Meteroid on a single node: Postgres, ClickHouse, the all-in-one backend (API, workers and metering
+# in one process, events written straight to ClickHouse) and the web app. No Kafka, no Redis.
+#   docker compose -f docker-compose.standalone.yml up -d
+
+x-default-logging: &logging
+  driver: "json-file"
+  options:
+    max-size: "5m"
+    max-file: "2"
+    tag: "{{.Name}}"
+
+volumes:
+  pg_data:
+  clickhouse_data:
+  clickhouse_coordination:
+  object_store_data:
+
+networks:
+  meteroid_net:
+
+name: meteroid-deploy
+
+services:
+  meteroid-db:
+    image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/meteroid-postgres:18.3-standard
+    user: postgres
+    environment:
+      - POSTGRES_USER=${DATABASE_USER:-meteroid}
+      - POSTGRES_PASSWORD=${DATABASE_PASSWORD}
+      - POSTGRES_DB=${DATABASE_NAME:-meteroid}
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: [ 'CMD-SHELL', 'pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}' ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
+    networks:
+      - meteroid_net
+    logging: *logging
+
+  # clickhouse-server runs as 101:101, and a new volume belongs to root.
+  clickhouse-volume-init:
+    image: ${DOCKERHUB_REGISTRY:-docker.io}/library/alpine:3.21
+    user: root
+    command:
+      - sh
+      - -c
+      - mkdir -p /coordination/log /coordination/snapshots && chown -R 101:101
+        /coordination
+    volumes:
+      - clickhouse_coordination:/coordination
+    restart: "no"
+    logging: *logging
+
+  # A one-node cluster with its own Keeper: the schema is the one a replicated cluster has.
+  clickhouse:
+    depends_on:
+      clickhouse-volume-init:
+        condition: service_completed_successfully
+    image: ${DOCKERHUB_REGISTRY:-docker.io}/clickhouse/clickhouse-server:25.6.2-alpine
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USERNAME:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-default}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-meteroid}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://clickhouse:8123/ping || exit 1
+      interval: 5s
+      timeout: 3s
+      retries: 100
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_coordination:/var/lib/clickhouse/coordination
+      - ./volume/clickhouse/config.xml:/etc/clickhouse-server/config.d/cluster.xml:ro,z
+      - ./volume/clickhouse/users.xml:/etc/clickhouse-server/users.d/named-collections.xml:ro,z
+    networks:
+      - meteroid_net
+    logging: *logging
+
+  meteroid:
+    image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/${METEROID_STANDALONE_IMAGE:-meteroid-oss-standalone}:${METEROID_VERSION:-latest}
+    depends_on:
+      meteroid-db:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+      - "50061:50061"
+      - "50062:50062"
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+      - SECRETS_CRYPT_KEY=${SECRETS_CRYPT_KEY}
+      - DATABASE_URL=postgres://${DATABASE_USER:-meteroid}:${DATABASE_PASSWORD}@meteroid-db:5432/${DATABASE_NAME:-meteroid}?sslmode=disable
+      - METEROID_API_LISTEN_ADDRESS=0.0.0.0:50061
+      - METEROID_REST_API_LISTEN_ADDRESS=0.0.0.0:8084
+      - METERING_API_LISTEN_ADDRESS=0.0.0.0:50062
+      - METERING_API_EXTERNAL_URL=http://127.0.0.1:50062
+      - METEROID_API_EXTERNAL_URL=http://127.0.0.1:50061
+      - METERING_INGEST_SINK=clickhouse
+      - CLICKHOUSE_DATABASE=${CLICKHOUSE_DATABASE:-meteroid}
+      - CLICKHOUSE_HTTP_ADDRESS=http://clickhouse:8123
+      - CLICKHOUSE_TCP_ADDRESS=clickhouse:9000
+      - CLICKHOUSE_USERNAME=${CLICKHOUSE_USERNAME:-default}
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-default}
+      - CLICKHOUSE_CLUSTER_NAME=${CLICKHOUSE_CLUSTER_NAME:-meteroid}
+      - ENABLE_MULTI_ORGANIZATION=${ENABLE_MULTI_ORGANIZATION:-false}
+      - METEROID_PUBLIC_URL=${METEROID_PUBLIC_URL:-http://localhost:3000}
+      - METEROID_REST_API_EXTERNAL_URL=${VITE_METEROID_REST_API_EXTERNAL_URL:-http://localhost:8084}
+      - OBJECT_STORE_URI=${OBJECT_STORE_URI:-file:///data/object-store}
+    #      # S3/MinIO configuration (only needed if using s3:// OBJECT_STORE_URI)
+    #      - AWS_ALLOW_HTTP=${AWS_ALLOW_HTTP:-}
+    #      - AWS_ENDPOINT=${AWS_ENDPOINT:-}
+    #      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+    #      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+    #      # Optional: OAuth
+    #      - OAUTH_GOOGLE_CLIENT_ID=${OAUTH_GOOGLE_CLIENT_ID:-}
+    #      - OAUTH_GOOGLE_CLIENT_SECRET=${OAUTH_GOOGLE_CLIENT_SECRET:-}
+    #      # Optional: Mail
+    #      - MAILER_SMTP_HOST=${MAILER_SMTP_HOST:-}
+    #      - MAILER_SMTP_USERNAME=${MAILER_SMTP_USERNAME:-}
+    #      - MAILER_SMTP_PASSWORD=${MAILER_SMTP_PASSWORD:-}
+    #      - MAILER_SMTP_TLS=${MAILER_SMTP_TLS:-false}
+    #      - MAILER_FROM=${MAILER_FROM:-}
+    #      - MAILER_CUSTOMER_FROM_ADDR=${MAILER_CUSTOMER_FROM_ADDR:-}
+    #      - MAILER_REPLY_TO=${MAILER_REPLY_TO:-}
+    #      # Optional: outbound webhooks and alerts
+    #      - WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=${WEBHOOK_ALLOW_PRIVATE_DESTINATIONS:-false}
+    #      - WEBHOOK_EGRESS_PROXY_URL=${WEBHOOK_EGRESS_PROXY_URL:-}
+    #      - EGRESS_USE_PROXY_SSO=${EGRESS_USE_PROXY_SSO:-false}
+    #      - WEBHOOK_DELIVERY_CONCURRENCY=${WEBHOOK_DELIVERY_CONCURRENCY:-32}
+    #      - WEBHOOK_RETENTION_DAYS=${WEBHOOK_RETENTION_DAYS:-30}
+    #      # Optional: exchange rates source, for offline or air-gapped installs
+    #      - METEROID_RATES_URL=${METEROID_RATES_URL:-}
+    #      - OPENEXCHANGERATES_API_KEY=${OPENEXCHANGERATES_API_KEY:-}
+    #      # Optional: name shown in authenticator apps
+    #      - METEROID_MFA_ISSUER=${METEROID_MFA_ISSUER:-Meteroid}
+    #      # Optional: Telemetry
+    #      - TELEMETRY_TRACING_ENABLED=${TELEMETRY_TRACING_ENABLED:-false}
+    #      - TELEMETRY_METRICS_ENABLED=${TELEMETRY_METRICS_ENABLED:-false}
+    #      - TELEMETRY_OTEL_ENDPOINT=${TELEMETRY_OTEL_ENDPOINT:-}
+    volumes:
+      - object_store_data:/data/object-store
+    healthcheck:
+      test: [ "CMD", "/bin/grpc_health_probe", "-addr=:50061" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # The API serves once its migrations ran, which an upgrade can make take long.
+      start_period: 3600s
+    networks:
+      - meteroid_net
+    logging: *logging
+
+  meteroid-web:
+    image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/meteroid-oss-web:${METEROID_VERSION:-latest}
+    depends_on:
+      meteroid:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    environment:
+      - VITE_METEROID_API_EXTERNAL_URL=${VITE_METEROID_API_EXTERNAL_URL:-http://localhost:50061}
+      - VITE_METEROID_REST_API_EXTERNAL_URL=${VITE_METEROID_REST_API_EXTERNAL_URL:-http://localhost:8084}
+    networks:
+      - meteroid_net
+    logging: *logging

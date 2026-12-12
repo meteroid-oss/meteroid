@@ -45,6 +45,9 @@ jobs:
           - linux/amd64
           - linux/arm64
         image:
+          - name: meteroid-oss-standalone
+            dockerfile: modules/meteroid/standalone.Dockerfile
+          # The Community Edition as separate services: published, not advertised.
           - name: meteroid-oss-api
             dockerfile: modules/meteroid/api.Dockerfile
           - name: meteroid-oss-worker
@@ -133,6 +136,7 @@ jobs:
       fail-fast: false
       matrix:
         image:
+          - meteroid-oss-standalone
           - meteroid-oss-api
           - meteroid-oss-worker
           - meteroid-oss-metering

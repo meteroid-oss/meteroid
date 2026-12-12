@@ -6,7 +6,8 @@ use common_config::common::CommonConfig;
 use common_config::telemetry::TelemetryConfig;
 use kafka::config::KafkaConnectionConfig;
 use metering::config::{
-    ArchiveConfig, ClickhouseConfig, Config, ConsumerConfig, EventTablesConfig, KafkaConfig,
+    ArchiveConfig, ClickhouseConfig, Config, ConsumerConfig, EventTablesConfig, IngestSink,
+    KafkaConfig,
 };
 
 /// A metering server on its own Kafka and ClickHouse containers.
@@ -84,6 +85,7 @@ pub(super) fn config(meteroid_port: u16, metering_port: u16, infra: Infra) -> Co
             hmac_secret: "secret".to_string().into(),
         },
         test_clock: false,
+        ingest_sink: IngestSink::Kafka,
         kafka: KafkaConfig {
             kafka_connection: KafkaConnectionConfig {
                 bootstrap_servers: Some(format!("127.0.0.1:{}", kafka_port)),
