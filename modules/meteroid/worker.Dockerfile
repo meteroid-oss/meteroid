@@ -38,11 +38,12 @@ RUN apt-get update && \
 
 # Compiles through sccache when the build is given the GitHub Actions cache (ACTIONS_* secrets),
 # so a commit recompiles only the crates it changed. Without them, plain cargo.
+# ACTIONS_CACHE_SERVICE_V2: unset, sccache speaks the retired v1 cache API and every write fails.
 ARG SCCACHE_VERSION=0.12.0
 RUN name=sccache-v${SCCACHE_VERSION}-$(uname -m)-unknown-linux-musl && \
     curl -sSfL https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/$name.tar.gz \
       | tar xz -C /usr/local/bin --strip-components=1 $name/sccache && \
-    printf '%s\n' 'if [ -n "$ACTIONS_RUNTIME_TOKEN" ]; then export RUSTC_WRAPPER=sccache SCCACHE_GHA_ENABLED=true; fi' > /opt/sccache-env
+    printf '%s\n' 'if [ -n "$ACTIONS_RUNTIME_TOKEN" ]; then export RUSTC_WRAPPER=sccache SCCACHE_GHA_ENABLED=true ACTIONS_CACHE_SERVICE_V2=on; fi' > /opt/sccache-env
 
 COPY --from=planner /opt/chef /opt/chef
 
