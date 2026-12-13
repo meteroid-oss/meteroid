@@ -252,7 +252,7 @@ impl TypstInvoiceLine {
         }
 
         Ok(TypstInvoiceLine {
-            name: line.name.clone(),
+            name: format::line_name(&line.name, line.is_prorated),
             description: line.description.clone(),
             rate_of_amount: rate_of_amount(line, unit_price, lang, l10n),
             quantity: line.quantity.and_then(|d| d.to_f64()),

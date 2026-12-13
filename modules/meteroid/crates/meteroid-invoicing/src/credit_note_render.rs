@@ -183,7 +183,7 @@ impl TryFrom<&CreditNoteLine> for TypstCreditNoteLine {
         }
 
         Ok(TypstCreditNoteLine {
-            name: line.name.clone(),
+            name: format::line_name(&line.name, line.is_prorated),
             description: line.description.clone(),
             quantity: line.quantity.and_then(|d| d.to_f64()),
             unit_price: line

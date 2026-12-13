@@ -51,6 +51,15 @@ pub fn grouped_amount(lang: &str, value: Decimal) -> String {
     grouped(lang, value.to_string())
 }
 
+/// A prorated line's name without the English suffix billing gives it, as the templates add the
+/// document's own marker.
+pub(crate) fn line_name(name: &str, is_prorated: bool) -> String {
+    match name.strip_suffix(" (prorated)") {
+        Some(base) if is_prorated => base.to_string(),
+        _ => name.to_string(),
+    }
+}
+
 /// `value` at the currency exponent, as the templates print amounts (`numbers.typ`).
 pub(crate) fn amount(lang: &str, value: Decimal, currency: &iso::Currency) -> String {
     let value = at_exponent(value, currency.exponent());
@@ -93,6 +102,13 @@ mod tests {
 
     fn eur(amount: &str) -> Price {
         Price::from_decimal(Decimal::from_str(amount).unwrap(), iso::EUR)
+    }
+
+    #[test]
+    fn a_prorated_line_is_marked_once() {
+        assert_eq!(line_name("Voice (prorated)", true), "Voice");
+        assert_eq!(line_name("Voice (prorated)", false), "Voice (prorated)");
+        assert_eq!(line_name("Voice (one-time)", true), "Voice (one-time)");
     }
 
     #[test]

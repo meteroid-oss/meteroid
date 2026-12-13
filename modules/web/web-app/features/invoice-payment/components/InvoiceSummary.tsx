@@ -5,6 +5,7 @@ import { CreditUnitUsageNote } from '@/features/invoices/CreditUnitUsageNote'
 import {
   invoiceSummary,
   lineRateOfAmount,
+  lineShownName,
   lineShownSubLines,
   lineShownSubtotal,
   lineShownUnitPrice,
@@ -213,7 +214,7 @@ export const InvoiceSummary = ({ invoicePaymentData }: InvoicePaymentData) => {
             <div key={item.id || index} className="py-3">
               <div className="grid grid-cols-12 gap-2">
                 <div className="col-span-5">
-                  <div className="text-gray-900">{item.name}</div>
+                  <div className="text-gray-900">{lineShownName(item)}</div>
                   {item.description && (
                     <div className="text-xs text-gray-600 mt-0.5">{item.description}</div>
                   )}

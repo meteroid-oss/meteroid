@@ -37,6 +37,10 @@ type SummaryInvoice = Pick<
 >
 
 /** What a line shows: its quoted figure on a tax-inclusive invoice. */
+/** A prorated line's name without billing's "(prorated)" suffix, as the line is marked apart. */
+export const lineShownName = (line: Pick<LineItem, 'name' | 'isProrated'>) =>
+  line.isProrated ? line.name.replace(/ \(prorated\)$/, '') : line.name
+
 export const lineShownSubtotal = (line: Pick<LineItem, 'subtotal' | 'taxInclusiveQuote'>) =>
   line.taxInclusiveQuote?.subtotal ?? line.subtotal
 

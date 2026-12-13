@@ -62,6 +62,7 @@ import {
   lineShownBreakdown,
   lineRateOfAmount,
   lineShownSubLines,
+  lineShownName,
   lineShownSubtotal,
   lineShownUnitPrice,
 } from '@/features/invoices/invoiceSummary'
@@ -1665,7 +1666,7 @@ const InvoiceLineItemCard: React.FC<{
               />
             )}
             <div className="text-[13px] font-medium break-words">
-              {line_item.name}
+              {lineShownName(line_item)}
               {line_item.contractCharge !== ContractCharge.NONE && (
                 <Badge variant="secondary" size="sm" className="ml-2">
                   {line_item.contractCharge === ContractCharge.MILESTONE ? 'Milestone' : 'Contract'}

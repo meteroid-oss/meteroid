@@ -5,6 +5,7 @@ import { ChevronDown, ReceiptText } from 'lucide-react'
 import { Slot } from '@/edition'
 import { formatMetricQuantity, rawQuantity } from '@/features/billing/metrics/units'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
+import { lineShownName } from '@/features/invoices/invoiceSummary'
 import { IconTile } from '@/features/subscriptions/IconTile'
 import { PaymentMethodLinkButton } from '@/features/subscriptions/PaymentMethodLinkButton'
 import { formatApprox } from '@/features/subscriptions/PeriodUsageBar'
@@ -506,7 +507,7 @@ const InvoiceLine = ({ line, sub, amount }: { line: LineItem; sub: ReactNode; am
   <div className="flex items-start justify-between gap-4 text-sm">
     <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-foreground">
-        <span>{line.name}</span>
+        <span>{lineShownName(line)}</span>
         {line.isProrated && (
           <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">prorated</span>
         )}

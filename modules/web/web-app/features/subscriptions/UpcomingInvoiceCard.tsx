@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { formatWalletAmount } from '@/features/credit/format'
 import { NamedCreditUnitUsageNote } from '@/features/invoices/CreditUnitUsageNote'
+import { lineShownName } from '@/features/invoices/invoiceSummary'
 import { useCreditUnit } from '@/features/pricing/CreditUnitPriceFields'
 import { bareNumber } from '@/features/subscriptions/UsageLineTable'
 import { SubLineItem } from '@/rpc/api/invoices/v1/models_pb'
@@ -255,7 +256,7 @@ const LineItemRow = ({
       <tr className={!isLast && !hasSubLines && !hasMetric ? 'border-b border-border/50' : ''}>
         <td className="px-4 pt-2 pb-1 text-sm" colSpan={showQuantity ? 1 : 3}>
           <div className="flex items-center gap-1.5">
-            <span className="font-medium text-foreground">{line.name}</span>
+            <span className="font-medium text-foreground">{lineShownName(line)}</span>
             {line.isProrated && (
               <span className="text-[10px] bg-muted text-muted-foreground px-1 rounded">
                 prorated
