@@ -3426,10 +3426,12 @@ proptest! {
     #[test]
     fn fee_charges_due_by_an_instant_never_change_later(case in case()) {
         // An ending before the start settles takes back the checkout's invoice (R-013).
-        prop_assume!(
-            case.facts.start.settled.is_some()
-                || case.facts.ending.is_none_or(|ending| ending.at > case.t1)
-        );
+        // Returned rather than rejected: rejects are capped, and a few percent of 100k cases exceed it.
+        if case.facts.start.settled.is_none()
+            && case.facts.ending.is_some_and(|ending| ending.at <= case.t1)
+        {
+            return Ok(());
+        }
         let early = run(&case.facts, case.t0);
         let late = run(&case.facts, case.t1);
         let due: Vec<&Charge> = fee_charges(&late)
