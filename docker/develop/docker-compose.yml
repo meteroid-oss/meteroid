@@ -1,7 +1,8 @@
 # Dependencies of a local Meteroid, driven by the root justfile (`just up [profile...]`).
 # Host ports and the project name come from the generated .env, so several worktrees run side by side.
 # No profile starts Postgres only; profiles: storage, metering, redis, full (all three), pgbouncer,
-# pghero, api-image (the published API image and a mail catcher, to work on the web app without Rust).
+# pghero, api-image (the released Community Edition backend, ClickHouse and a mail catcher, to work on the
+# web app without Rust).
 
 name: meteroid
 
@@ -137,7 +138,7 @@ services:
       - ./volume/clickhouse/users.xml:/etc/clickhouse-server/users.d/named-collections.xml:z
     networks:
       - meteroid_net
-    profiles: [ metering, full ]
+    profiles: [ metering, full, api-image ]
 
   redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v23.3.1
@@ -209,10 +210,12 @@ services:
       - meteroid_net
     profiles: [ pghero ]
 
-  meteroid-api:
-    image: ghcr.io/meteroid-oss/meteroid-api:main
+  meteroid:
+    image: ghcr.io/meteroid-oss/meteroid-oss-standalone:latest
     depends_on:
       meteroid-db:
+        condition: service_healthy
+      clickhouse:
         condition: service_healthy
     ports:
       - '${METEROID_REST_PORT:-8084}:8084'
@@ -223,13 +226,23 @@ services:
       - SECRETS_CRYPT_KEY=${SECRETS_CRYPT_KEY}
       - DATABASE_URL=postgres://${DATABASE_USER:-meteroid}:${DATABASE_PASSWORD:-secret}@meteroid-db:5432/${DATABASE_NAME:-meteroid}?sslmode=disable
       - METEROID_API_LISTEN_ADDRESS=0.0.0.0:50061
+      - METEROID_API_EXTERNAL_URL=http://127.0.0.1:50061
       - METEROID_REST_API_LISTEN_ADDRESS=0.0.0.0:8084
-      - METERING_API_EXTERNAL_URL=${METERING_API_EXTERNAL_URL}
+      - METEROID_REST_API_EXTERNAL_URL=http://localhost:${METEROID_REST_PORT:-8084}
+      - METERING_API_LISTEN_ADDRESS=0.0.0.0:50062
+      - METERING_API_EXTERNAL_URL=http://127.0.0.1:50062
+      - CLICKHOUSE_DATABASE=meteroid
+      - CLICKHOUSE_HTTP_ADDRESS=http://clickhouse:8123
+      - CLICKHOUSE_TCP_ADDRESS=clickhouse:9000
+      - CLICKHOUSE_USERNAME=default
+      - CLICKHOUSE_PASSWORD=default
+      - CLICKHOUSE_CLUSTER_NAME=meteroid
       - OBJECT_STORE_URI=file:///tmp/meteroid/object-store
       - OAUTH_GOOGLE_CLIENT_ID=${OAUTH_GOOGLE_CLIENT_ID}
       - OAUTH_GOOGLE_CLIENT_SECRET=${OAUTH_GOOGLE_CLIENT_SECRET}
       - ENABLE_MULTI_ORGANIZATION=${ENABLE_MULTI_ORGANIZATION:-false}
       - METEROID_PUBLIC_URL=${METEROID_PUBLIC_URL}
+      - METEROID_TELEMETRY=off
       - MAILER_SMTP_HOST=mailhog
       - MAILER_SMTP_USERNAME=
       - MAILER_SMTP_PASSWORD=

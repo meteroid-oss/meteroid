@@ -1,109 +1,182 @@
 <div align="center">
-
-
   <a href="https://www.meteroid.com?utm_source=github" target="_blank">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/meteroid-logo-wordmark--dark.svg">
-    <img alt="Meteroid Logo" src="assets/meteroid-logo-wordmark--light.svg" width="280"/>
+    <img alt="Meteroid: open-source usage-based billing and subscription management" src="assets/meteroid-logo-wordmark--light.svg" width="280"/>
   </picture>
   </a>
 </div>
 
 <h3 align="center">
-  Cloud-native pricing and billing platform for SaaS, Infrastructure, and AI companies 🔥.
+  Open-source usage-based billing for SaaS, AI and infrastructure companies
 </h3>
 
-<br/>
+<p align="center">
+  Usage metering · Pricing · Subscriptions · Prepaid credit · Entitlements · Quotes · Invoicing · Payments · Revenue analytics
+</p>
 
 <p align="center">
-  <a href="CODE_OF_CONDUCT.md">
-    <img src="https://img.shields.io/badge/Contributor%20Covenant-2.0-4baaaa.svg" alt="Code of conduct">
+ <a href="https://github.com/meteroid-oss/meteroid/stargazers"><img src="https://img.shields.io/github/stars/meteroid-oss/meteroid" alt="GitHub stars"></a>
+  <a href="https://github.com/meteroid-oss/meteroid/releases/latest">
+    <img src="https://img.shields.io/github/v/release/meteroid-oss/meteroid?label=release" alt="Latest release">
   </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-AGPL%20V3-blue" alt="AGPL V3">
+  <a href="#license">
+    <img src="https://img.shields.io/badge/license-AGPL%20v3%20%2B%20Enterprise-blue" alt="License">
   </a>
-  <a href="https://go.meteroid.com/discord?utm_source=github">
-    <img src="https://img.shields.io/discord/1202199422910595155?logo=Discord&logoColor=%23FFFFFF&style=plastic" alt="Discord">
-  </a>
-   <img src="https://img.shields.io/badge/status-production-brightgreen" alt="Production">
-    <a href="https://twitter.com/meteroidhq">
-    <img alt="Twitter" src="https://img.shields.io/twitter/url.svg?label=meteroidhq&style=social&url=https%3A%2F%2Ftwitter.com%2Fmeteroidhq" />
+   <a href="https://go.meteroid.com/discord?utm_source=github">
+    <img src="https://img.shields.io/discord/1202199422910595155?logo=discord&logoColor=white&label=discord" alt="Discord">
   </a>
 </p>
 
-<div align="center">
+<p align="center">
+  <a href="https://app.meteroid.com/registration?source=github-readme-hero"><b>Try Meteroid Cloud</b></a> ·
+  <a href="#quick-start"><b>Self-host</b></a> ·
+  <a href="https://docs.meteroid.com"><b>Documentation</b></a> ·
+  <a href="#sdks-and-api"><b>SDKs and API</b></a> ·
+  <a href="https://go.meteroid.com/discord?utm_source=github"><b>Discord</b></a>
+</p>
 
-🚀 **Meteroid 2.0 is out:** credits and wallets, e-invoicing, native webhooks, and a new open-source baseline.
-[Announcement](https://github.com/meteroid-oss/meteroid/discussions/1270) ·
-[Release notes](https://github.com/meteroid-oss/meteroid/releases/tag/v2.0.0) ·
-[Upgrade guide](https://docs.meteroid.com/self-hosting/upgrading-to-2-0)
+**Meteroid** is a billing and metering platform for SaaS, AI and infrastructure companies, and an open-source
+alternative to Stripe Billing and Chargebee. It meters usage, prices it with your plans and contracts, and
+runs the whole cycle from quote to invoice, payment and revenue reporting, for subscription, usage-based,
+prepaid-credit and hybrid pricing. Self-host it or use Meteroid Cloud.
 
-</div>
+**Status:** stable, running in production at scale.
 
-<br/>
+<p align="center">
+  <img src="assets/readme-home.png" alt="Meteroid home: overdue invoices, quotes awaiting signature and churn risk needing attention, usage revenue, cash collected, paying customers, and MRR over 30 days with its movements and biggest changes by customer" width="900">
+</p>
 
-Meteroid is an open-source billing platform for usage-based, subscription and hybrid pricing. It meters
-your product's usage, prices it with your plans, and runs the whole cycle from quote to invoice and
-payment, so your engineers stop maintaining a homegrown billing system and your finance team stops
-reconciling spreadsheets.
+> [!TIP]
+> **Just want to try it?** Spin up a free workspace on
+> [Meteroid Cloud](https://app.meteroid.com/registration?source=github-readme-hero): ready in seconds, no
+> credit card. Run by an EU company and hosted in the EU, with no US sub-processors.
 
-<div align="center">
+## Built for usage-based businesses
 
-💡 **Just want to try it?** Spin up a free workspace on
-[Meteroid Cloud](https://app.meteroid.com/registration?source=github-readme-hero), ready in seconds, no credit card, hosted in the EU.
-
-
-<table>
-  <tr>
-    <td><img src="assets/product-billing.png" alt="Dashboard"></td>
-    <td><img src="assets/product-metering.png" alt="Billable metrics"></td>
-    <td><img src="assets/product-invoicing.png" alt="An invoice"></td>
-  </tr>
-</table>
-
-
-**We'd love your support or contribution! Leave a star ⭐ and join our [Discord](https://go.meteroid.com/discord?utm_source=github)!**
-
-</div>
- 
+- **AI companies:** meter tokens or requests and price them per model with
+  [rate cards](https://docs.meteroid.com/pricing/rate-cards), sell prepaid credit in your own [credit units](https://docs.meteroid.com/credits/credit-units),
+  top up automatically, and stop customers at zero with live balances and [spend limits](https://docs.meteroid.com/credits/spend-limits).
+- **Infrastructure and cloud providers:** bill each of a customer's [workspaces, projects or sites](https://docs.meteroid.com/resources/overview)
+  on its own, price usage by region or tier, and sell [annual commitments with overage](https://docs.meteroid.com/guides/annual-commitment-with-overage)
+  and [volume agreements](https://docs.meteroid.com/contracts/volume-agreements).
+- **SaaS and API companies:** seats, add-ons and usage in one plan, trials, phases and offers, self-service changes in the
+  [customer portal](https://docs.meteroid.com/portal/overview), and [price increases](https://docs.meteroid.com/subscriptions/rollouts) carried to existing customers on their renewal.
 
 ## Features
 
-- [**Usage metering:**](https://docs.meteroid.com/metering/billable-metrics) send raw events (API calls,
-  tokens, transactions, storage) and turn them into billable metrics in real time, with filters on event
-  properties and a live preview while you author them. Events are deduplicated at ingestion.
-- [**Plans and pricing:**](https://docs.meteroid.com/billing/managing-plans) flat, per-unit, tiered,
-  volume, package, matrix and capacity pricing, or any mix of them. Plans are versioned, so a price change
-  never touches existing customers unless you want it to.
-- **Credits and wallets:** prepaid and promotional credit per currency, with grants, priorities, expiry
-  and a full ledger, applied at invoicing, and top-ups customers buy from the portal. With the Enterprise
-  images: your own credit units, credit packs in plans, scoped credit, and usage beyond the balance billed
-  as overage.
-- [**Subscriptions:**](https://docs.meteroid.com/subscriptions/what-is-a-subscription) trials, coupons,
-  add-ons, upgrades and downgrades mid-cycle with proration, and cancellations that credit what was paid in
-  advance.
-- [**Quotes:**](https://docs.meteroid.com/quotes/introduction) send a quote, get it signed, and the
-  subscription starts and bills on its own. Several signers and purchase orders come with the
-  Enterprise images.
-- [**Invoicing:**](https://docs.meteroid.com/invoices/managing-invoices) invoices and credit notes in eight
-  languages, tax-inclusive or exclusive prices, e-invoicing as Factur-X or XRechnung, and payment
-  reminders before and after the due date. Reminder sequences per customer group come with the
-  Enterprise images.
-- [**Payments:**](https://docs.meteroid.com/integrations/general-information) Stripe, GoCardless, Mollie and Stancer, with automatic retries, refunds, and a customer
-  portal and hosted checkout. Customers change their own plan, add-ons and seats from the portal
-  with the Enterprise images.
-- [**Entitlements:**](https://docs.meteroid.com/entitlements/create-and-manage-entitlements) control what
-  each customer can access or consume, from feature flags to metered limits.
-- **API, webhooks and integrations:** a REST API with SDKs, signed webhooks with retries and a delivery
-  log, and a growing list of connectors.
+<table>
+  <tr>
+    <td><img src="assets/readme-subscription.png" alt="An Enterprise subscription in Meteroid: a one-time onboarding fee, platform fee, per-agent seats and included AI credits with rollover, a monthly minimum, the AI credit balance, and a warning that the customer is on track to use 72% of its commitment"></td>
+    <td><img src="assets/readme-customer.png" alt="A customer in Meteroid: AI credit balance, recurring revenue in the reporting currency, next invoice, AI usage against the plan's monthly limit, and invoice history"></td>
+    <td><img src="assets/readme-quotes.png" alt="A signed quote in Meteroid: onboarding, platform fee, per-agent seats and included AI credits, its timeline from published to signed, the signer, and the activity log"></td>
+  </tr>
+</table>
 
-Meteroid Enterprise adds many features such as [revenue reports and analytics](https://docs.meteroid.com/analytics/overview), live balances, limits, spend limits, tax reports, SSO, audit log and more: see [Editions and images](#editions-and-images).
+- [**Usage metering:**](https://docs.meteroid.com/metering/overview) turn raw events into [billable metrics](https://docs.meteroid.com/metering/billable-metrics)
+  in real time, with filters, grouping and a live preview. Events are deduplicated at ingestion, can be
+  [corrected](https://docs.meteroid.com/metering/correcting-events) while their period is open, and imported from CSV.
+- [**Pricing:**](https://docs.meteroid.com/pricing/overview) flat, per-unit, tiered, volume, package, matrix and capacity pricing in
+  versioned plans, sold monthly and annually in several currencies. [Rate cards](https://docs.meteroid.com/pricing/rate-cards) by event
+  property, [phases](https://docs.meteroid.com/pricing/phases) for ramps and yearly increases, [offers and trials](https://docs.meteroid.com/pricing/offers-and-trials),
+  [coupons](https://docs.meteroid.com/pricing/coupons), [add-ons](https://docs.meteroid.com/pricing/add-ons) and [purchase links](https://docs.meteroid.com/pricing/storefront).
+- [**Contracts:**](https://docs.meteroid.com/contracts/contract-terms) terms that renew with notice and a price uplift,
+  [minimum commitments](https://docs.meteroid.com/contracts/minimum-commitments) with true-ups, [volume agreements](https://docs.meteroid.com/contracts/volume-agreements)
+  and [account hierarchies](https://docs.meteroid.com/customers/account-hierarchy).
+- [**Subscriptions:**](https://docs.meteroid.com/subscriptions/what-is-a-subscription) plan changes, seats and add-ons mid-cycle with
+  proration, cancellations that credit what was paid in advance, [renewals](https://docs.meteroid.com/subscriptions/renewals),
+  [rollouts](https://docs.meteroid.com/subscriptions/rollouts) of new prices, and [hosted checkout](https://docs.meteroid.com/subscriptions/check-out).
+- [**Prepaid credit:**](https://docs.meteroid.com/credits/overview) wallets with grants, priorities and expiry on an append-only ledger,
+  [credit units](https://docs.meteroid.com/credits/credit-units), [credit packs](https://docs.meteroid.com/credits/credit-packs) in plans,
+  [top-ups](https://docs.meteroid.com/credits/top-ups), promotional credit and [spend limits](https://docs.meteroid.com/credits/spend-limits).
+- [**Entitlements:**](https://docs.meteroid.com/entitlements/overview) features and limits granted by plans, add-ons and overrides, per
+  customer or per workspace, with a real-time [access check](https://docs.meteroid.com/entitlements/checking-access).
+- [**Quotes and CPQ:**](https://docs.meteroid.com/quotes/introduction) quotes that become subscriptions when signed, several signers and
+  verified [signatures](https://docs.meteroid.com/quotes/signatures), [templates, approvals and revisions](https://docs.meteroid.com/quotes/cpq).
+- [**Invoicing:**](https://docs.meteroid.com/invoices/managing-invoices) invoices and [credit notes](https://docs.meteroid.com/credit-notes/create-and-manage-credit-notes)
+  in nine languages, e-invoicing as Factur-X or XRechnung, several invoicing entities,
+  [consolidated invoices](https://docs.meteroid.com/invoices/consolidation) and [usage annexes](https://docs.meteroid.com/invoices/annexes).
+- [**Payments and retention:**](https://docs.meteroid.com/integrations/general-information) Stripe, GoCardless, Mollie and Stancer,
+  [payment recovery](https://docs.meteroid.com/retention/payment-recovery) with retries and reminders, refunds, and a
+  [cancel flow](https://docs.meteroid.com/retention/cancel-flow).
+- [**Customer portal:**](https://docs.meteroid.com/portal/overview) customers manage their plan, seats, add-ons, invoices, payment methods
+  and credit, under [policies](https://docs.meteroid.com/portal/policies) you set, standalone or [embedded](https://docs.meteroid.com/portal/embedding) in your product.
+- [**Revenue intelligence:**](https://docs.meteroid.com/analytics/overview) MRR and revenue [reports](https://docs.meteroid.com/analytics/reports),
+  [dashboards](https://docs.meteroid.com/analytics/dashboards), [signals](https://docs.meteroid.com/analytics/signals) on accounts that need action,
+  [activation](https://docs.meteroid.com/analytics/activation), [segments](https://docs.meteroid.com/analytics/segments) and [targets](https://docs.meteroid.com/finance/targets).
+- [**Finance and tax:**](https://docs.meteroid.com/finance/exports) invoice registers, AR aging, VAT returns and the EC Sales List,
+  [taxes](https://docs.meteroid.com/finance/taxes) per invoicing entity, [DATEV](https://docs.meteroid.com/finance/datev) and [Pennylane](https://docs.meteroid.com/integrations/pennylane) exports.
+- [**Platform:**](https://docs.meteroid.com/connect/express) bill on behalf of your own users with Connect, issue
+  [licenses](https://docs.meteroid.com/platform/licensing) for software your customers install, and [white-label](https://docs.meteroid.com/platform/white-label)
+  the portal, checkout and emails.
+- [**Teams and security:**](https://docs.meteroid.com/settings/members-and-roles) roles, two-factor authentication,
+  [SSO](https://docs.meteroid.com/settings/single-sign-on), an [audit log](https://docs.meteroid.com/settings/audit-log), and separate
+  [development, staging and production tenants](https://docs.meteroid.com/settings/tenants).
+- **Integrations:** [HubSpot](https://docs.meteroid.com/integrations/hubspot), [Pennylane](https://docs.meteroid.com/integrations/pennylane), signed
+  [webhooks](https://docs.meteroid.com/developers/webhooks), and a [migration guide from Stripe Billing](https://docs.meteroid.com/migration/stripe-migration-guide).
+
+## Performance, reliability and security
+
+- **Built for event volume.** The services are written in Rust. Events flow through Kafka into ClickHouse, written
+  in batches and deduplicated per event and customer over 35 days. The API, workers and metering scale out as
+  replicas: workers share their queues through Postgres with leases, and singleton jobs elect a leader.
+- **Safe to retry.** Every write of the REST API takes an `Idempotency-Key`, and API versions are dated
+  (`Meteroid-Version`) and checked for breaking changes in CI. Events are published in the same transaction as the
+  change that causes them. Webhooks are signed per [Standard Webhooks](https://www.standardwebhooks.com) and retried
+  with backoff, 8 attempts over about 28 hours.
+- **No cent lost.** Amounts are integer minor units, rounded once, half away from zero. An amount split in parts
+  is divided by largest remainder, so the parts add up to it exactly.
+- **Secrets protected at rest.** Secret API keys are hashed with Argon2id. Payment provider credentials and OAuth
+  tokens are encrypted with ChaCha20-Poly1305. Incoming Stripe and GoCardless webhooks are verified by signature.
+- **Access control.** Roles, two-factor authentication with an authenticator app or a passkey, SSO over OIDC, and
+  audit and security logs. Tenant isolation is covered by tests that try to read and change another tenant's rows.
+- **Dependencies watched.** Rust dependencies are audited against the RustSec advisory database on every change,
+  and Dependabot keeps Rust, npm and GitHub Actions dependencies up to date.
+
+Report vulnerabilities privately: see the [security policy](SECURITY.md).
+
+## Billing you can verify
+
+Getting the first invoice right is easy. Meteroid is built for the invoices after a change:
+
+- **Changes after the fact are billed exactly.** A backdated cancellation or a voided invoice is reconciled
+  against what was already billed: Meteroid invoices or credits the difference,
+  never a period twice.
+- **Usage you can correct, invoices that don't move.** Events are deduplicated at ingestion, first copy wins, so
+  a retry never changes a number. Wrong events can be amended or voided while their period is open; an issued
+  invoice never changes under you.
+- **Credit that behaves like money.** Promotional credit comes off before tax, every movement is an entry in an
+  append-only ledger, and credit bought with a payment that is later disputed is taken back.
+- **A written rule for every billing decision.** Rounding, proration, credit, minimums, voids and tax follow over
+  200 numbered rules with worked examples to the cent. CI renders the invoices of the billing test suite and fails
+  on any change that does not come with a rule change, and database invariants are checked after every test.
+- **Your own billing, tested in CI.** Run Meteroid in your pipeline on a short-lived CI license and move its test
+  clock forward through the API: your tests see the renewals, invoices, payments and reminders of the months they
+  skip, while webhooks and tokens keep real time.
+
+## SDKs and API
+
+Meteroid has a REST API ([OpenAPI document](spec/api/v2/openapi.json),
+[reference](https://docs.meteroid.com)) and official SDKs generated from it:
+
+| Language | Install | Repository |
+|---|---|---|
+| Node.js / TypeScript | `npm install @meteroid/node` | [meteroid-node](https://github.com/meteroid-oss/meteroid-node) |
+| Python | `pip install meteroid` | [meteroid-python](https://github.com/meteroid-oss/meteroid-python) |
+| Go | `go get github.com/meteroid-oss/meteroid-go` | [meteroid-go](https://github.com/meteroid-oss/meteroid-go) |
+| Java / Kotlin | `com.meteroid:meteroid` (Maven Central) | [meteroid-java](https://github.com/meteroid-oss/meteroid-java) |
+| C# / .NET | `dotnet add package Meteroid` | [meteroid-csharp](https://github.com/meteroid-oss/meteroid-csharp) |
+| Rust | `cargo add meteroid-rs` | [meteroid-rust](https://github.com/meteroid-oss/meteroid-rust) |
+| Browser and React | `npm install @meteroid/browser @meteroid/react` | [meteroid-js](https://github.com/meteroid-oss/meteroid-js) |
+
+The server SDKs use your secret API key. The browser packages read a customer's entitlements, subscriptions and
+portal with a short-lived token your backend mints, never the secret key.
+
+*We maintain our SDK & docs generator! Apache 2.0-licensed: [perseid](https://github.com/meteroid-oss/perseid)*
 
 ## Quick start
 
 Run Meteroid on your machine with Docker Compose:
-
-The default images are Meteroid Enterprise (free under 50 employees and €2M in annual revenue). For the AGPL images built from this repository, add [`-f docker-compose.oss.yml`](docker/deploy/docker-compose.oss.yml): `docker compose -f docker-compose.yml -f docker-compose.oss.yml up -d`.
 
 ```bash
 git clone https://github.com/meteroid-oss/meteroid.git
@@ -113,74 +186,71 @@ docker compose up -d
 ```
 
 Then open [http://localhost:3000](http://localhost:3000) and create your account. For a server, follow
-[Deploy with Docker Compose](https://docs.meteroid.com/self-hosting/docker-compose). For production, use the
-[Helm chart](https://docs.meteroid.com/self-hosting/kubernetes) in [`k8s/meteroid`](k8s/meteroid).
+[Deploy with Docker Compose](https://docs.meteroid.com/self-hosting/docker-compose).
 
-Behind a private or air-gapped registry, set `METEROID_REGISTRY` (default `ghcr.io/meteroid-oss`), `DOCKERHUB_REGISTRY`
-(default `docker.io`) and `REDPANDA_REGISTRY` (default `docker.redpanda.com`) in `.env`, e.g.
-`METEROID_REGISTRY=registry.example.com/meteroid-oss`: it includes the `meteroid-oss` namespace, no trailing slash. `docker compose config --images` lists the images to copy there
-(`skopeo copy --all` keeps every architecture). The Docker daemon's `registry-mirrors` setting only applies to Docker
-Hub, hence the variables. See [`.env.example`](docker/deploy/.env.example) for the offline settings. Hitting Docker Hub's
-pull rate limit (e.g. in CI)? `DOCKERHUB_REGISTRY=mirror.gcr.io` pulls the same images from Google's mirror.
+For production, use the official [Helm chart](https://docs.meteroid.com/self-hosting/kubernetes) in [`k8s/meteroid`](k8s/meteroid).
 
-Upgrading from 0.19 or a 1.0.0 release candidate? Follow
-[Upgrading to 2.0](https://docs.meteroid.com/self-hosting/upgrading-to-2-0). Upgrading from 2.3.x? Follow
-[`modules/meteroid/migrations/UPGRADING.md`](modules/meteroid/migrations/UPGRADING.md): it needs downtime and a
-backup, and cannot be rolled back other than by restoring that backup.
+For the [Community Edition](#editions), under the AGPL v3 only, run
+[`docker-compose.oss.yml`](docker/deploy/docker-compose.oss.yml) instead, with the same `.env`:
+`docker compose -f docker-compose.oss.yml up -d`.
 
-## Editions and images
+## Editions
 
-This repository is the open-source edition, under the AGPL V3. Its images are published on each release as
-`ghcr.io/meteroid-oss/meteroid-oss-api`, `meteroid-oss-worker`, `meteroid-oss-metering` and `meteroid-oss-web`:
-use them with the Compose override [`docker-compose.oss.yml`](docker/deploy/docker-compose.oss.yml) or the Helm
-chart's `edition: oss`. You can also build them from this repository. Both editions share the same database, so you
-can switch by changing the images.
+- **[Meteroid Cloud](https://app.meteroid.com/registration?source=github-readme-editions)**, for teams that want
+  billing without running it: managed by the Meteroid team, an EU company, and hosted in the EU with no US
+  sub-processors, so your billing data stays out of reach of the US CLOUD Act.
+- **Meteroid Enterprise**, for companies running billing and metering at scale on their own infrastructure: every
+  feature in this README, deployed with Docker Compose or the Helm chart from the default images
+  (`ghcr.io/meteroid-oss/meteroid-api`, `meteroid-worker`, `metering-api` and `meteroid-web`). Free to run for
+  companies with fewer than 50 employees and less than €2M in annual revenue, group-wide, with many features
+  included. A license, from the [Scale plan](https://www.meteroid.com/pricing) up, is needed above that size and
+  unlocks the paid features.
+- **Community Edition**, for development, contributors and teams maintaining their own fork: the code of this
+  repository alone, under the AGPL v3, with core billing for one organization. Published as the
+  `ghcr.io/meteroid-oss/meteroid-oss-standalone` and `meteroid-oss-web` images
+  ([`docker-compose.oss.yml`](docker/deploy/docker-compose.oss.yml)), or built from this repository.
 
-The default images (`ghcr.io/meteroid-oss/meteroid-api`, `meteroid-worker`, `metering-api` and
-`meteroid-web`) are Meteroid Enterprise: the code of this repository plus the Enterprise modules. They are
-free for companies under 50 employees and €2M in annual revenue under the
-[Enterprise license](editions/enterprise/LICENSE), and some Enterprise features come free with
-them: tax reports, MRR and revenue reports, live balances and usage limits, credit units and packs,
-portal self-service and customer email customization. Larger companies need a
-commercial license, and a license unlocks the rest. See
-[Editions](https://docs.meteroid.com/self-hosting/editions).
+Both self-hosted editions read the same Postgres and ClickHouse data: you move between them at any time by changing the images.
 
-[Meteroid Cloud](https://app.meteroid.com/registration?source=github-readme-hero) is the managed service, run by the Meteroid team and hosted in Europe.
-
-## Services
+## Architecture
 
 - **API** (Rust): the gRPC API used by the web app and the public REST API.
-- **Worker(s)** (Rust): invoicing, payments, emails, webhooks and every scheduled job.
+- **Workers** (Rust): invoicing, payments, emails, webhooks and every scheduled job.
 - **Metering API** (Rust): event ingestion at scale through Kafka into ClickHouse, deduplication and usage queries.
 - **Web app** (React and TypeScript).
-- **Storage:** PostgreSQL 18 with `pgmq`, ClickHouse, Kafka, Redis (optional) and S3-compatible object storage.
+- **Storage:** PostgreSQL with `pgmq`, ClickHouse, Kafka, Redis (optional) and S3-compatible object storage.
+
+For evaluation and development, the Community Edition is also published as one standalone binary
+(`meteroid-oss-standalone`): the API, workers and metering in one process, with events written straight to
+ClickHouse, without Kafka or Redis.
+
+## Telemetry
+
+The official images send one aggregated report a day: version, edition, deployment, and counts such as customers,
+active subscriptions and invoices, with revenue as a band. No names, emails, ids of your data, credentials or
+hostnames. Set `METEROID_TELEMETRY=off` (or `DO_NOT_TRACK=1`) to turn it off; the worker logs at each start
+whether it is on and why.
+
+Telemetry is anonymous and helps us understand how the community uses Meteroid.
+Or come say hi on [Discord](https://go.meteroid.com/discord?utm_source=github)!
 
 ## Contributing
 
 This repository receives the code from the repository Meteroid is developed in, one commit per change with
 its original author. Pull requests are welcome here: once a maintainer approves one, it is replayed upstream
 and comes back with the next export, under your name. See the [contributing guide](CONTRIBUTING.md) to
-build Meteroid from source.
+build Meteroid from source, and join us on [Discord](https://go.meteroid.com/discord?utm_source=github) or in
+[GitHub Discussions](https://github.com/meteroid-oss/meteroid/discussions).
+
+<a href="https://github.com/meteroid-oss/meteroid/graphs/contributors">
+  <img width="220" src="https://contrib.rocks/image?repo=meteroid-oss/meteroid" alt="Avatars of the project's contributors" />
+</a>
 
 ## License
 
 Copyright 2026 Meteroid
 
-The code of this repository, and the `meteroid-oss-*` images built from it, are licensed under the AGPL V3
-License: see [LICENSE](LICENSE). The default images, Meteroid Enterprise, are licensed under the Meteroid
-Enterprise License: see [editions/enterprise/LICENSE](editions/enterprise/LICENSE).
+The code of this repository is licensed under the AGPL v3: see [LICENSE](LICENSE).
+Meteroid Enterprise and the default images are licensed under the Meteroid Enterprise License: see [editions/enterprise/LICENSE](editions/enterprise/LICENSE).
 
-For enterprise support, licenses or custom licensing options, contact us at
-[hey@meteroid.com](mailto:hey@meteroid.com).
-
-## Contributors ✨
-
-<a href="https://github.com/meteroid-oss/meteroid/graphs/contributors">
-  <p align="left">
-    <img width="220" src="https://contrib.rocks/image?repo=meteroid-oss/meteroid" alt="A table of avatars from the project's contributors" />
-  </p>
-</a>
-
-Join us on <a href="https://go.meteroid.com/discord?utm_source=github">Discord</a> !
-
-Thanks for the support 💖
+For enterprise support or custom licensing, contact us at [hey@meteroid.com](mailto:hey@meteroid.com).

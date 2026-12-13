@@ -127,7 +127,7 @@ pub async fn spawn_workers(
                 processors::run_hubspot_sync(store, hubspot_client).await;
             });
         } else {
-            log::warn!("Hubspot OAuth is not configured: its sync queue is drained.");
+            log::debug!("Hubspot OAuth is not configured: its sync queue is drained.");
         }
     }
     {
@@ -139,7 +139,7 @@ pub async fn spawn_workers(
                 processors::run_pennylane_sync(store, pennylane_client, object_store_service).await;
             });
         } else {
-            log::warn!("Pennylane OAuth is not configured: its sync queue is drained.");
+            log::debug!("Pennylane OAuth is not configured: its sync queue is drained.");
         }
     }
     {

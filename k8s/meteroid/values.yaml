@@ -1,7 +1,5 @@
-# enterprise: the official images (ghcr.io/meteroid-oss/meteroid-api, ...), Meteroid Enterprise.
-# oss: the AGPL images built from the public repository (ghcr.io/meteroid-oss/meteroid-oss-api,
-# ...), without the license settings. `global.imageRegistry` changes their registry, and
-# `<component>.image.repository` replaces a whole repository.
+# The official images (ghcr.io/meteroid-oss/meteroid-api, ...), Meteroid Enterprise. `global.imageRegistry`
+# changes their registry, and `<component>.image.repository` replaces a whole repository.
 edition: enterprise
 
 commonSettings: &commonSettings

@@ -1,14 +1,10 @@
 # Meteroid Helm Chart
 
-Deploys the Meteroid API, worker, metering and web app. Each chart release pins the images of the same Meteroid
-release: chart `2.0.0` runs `ghcr.io/meteroid-oss/{meteroid-api,meteroid-worker,metering-api,meteroid-web}:v2.0.0`.
-These images include the Enterprise modules. Under the [Enterprise license](../../editions/enterprise/LICENSE),
-they are free for companies under 50 employees and €2M in annual revenue, larger companies need a commercial license, and a
-license unlocks the paid features (see Licensing).
+Deploys Meteroid Enterprise on Kubernetes: the API, worker, metering and web app. Each chart release runs the images
+of the same Meteroid release: chart `X.Y.Z` runs
+`ghcr.io/meteroid-oss/{meteroid-api,meteroid-worker,metering-api,meteroid-web}:vX.Y.Z`. 
 
-To run the open-source edition only, set `edition: oss`: the chart then runs the AGPL images built from the public
-repository, `ghcr.io/meteroid-oss/{meteroid-oss-api,meteroid-oss-worker,meteroid-oss-metering,meteroid-oss-web}`, and
-leaves out the license settings. Both editions share the same database, so you can switch either way.
+Free to run for small companies: see [Licensing](#licensing).
 
 ## Prerequisites
 
@@ -50,9 +46,8 @@ See [`values.yaml`](values.yaml). The values you will set in most installs:
 | `global.webhooks.*` | Outbound webhook delivery, e.g. an egress proxy. Private and internal destinations are refused unless `allowPrivateDestinations` is set |
 | `global.smtp.host`, `from`, `customerFromAddr`, `replyTo` | Email delivery. `from` is required with a host; customer emails go out from `customerFromAddr`, by default the address of `from`. Credentials: `global.secrets.smtp.*` |
 | `global.secrets.kafka.password`, `clickhouse.password`, `redis.password` | Their credentials |
-| `edition` | `enterprise` (default) or `oss`: the images the chart runs, and whether it sets the license settings |
 | `global.imageRegistry`, `global.imagePullSecrets` | Registry host of the Meteroid images (default `ghcr.io`), without `meteroid-oss`, and the pull secrets of every pod. See [Private or air-gapped registry](#private-or-air-gapped-registry) |
-| `<component>.image.repository`, `<component>.image.tag` | Another image, over `global.imageRegistry`. The defaults are the edition's image and the chart's `appVersion` |
+| `<component>.image.repository`, `<component>.image.tag` | Another image, over `global.imageRegistry`. The defaults are the official image and the chart's `appVersion` |
 | `<component>.resources`, `<component>.autoscaling` | Unset by default; autoscaling needs CPU requests |
 | `<component>.extraEnv` | Extra environment variables for a component |
 | `api.strategy`, `worker.strategy` | The deployments' update strategy: `Recreate` (default) or `RollingUpdate`, with `rollingUpdate` settings. See [Upgrading](#upgrading) |
@@ -131,7 +126,11 @@ the history as Parquet (`base_currency` USD, `timestamp` in Unix seconds, a colu
 
 ## Licensing
 
-With `edition: enterprise`, the default, an instance without a license runs the free tier. To unlock the licensed features, either:
+The images include the Enterprise modules, under the [Meteroid Enterprise License](../../editions/enterprise/LICENSE).
+They are free to run for companies with fewer than 50 employees and less than €2M in annual revenue, group-wide.
+Above that size, and for the paid features, you need a license, from the [Scale plan](https://www.meteroid.com/pricing) up.
+
+An instance without a license runs the free tier. To apply a license, either:
 
 - set `global.secrets.licenseKey` (or the `license-key` key of your existing secret) to a license key, or
 - activate a code in Settings > License; the instance then refreshes its license from `global.licenseServerUrl`
@@ -139,6 +138,10 @@ With `edition: enterprise`, the default, an instance without a license runs the 
 
 A license is bound to one installation, by the instance id shown in Settings > License. On an instance with several
 organizations, set `global.adminOrganizationId` to the organization that manages the license.
+
+`edition: oss` runs the Community Edition images (AGPL v3, without the license settings) instead, but it is not a
+supported deployment. To run the Community Edition, use Docker Compose with
+[`docker-compose.oss.yml`](../../docker/deploy/docker-compose.oss.yml).
 
 ## Development
 
