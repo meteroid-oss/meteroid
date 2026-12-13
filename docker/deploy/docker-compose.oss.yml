@@ -46,6 +46,16 @@ services:
       - meteroid_net
     logging: *logging
 
+  # The backend runs as 151:151, and a new volume belongs to root.
+  object-store-volume-init:
+    image: ${DOCKERHUB_REGISTRY:-docker.io}/library/alpine:3.21
+    user: root
+    command: [ "chown", "151:151", "/data/object-store" ]
+    volumes:
+      - object_store_data:/data/object-store
+    restart: "no"
+    logging: *logging
+
   # clickhouse-server runs as 101:101, and a new volume belongs to root.
   clickhouse-volume-init:
     image: ${DOCKERHUB_REGISTRY:-docker.io}/library/alpine:3.21
@@ -92,6 +102,8 @@ services:
   meteroid:
     image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/${METEROID_STANDALONE_IMAGE:-meteroid-oss-standalone}:${METEROID_VERSION:-latest}
     depends_on:
+      object-store-volume-init:
+        condition: service_completed_successfully
       meteroid-db:
         condition: service_healthy
       clickhouse:

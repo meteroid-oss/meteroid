@@ -46,6 +46,16 @@ services:
       - meteroid_net
     logging: *logging
 
+  # The backend runs as 151:151, and a new volume belongs to root.
+  object-store-volume-init:
+    image: ${DOCKERHUB_REGISTRY:-docker.io}/library/alpine:3.21
+    user: root
+    command: [ "chown", "151:151", "/data/object-store" ]
+    volumes:
+      - object_store_data:/data/object-store
+    restart: "no"
+    logging: *logging
+
   # Ensure clickhouse_coordination folders are setup with the correct user permissions
   # clickhouse-server seems to use uid:gid -> 101:101, and default volume permissions are based on root
   clickhouse-volume-init:
@@ -137,6 +147,8 @@ services:
   meteroid-api:
     image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/meteroid-api:${METEROID_VERSION:-latest}
     depends_on:
+      object-store-volume-init:
+        condition: service_completed_successfully
       meteroid-db:
         condition: service_healthy
       redpanda:
@@ -209,6 +221,8 @@ services:
   meteroid-worker:
     image: ${METEROID_REGISTRY:-ghcr.io/meteroid-oss}/meteroid-worker:${METEROID_VERSION:-latest}
     depends_on:
+      object-store-volume-init:
+        condition: service_completed_successfully
       meteroid-db:
         condition: service_healthy
       meteroid-api:
