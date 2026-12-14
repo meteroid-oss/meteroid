@@ -20,6 +20,7 @@
   <a href="https://github.com/meteroid-oss/meteroid/releases/latest">
     <img src="https://img.shields.io/github/v/release/meteroid-oss/meteroid?label=release" alt="Latest release">
   </a>
+  <img src="https://img.shields.io/badge/status-production-brightgreen" alt="Production">
   <a href="#license">
     <img src="https://img.shields.io/badge/license-AGPL%20v3%20%2B%20Enterprise-blue" alt="License">
   </a>
@@ -40,8 +41,6 @@
 alternative to Stripe Billing and Chargebee. It meters usage, prices it with your plans and contracts, and
 runs the whole cycle from quote to invoice, payment and revenue reporting, for subscription, usage-based,
 prepaid-credit and hybrid pricing. Self-host it or use Meteroid Cloud.
-
-**Status:** stable, running in production at scale.
 
 <p align="center">
   <img src="assets/readme-home.png" alt="Meteroid home: overdue invoices, quotes awaiting signature and churn risk needing attention, usage revenue, cash collected, paying customers, and MRR over 30 days with its movements and biggest changes by customer" width="900">
