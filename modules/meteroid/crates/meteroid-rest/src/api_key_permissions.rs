@@ -85,7 +85,7 @@ fn is_read_only_post(segments: &[&str]) -> bool {
         [
             "subscriptions",
             _,
-            "plan-change" | "amendments" | "cancel" | "phases",
+            "plan-change" | "amendments" | "cancel" | "timeline" | "phases",
             "preview"
         ] | ["subscriptions", _, "levels" | "quantities", _, "preview"]
             | ["subscriptions", _, "trial", "end", "preview"]
@@ -270,6 +270,10 @@ mod tests {
                 "/api/v2/customers/cus_1/entitlements/api/usage"
             ),
             (Entitlements, true)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/timeline/preview"),
+            (Subscriptions, false)
         );
         assert_eq!(
             needs(Method::POST, "/api/v2/subscriptions/sub_1/phases/preview"),

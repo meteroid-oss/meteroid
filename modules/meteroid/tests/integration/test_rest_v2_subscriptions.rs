@@ -6,6 +6,7 @@ use crate::helpers::rest_v2::{
     Answer, Fixture, fixture, left_unanswered, moment_from, publish, second_tenant_key, seed,
     seed_sites, site, version,
 };
+use meteroid_rest::v2::deprecated::{DEPRECATED_AT, SUNSET};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -653,9 +654,9 @@ async fn test_rest_v2_subscription_changes() {
     assert_eq!(scheduled.body["status"], "scheduled");
     assert!(scheduled.body["scheduled_change"].is_string());
     assert_eq!(scheduled.body["subscription"]["plan"]["code"], "scale");
-    let schedule = f.get(&format!("{base}/schedule")).await;
+    let schedule = f.get(&format!("{base}/scheduled-changes")).await;
     assert_eq!(schedule.status, StatusCode::OK, "{:#}", schedule.body);
-    let change = &schedule.body["changes"][0];
+    let change = &schedule.body["data"][0];
     assert_eq!(change["type"], "plan_change");
     assert_eq!(change["plan"]["code"], "studio");
     assert_eq!(change["effective_date"], scheduled.body["effective_date"]);
@@ -663,7 +664,9 @@ async fn test_rest_v2_subscription_changes() {
 
     // A scheduled change is revoked by its id; one that is none is not found.
     let change_id = change["id"].as_str().unwrap().to_owned();
-    let revoked_change = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    let revoked_change = f
+        .delete(&format!("{base}/scheduled-changes/{change_id}"))
+        .await;
     assert_eq!(
         revoked_change.status,
         StatusCode::OK,
@@ -671,10 +674,24 @@ async fn test_rest_v2_subscription_changes() {
         revoked_change.body
     );
     assert_eq!(revoked_change.body["plan"]["code"], "scale");
-    let emptied = f.get(&format!("{base}/schedule")).await;
-    assert_eq!(emptied.body["changes"], json!([]));
-    let gone = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    let emptied = f.get(&format!("{base}/scheduled-changes")).await;
+    assert_eq!(emptied.body["data"], json!([]));
+    let gone = f
+        .delete(&format!("{base}/scheduled-changes/{change_id}"))
+        .await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND, "{:#}", gone.body);
+    let legacy = f.get(&format!("{base}/schedule")).await;
+    assert_eq!(legacy.status, StatusCode::OK, "{:#}", legacy.body);
+    assert_eq!(legacy.body["changes"], json!([]));
+    assert_eq!(legacy.header("Deprecation"), Some(DEPRECATED_AT));
+    assert_eq!(legacy.header("Sunset"), Some(SUNSET));
+    assert_eq!(
+        legacy.header("Link"),
+        Some(format!("<{base}/scheduled-changes>; rel=\"successor-version\"").as_str())
+    );
+    let legacy_revoke = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    assert_eq!(legacy_revoke.status, StatusCode::NOT_FOUND);
+    assert_eq!(legacy_revoke.header("Deprecation"), Some(DEPRECATED_AT));
     let rescheduled = f
         .post_once(
             &format!("{base}/plan-change"),
@@ -1033,9 +1050,9 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
     assert_eq!(replayed.status, StatusCode::OK);
     assert_eq!(replayed.header("Idempotent-Replayed"), Some("true"));
     assert_eq!(replayed.body, cancelled.body);
-    let schedule = f.get(&format!("{base}/schedule")).await;
+    let schedule = f.get(&format!("{base}/scheduled-changes")).await;
     assert_eq!(schedule.status, StatusCode::OK, "{:#}", schedule.body);
-    assert_eq!(schedule.body["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(schedule.body["data"].as_array().unwrap().len(), 1);
 }
 
 /// Rules: ADR-0013 §3 (a write committed whose response was lost is never made again)
@@ -1602,8 +1619,8 @@ async fn test_rest_v2_cancellation_replaced_then_refused() {
     assert_eq!(sooner.status, StatusCode::OK, "{:#}", sooner.body);
     assert_eq!(sooner.body["status"], "scheduled");
     assert_eq!(date_of(&sooner.body["effective_date"]), tomorrow);
-    let schedule = f.get(&format!("{base}/schedule")).await;
-    let changes = schedule.body["changes"].as_array().unwrap();
+    let schedule = f.get(&format!("{base}/scheduled-changes")).await;
+    let changes = schedule.body["data"].as_array().unwrap();
     assert_eq!(changes.len(), 1, "{:#}", schedule.body);
     assert_eq!(date_of(&changes[0]["effective_date"]), tomorrow);
 
@@ -3037,10 +3054,10 @@ async fn test_rest_v2_amendment_applied_now_then_at_period_end() {
         .to_owned();
     let still = f.get(base).await;
     assert_eq!(still.body["add_ons"][0]["add_on"]["code"], "support");
-    let schedule = f.get(&format!("{base}/schedule")).await;
+    let schedule = f.get(&format!("{base}/scheduled-changes")).await;
     assert_eq!(schedule.status, StatusCode::OK, "{:#}", schedule.body);
     assert!(
-        schedule.body["changes"]
+        schedule.body["data"]
             .as_array()
             .unwrap()
             .iter()
@@ -3048,11 +3065,13 @@ async fn test_rest_v2_amendment_applied_now_then_at_period_end() {
         "{:#}",
         schedule.body
     );
-    let revoked = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    let revoked = f
+        .delete(&format!("{base}/scheduled-changes/{change_id}"))
+        .await;
     assert_eq!(revoked.status, StatusCode::OK, "{:#}", revoked.body);
-    let after = f.get(&format!("{base}/schedule")).await;
+    let after = f.get(&format!("{base}/scheduled-changes")).await;
     assert!(
-        after.body["changes"]
+        after.body["data"]
             .as_array()
             .unwrap()
             .iter()

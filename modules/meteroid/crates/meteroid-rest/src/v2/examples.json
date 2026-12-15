@@ -3933,9 +3933,9 @@
       }
     }
   },
-  "get_subscription_schedule": {
+  "list_scheduled_changes": {
     "response": {
-      "changes": [
+      "data": [
         {
           "id": "sev_2KzK0GAhCUDZYhvO5srZ4n",
           "type": "plan_change",

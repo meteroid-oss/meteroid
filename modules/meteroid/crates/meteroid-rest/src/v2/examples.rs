@@ -38,7 +38,7 @@ pub const SHOWN: &[&str] = &[
     "create_subscription",
     "get_subscription",
     "update_subscription",
-    "get_subscription_schedule",
+    "list_scheduled_changes",
     "preview_plan_change",
     "change_plan",
     "preview_quantity_change",

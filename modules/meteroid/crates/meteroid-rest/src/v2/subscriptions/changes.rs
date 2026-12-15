@@ -4,8 +4,9 @@
 use super::model::{
     AmendmentInput, CancelInput, Cancellation, ChangeCheckout, ChangePreview, ChangeResult,
     ChangeStatus, Direction, DocumentType, EarlyTermination, LevelChangeInput, Money,
-    PlanChangeInput, PlanRef, PreviewPart, QuantityChangeInput, Schedule, SeatActivation,
-    Subscription, SubscriptionCharge, SubscriptionStatus, When, WhenType,
+    PlanChangeInput, PlanRef, PreviewPart, QuantityChangeInput, Schedule, ScheduledChange,
+    ScheduledChangeList, SeatActivation, Subscription, SubscriptionCharge, SubscriptionStatus,
+    When, WhenType,
 };
 use super::render::{self, AfterChange, ChargeSource};
 use super::resolve::{
@@ -17,6 +18,7 @@ use crate::AppState;
 use crate::checkoutsessions::router::generate_checkout_url;
 use crate::v2::Reader;
 use crate::v2::checkout_sessions::redirect;
+use crate::v2::deprecated::renamed;
 use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed, committed_write};
 use crate::v2::ids;
@@ -26,6 +28,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get};
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{
@@ -606,7 +609,7 @@ pub async fn preview_plan_change(
 ///   nothing): `period_end` only; `immediate` answers 422 `when_refused`. From a plan billing
 ///   nothing to one that bills is always an `upgrade`.
 /// - Under a minimum commitment, any direction: `period_end` only.
-/// - On a given date: a phase from that date (`POST …/phases`, Enterprise), not a `when`.
+/// - On a given date: a phase from that date (`POST …/timeline`, Enterprise), not a `when`.
 ///
 /// The preview answers the `direction` before the change is sent.
 ///
@@ -1843,7 +1846,7 @@ where
 /// Revoke a cancellation
 ///
 /// Withdraws the cancellation waiting for its date: the subscription renews again. The same as
-/// `DELETE …/schedule/{id}` with the cancellation's id, without reading the schedule first.
+/// `DELETE …/scheduled-changes/{id}` with the cancellation's id, without listing them first.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -1946,17 +1949,17 @@ async fn written_subscription(
 
 /// Revoke a scheduled change
 ///
-/// Withdraws a change waiting for its date, by its id in `GET …/schedule` (or the
+/// Withdraws a change waiting for its date, by its id in `GET …/scheduled-changes` (or the
 /// `scheduled_change` its change answered): a plan change, an amendment or a cancellation (for a
 /// cancellation, the same as `POST …/cancel/revoke`). The subscription stays as it is.
 #[utoipa::path(
     delete,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/schedule/{id}",
+    path = "/api/v2/subscriptions/{id_or_external_id}/scheduled-changes/{id}",
     operation_id = "revoke_scheduled_change",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("id" = String, Path, description = "The scheduled change's id, as the schedule lists it"),
+        ("id" = String, Path, description = "The scheduled change's id, as `GET …/scheduled-changes` lists it"),
     ),
     responses(
         (status = 200, description = "Revoked: the subscription as it stands", body = Subscription),
@@ -1986,32 +1989,49 @@ pub async fn revoke_scheduled_change(
     Ok(written_subscription(&state, tenant_id, id).await)
 }
 
-/// Get a subscription's schedule
+/// List a subscription's scheduled changes
 ///
-/// The changes waiting for their date, soonest first: plan changes, cancellations and amendments
-/// scheduled for the period's end or a date. `DELETE …/schedule/{id}` revokes one.
+/// The changes waiting for their date, soonest first: plan changes, cancellations, amendments and
+/// phases (Enterprise) scheduled for the period's end or a date. `DELETE
+/// …/scheduled-changes/{id}` revokes one.
 #[utoipa::path(
     get,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/schedule",
-    operation_id = "get_subscription_schedule",
+    path = "/api/v2/subscriptions/{id_or_external_id}/scheduled-changes",
+    operation_id = "list_scheduled_changes",
     params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
     responses(
-        (status = 200, description = "The changes waiting for their date, soonest first", body = Schedule, example = json!(crate::v2::examples::response("get_subscription_schedule"))),
+        (status = 200, description = "The changes waiting for their date, soonest first", body = ScheduledChangeList, example = json!(crate::v2::examples::response("list_scheduled_changes"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
-pub async fn get_schedule(
+pub async fn list_scheduled_changes(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id_or_external_id): Path<String>,
+) -> Result<Json<ScheduledChangeList>, Problem> {
+    let data = scheduled_changes(&state, auth.tenant_id, &id_or_external_id).await?;
+    Ok(Json(ScheduledChangeList { data }))
+}
+
+/// `GET …/schedule`, deprecated for [`list_scheduled_changes`]: the same changes in `changes`.
+async fn get_schedule(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
     Path(id_or_external_id): Path<String>,
 ) -> Result<Json<Schedule>, Problem> {
-    let tenant_id = auth.tenant_id;
-    let (_, details) = target(&state, tenant_id, &id_or_external_id).await?;
-    Ok(Json(Schedule {
-        changes: render::schedule(&state, tenant_id, &details.pending_events).await?,
-    }))
+    let changes = scheduled_changes(&state, auth.tenant_id, &id_or_external_id).await?;
+    Ok(Json(Schedule { changes }))
+}
+
+async fn scheduled_changes(
+    state: &AppState,
+    tenant_id: TenantId,
+    id_or_external_id: &str,
+) -> Result<Vec<ScheduledChange>, Problem> {
+    let (_, details) = target(state, tenant_id, id_or_external_id).await?;
+    render::schedule(state, tenant_id, &details.pending_events).await
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -2028,6 +2048,18 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(preview_cancel))
         .routes(routes!(revoke_cancel))
         .routes(routes!(activate_subscription))
-        .routes(routes!(get_schedule))
+        .routes(routes!(list_scheduled_changes))
         .routes(routes!(revoke_scheduled_change))
+        .route(
+            "/api/v2/subscriptions/{id_or_external_id}/schedule",
+            renamed(get(get_schedule), "schedule", "scheduled-changes"),
+        )
+        .route(
+            "/api/v2/subscriptions/{id_or_external_id}/schedule/{id}",
+            renamed(
+                delete(revoke_scheduled_change),
+                "schedule",
+                "scheduled-changes",
+            ),
+        )
 }
