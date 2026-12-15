@@ -3366,6 +3366,7 @@ diesel::table! {
         refund_excess -> Int8,
         charge_attempt -> Nullable<Jsonb>,
         accepted_at -> Nullable<Timestamptz>,
+        settlement_applied_at -> Nullable<Timestamptz>,
     }
 }
 

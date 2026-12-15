@@ -248,6 +248,7 @@ mod tests {
             refund_excess: 0,
             charge_attempt: None,
             accepted_at: None,
+            settlement_applied_at: None,
         }
     }
 

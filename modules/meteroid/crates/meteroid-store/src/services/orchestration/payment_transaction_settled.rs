@@ -243,8 +243,18 @@ impl Services {
                 .await?;
             }
 
-            // Money received on a written-off invoice is never refused: it is collected again.
-            if invoice.invoice.status == diesel_models::enums::InvoiceStatusEnum::Uncollectible
+            // Money received on a written-off invoice is never refused: it is collected again,
+            // unless the write-off counted it, as a queued or redelivered settlement (R-216).
+            let first_applied = PaymentTransactionRow::claim_settlement_applied(
+                conn,
+                event.payment_transaction_id,
+                event.tenant_id,
+                now,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+            if first_applied
+                && invoice.invoice.status == diesel_models::enums::InvoiceStatusEnum::Uncollectible
                 && InvoiceRow::reverse_write_off(conn, invoice_id, event.tenant_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?

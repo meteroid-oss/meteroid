@@ -907,6 +907,53 @@ impl PaymentTransactionRow {
             .into_db_result()
     }
 
+    /// Claims the first application of a settled payment to its invoice: false when its
+    /// settlement or a write-off already applied it, as a redelivered settlement finds it.
+    pub async fn claim_settlement_applied(
+        conn: &mut PgConn,
+        id: PaymentTransactionId,
+        tenant_uid: TenantId,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<bool> {
+        use crate::schema::payment_transaction::dsl as pt_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(pt_dsl::payment_transaction)
+            .filter(pt_dsl::id.eq(id))
+            .filter(pt_dsl::tenant_id.eq(tenant_uid))
+            .filter(pt_dsl::settlement_applied_at.is_null())
+            .set(pt_dsl::settlement_applied_at.eq(Some(at)))
+            .execute(conn)
+            .await
+            .map(|updated| updated > 0)
+            .attach("Error while claiming a payment's settlement")
+            .into_db_result()
+    }
+
+    /// Marks the settled payments of an invoice as applied, as a write-off counts them: their
+    /// settlements, still queued, then find the write-off is not theirs to reverse.
+    pub async fn claim_settled_of_invoice(
+        conn: &mut PgConn,
+        invoice_uid: InvoiceId,
+        tenant_uid: TenantId,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<()> {
+        use crate::schema::payment_transaction::dsl as pt_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(pt_dsl::payment_transaction)
+            .filter(pt_dsl::invoice_id.eq(invoice_uid))
+            .filter(pt_dsl::tenant_id.eq(tenant_uid))
+            .filter(pt_dsl::status.eq(PaymentStatusEnum::Settled))
+            .filter(pt_dsl::settlement_applied_at.is_null())
+            .set(pt_dsl::settlement_applied_at.eq(Some(at)))
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while claiming the settlements a write-off counts")
+            .into_db_result()
+    }
+
     /// Records the part of a just-issued refund without a credit note that gave back excess.
     pub async fn set_refund_excess(
         conn: &mut PgConn,

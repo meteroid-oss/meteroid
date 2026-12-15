@@ -1513,6 +1513,165 @@ async fn test_rest_v2_payment_on_a_written_off_invoice() {
     assert_eq!(refused.body["code"], "invoice_not_finalized");
 }
 
+/// Rules: a write-off counts the payments settled before it: their settlement, queued or
+/// redelivered after it, leaves the invoice written off; money received later reverses it once
+#[tokio::test]
+async fn test_rest_v2_write_off_after_a_payment_stands() {
+    use diesel_models::run::RunQueryDsl;
+    use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+    use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
+    use std::sync::Arc;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let invoice = f
+        .post_once(
+            "/api/v2/invoices",
+            "paid-then-written-off",
+            one_off("finalized"),
+        )
+        .await;
+    assert_eq!(invoice.status, StatusCode::CREATED, "{:#}", invoice.body);
+    let id = invoice.body["id"].as_str().unwrap().to_owned();
+    let invoice_id = InvoiceId::from_str(&id).unwrap();
+    let base = format!("/api/v2/invoices/{id}");
+    let part = f
+        .post_once(
+            &format!("{base}/payments"),
+            "paid-then-written-off-part",
+            json!({"amount": 10_000, "reference": "wire-1"}),
+        )
+        .await;
+    assert_eq!(
+        part.body["payment_status"], "partially_paid",
+        "{:#}",
+        part.body
+    );
+    let written_off = f
+        .post(&format!("{base}/mark-uncollectible"), json!({}))
+        .await;
+    assert_eq!(
+        written_off.body["status"], "uncollectible",
+        "{:#}",
+        written_off.body
+    );
+
+    // The settlement the payment queued, delivered after the write-off, then redelivered.
+    let (store, services) = (
+        Arc::new(f.setup.store.clone()),
+        Arc::new(f.setup.services.clone()),
+    );
+    run_once_invoice_orchestration(store.clone(), services.clone()).await;
+    let settle_last = || async {
+        let payment = f
+            .setup
+            .store
+            .last_settled_payment_tx_by_invoice_id(TENANT_ID, invoice_id)
+            .await
+            .unwrap()
+            .expect("a recorded payment");
+        f.setup
+            .services
+            .on_payment_transaction_settled(payment.into())
+            .await
+            .unwrap();
+    };
+    settle_last().await;
+    let reversals = || async {
+        diesel::sql_query(
+            "SELECT count(*) AS n FROM entity_activity \
+             WHERE activity_type = 'invoice.write_off_reversed' AND entity_id = $1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(invoice_id.as_uuid())
+        .get_result::<Count>(&mut f.setup.store.pool.get().await.unwrap())
+        .await
+        .unwrap()
+        .n
+    };
+
+    let stands = f.get(&base).await;
+    assert_eq!(stands.body["status"], "uncollectible", "{:#}", stands.body);
+    assert_eq!(amount(&stands.body["amount_due"]), 45_999 - 10_000);
+    assert_eq!(reversals().await, 0);
+    let void = f.post(&format!("{base}/void"), json!({})).await;
+    assert_eq!(void.status, StatusCode::CONFLICT, "{:#}", void.body);
+    assert_eq!(void.body["code"], "invoice_not_finalized");
+
+    // The rest, received after the write-off: collected again, once however often it is settled.
+    let rest = f
+        .post_once(
+            &format!("{base}/payments"),
+            "paid-then-written-off-rest",
+            json!({"amount": 45_999 - 10_000, "reference": "wire-2"}),
+        )
+        .await;
+    assert_eq!(rest.body["status"], "finalized", "{:#}", rest.body);
+    assert_eq!(rest.body["payment_status"], "paid");
+    run_once_invoice_orchestration(store, services).await;
+    settle_last().await;
+    assert_eq!(reversals().await, 1);
+    let paid = f.get(&base).await;
+    assert_eq!(paid.body["status"], "finalized", "{:#}", paid.body);
+    assert_eq!(amount(&paid.body["amount_due"]), 0);
+}
+
+/// Rules: a collection in flight owns the invoice: neither a write-off nor a void is taken
+/// under it (409)
+#[tokio::test]
+async fn test_rest_v2_write_off_refused_with_a_payment_in_flight() {
+    use crate::data::ids::{CUST_UBER_PAYMENT_METHOD_ID, PLAN_VERSION_1_LEETCODE_ID};
+
+    let f = fixture().await;
+    seed(&f).await;
+    let pool = &f.setup.store.pool;
+    crate::data::payment::run_mock_payment_provider_seed(pool, false).await;
+    crate::data::payment::run_customer_payment_methods_seed(pool).await;
+    let subscription = crate::harness::subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(common_clock::now().date_naive())
+        .on_start()
+        .no_trial()
+        .no_auto_charge()
+        .create(&f.setup.services)
+        .await;
+    let page = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    let id = ids_of(&page)[0].clone();
+    let base = format!("/api/v2/invoices/{id}");
+
+    crate::data::payment::set_mock_charge_behavior(
+        pool,
+        meteroid_domain::connectors::MockChargeBehavior::Pending,
+    )
+    .await;
+    f.setup
+        .services
+        .complete_invoice_payment_automatic(
+            TENANT_ID,
+            InvoiceId::from_str(&id).unwrap(),
+            CUST_UBER_PAYMENT_METHOD_ID,
+            None,
+        )
+        .await
+        .expect("the charge is sent");
+
+    let written_off = f
+        .post(&format!("{base}/mark-uncollectible"), json!({}))
+        .await;
+    assert_eq!(
+        written_off.status,
+        StatusCode::CONFLICT,
+        "{:#}",
+        written_off.body
+    );
+    assert_eq!(written_off.body["code"], "conflict");
+    let void = f.post(&format!("{base}/void"), json!({})).await;
+    assert_eq!(void.status, StatusCode::CONFLICT, "{:#}", void.body);
+    let still = f.get(&base).await;
+    assert_eq!(still.body["status"], "finalized", "{:#}", still.body);
+}
+
 /// Rules: a refund note gives its money back as it is issued, through the payment provider or
 /// recorded as refunded outside Meteroid; its refund status says whether the money moved
 #[tokio::test]

@@ -417,6 +417,7 @@ mod tests {
             decline_kind: None,
             charge_attempt: None,
             accepted_at: None,
+            settlement_applied_at: None,
         }
     }
 

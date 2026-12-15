@@ -5,6 +5,7 @@ use crate::repositories::credit_notes::{
 };
 use crate::repositories::pgmq::PgmqInterface;
 use crate::store::Store;
+use billing_core::settlement::Charge;
 use common_domain::ids::{
     AliasOr, BaseId, ConnectorId, CreditNoteId, CustomerId, EventId, InvoiceId, InvoicingEntityId,
     SubscriptionId, TenantId,
@@ -17,6 +18,7 @@ use diesel_models::extend::connection_metadata;
 use diesel_models::invoice_carry_forward::InvoiceCarryForwardRow;
 use diesel_models::invoice_finalize_failures::InvoiceFinalizeFailureRow;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowNew};
+use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::stored_object::StoredObjectRowNew;
 use diesel_models::subscriptions::SubscriptionRow;
@@ -1155,7 +1157,7 @@ impl InvoiceInterface for Store {
 
                 // The account decides the void before anything is written (R-128).
                 let void = account.void().map_err(|refusal| {
-                    Report::new(StoreError::InvalidArgument(match refusal {
+                    Report::new(StoreError::Conflict(match refusal {
                         billing_core::settlement::Refusal::InFlight => {
                             "an invoice cannot be voided while a payment is in flight".to_string()
                         }
@@ -1359,24 +1361,27 @@ impl InvoiceInterface for Store {
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<DetailedInvoice> {
-        let mut conn = self.get_conn().await?;
+        self.transaction(|conn| {
+            async move {
+                // A consolidated child is never finalized on its own, so it can't legitimately
+                // become uncollectible; guard explicitly rather than relying on the SQL status
+                // filter silently no-op'ing.
+                let invoice: Invoice = InvoiceRow::select_for_update_by_id(conn, tenant_id, id)
+                    .await?
+                    .invoice
+                    .try_into()?;
+                invoice.ensure_not_consolidated_child("mark as uncollectible")?;
 
-        // A consolidated child is never finalized on its own, so it can't legitimately become
-        // uncollectible; guard explicitly rather than relying on the SQL status filter silently
-        // no-op'ing.
-        let invoice: Invoice = InvoiceRow::find_by_id(&mut conn, tenant_id, id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)
-            .and_then(TryInto::try_into)?;
-        invoice.ensure_not_consolidated_child("mark as uncollectible")?;
+                self.set_invoice_uncollectible(conn, id, tenant_id).await?;
 
-        self.set_invoice_uncollectible(&mut conn, id, tenant_id)
-            .await?;
-
-        InvoiceRow::find_detailed_by_id(&mut conn, tenant_id, id)
-            .await
-            .map_err(Into::into)
-            .and_then(TryInto::try_into)
+                InvoiceRow::find_detailed_by_id(conn, tenant_id, id)
+                    .await
+                    .map_err(Into::into)
+                    .and_then(TryInto::try_into)
+            }
+            .scope_boxed()
+        })
+        .await
     }
 }
 
@@ -1418,12 +1423,31 @@ impl Store {
         .await
     }
 
+    /// Under the invoice's lock: refused with a collection in flight; counts the payments
+    /// settled so far, so their queued settlements leave it written off (R-216).
     async fn set_invoice_uncollectible(
         &self,
         conn: &mut PgConn,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<()> {
+        let invoice = InvoiceRow::find_by_id(conn, tenant_id, id).await?;
+        if invoice.status == diesel_models::enums::InvoiceStatusEnum::Finalized {
+            if let Charge::InFlight =
+                crate::repositories::invoice_account::charge_tx(conn, &invoice).await?
+            {
+                return Err(Report::new(StoreError::Conflict(
+                    "an invoice cannot be written off while a payment is in flight".to_string(),
+                )));
+            }
+            PaymentTransactionRow::claim_settled_of_invoice(
+                conn,
+                id,
+                tenant_id,
+                common_clock::now(),
+            )
+            .await?;
+        }
         InvoiceRow::mark_as_uncollectible(conn, id, tenant_id).await?;
         self.internal
             .end_reminders_best_effort(conn, tenant_id, id, common_clock::now().naive_utc())

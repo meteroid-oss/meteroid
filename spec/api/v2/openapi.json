@@ -9429,7 +9429,7 @@
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey",
-            "description": "Not an issued invoice (`invoice_not_finalized`). Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+            "description": "Not an issued invoice (`invoice_not_finalized`), or a payment of it in progress. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"

@@ -83,6 +83,8 @@ pub struct PaymentTransactionRow {
     /// When the provider accepted the collection while still in flight: the invoice is
     /// Processing until it settles or fails.
     pub accepted_at: Option<DateTime<Utc>>,
+    /// When it was first applied to its invoice: settled, or counted by a write-off.
+    pub settlement_applied_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Insertable)]

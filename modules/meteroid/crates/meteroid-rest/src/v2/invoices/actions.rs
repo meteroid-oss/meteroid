@@ -170,7 +170,7 @@ pub async fn void_invoice(
     responses(
         (status = 200, description = "Written off", body = Invoice, example = json!(crate::v2::examples::response("mark_invoice_uncollectible"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`), or a payment of it in progress", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
