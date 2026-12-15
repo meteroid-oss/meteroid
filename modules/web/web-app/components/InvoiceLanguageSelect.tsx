@@ -17,6 +17,7 @@ export const INVOICE_LANGUAGE_OPTIONS: { label: string; value: string }[] = [
   { label: 'Português (Brasil)', value: 'pt-BR' },
   { label: '中文（简体）', value: 'zh-CN' },
   { label: '日本語', value: 'ja-JP' },
+  { label: 'Svenska', value: 'sv-SE' },
 ]
 
 /** Form value → create payload: omit when inheriting so the column stays NULL. */

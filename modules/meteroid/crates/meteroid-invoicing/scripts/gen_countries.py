@@ -26,6 +26,7 @@ LOCALES = {
     "pt-BR": "pt",
     "zh-CN": "zh",
     "ja-JP": "ja",
+    "sv-SE": "sv",
 }
 
 # Locales whose standard names for these spell out "Special Administrative Region of China".

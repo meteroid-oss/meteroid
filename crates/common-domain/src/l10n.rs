@@ -15,6 +15,7 @@ pub fn chrono_locale(lang: &str) -> Option<Locale> {
         "pt-BR" => Some(Locale::pt_BR),
         "zh-CN" => Some(Locale::zh_CN),
         "ja-JP" => Some(Locale::ja_JP),
+        "sv-SE" => Some(Locale::sv_SE),
         _ => None,
     }
 }
@@ -111,12 +112,12 @@ pub struct NumberFormat {
 /// another's marks by accident.
 pub fn number_format(lang: &str) -> NumberFormat {
     let (group, decimal) = match lang {
-        "fr-FR" | "pt-PT" => ("\u{00A0}", ","),
+        "fr-FR" | "pt-PT" | "sv-SE" => ("\u{00A0}", ","),
         "de-DE" | "es-ES" | "it-IT" | "nl-NL" | "pt-BR" => (".", ","),
         _ => (",", "."),
     };
     let symbol = match lang {
-        "fr-FR" | "de-DE" | "es-ES" | "it-IT" | "pt-PT" => SymbolPosition::After,
+        "fr-FR" | "de-DE" | "es-ES" | "it-IT" | "pt-PT" | "sv-SE" => SymbolPosition::After,
         "nl-NL" | "pt-BR" => SymbolPosition::BeforeSpaced,
         _ => SymbolPosition::Before,
     };
@@ -215,6 +216,7 @@ mod tests {
         assert_eq!(long_date("nl-NL", &date), "4 januari 2024");
         assert_eq!(long_date("pt-PT", &date), "4 de janeiro de 2024");
         assert_eq!(long_date("pt-BR", &date), "4 de janeiro de 2024");
+        assert_eq!(long_date("sv-SE", &date), "4 januari 2024");
         assert_eq!(long_date("zz", &date), "January 4, 2024");
     }
 
@@ -275,6 +277,10 @@ mod tests {
         );
         assert_eq!(amount("de-DE", "1234567.00", "€"), "1.234.567,00\u{00A0}€");
         assert_eq!(amount("nl-NL", "1234.50", "€"), "€\u{00A0}1.234,50");
+        assert_eq!(
+            amount("sv-SE", "1234.50", "kr"),
+            "1\u{00A0}234,50\u{00A0}kr"
+        );
         assert_eq!(amount("pt-BR", "1234.50", "R$"), "R$\u{00A0}1.234,50");
         assert_eq!(amount("ja-JP", "-1234", "¥"), "\u{2212}¥1,234");
         assert_eq!(amount("zh-CN", "1234.50", "CNY"), "CNY\u{00A0}1,234.50");

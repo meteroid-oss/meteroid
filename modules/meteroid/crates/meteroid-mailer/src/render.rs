@@ -2644,6 +2644,11 @@ mod tests {
         assert!(fr.body_html.contains(">Échéance le 31 mars 2026</td>"));
         let de = inv("de-DE");
         assert!(de.body_html.contains("31. März 2026"), "{}", de.body_html);
+        let sv = inv("sv-SE");
+        assert_eq!(sv.subject, "Din faktura från Acme är klar");
+        assert!(sv.body_html.starts_with("<html lang=\"sv\">"));
+        assert!(sv.body_html.contains(">Förfaller den 31 mars 2026</td>"));
+        assert!(sv.body_html.contains(">1\u{00a0}200,00\u{00a0}€</td>"));
 
         let cn = render(
             &layout("en-US"),
