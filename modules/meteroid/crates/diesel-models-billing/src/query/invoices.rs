@@ -1327,11 +1327,12 @@ impl InvoiceRow {
         Ok(())
     }
 
+    /// False when the invoice was not finalized: nothing was written off.
     pub async fn mark_as_uncollectible(
         conn: &mut PgConn,
         id: InvoiceId,
         tenant_id: TenantId,
-    ) -> DbResult<()> {
+    ) -> DbResult<bool> {
         use crate::schema::invoice::dsl as i_dsl;
         use diesel_models_core::run::RunQueryDsl;
 
@@ -1350,7 +1351,7 @@ impl InvoiceRow {
         query
             .execute(conn)
             .await
-            .map(|_| ())
+            .map(|updated| updated > 0)
             .attach("Error while marking invoice as uncollectible")
             .into_db_result()
     }

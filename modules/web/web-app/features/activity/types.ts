@@ -13,6 +13,8 @@ export const KNOWN_ACTIVITY_TYPES = [
   'invoice.closed',
   'invoice.paid',
   'invoice.voided',
+  'invoice.marked_uncollectible',
+  'invoice.write_off_reversed',
   'invoice.consolidated',
   'invoice.deleted',
   'invoice.awaiting_review',

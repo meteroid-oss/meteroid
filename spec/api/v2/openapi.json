@@ -34646,6 +34646,7 @@
           "invoice.paid",
           "invoice.voided",
           "invoice.closed",
+          "invoice.marked_uncollectible",
           "invoice.consolidated",
           "invoice.deleted",
           "invoice.accounting_pdf_generated",
@@ -34708,6 +34709,7 @@
           "invoice.paid",
           "invoice.voided",
           "invoice.closed",
+          "invoice.marked_uncollectible",
           "invoice.consolidated",
           "invoice.deleted",
           "invoice.accounting_pdf_generated",
@@ -36412,6 +36414,43 @@
               "null"
             ],
             "description": "Pass it as `after` for the next page; null on the last."
+          }
+        }
+      },
+      "InvoiceMarkedUncollectibleEvent": {
+        "type": "object",
+        "description": "The payload of `invoice.marked_uncollectible` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `Invoice`.",
+        "required": [
+          "id",
+          "type",
+          "created_at",
+          "api_version",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/EventId",
+            "description": "The event's id, also its `webhook-id` header: the same on every retry and to every endpoint."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "invoice.marked_uncollectible"
+            ],
+            "description": "The event type, which tells the payloads of `WebhookEvent` apart."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the event was recorded."
+          },
+          "api_version": {
+            "type": "string",
+            "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
+            "example": "2026-12-04"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Invoice"
           }
         }
       },
@@ -49751,6 +49790,9 @@
             "$ref": "#/components/schemas/InvoiceFinalizedEvent"
           },
           {
+            "$ref": "#/components/schemas/InvoiceMarkedUncollectibleEvent"
+          },
+          {
             "$ref": "#/components/schemas/InvoicePaidEvent"
           },
           {
@@ -49888,6 +49930,7 @@
             "invoice.deleted": "#/components/schemas/InvoiceDeletedEvent",
             "invoice.finalize_failed": "#/components/schemas/InvoiceFinalizeFailedEvent",
             "invoice.finalized": "#/components/schemas/InvoiceFinalizedEvent",
+            "invoice.marked_uncollectible": "#/components/schemas/InvoiceMarkedUncollectibleEvent",
             "invoice.paid": "#/components/schemas/InvoicePaidEvent",
             "invoice.voided": "#/components/schemas/InvoiceVoidedEvent",
             "metric.archived": "#/components/schemas/MetricArchivedEvent",
@@ -51516,6 +51559,31 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/InvoiceFinalizedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "invoice.marked_uncollectible": {
+      "post": {
+        "summary": "invoice.marked_uncollectible webhook",
+        "description": "An invoice was written off: nothing more is collected on it\n\n`data` is the resource as `GET /api/v2/invoices/{id}` reads it, when the event is processed.",
+        "operationId": "webhook_invoice_marked_uncollectible",
+        "tags": [
+          "Webhook events"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceMarkedUncollectibleEvent"
               }
             }
           }

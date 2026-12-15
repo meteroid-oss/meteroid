@@ -777,13 +777,14 @@ impl InvoicesService for InvoiceServiceComponents {
         request: Request<MarkInvoiceAsUncollectibleRequest>,
     ) -> Result<Response<MarkInvoiceAsUncollectibleResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
         let req = request.into_inner();
 
         let invoice_id = InvoiceId::from_proto(&req.id)?;
 
         let invoice = self
             .store
-            .mark_invoice_as_uncollectible(invoice_id, tenant_id)
+            .mark_invoice_as_uncollectible(actor, invoice_id, tenant_id)
             .await
             .and_then(|inv| {
                 mapping::invoices::domain_invoice_with_transactions_to_server(

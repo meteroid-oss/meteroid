@@ -67,6 +67,8 @@ pub enum OutboxEvent {
     /// A recurring usage-only period settled with nothing to bill (total 0, no number):
     /// terminal, non-revenue counterpart to `invoice.created` for the closed draft.
     InvoiceClosed(Box<InvoiceEvent>),
+    /// An issued invoice written off: nothing more is collected on it.
+    InvoiceMarkedUncollectible(Box<InvoiceEvent>),
     /// A per-subscription draft was merged into a consolidated invoice (the child's
     /// standalone lifecycle ends here; the parent is finalized/charged/paid).
     InvoiceConsolidated(Box<InvoiceEvent>),
@@ -177,6 +179,7 @@ pub enum EventType {
     InvoicePaid,
     InvoiceVoided,
     InvoiceClosed,
+    InvoiceMarkedUncollectible,
     InvoiceConsolidated,
     InvoiceDeleted,
     InvoiceAccountingPdfGenerated,
@@ -277,6 +280,7 @@ impl OutboxEvent {
             OutboxEvent::InvoicePaid(event) => event.id,
             OutboxEvent::InvoiceVoided(event) => event.id,
             OutboxEvent::InvoiceClosed(event) => event.id,
+            OutboxEvent::InvoiceMarkedUncollectible(event) => event.id,
             OutboxEvent::InvoiceConsolidated(event) => event.id,
             OutboxEvent::InvoiceDeleted(event) => event.id,
             OutboxEvent::InvoiceAccountingPdfGenerated(event) => event.id,
@@ -373,6 +377,7 @@ impl OutboxEvent {
             OutboxEvent::InvoicePaid(event) => event.tenant_id,
             OutboxEvent::InvoiceVoided(event) => event.tenant_id,
             OutboxEvent::InvoiceClosed(event) => event.tenant_id,
+            OutboxEvent::InvoiceMarkedUncollectible(event) => event.tenant_id,
             OutboxEvent::InvoiceConsolidated(event) => event.tenant_id,
             OutboxEvent::InvoiceDeleted(event) => event.tenant_id,
             OutboxEvent::InvoiceAccountingPdfGenerated(event) => event.tenant_id,
@@ -471,6 +476,7 @@ impl OutboxEvent {
             | OutboxEvent::InvoicePaid(event)
             | OutboxEvent::InvoiceVoided(event)
             | OutboxEvent::InvoiceClosed(event)
+            | OutboxEvent::InvoiceMarkedUncollectible(event)
             | OutboxEvent::InvoiceConsolidated(event)
             | OutboxEvent::InvoiceDeleted(event) => Some(event.customer_id),
             OutboxEvent::CreditNoteCreated(event)
@@ -573,6 +579,7 @@ impl OutboxEvent {
             | OutboxEvent::InvoicePaid(event)
             | OutboxEvent::InvoiceVoided(event)
             | OutboxEvent::InvoiceClosed(event)
+            | OutboxEvent::InvoiceMarkedUncollectible(event)
             | OutboxEvent::InvoiceConsolidated(event)
             | OutboxEvent::InvoiceDeleted(event) => event.subscription_id,
             OutboxEvent::SubscriptionCreated(event)
@@ -603,6 +610,7 @@ impl OutboxEvent {
             | OutboxEvent::InvoicePaid(event)
             | OutboxEvent::InvoiceVoided(event)
             | OutboxEvent::InvoiceClosed(event)
+            | OutboxEvent::InvoiceMarkedUncollectible(event)
             | OutboxEvent::InvoiceConsolidated(event)
             | OutboxEvent::InvoiceDeleted(event) => Some(event.invoice_id),
             OutboxEvent::InvoiceAccountingPdfGenerated(event) => Some(event.invoice_id),
@@ -626,6 +634,7 @@ impl OutboxEvent {
             OutboxEvent::InvoicePaid(event) => event.invoice_id.as_uuid(),
             OutboxEvent::InvoiceVoided(event) => event.invoice_id.as_uuid(),
             OutboxEvent::InvoiceClosed(event) => event.invoice_id.as_uuid(),
+            OutboxEvent::InvoiceMarkedUncollectible(event) => event.invoice_id.as_uuid(),
             OutboxEvent::InvoiceConsolidated(event) => event.invoice_id.as_uuid(),
             OutboxEvent::InvoiceDeleted(event) => event.invoice_id.as_uuid(),
             OutboxEvent::InvoiceAccountingPdfGenerated(event) => event.invoice_id.as_uuid(),
@@ -726,6 +735,7 @@ impl OutboxEvent {
             OutboxEvent::InvoicePaid(_) => "Invoice".to_string(),
             OutboxEvent::InvoiceVoided(_) => "Invoice".to_string(),
             OutboxEvent::InvoiceClosed(_) => "Invoice".to_string(),
+            OutboxEvent::InvoiceMarkedUncollectible(_) => "Invoice".to_string(),
             OutboxEvent::InvoiceConsolidated(_) => "Invoice".to_string(),
             OutboxEvent::InvoiceDeleted(_) => "Invoice".to_string(),
             OutboxEvent::InvoiceAccountingPdfGenerated(_) => "Invoice".to_string(),
@@ -823,6 +833,7 @@ impl OutboxEvent {
             OutboxEvent::InvoicePaid(_) => EventType::InvoicePaid,
             OutboxEvent::InvoiceVoided(_) => EventType::InvoiceVoided,
             OutboxEvent::InvoiceClosed(_) => EventType::InvoiceClosed,
+            OutboxEvent::InvoiceMarkedUncollectible(_) => EventType::InvoiceMarkedUncollectible,
             OutboxEvent::InvoiceConsolidated(_) => EventType::InvoiceConsolidated,
             OutboxEvent::InvoiceDeleted(_) => EventType::InvoiceDeleted,
             OutboxEvent::InvoiceAccountingPdfGenerated(_) => {
@@ -957,6 +968,10 @@ impl OutboxEvent {
 
     pub fn invoice_closed(event: InvoiceEvent) -> OutboxEvent {
         OutboxEvent::InvoiceClosed(Box::new(event))
+    }
+
+    pub fn invoice_marked_uncollectible(event: InvoiceEvent) -> OutboxEvent {
+        OutboxEvent::InvoiceMarkedUncollectible(Box::new(event))
     }
 
     pub fn invoice_deleted(event: InvoiceEvent) -> OutboxEvent {
@@ -1981,6 +1996,7 @@ impl EventType {
             EventType::CustomerCreated
             | EventType::BillableMetricCreated
             | EventType::InvoicePaid
+            | EventType::InvoiceMarkedUncollectible
             | EventType::InvoiceAccountingPdfGenerated
             | EventType::CreditNoteCreated
             | EventType::PaymentTransactionReceived
@@ -2070,6 +2086,7 @@ impl EventType {
             EventType::InvoicePaid => "invoice.paid",
             EventType::InvoiceVoided => "invoice.voided",
             EventType::InvoiceClosed => "invoice.closed",
+            EventType::InvoiceMarkedUncollectible => "invoice.marked_uncollectible",
             EventType::InvoiceConsolidated => "invoice.consolidated",
             EventType::InvoiceDeleted => "invoice.deleted",
             EventType::InvoiceAccountingPdfGenerated => "invoice.accounting_pdf_generated",
@@ -2221,6 +2238,11 @@ mod credit_inputs_tests {
         ),
         (EventType::InvoiceVoided, true, "invoiced spend"),
         (EventType::InvoiceClosed, true, "the draft set (rev 6 4.2)"),
+        (
+            EventType::InvoiceMarkedUncollectible,
+            false,
+            "an uncollectible invoice is still issued: its spend is unchanged",
+        ),
         (EventType::InvoiceConsolidated, true, "the draft set"),
         (EventType::InvoiceDeleted, true, "the draft set"),
         (

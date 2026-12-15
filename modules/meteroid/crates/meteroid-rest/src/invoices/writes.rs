@@ -248,7 +248,12 @@ pub async fn mark_invoice_uncollectible(
     )?;
     state
         .store
-        .mark_invoice_as_uncollectible_idempotent(invoice_id, auth.tenant_id, &identity)
+        .mark_invoice_as_uncollectible_idempotent(
+            auth.as_actor(),
+            invoice_id,
+            auth.tenant_id,
+            &identity,
+        )
         .await
         .map_err(store_error)?;
     Ok(StatusCode::NO_CONTENT)

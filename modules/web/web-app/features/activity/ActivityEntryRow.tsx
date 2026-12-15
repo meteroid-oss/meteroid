@@ -409,6 +409,16 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         icon: <CircleX className="h-4 w-4 text-destructive" />,
         title: <>{entityRef(entry, 'Invoice', 'Invoice')} voided</>,
       }
+    case 'invoice.marked_uncollectible':
+      return {
+        icon: <CircleX className="h-4 w-4 text-muted-foreground" />,
+        title: <>{entityRef(entry, 'Invoice', 'Invoice')} written off</>,
+      }
+    case 'invoice.write_off_reversed':
+      return {
+        icon: <FileText className="h-4 w-4 text-muted-foreground" />,
+        title: <>{entityRef(entry, 'Invoice', 'Invoice')} paid after its write-off</>,
+      }
     case 'invoice.closed':
       return {
         icon: <FileText className="h-4 w-4 text-muted-foreground" />,

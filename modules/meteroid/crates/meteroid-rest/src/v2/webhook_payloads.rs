@@ -129,6 +129,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
         | OutboxEvent::InvoicePaid(e)
         | OutboxEvent::InvoiceVoided(e)
         | OutboxEvent::InvoiceClosed(e)
+        | OutboxEvent::InvoiceMarkedUncollectible(e)
         | OutboxEvent::InvoiceConsolidated(e) => resource_or_id(
             crate::v2::invoices::read::invoice(reader, tenant_id, e.invoice_id).await,
             e.invoice_id,
@@ -2227,6 +2228,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         | E::InvoicePaid
         | E::InvoiceVoided
         | E::InvoiceClosed
+        | E::InvoiceMarkedUncollectible
         | E::InvoiceConsolidated
         | E::InvoiceAccountingPdfGenerated => "Invoice",
         E::InvoiceDeleted => "DeletedInvoice",

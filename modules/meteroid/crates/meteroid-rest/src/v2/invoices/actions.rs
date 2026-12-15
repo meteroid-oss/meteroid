@@ -184,7 +184,7 @@ pub async fn mark_invoice_uncollectible(
     let identity = identity(&headers, "v2.invoice.mark_uncollectible", &id, false)?;
     state
         .store
-        .mark_invoice_as_uncollectible_idempotent(id, auth.tenant_id, &identity)
+        .mark_invoice_as_uncollectible_idempotent(auth.as_actor(), id, auth.tenant_id, &identity)
         .await?;
     Ok(written(&state, auth.tenant_id, StatusCode::OK, id).await)
 }

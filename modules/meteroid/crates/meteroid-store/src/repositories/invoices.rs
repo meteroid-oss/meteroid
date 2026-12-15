@@ -388,6 +388,7 @@ pub trait InvoiceInterface {
 
     async fn mark_invoice_as_uncollectible(
         &self,
+        actor: Actor,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<DetailedInvoice>;
@@ -1358,10 +1359,12 @@ impl InvoiceInterface for Store {
 
     async fn mark_invoice_as_uncollectible(
         &self,
+        actor: Actor,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<DetailedInvoice> {
         self.transaction(|conn| {
+            let actor = &actor;
             async move {
                 // A consolidated child is never finalized on its own, so it can't legitimately
                 // become uncollectible; guard explicitly rather than relying on the SQL status
@@ -1372,7 +1375,8 @@ impl InvoiceInterface for Store {
                     .try_into()?;
                 invoice.ensure_not_consolidated_child("mark as uncollectible")?;
 
-                self.set_invoice_uncollectible(conn, id, tenant_id).await?;
+                self.set_invoice_uncollectible(conn, actor, id, tenant_id)
+                    .await?;
 
                 InvoiceRow::find_detailed_by_id(conn, tenant_id, id)
                     .await
@@ -1388,11 +1392,13 @@ impl InvoiceInterface for Store {
 impl Store {
     pub async fn mark_invoice_as_uncollectible_idempotent(
         &self,
+        actor: Actor,
         id: InvoiceId,
         tenant_id: TenantId,
         identity: &ApiIdempotency,
     ) -> StoreResult<()> {
         self.transaction(|conn| {
+            let actor = &actor;
             async move {
                 if let ClaimOutcome::Existing = claim_tx(conn, tenant_id, identity).await? {
                     return Ok(());
@@ -1406,7 +1412,8 @@ impl Store {
                 match invoice.status {
                     domain::InvoiceStatusEnum::Uncollectible => Ok(()),
                     domain::InvoiceStatusEnum::Finalized => {
-                        self.set_invoice_uncollectible(conn, id, tenant_id).await
+                        self.set_invoice_uncollectible(conn, actor, id, tenant_id)
+                            .await
                     }
                     _ => Err(
                         meteroid_domain::errors::StateRefusal::InvoiceNotFinalized.report(
@@ -1428,6 +1435,7 @@ impl Store {
     async fn set_invoice_uncollectible(
         &self,
         conn: &mut PgConn,
+        actor: &Actor,
         id: InvoiceId,
         tenant_id: TenantId,
     ) -> StoreResult<()> {
@@ -1448,7 +1456,23 @@ impl Store {
             )
             .await?;
         }
-        InvoiceRow::mark_as_uncollectible(conn, id, tenant_id).await?;
+        if InvoiceRow::mark_as_uncollectible(conn, id, tenant_id).await? {
+            let written_off: Invoice = InvoiceRow::find_by_id(conn, tenant_id, id)
+                .await?
+                .try_into()?;
+            self.internal
+                .record_outbox_batch_tx(
+                    conn,
+                    tenant_id,
+                    actor,
+                    vec![
+                        domain::outbox_event::OutboxEvent::invoice_marked_uncollectible(
+                            (&written_off).into(),
+                        ),
+                    ],
+                )
+                .await?;
+        }
         self.internal
             .end_reminders_best_effort(conn, tenant_id, id, common_clock::now().naive_utc())
             .await;

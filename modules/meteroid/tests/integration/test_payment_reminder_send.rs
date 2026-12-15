@@ -1086,7 +1086,11 @@ async fn voided_and_uncollectible_stop(#[future] test_env: TestEnv) {
 
     env.try_void_invoice(voided).await.expect("void");
     env.store()
-        .mark_invoice_as_uncollectible(uncollectible, TENANT_ID)
+        .mark_invoice_as_uncollectible(
+            meteroid_domain::entity_activity::Actor::System,
+            uncollectible,
+            TENANT_ID,
+        )
         .await
         .expect("uncollectible");
     for invoice in [voided, uncollectible] {

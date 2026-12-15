@@ -2878,6 +2878,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "invoice.closed")]
     #[serde(rename = "invoice.closed")]
     InvoiceClosed,
+    #[strum(serialize = "invoice.marked_uncollectible")]
+    #[serde(rename = "invoice.marked_uncollectible")]
+    InvoiceMarkedUncollectible,
     #[strum(serialize = "invoice.consolidated")]
     #[serde(rename = "invoice.consolidated")]
     InvoiceConsolidated,
@@ -3351,6 +3354,9 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::InvoicePaid => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceVoided => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceClosed => WebhookOutEventGroupEnum::Invoice,
+            WebhookOutEventTypeEnum::InvoiceMarkedUncollectible => {
+                WebhookOutEventGroupEnum::Invoice
+            }
             WebhookOutEventTypeEnum::InvoiceConsolidated => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceDeleted => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceFinalizeFailed => WebhookOutEventGroupEnum::Invoice,
@@ -3513,6 +3519,9 @@ impl WebhookOutEventTypeEnum {
                 "An invoice was paid, or credit notes settled its balance".to_string()
             }
             WebhookOutEventTypeEnum::InvoiceVoided => "An invoice was voided".to_string(),
+            WebhookOutEventTypeEnum::InvoiceMarkedUncollectible => {
+                "An invoice was written off: nothing more is collected on it".to_string()
+            }
             WebhookOutEventTypeEnum::InvoiceClosed => {
                 // Terminal, non-revenue event: a recurring usage-only period settled with
                 // nothing to bill (total 0, no number). The earlier `invoice.created` draft is

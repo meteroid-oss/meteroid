@@ -17995,6 +17995,7 @@
           "invoice.paid",
           "invoice.voided",
           "invoice.closed",
+          "invoice.marked_uncollectible",
           "invoice.consolidated",
           "invoice.deleted",
           "invoice.accounting_pdf_generated",
@@ -28247,6 +28248,46 @@
               "example": {
                 "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
                 "type": "invoice.finalized",
+                "invoice_id": "inv_7n42DGM5Tflk9n8mt7Fhc7",
+                "invoice_number": "INV-0001",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "status": "DRAFT",
+                "currency": "EUR",
+                "total": 10000,
+                "tax_amount": 2000,
+                "created_at": "1970-01-01T00:00:00.000Z",
+                "custom_properties": {},
+                "settled_by_credit_notes": false,
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "invoice.marked_uncollectible": {
+      "post": {
+        "summary": "invoice.marked_uncollectible webhook",
+        "description": "An invoice was written off: nothing more is collected on it",
+        "operationId": "webhook_invoice_marked_uncollectible",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "invoice.marked_uncollectible",
                 "invoice_id": "inv_7n42DGM5Tflk9n8mt7Fhc7",
                 "invoice_number": "INV-0001",
                 "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",

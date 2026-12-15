@@ -209,6 +209,10 @@ pub enum ActivityType {
     #[strum(serialize = "invoice.closed")]
     #[serde(rename = "invoice.closed")]
     InvoiceClosed,
+    /// An issued invoice written off: nothing more is collected on it.
+    #[strum(serialize = "invoice.marked_uncollectible")]
+    #[serde(rename = "invoice.marked_uncollectible")]
+    InvoiceMarkedUncollectible,
     #[strum(serialize = "invoice.consolidated")]
     #[serde(rename = "invoice.consolidated")]
     InvoiceConsolidated,
@@ -219,7 +223,7 @@ pub enum ActivityType {
     #[strum(serialize = "invoice.awaiting_review")]
     #[serde(rename = "invoice.awaiting_review")]
     InvoiceAwaitingReview,
-    /// A payment landed on a written-off invoice: it is collected again.
+    /// A payment paid a written-off invoice in full: the write-off is reversed (R-216).
     #[strum(serialize = "invoice.write_off_reversed")]
     #[serde(rename = "invoice.write_off_reversed")]
     InvoiceWriteOffReversed,
@@ -697,6 +701,19 @@ impl From<&OutboxEvent> for Option<Activity> {
                 // A waived draft forgives what it held: the amount stays on record (R-124).
                 let mut a = Activity::new(
                     ActivityType::InvoiceClosed,
+                    EntityType::Invoice,
+                    e.invoice_id.as_uuid(),
+                )
+                .with_metadata(serde_json::json!({ "total": e.total, "currency": e.currency }))
+                .agg_customer(e.customer_id);
+                if let Some(sub) = e.subscription_id {
+                    a = a.agg_subscription(sub);
+                }
+                a
+            }
+            OutboxEvent::InvoiceMarkedUncollectible(e) => {
+                let mut a = Activity::new(
+                    ActivityType::InvoiceMarkedUncollectible,
                     EntityType::Invoice,
                     e.invoice_id.as_uuid(),
                 )

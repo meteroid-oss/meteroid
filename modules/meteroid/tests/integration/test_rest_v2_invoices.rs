@@ -1431,8 +1431,8 @@ struct Count {
     n: i64,
 }
 
-/// Rules: a payment on a written-off invoice is taken, and reverses the write-off; a void
-/// invoice still refuses it
+/// Rules: a payment on a written-off invoice is taken; it stays written off until paid in full,
+/// which reverses the write-off; a void invoice still refuses it
 #[tokio::test]
 async fn test_rest_v2_payment_on_a_written_off_invoice() {
     use diesel_models::run::RunQueryDsl;
@@ -1445,12 +1445,35 @@ async fn test_rest_v2_payment_on_a_written_off_invoice() {
     assert_eq!(invoice.status, StatusCode::CREATED, "{:#}", invoice.body);
     let id = invoice.body["id"].as_str().unwrap().to_owned();
     let base = format!("/api/v2/invoices/{id}");
+    let activities = |kind: &'static str| {
+        let id = &id;
+        let pool = &f.setup.store.pool;
+        async move {
+            diesel::sql_query(
+                "SELECT count(*) AS n FROM entity_activity \
+                 WHERE activity_type = $1 AND entity_id = $2",
+            )
+            .bind::<diesel::sql_types::Text, _>(kind)
+            .bind::<diesel::sql_types::Uuid, _>(InvoiceId::from_str(id).unwrap().as_uuid())
+            .get_result::<Count>(&mut pool.get().await.unwrap())
+            .await
+            .unwrap()
+            .n
+        }
+    };
+    let reversals = || activities("invoice.write_off_reversed");
     let written_off = f
         .post(&format!("{base}/mark-uncollectible"), json!({}))
         .await;
     assert_eq!(written_off.body["status"], "uncollectible");
+    // `invoice.marked_uncollectible`, once: marking it again changes nothing.
+    let again = f
+        .post(&format!("{base}/mark-uncollectible"), json!({}))
+        .await;
+    assert_eq!(again.body["status"], "uncollectible", "{:#}", again.body);
+    assert_eq!(activities("invoice.marked_uncollectible").await, 1);
 
-    // Short of what is due: collected again, partly paid.
+    // Short of what is due: taken, partly paid, still written off.
     let part = f
         .post_once(
             &format!("{base}/payments"),
@@ -1459,30 +1482,17 @@ async fn test_rest_v2_payment_on_a_written_off_invoice() {
         )
         .await;
     assert_eq!(part.status, StatusCode::OK, "{:#}", part.body);
-    assert_eq!(part.body["status"], "finalized");
+    assert_eq!(part.body["status"], "uncollectible");
     assert_eq!(part.body["payment_status"], "partially_paid");
     assert!(
-        part.body.get("marked_uncollectible_at").is_none(),
+        part.body["marked_uncollectible_at"].is_string(),
         "{:#}",
         part.body
     );
     assert_eq!(amount(&part.body["amount_due"]), 45_999 - 10_000);
-    let reversals = diesel::sql_query(
-        "SELECT count(*) AS n FROM entity_activity \
-         WHERE activity_type = 'invoice.write_off_reversed' AND entity_id = $1",
-    )
-    .bind::<diesel::sql_types::Uuid, _>(InvoiceId::from_str(&id).unwrap().as_uuid())
-    .get_result::<Count>(&mut f.setup.store.pool.get().await.unwrap())
-    .await
-    .unwrap()
-    .n;
-    assert_eq!(reversals, 1);
+    assert_eq!(reversals().await, 0);
 
-    // Written off again, then paid in full.
-    let again = f
-        .post(&format!("{base}/mark-uncollectible"), json!({}))
-        .await;
-    assert_eq!(again.body["status"], "uncollectible", "{:#}", again.body);
+    // The rest: paid in full, the write-off reversed.
     let paid = f
         .post_once(
             &format!("{base}/mark-paid"),
@@ -1494,6 +1504,7 @@ async fn test_rest_v2_payment_on_a_written_off_invoice() {
     assert_eq!(paid.body["status"], "finalized");
     assert_eq!(paid.body["payment_status"], "paid");
     assert_eq!(amount(&paid.body["amount_due"]), 0);
+    assert_eq!(reversals().await, 1);
 
     // A void invoice takes nothing.
     let other = f

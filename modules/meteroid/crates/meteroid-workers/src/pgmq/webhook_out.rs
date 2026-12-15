@@ -177,6 +177,12 @@ pub(crate) fn to_webhook_message(
             WebhookOutInvoiceEventData,
             e
         ),
+        OutboxEvent::InvoiceMarkedUncollectible(e) => envelope!(
+            InvoiceMarkedUncollectible,
+            WebhookOutInvoiceEvent,
+            WebhookOutInvoiceEventData,
+            e
+        ),
         OutboxEvent::InvoiceConsolidated(e) => envelope!(
             InvoiceConsolidated,
             WebhookOutInvoiceEvent,
