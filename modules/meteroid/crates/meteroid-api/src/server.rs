@@ -487,6 +487,7 @@ mod tests {
                 resource_access,
                 scopes: None,
                 delegated: false,
+                return_url: None,
             }));
         request
     }

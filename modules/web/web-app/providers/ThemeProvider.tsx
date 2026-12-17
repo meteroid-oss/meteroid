@@ -59,8 +59,23 @@ export const DARK_VARIANT_LABELS: Record<DarkVariant, string> = {
 /** The theme a member who never picked one gets. */
 const DEFAULT_VARIANT: DarkVariant = 'horizon'
 const VARIANT_LSK = 'userpreferences_DarkVariant'
+// Blocked third-party storage (an embedded portal) throws on access: preferences then don't persist.
+const readPreference = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const writePreference = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Not persisted.
+  }
+}
 const readVariant = (): DarkVariant => {
-  const stored = localStorage.getItem(VARIANT_LSK)
+  const stored = readPreference(VARIANT_LSK)
   return (DARK_VARIANTS as readonly string[]).includes(stored ?? '')
     ? (stored as DarkVariant)
     : DEFAULT_VARIANT
@@ -81,7 +96,7 @@ export const ThemeProvider = ({ children }: ThemeProviderProps) => {
   }, [darkVariant])
 
   const setDarkVariant = (variant: DarkVariant) => {
-    localStorage.setItem(VARIANT_LSK, variant)
+    writePreference(VARIANT_LSK, variant)
     setVariantState(variant)
   }
 
@@ -99,7 +114,7 @@ export const ThemeProvider = ({ children }: ThemeProviderProps) => {
   }, [])
 
   const setDarkMode: UseThemeProps['setDarkMode'] = (darkMode, options = { persistent: true }) => {
-    options.persistent && localStorage.setItem(LSK, darkMode.toString())
+    if (options.persistent) writePreference(LSK, darkMode.toString())
 
     const newTheme = darkMode ? 'dark' : 'light'
 

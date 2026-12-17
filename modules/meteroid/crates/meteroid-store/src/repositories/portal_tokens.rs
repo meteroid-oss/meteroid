@@ -112,6 +112,7 @@ pub trait PortalTokensInterface {
         scopes: Option<Vec<PortalScope>>,
         delegated: bool,
         client: ClientClaims,
+        return_url: Option<String>,
     ) -> StoreResult<IssuedPortalToken>;
 
     async fn dashboard_portal_token(
@@ -152,6 +153,7 @@ impl Store {
         scopes: Option<&[PortalScope]>,
         delegated: bool,
         client: Option<&ClientClaims>,
+        return_url: Option<&str>,
         expires_at: Option<DateTime<Utc>>,
         reuse: Option<Reuse>,
     ) -> StoreResult<IssuedPortalToken> {
@@ -183,6 +185,7 @@ impl Store {
                 &scopes,
                 delegated,
                 client_claims.as_ref(),
+                return_url,
                 reuse.valid_until,
                 reuse.expires_before,
             )
@@ -213,6 +216,7 @@ impl Store {
             delegated,
             expires_at,
             client_claims,
+            return_url: return_url.map(str::to_string),
         }
         .insert(conn)
         .await
@@ -243,6 +247,7 @@ impl Store {
             None,
             delegated,
             None,
+            None,
             Some(quote_link_expiry(quote.expires_at, now)),
             Reuse::valid_until(now + min_link_validity()),
         )
@@ -267,6 +272,7 @@ impl Store {
             &ResourceAccess::CheckoutSession(session.id),
             None,
             delegated,
+            None,
             None,
             session.expires_at,
             Reuse::valid_until(reuse_until),
@@ -379,6 +385,7 @@ impl PortalTokensInterface for Store {
             None,
             delegated,
             None,
+            None,
             Some(invoice_link_expiry(
                 invoice.finalized_at,
                 invoice.due_at,
@@ -454,6 +461,7 @@ impl PortalTokensInterface for Store {
         scopes: Option<Vec<PortalScope>>,
         delegated: bool,
         client: ClientClaims,
+        return_url: Option<String>,
     ) -> StoreResult<IssuedPortalToken> {
         let expires_at = common_clock::wall() + ttl;
         let mut conn = self.get_conn().await?;
@@ -464,6 +472,7 @@ impl PortalTokensInterface for Store {
             scopes.as_deref(),
             delegated,
             Some(&client),
+            return_url.as_deref(),
             Some(expires_at),
             Some(Reuse {
                 valid_until: expires_at - ttl / 10,
@@ -485,6 +494,7 @@ impl PortalTokensInterface for Store {
             &ResourceAccess::Dashboard(saved_view_id),
             None,
             false,
+            None,
             None,
             None,
             Reuse::valid_until(common_clock::wall()),

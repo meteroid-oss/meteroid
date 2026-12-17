@@ -23,6 +23,7 @@ pub struct PortalTokenRow {
     pub last_used_at: Option<DateTime<Utc>>,
     pub last_recovery_at: Option<DateTime<Utc>>,
     pub client_claims: Option<serde_json::Value>,
+    pub return_url: Option<String>,
 }
 
 #[derive(Insertable, Debug)]
@@ -38,4 +39,5 @@ pub struct PortalTokenRowNew {
     pub delegated: bool,
     pub expires_at: Option<DateTime<Utc>>,
     pub client_claims: Option<serde_json::Value>,
+    pub return_url: Option<String>,
 }

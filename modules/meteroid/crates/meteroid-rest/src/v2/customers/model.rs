@@ -749,6 +749,12 @@ pub struct PortalTokenInput {
     /// The attributes it may assert, `{"site.environment": "staging"}`.
     #[serde(default)]
     pub attributes: std::collections::BTreeMap<String, String>,
+    /// Your page to send the customer back to after a payment provider's own page (adding a card
+    /// or a mandate, paying an invoice), with `meteroid_status=succeeded|processing|failed|canceled`.
+    /// A hint for your UI: confirm through the API or a webhook. Without it, the customer stays on
+    /// the portal.
+    #[serde(default)]
+    pub return_url: Option<String>,
 }
 
 /// A token opening the customer portal. A call may return the token of an earlier one with the

@@ -2,6 +2,7 @@ import { PaymentActionRequired } from '@/rpc/api/invoices/v1/models_pb'
 
 import { getStripePromise } from '../stripeClient'
 
+import { goToHostedPage } from './hostedTab'
 import { MOCK_PUBLISHABLE_KEY_PREFIX, completeMockChallenge } from './mockChallenge'
 
 /**
@@ -28,7 +29,7 @@ export const completeNextAction = async (
       return
     }
     case 'redirectToUrl':
-      window.location.href = nextAction.action.value
+      goToHostedPage(nextAction.action.value)
       // Navigation is in-flight but not instantaneous. Never resolve, so the
       // caller can't push a premature success page (which would also be what
       // Back from the provider page lands on).

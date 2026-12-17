@@ -9,6 +9,8 @@ import { z } from 'zod'
 
 import { CheckoutThemePane } from '@/features/checkout/CheckoutThemePane'
 import { resolveCheckoutTheme } from '@/features/checkout/resolveCheckoutTheme'
+import { isEmbeddedPortal } from '@/features/checkout/utils/hostedReturn'
+import { goToHostedPage } from '@/features/checkout/utils/hostedTab'
 import { BillingInfoFields } from '@/features/customers/components/BillingInfoForm'
 import { GrantChips } from '@/features/offers/GrantChips'
 import { offerChips } from '@/features/offers/offers'
@@ -501,8 +503,10 @@ const PurchaseForm = ({
         onChallengeSpent()
         return
       }
-      setRedirecting(true)
-      window.location.href = res.checkoutUrl
+      // An embed stays usable: the buyer pays in a new tab.
+      setRedirecting(!isEmbeddedPortal())
+      // The checkout ends on its own success page, so an embed doesn't wait for it.
+      goToHostedPage(res.checkoutUrl, { follow: false })
     } catch (error) {
       setSubmitError(startPurchaseErrorMessage(error))
       onChallengeSpent()

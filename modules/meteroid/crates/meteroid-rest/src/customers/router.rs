@@ -493,6 +493,10 @@ pub async fn create_portal_token(
             "scopes must not be empty".into(),
         ));
     }
+    crate::checkoutsessions::router::validate_redirect_url(
+        "return_url",
+        request.return_url.as_deref(),
+    )?;
     let scopes = request
         .scopes
         .map(|scopes| scopes.into_iter().map(Into::into).collect());
@@ -526,6 +530,7 @@ pub async fn create_portal_token(
             scopes,
             delegated.is_some(),
             client_claims.into(),
+            request.return_url,
         )
         .await
         .map_err(|e| {

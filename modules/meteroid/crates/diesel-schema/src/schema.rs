@@ -3565,6 +3565,7 @@ diesel::table! {
         last_used_at -> Nullable<Timestamptz>,
         last_recovery_at -> Nullable<Timestamptz>,
         client_claims -> Nullable<Jsonb>,
+        return_url -> Nullable<Text>,
     }
 }
 

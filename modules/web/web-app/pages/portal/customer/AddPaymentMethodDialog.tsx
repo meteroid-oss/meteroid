@@ -23,14 +23,13 @@ import {
   hostedReturnSuccessMessage,
   hostedReturnTarget,
   hostedReturnUrl,
+  isEmbeddedPortal,
   stashHostedDeparture,
 } from '@/features/checkout/utils/hostedReturn'
+import { goToHostedPage, withHostedTab } from '@/features/checkout/utils/hostedTab'
 import { connectorDisplayName } from '@/features/payments/providers'
 import { useQuery } from '@/lib/connectrpc'
-import {
-  usePortalConfig,
-  usePortalTokenStyle,
-} from '@/pages/portal/experience/PortalThemeProvider'
+import { usePortalConfig, usePortalTokenStyle } from '@/pages/portal/experience/PortalThemeProvider'
 import { getCustomerPortalOverview } from '@/rpc/portal/customer/v1/customer-PortalCustomerService_connectquery'
 import { ConnectionTypeEnum } from '@/rpc/portal/shared/v1/models_pb'
 import {
@@ -47,6 +46,12 @@ const HOSTED_TOAST_ID = 'hosted-payment-method-return'
 
 const railNoun = (rail?: HostedRail) =>
   rail === 'directDebit' ? 'direct debit mandate' : rail === 'card' ? 'card' : 'payment method'
+
+/** Tells the page embedding the portal that a method set up on a provider's page arrived. */
+const notifyEmbedHost = (status: 'succeeded' | 'processing', paymentMethodId?: string) => {
+  if (window.parent === window) return
+  window.parent.postMessage({ type: 'meteroid:payment-method', status, paymentMethodId }, '*')
+}
 
 interface AddPaymentMethodDialogProps {
   open: boolean
@@ -276,6 +281,7 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
     if (!ret) return
     if (ret.status === 'ok') {
       toast.success(hostedReturnSuccessMessage(ret), { id: HOSTED_TOAST_ID })
+      notifyEmbedHost('succeeded')
       onSuccessRef.current?.()
     } else if (ret.status === 'processing') {
       toast.loading(`Confirming your ${railNoun(ret.departure?.rail)}…`, { id: HOSTED_TOAST_ID })
@@ -293,9 +299,11 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
       )
     }
     const known = knownMethodIdsRef.current
-    if (knownMethods.some(m => !known.has(m.id))) {
+    const added = knownMethods.find(m => !known.has(m.id))
+    if (added) {
       setAwaitingMethod(false)
       toast.success(hostedReturnSuccessMessage(hostedRet), { id: HOSTED_TOAST_ID })
+      notifyEmbedHost('succeeded', added.id)
       onSuccessRef.current?.()
     }
   }, [awaitingMethod, hostedRet, knownMethods])
@@ -304,6 +312,7 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
     if (!awaitingMethod) return
     const timer = setTimeout(() => {
       setAwaitingMethod(false)
+      notifyEmbedHost('processing')
       toast.info(
         `Your ${railNoun(hostedRet?.departure?.rail)} is still being confirmed. It will appear here shortly.`,
         { id: HOSTED_TOAST_ID }
@@ -421,7 +430,9 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
                 {hostedRedirectHelperText(
                   hostedProviderLabel,
                   activeTab,
-                  "Once you confirm, you'll be sent back here."
+                  isEmbeddedPortal()
+                    ? 'It opens in a new tab. This page updates once you confirm.'
+                    : "Once you confirm, you'll be sent back here."
                 )}
               </p>
               {redirectError && (
@@ -437,32 +448,40 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
                 <Button
                   type="button"
                   disabled={mintSetupIntent.isPending}
-                  onClick={async () => {
-                    setRedirectError(null)
-                    let url = intentSecret
-                    if (!url) {
-                      try {
-                        const res = await mintSetupIntent.mutateAsync(setupIntentRequest)
-                        url = res.setupIntent?.intentSecret
-                      } catch (err) {
-                        // Provider errors are customer-facing: drop the "[code]" prefix.
-                        setRedirectError(
-                          ConnectError.from(err).rawMessage ||
-                            'Unable to start the setup. Please try again.'
-                        )
+                  onClick={() =>
+                    withHostedTab(async () => {
+                      setRedirectError(null)
+                      let url = intentSecret
+                      if (!url) {
+                        try {
+                          const res = await mintSetupIntent.mutateAsync(setupIntentRequest)
+                          url = res.setupIntent?.intentSecret
+                        } catch (err) {
+                          // Provider errors are customer-facing: drop the "[code]" prefix.
+                          setRedirectError(
+                            ConnectError.from(err).rawMessage ||
+                              'Unable to start the setup. Please try again.'
+                          )
+                          return
+                        }
+                      }
+                      if (!url) {
+                        setRedirectError('Unable to start the setup. Please try again.')
                         return
                       }
-                    }
-                    if (!url) {
-                      setRedirectError('Unable to start the setup. Please try again.')
-                      return
-                    }
-                    stashHostedDeparture({
-                      rail: activeTab,
-                      paymentMethodIds: knownMethods?.map(m => m.id),
-                    })
-                    window.location.href = url
-                  }}
+                      stashHostedDeparture({
+                        rail: activeTab,
+                        paymentMethodIds: knownMethods?.map(m => m.id),
+                      })
+                      goToHostedPage(url)
+                    }).catch((err: unknown) =>
+                      setRedirectError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to start the setup. Please try again.'
+                      )
+                    )
+                  }
                 >
                   <ExternalLink size={14} className="mr-2" />
                   Continue to {hostedProviderLabel}

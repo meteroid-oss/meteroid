@@ -11,5 +11,6 @@ export type {
   EmbedView,
   EmbedTheme,
   EmbedRadius,
+  PaymentMethodEvent,
   PortalMessage,
 } from './types'

@@ -1,12 +1,14 @@
 //! Customer return-URL handler for all hosted-redirect providers. The provider's capabilities
 //! decide whether the return completes the setup or only classifies it. The customer is
-//! redirected to `dest` with `hosted_status` (and `hosted_error` on failure).
+//! redirected to `dest` with `hosted_status` (and `hosted_error` on failure), or to the merchant
+//! page `dest` carries signed, with `meteroid_status`.
 
 use crate::AppState;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use common_domain::ids::{BaseId, CustomerConnectionId};
 use meteroid_domain::connectors::Connector;
+use meteroid_domain::portal_tokens::verified_merchant_return;
 use meteroid_store::adapters::payment::events::{NormalizedEventKind, NormalizedWebhookEvent};
 use meteroid_store::services::HostedReturnOutcome;
 use serde::Deserialize;
@@ -30,6 +32,7 @@ pub struct ReturnQuery {
 const ABANDONED_MARKER: &str = "flow_abandoned";
 
 const STATUS: &str = "hosted_status";
+const MERCHANT_STATUS: &str = "meteroid_status";
 const ERROR: &str = "hosted_error";
 
 type Params = Vec<(&'static str, String)>;
@@ -106,11 +109,15 @@ fn outcome_params(outcome: &HostedReturnOutcome) -> Params {
 #[axum::debug_handler]
 pub async fn handle(Query(q): Query<ReturnQuery>, State(app_state): State<AppState>) -> Response {
     let dest = safe_dest(&app_state, q.dest.as_deref());
+    let dest = Destination {
+        merchant: verified_merchant_return(&app_state.jwt_secret, &dest),
+        page: dest,
+    };
 
     let (connection_id, intent_id) = match classify(&q) {
         ReturnRequest::Settled(params) => {
             log::info!("Hosted return settled before completion: {params:?}");
-            return redirect_back(&dest, &params);
+            return dest.redirect(&params);
         }
         ReturnRequest::Complete {
             connection_id,
@@ -126,7 +133,7 @@ pub async fn handle(Query(q): Query<ReturnQuery>, State(app_state): State<AppSta
         Ok(outcome) => outcome,
         Err(e) => {
             log::error!("Hosted setup errored for connection {connection_id}: {e:?}");
-            return redirect_back(&dest, &params("failed", Some("internal_error")));
+            return dest.redirect(&params("failed", Some("internal_error")));
         }
     };
     let params = outcome_params(&outcome);
@@ -140,7 +147,44 @@ pub async fn handle(Query(q): Query<ReturnQuery>, State(app_state): State<AppSta
     {
         apply_final_state(&app_state, connector, intent_id).await;
     }
-    redirect_back(&dest, &params)
+    dest.redirect(&params)
+}
+
+struct Destination {
+    page: String,
+    /// Set by a token minted with a `return_url`: the customer leaves the portal for it.
+    merchant: Option<String>,
+}
+
+impl Destination {
+    fn redirect(&self, params: &[(&'static str, String)]) -> Response {
+        let target = self
+            .merchant
+            .as_deref()
+            .and_then(|merchant| merchant_url(merchant, params));
+        Redirect::to(&target.unwrap_or_else(|| return_url(&self.page, params))).into_response()
+    }
+}
+
+/// The merchant reads a public status, not our `hosted_status` vocabulary.
+fn merchant_status(params: &[(&'static str, String)]) -> &'static str {
+    match params
+        .iter()
+        .find(|(key, _)| *key == STATUS)
+        .map(|(_, v)| v.as_str())
+    {
+        Some("ok") => "succeeded",
+        Some("processing") => "processing",
+        Some("abandoned") => "canceled",
+        _ => "failed",
+    }
+}
+
+fn merchant_url(merchant: &str, params: &[(&'static str, String)]) -> Option<String> {
+    let mut url = url::Url::parse(merchant).ok()?;
+    url.query_pairs_mut()
+        .append_pair(MERCHANT_STATUS, merchant_status(params));
+    Some(url.into())
 }
 
 /// Re-reads a failed webhook-backed intent now (the webhook repeats it idempotently) so an
@@ -199,10 +243,6 @@ fn return_url(dest: &str, params: &[(&'static str, String)]) -> String {
         has_query = true;
     }
     url
-}
-
-fn redirect_back(dest: &str, params: &[(&'static str, String)]) -> Response {
-    Redirect::to(&return_url(dest, params)).into_response()
 }
 
 #[cfg(test)]
@@ -322,6 +362,30 @@ mod tests {
                 outcome_params(&outcome),
                 params(status, error),
                 "{outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_merchant_reads_a_public_status() {
+        let cases = [
+            ("ok", "succeeded"),
+            ("processing", "processing"),
+            ("abandoned", "canceled"),
+            ("payment_failed", "failed"),
+            ("failed", "failed"),
+        ];
+        for (ours, theirs) in cases {
+            assert_eq!(
+                merchant_url(
+                    "https://console.acme.com/billing?org=1#top",
+                    &params(ours, None)
+                )
+                .as_deref(),
+                Some(
+                    format!("https://console.acme.com/billing?org=1&meteroid_status={theirs}#top")
+                        .as_str()
+                ),
             );
         }
     }

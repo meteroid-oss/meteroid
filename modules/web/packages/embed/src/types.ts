@@ -63,6 +63,19 @@ export interface BillingPortalOptions {
    * the full portal in a new tab. Omit it to keep the default new-tab behavior.
    */
   onNavigate?: (target: string) => void
+  /**
+   * Called when the customer set up a payment method from the embed. A provider whose page can't
+   * be framed (Mollie, GoCardless, Stancer) opens in a new tab; the embed updates once it's done:
+   * `succeeded` when the method is saved, `processing` when the provider hasn't confirmed it yet.
+   * A hint for your UI: confirm with the API or a webhook before relying on it.
+   */
+  onPaymentMethod?: (event: PaymentMethodEvent) => void
+}
+
+export interface PaymentMethodEvent {
+  status: 'succeeded' | 'processing'
+  /** The saved method, when known. */
+  paymentMethodId?: string
 }
 
 /** How a cancel flow ended: kept by an offer, a contact request, cancelled, or closed. */
@@ -73,6 +86,7 @@ export type PortalMessage =
   | { type: 'meteroid:resize'; height: number }
   | { type: 'meteroid:navigate'; target: string }
   | { type: 'meteroid:cancel-flow'; outcome: CancelFlowOutcome; effectiveDate?: string }
+  | ({ type: 'meteroid:payment-method' } & PaymentMethodEvent)
 
 /** How the cancel flow ended, and when the cancellation or the accepted offer takes effect. */
 export interface CancelFlowResult {

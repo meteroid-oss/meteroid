@@ -442,7 +442,7 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
                 connection_id,
                 invoice_id,
                 rail,
-                inner.return_url,
+                crate::portal::hosted_return_page(&self.store, &resource, inner.return_url),
             )
             .await
             .map_err(Into::<PortalInvoiceApiError>::into)?;

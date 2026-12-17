@@ -44,7 +44,11 @@ export const consumeHostedReturn = (): HostedReturn | null => {
   if (typeof window === 'undefined') return null
 
   const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (lastConsumed && lastConsumed.url === currentUrl && Date.now() - lastConsumed.at < CONSUMED_REUSE_MS) {
+  if (
+    lastConsumed &&
+    lastConsumed.url === currentUrl &&
+    Date.now() - lastConsumed.at < CONSUMED_REUSE_MS
+  ) {
     return lastConsumed.ret
   }
 
@@ -84,7 +88,8 @@ const consumeHostedDeparture = (): HostedDeparture | undefined => {
     if (!raw) return undefined
     window.sessionStorage.removeItem(DEPARTURE_KEY)
     const parsed = JSON.parse(raw) as { rail?: unknown; paymentMethodIds?: unknown; ts?: unknown }
-    if (typeof parsed.ts !== 'number' || Date.now() - parsed.ts > HOSTED_STASH_TTL_MS) return undefined
+    if (typeof parsed.ts !== 'number' || Date.now() - parsed.ts > HOSTED_STASH_TTL_MS)
+      return undefined
     if (parsed.rail !== 'card' && parsed.rail !== 'directDebit') return undefined
     return {
       rail: parsed.rail,
@@ -125,8 +130,19 @@ export const hostedReturnTarget = (href: string): string => {
   return url.toString()
 }
 
-export const hostedReturnUrl = (): string | undefined =>
-  typeof window === 'undefined' ? undefined : hostedReturnTarget(window.location.href)
+/** The portal runs inside a merchant's page: leaving it would replace the merchant's embed. */
+export const isEmbeddedPortal = () =>
+  window.self !== window.top || new URLSearchParams(window.location.search).has('embed')
+
+/** Where a hosted flow opened from an embed returns: its tab reports to the embed, then closes. */
+export const HOSTED_COMPLETE_PATH = '/portal/hosted-complete'
+
+export const hostedReturnUrl = (): string | undefined => {
+  if (typeof window === 'undefined') return undefined
+  return isEmbeddedPortal()
+    ? `${window.location.origin}${HOSTED_COMPLETE_PATH}`
+    : hostedReturnTarget(window.location.href)
+}
 
 /** The returned page's URL with the token the tab kept; null when there is nothing to change. */
 export const withRestoredToken = (href: string, storedToken: string | null): string | null => {
@@ -192,7 +208,11 @@ const setupNoun = (rail?: HostedRail) =>
   rail === 'directDebit' ? 'Direct debit mandate' : rail === 'card' ? 'Card' : 'Payment method'
 
 const setupLabel = (rail?: HostedRail) =>
-  rail === 'directDebit' ? 'Direct debit setup' : rail === 'card' ? 'Card setup' : 'Payment method setup'
+  rail === 'directDebit'
+    ? 'Direct debit setup'
+    : rail === 'card'
+      ? 'Card setup'
+      : 'Payment method setup'
 
 /** User-facing message for a hosted payment-method setup that saved the method. */
 export const hostedReturnSuccessMessage = (ret: HostedReturn): string =>

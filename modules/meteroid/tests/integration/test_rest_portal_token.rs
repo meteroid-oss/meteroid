@@ -14,6 +14,7 @@ use meteroid_grpc::meteroid::portal::customer::v1::GetCustomerPortalOverviewRequ
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_client::PortalCustomerServiceClient;
 use meteroid_grpc::meteroid::portal::shared::v1::UpdateCustomerRequest;
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_client::PortalSharedServiceClient;
+use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 
 fn with_portal_token<T>(message: T, token: &str) -> tonic::Request<T> {
     let mut request = tonic::Request::new(message);
@@ -114,6 +115,29 @@ async fn test_rest_customer_portal_token() {
         .unwrap();
     assert_ne!(short["token"], json!(token));
     assert_ne!(short["token"], json!(read_token));
+
+    // A return URL is the token's own: it gets a distinct token, kept for the portal.
+    let console = "https://console.example.com/billing?org=1";
+    let res = mint(Some(json!({ "return_url": console }))).await;
+    assert_eq!(res.status(), reqwest::StatusCode::OK);
+    let returning = res.json::<Value>().await.unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(returning, token);
+    let stored = setup
+        .store
+        .resolve_portal_token(&returning)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.return_url.as_deref(), Some(console));
+    assert_eq!(
+        mint(Some(json!({ "return_url": "javascript:alert(1)" })))
+            .await
+            .status(),
+        reqwest::StatusCode::BAD_REQUEST
+    );
 
     // Invalid scope lists are rejected.
     assert_eq!(

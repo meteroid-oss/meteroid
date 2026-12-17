@@ -55,6 +55,8 @@ export const mountBillingPortal = (
       iframe.style.height = `${msg.height}px`
     } else if (msg.type === 'meteroid:navigate') {
       opts.onNavigate?.(msg.target)
+    } else if (msg.type === 'meteroid:payment-method') {
+      opts.onPaymentMethod?.({ status: msg.status, paymentMethodId: msg.paymentMethodId })
     }
   }
 

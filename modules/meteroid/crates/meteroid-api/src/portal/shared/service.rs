@@ -233,7 +233,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
             ))?;
 
         let customer_id = self
-            .resolve_customer_for_payment_setup(portal_resource, true)
+            .resolve_customer_for_payment_setup(portal_resource.clone(), true)
             .await?;
         let connection = self
             .store
@@ -282,7 +282,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
                 &customer_connection_id,
                 invoice_id,
                 Some(preferred_type),
-                inner.return_url,
+                crate::portal::hosted_return_page(&self.store, &portal_resource, inner.return_url),
                 inner.descriptor_only.unwrap_or(false),
                 inner.for_payment.unwrap_or(false),
             )

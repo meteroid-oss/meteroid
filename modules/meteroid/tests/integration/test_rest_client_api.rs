@@ -781,6 +781,7 @@ async fn test_rest_client_api() {
             Some(vec![PortalScope::Read]),
             false,
             Default::default(),
+            None,
         )
         .await
         .unwrap()

@@ -37,6 +37,7 @@ export const BillingPortal = ({
   height = DEFAULT_HEIGHT,
   className,
   onNavigate,
+  onPaymentMethod,
 }: BillingPortalOptions) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const src = buildEmbedUrl({
@@ -71,12 +72,14 @@ export const BillingPortal = ({
         iframe.style.height = `${msg.height}px`
       } else if (msg.type === 'meteroid:navigate') {
         onNavigate?.(msg.target)
+      } else if (msg.type === 'meteroid:payment-method') {
+        onPaymentMethod?.({ status: msg.status, paymentMethodId: msg.paymentMethodId })
       }
     }
 
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [src, onNavigate])
+  }, [src, onNavigate, onPaymentMethod])
 
   return (
     <iframe
@@ -102,4 +105,5 @@ export type {
   CancelFlowOutcome,
   CancelFlowResult,
   EmbedView,
+  PaymentMethodEvent,
 } from './types'

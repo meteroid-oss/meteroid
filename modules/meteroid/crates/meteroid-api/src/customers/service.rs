@@ -716,6 +716,7 @@ impl CustomersService for CustomerServiceComponents {
                 None,
                 delegated,
                 client.into(),
+                None,
             )
             .await
             .map_err(Into::<CustomerApiError>::into)?

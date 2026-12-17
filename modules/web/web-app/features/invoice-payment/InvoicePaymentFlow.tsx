@@ -19,6 +19,7 @@ import {
   hostedReturnUrl,
   stashHostedPreAttempt,
 } from '@/features/checkout/utils/hostedReturn'
+import { withHostedTab } from '@/features/checkout/utils/hostedTab'
 import { getInvoicePaymentAvailability } from '@/features/checkout/utils/paymentAvailability'
 import { INVOICE_SUBMIT_LABEL } from '@/features/checkout/utils/submitLabel'
 import { Transaction_PaymentStatusEnum } from '@/rpc/api/invoices/v1/models_pb'
@@ -141,7 +142,7 @@ const InvoicePaymentFlow: React.FC<Props> = ({
     setResumeError(null)
     setIsResuming(true)
     try {
-      await handleHostedInvoicePayment(connectionId)
+      await withHostedTab(() => handleHostedInvoicePayment(connectionId))
     } catch (error) {
       console.error('Hosted payment resume error:', error)
       setResumeError(
@@ -164,11 +165,15 @@ const InvoicePaymentFlow: React.FC<Props> = ({
     setResumeError(null)
     setIsResuming(true)
     try {
-      const res = await resumeAuthenticationMutation.mutateAsync({ invoiceId: invoice?.id })
-      if (!res.nextAction) {
-        throw new Error('The payment provider returned nothing to authenticate. Please try again.')
-      }
-      await completeNextAction(res.nextAction)
+      await withHostedTab(async () => {
+        const res = await resumeAuthenticationMutation.mutateAsync({ invoiceId: invoice?.id })
+        if (!res.nextAction) {
+          throw new Error(
+            'The payment provider returned nothing to authenticate. Please try again.'
+          )
+        }
+        await completeNextAction(res.nextAction)
+      })
       // Authenticated, but the charge settles through the provider's webhook: "submitted",
       // not "successful".
       navigate(

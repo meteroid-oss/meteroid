@@ -1157,6 +1157,7 @@ impl Services {
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
                 meteroid_domain::jwt_claims::ClientClaims::default(),
+                None,
             )
             .await?;
         Ok(format!("{base}/portal/customer?token={}", issued.token))
@@ -1936,6 +1937,7 @@ impl Services {
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
                 meteroid_domain::jwt_claims::ClientClaims::default(),
+                None,
             )
             .await?;
         Ok(format!(

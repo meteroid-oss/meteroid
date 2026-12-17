@@ -106,6 +106,16 @@ themselves before it expires.
 The browser then fetches `/api/billing-token` and passes `token` to
 `mountBillingPortal` / `<BillingPortal>`.
 
+### Coming back from a payment provider's page
+
+Pass `return_url` when minting the token (`{ "expires_in": 3600, "return_url":
+"https://console.acme.com/billing" }`) to send the customer back to your page after a payment
+provider's own page (adding a card or a mandate, paying an invoice). It gets
+`meteroid_status=succeeded|processing|failed|canceled`. Anyone can edit a URL: treat the status
+as a hint, and check the payment method through the API or a webhook before acting on it.
+Without `return_url`, a flow opened from an embed ends on a page that asks the customer to close
+the tab, and a flow from the full portal returns to the portal.
+
 ## Views (`view` / `?embed=`)
 
 | `view`             | Renders                                            |
@@ -191,10 +201,22 @@ The embedded portal posts these messages to the host window; the SDK validates
 | `{ type: 'meteroid:resize', height }`          | SDK sets the iframe height              |
 | `{ type: 'meteroid:navigate', target }`        | SDK calls `onNavigate(target)`          |
 | `{ type: 'meteroid:cancel-flow', outcome, effectiveDate }` | `openCancelFlow` resolves with them |
+| `{ type: 'meteroid:payment-method', status, paymentMethodId }` | SDK calls `onPaymentMethod(event)` |
 
 `meteroid:navigate` is only posted when you pass `onNavigate` (the SDK then adds
 `nav=host` to the iframe URL). Without it, the widget opens the full portal in a
 new tab itself and posts nothing.
+
+A payment provider whose page refuses to be framed (Mollie, GoCardless, Stancer) opens in a new
+tab, from the embed as from a framed checkout or invoice page. When the customer is done, the tab
+reports back and closes, and the frame updates as if the provider had returned to it. A method set
+up from the embed posts `meteroid:payment-method` with `succeeded` (or `processing` while the
+provider confirms it). Use it to move your UI along, and confirm through the API or a webhook
+before activating anything. To bring the customer back to your page from that tab instead, mint
+the token with a `return_url` (see below).
+
+If you render the `<iframe>` yourself with a `sandbox` attribute, include `allow-popups` and
+`allow-popups-to-escape-sandbox`: the provider's page can't work in a sandboxed tab.
 
 ## API
 

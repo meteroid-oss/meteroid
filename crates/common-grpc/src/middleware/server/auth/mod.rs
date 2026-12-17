@@ -256,6 +256,7 @@ pub enum AuthenticatedState {
         resource_access: ResourceAccess,
         scopes: Option<Vec<PortalScope>>,
         delegated: bool,
+        return_url: Option<String>,
     },
 }
 
@@ -312,6 +313,8 @@ pub struct AuthorizedAsPortalUser {
     pub scopes: Option<Vec<PortalScope>>,
     /// Opened with delegated or express credentials.
     pub delegated: bool,
+    /// The merchant page a payment provider's page sends the customer back to.
+    pub return_url: Option<String>,
 }
 
 impl AuthorizedAsPortalUser {

@@ -664,6 +664,7 @@ pub async fn create_portal_token(
             "A token has a scope at least; leave scopes out for every one",
         ));
     }
+    crate::v2::checkout_sessions::redirect("return_url", input.return_url.as_deref())?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let claims = resource_input(
         &state,
@@ -690,6 +691,7 @@ pub async fn create_portal_token(
                 .map(|scopes| scopes.into_iter().map(Into::into).collect()),
             delegated.is_some(),
             claims.into(),
+            input.return_url,
         )
         .await?;
     let expires_at = issued.expires_at.ok_or_else(Problem::internal)?;

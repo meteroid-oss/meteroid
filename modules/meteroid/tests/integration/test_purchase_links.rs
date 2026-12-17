@@ -988,6 +988,7 @@ async fn setup_intent(
             resource_access: ResourceAccess::CheckoutSession(checkout_session_id),
             scopes: None,
             delegated: false,
+            return_url: None,
         }));
     components.setup_intent(request).await.map(drop)
 }

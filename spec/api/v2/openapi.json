@@ -30287,6 +30287,13 @@
             ],
             "description": "The one resource a browser holding the token may check and read the entitlements of\n(`{\"id\": …}` or `{\"type\": …, \"key\": …}`); without it, the customer only."
           },
+          "return_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your page to send the customer back to after a payment provider's own page (adding a card\nor a mandate, paying an invoice), with `meteroid_status=succeeded|processing|failed|canceled`.\nA hint for your UI: confirm through the API or a webhook. Without it, the customer stays on\nthe portal."
+          },
           "scopes": {
             "type": [
               "array",

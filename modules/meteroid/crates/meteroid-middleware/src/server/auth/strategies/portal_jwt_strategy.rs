@@ -177,6 +177,7 @@ async fn validate_stored_portal_token(
         resource_access: to_grpc_resource(portal_token.resource),
         scopes: portal_token.scopes,
         delegated: portal_token.delegated,
+        return_url: portal_token.return_url,
     })
 }
 
@@ -212,6 +213,7 @@ fn validate_portal_jwt(
         resource_access: to_grpc_resource(decoded.resource),
         scopes: decoded.scopes,
         delegated,
+        return_url: None,
     })
 }
 
@@ -236,6 +238,7 @@ pub fn authorize_portal(
     resource_access: common_grpc::middleware::server::auth::ResourceAccess,
     scopes: Option<Vec<PortalScope>>,
     delegated: bool,
+    return_url: Option<String>,
     gm: GrpcServiceMethod,
 ) -> Result<AuthorizedState, Status> {
     if gm.service.starts_with(ANY_PORTAL_SERVICE_PREFIX) {
@@ -244,6 +247,7 @@ pub fn authorize_portal(
             resource_access,
             scopes,
             delegated,
+            return_url,
         }));
     }
     match resource_access {
@@ -304,6 +308,7 @@ pub fn authorize_portal(
         resource_access,
         scopes,
         delegated,
+        return_url,
     }))
 }
 
@@ -345,6 +350,7 @@ mod tests {
             PortalResource::CustomerPortal(CustomerId::new()),
             scopes,
             false,
+            None,
             gm(service, method),
         )
     }
@@ -476,6 +482,7 @@ mod tests {
             PortalResource::InvoicePortal(InvoiceId::new()),
             None,
             false,
+            None,
             gm(SHARED, "SetupIntent"),
         );
         assert!(invoice.is_ok());
@@ -518,6 +525,7 @@ mod tests {
             resource_access,
             scopes,
             delegated,
+            ..
         }) = validate(&token).ok()
         else {
             panic!("expected a portal state");
@@ -529,6 +537,7 @@ mod tests {
                 resource_access.clone(),
                 scopes.clone(),
                 delegated,
+                None,
                 gm(service, method),
             )
             .map(|_| ())

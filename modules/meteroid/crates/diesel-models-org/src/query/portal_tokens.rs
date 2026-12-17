@@ -53,6 +53,7 @@ impl PortalTokenRow {
         scopes: &[Option<String>],
         delegated: bool,
         client_claims: Option<&serde_json::Value>,
+        return_url: Option<&str>,
         valid_until: DateTime<Utc>,
         expires_before: Option<DateTime<Utc>>,
     ) -> DbResult<Vec<Self>> {
@@ -79,6 +80,10 @@ impl PortalTokenRow {
         query = match client_claims {
             Some(claims) => query.filter(d::client_claims.eq(claims)),
             None => query.filter(d::client_claims.is_null()),
+        };
+        query = match return_url {
+            Some(url) => query.filter(d::return_url.eq(url)),
+            None => query.filter(d::return_url.is_null()),
         };
         log::debug!("{}", debug_query::<diesel::pg::Pg, _>(&query));
 

@@ -35,6 +35,7 @@ import {
   stashHostedDeparture,
   stashHostedPreAttempt,
 } from './utils/hostedReturn'
+import { hostedLinkClick, withHostedTab } from './utils/hostedTab'
 
 const attribution = 'Powered by Meteroid'
 
@@ -173,9 +174,11 @@ const SavedMandatePanel: React.FC<{
     setState(PaymentState.PROCESSING)
     setError(null)
     try {
-      onBeforeRedirect?.()
       // Redirects to the provider-hosted page on success; never resolves.
-      await onAddNew()
+      await withHostedTab(async () => {
+        onBeforeRedirect?.()
+        await onAddNew()
+      })
     } catch (err) {
       setError(errorText(err, 'Unable to start the hosted payment'))
       setState(PaymentState.ERROR)
@@ -190,7 +193,11 @@ const SavedMandatePanel: React.FC<{
         <Building size={20} className="mr-3 shrink-0" style={{ color: 'var(--mtp-text-2)' }} />
       )}
       <span>
-        {rail !== 'card' ? 'Set up a new bank account' : onAddNew ? 'Pay with a new card' : 'Add a new card'}
+        {rail !== 'card'
+          ? 'Set up a new bank account'
+          : onAddNew
+            ? 'Pay with a new card'
+            : 'Add a new card'}
       </span>
       <ExternalLink size={14} className="ml-auto shrink-0" style={{ color: 'var(--mtp-text-2)' }} />
     </>
@@ -214,7 +221,7 @@ const SavedMandatePanel: React.FC<{
       {addNewUrl ? (
         <a
           href={addNewUrl}
-          onClick={onBeforeRedirect}
+          onClick={hostedLinkClick(onBeforeRedirect)}
           className="flex items-center p-4 mb-2 border rounded-md hover:opacity-90"
           style={{ borderColor: 'var(--mtp-border)' }}
         >
@@ -1010,7 +1017,7 @@ const HostedRedirectPanel: React.FC<{
       {helperText && <p className="text-sm text-muted-foreground mb-6">{helperText}</p>}
       <a
         href={authorisationUrl}
-        onClick={onBeforeRedirect}
+        onClick={hostedLinkClick(onBeforeRedirect)}
         className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-lg transition-all font-medium hover:opacity-90"
         style={{ background: 'var(--mtp-accent)', color: 'var(--mtp-on-accent)' }}
       >
@@ -1044,11 +1051,9 @@ const HostedCheckoutPanel: React.FC<{
     setError(null)
     try {
       // On success this redirects to the hosted page and never resolves.
-      await onInitiate(connectionId, rail)
+      await withHostedTab(() => onInitiate(connectionId, rail))
     } catch (err) {
-      setError(
-        errorText(err, `Unable to start the ${railLabel} payment. Please try again.`)
-      )
+      setError(errorText(err, `Unable to start the ${railLabel} payment. Please try again.`))
       setState(PaymentState.ERROR)
     }
   }

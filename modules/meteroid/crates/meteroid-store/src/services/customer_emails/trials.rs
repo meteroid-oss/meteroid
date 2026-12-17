@@ -432,6 +432,7 @@ impl Services {
                 Some(vec![common_domain::auth::PortalScope::Manage]),
                 false,
                 meteroid_domain::jwt_claims::ClientClaims::default(),
+                None,
             )
             .await?;
         Ok(format!(

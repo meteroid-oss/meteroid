@@ -42,6 +42,52 @@ pub fn derive_portal_token(key: &SecretString, id: PortalTokenId) -> String {
     URL_SAFE_NO_PAD.encode(&digest[..TOKEN_LEN * 3 / 4])
 }
 
+const MERCHANT_RETURN_LABEL: &[u8] = b"meteroid.merchant-return.v1:";
+/// Set on a hosted flow's return page: the merchant page to go on to, and its MAC.
+pub const MERCHANT_RETURN_PARAM: &str = "return_to";
+pub const MERCHANT_RETURN_MAC_PARAM: &str = "return_mac";
+
+fn merchant_return_hmac(key: &SecretString, url: &str) -> Hmac<Sha256> {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(key.expose_secret().as_bytes()).expect("any key length");
+    mac.update(MERCHANT_RETURN_LABEL);
+    mac.update(url.as_bytes());
+    mac
+}
+
+/// `page` with the token's merchant return URL and its MAC, so the return handler can redirect
+/// off the portal's origin to that URL only.
+pub fn with_merchant_return(key: &SecretString, page: &str, merchant_url: &str) -> Option<String> {
+    let mut url = url::Url::parse(page).ok()?;
+    let mac = URL_SAFE_NO_PAD.encode(
+        merchant_return_hmac(key, merchant_url)
+            .finalize()
+            .into_bytes(),
+    );
+    url.query_pairs_mut()
+        .append_pair(MERCHANT_RETURN_PARAM, merchant_url)
+        .append_pair(MERCHANT_RETURN_MAC_PARAM, &mac);
+    Some(url.into())
+}
+
+/// The merchant return URL `page` carries, when its MAC is ours.
+pub fn verified_merchant_return(key: &SecretString, page: &str) -> Option<String> {
+    let url = url::Url::parse(page).ok()?;
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let target = param(MERCHANT_RETURN_PARAM)?;
+    let mac = URL_SAFE_NO_PAD
+        .decode(param(MERCHANT_RETURN_MAC_PARAM)?)
+        .ok()?;
+    merchant_return_hmac(key, &target)
+        .verify_slice(&mac)
+        .ok()
+        .map(|()| target)
+}
+
 pub fn hash_portal_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
@@ -115,6 +161,8 @@ pub struct PortalToken {
     pub last_used_at: Option<DateTime<Utc>>,
     /// Customer tokens only; empty names the customer only.
     pub client: ClientClaims,
+    /// Customer tokens only: the merchant page a payment provider's page sends the customer back to.
+    pub return_url: Option<String>,
 }
 
 /// Stored as NULL when empty, so a token without claims only matches others without.
@@ -175,6 +223,7 @@ impl TryFrom<PortalTokenRow> for PortalToken {
             revoked_at: row.revoked_at,
             last_used_at: row.last_used_at,
             client,
+            return_url: row.return_url,
         })
     }
 }
@@ -340,6 +389,29 @@ mod tests {
     }
 
     #[test]
+    fn a_merchant_return_is_only_read_back_with_its_mac() {
+        let key = SecretString::from("secret".to_string());
+        let other = SecretString::from("other".to_string());
+        let page = with_merchant_return(
+            &key,
+            "https://portal.acme.com/portal/hosted-complete?x=1",
+            "https://console.example.com/billing?org=1",
+        )
+        .unwrap();
+        assert_eq!(
+            verified_merchant_return(&key, &page).as_deref(),
+            Some("https://console.example.com/billing?org=1")
+        );
+        assert_eq!(verified_merchant_return(&other, &page), None);
+        let tampered = page.replace("console.example.com", "evil.example.com");
+        assert_eq!(verified_merchant_return(&key, &tampered), None);
+        assert_eq!(
+            verified_merchant_return(&key, "https://portal.acme.com/portal/customer"),
+            None
+        );
+    }
+
+    #[test]
     fn status_prefers_revoked_over_expired() {
         let now = at(2026, 6, 1);
         let mut token = PortalToken {
@@ -352,6 +424,7 @@ mod tests {
             revoked_at: None,
             last_used_at: None,
             client: Default::default(),
+            return_url: None,
         };
         assert_eq!(token.status(now), PortalTokenStatus::Active);
         token.expires_at = Some(now);

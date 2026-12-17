@@ -11,6 +11,19 @@ pub mod subscription;
 pub mod upcoming;
 pub mod wallets;
 
+/// The page a hosted flow returns to, carrying the token's merchant return URL when it has one:
+/// the return handler then sends the customer there.
+pub(crate) fn hosted_return_page(
+    store: &meteroid_store::Store,
+    portal: &common_grpc::middleware::server::auth::AuthorizedAsPortalUser,
+    page: Option<String>,
+) -> Option<String> {
+    let (Some(merchant), Some(page)) = (portal.return_url.as_deref(), page.as_deref()) else {
+        return page;
+    };
+    meteroid_domain::portal_tokens::with_merchant_return(&store.settings.jwt_secret, page, merchant)
+}
+
 /// What a customer reads when the portal fails on our side; the detail stays in the error source,
 /// which is logged server-side.
 pub(crate) const INTERNAL_ERROR: &str =

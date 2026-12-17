@@ -4,6 +4,7 @@ import { editionPortalRoutes } from '@/edition'
 import { PortalCheckout } from '@/pages/portal/checkout'
 import { PortalCheckoutSuccess } from '@/pages/portal/checkout-success'
 import { PortalCustomer } from '@/pages/portal/customer'
+import { PortalHostedComplete } from '@/pages/portal/hosted-complete'
 import { PortalInvoicePayment } from '@/pages/portal/invoice-payment'
 import { PortalPurchase } from '@/pages/portal/purchase'
 import { PortalQuote } from '@/pages/portal/quote'
@@ -90,6 +91,11 @@ export const portalRoutes: RouteObject = {
           element: <PortalQuote />,
         },
       ],
+    },
+    {
+      path: 'portal/hosted-complete',
+      element: <PortalHostedComplete />,
+      handle: { title: 'Payment method' },
     },
     {
       path: 'portal/customer',

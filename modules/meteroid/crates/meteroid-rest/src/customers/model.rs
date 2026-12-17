@@ -300,6 +300,11 @@ pub struct CustomerPortalTokenRequest {
     pub resources: Option<std::collections::BTreeMap<String, String>>,
     /// Attributes of that resource the token asserts, e.g. `{"site.environment": "staging"}`.
     pub attributes: Option<std::collections::BTreeMap<String, String>>,
+    /// Your page to send the customer back to after a payment provider's own page (adding a card
+    /// or a mandate, paying an invoice), with `meteroid_status=succeeded|processing|failed|canceled`.
+    /// A hint for your UI: confirm through the API or a webhook. Without it, the customer stays on
+    /// the portal.
+    pub return_url: Option<String>,
 }
 
 #[derive(ToSchema, serde::Serialize, serde::Deserialize)]

@@ -5,9 +5,7 @@ import type { Wallet } from '@/rpc/portal/wallets/v1/models_pb'
 /** Set on the portal URL a hosted top-up checkout returns to: the purchase to show. */
 export const TOP_UP_RETURN_PARAM = 'topUpReturn'
 
-/** The portal runs inside a merchant's page: leaving it would replace the merchant's embed. */
-export const isEmbeddedPortal = () =>
-  window.self !== window.top || new URLSearchParams(window.location.search).has('embed')
+export { isEmbeddedPortal } from '@/features/checkout/utils/hostedReturn'
 
 const EMBED_PARAMS = new Set(['embed', 'nav', 'count', 'sub', 'subscription'])
 const CREDENTIAL_PARAM =

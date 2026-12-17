@@ -300,8 +300,16 @@ where
                     tenant_id,
                     scopes,
                     delegated,
-                } => authorize_portal(tenant_id, resource_access, scopes, delegated, sm)
-                    .map_err(|e| BoxError::from(e) as BoxError),
+                    return_url,
+                } => authorize_portal(
+                    tenant_id,
+                    resource_access,
+                    scopes,
+                    delegated,
+                    return_url,
+                    sm,
+                )
+                .map_err(|e| BoxError::from(e) as BoxError),
             }?;
 
             // Check express organization restrictions.
