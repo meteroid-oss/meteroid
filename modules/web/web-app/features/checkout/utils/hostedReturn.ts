@@ -29,7 +29,8 @@ const isHostedOutcome = (v: string | null): v is HostedOutcome =>
   v === 'ok' || v === 'processing' || v === 'payment_failed' || v === 'failed' || v === 'abandoned'
 
 export const HOSTED_STATUS_PARAM = 'hosted_status'
-const RETURN_PARAMS = [HOSTED_STATUS_PARAM, 'hosted_error']
+export const HOSTED_DEPARTURE_PARAM = 'hosted_departure'
+const RETURN_PARAMS = [HOSTED_STATUS_PARAM, 'hosted_error', HOSTED_DEPARTURE_PARAM]
 
 /**
  * Read the hosted-flow return outcome from the current URL and strip the
@@ -56,13 +57,14 @@ export const consumeHostedReturn = (): HostedReturn | null => {
   const status = params.get(HOSTED_STATUS_PARAM)
   if (!isHostedOutcome(status)) return null
   const ret: HostedReturn = { status, error: params.get('hosted_error') ?? undefined }
+  const carried = params.get(HOSTED_DEPARTURE_PARAM)
 
   RETURN_PARAMS.forEach(p => params.delete(p))
   const search = params.toString()
   const nextUrl = `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`
   window.history.replaceState(window.history.state, '', nextUrl)
 
-  const departure = consumeHostedDeparture()
+  const departure = consumeHostedDeparture() ?? parseDeparture(carried)
   const consumed = departure ? { ...ret, departure } : ret
   lastConsumed = { url: nextUrl, ret: consumed, at: Date.now() }
   return consumed
@@ -72,21 +74,26 @@ const DEPARTURE_KEY = 'hosted_departure'
 // An older departure is ignored so a stale snapshot can't hide a real failure on a later visit.
 const HOSTED_STASH_TTL_MS = 60 * 60 * 1000
 
+// Kept for an embed following the flow in a tab: its reload carries it when storage is blocked.
+let departing: string | null = null
+
 /** Save the rail (and known methods) before redirecting; the return carries neither. */
 export const stashHostedDeparture = (departure: HostedDeparture): void => {
   if (typeof window === 'undefined') return
+  departing = JSON.stringify({ ...departure, ts: Date.now() })
   try {
-    window.sessionStorage.setItem(DEPARTURE_KEY, JSON.stringify({ ...departure, ts: Date.now() }))
+    window.sessionStorage.setItem(DEPARTURE_KEY, departing)
   } catch {
     // sessionStorage can throw (private mode, quota); messages then stay rail-neutral.
   }
 }
 
-const consumeHostedDeparture = (): HostedDeparture | undefined => {
+/** The departure an embed's reload carries in `hosted_departure`, so it needs no storage. */
+export const pendingDeparture = (): string | null => departing
+
+export const parseDeparture = (raw: string | null | undefined): HostedDeparture | undefined => {
+  if (!raw) return undefined
   try {
-    const raw = window.sessionStorage.getItem(DEPARTURE_KEY)
-    if (!raw) return undefined
-    window.sessionStorage.removeItem(DEPARTURE_KEY)
     const parsed = JSON.parse(raw) as { rail?: unknown; paymentMethodIds?: unknown; ts?: unknown }
     if (typeof parsed.ts !== 'number' || Date.now() - parsed.ts > HOSTED_STASH_TTL_MS)
       return undefined
@@ -97,6 +104,16 @@ const consumeHostedDeparture = (): HostedDeparture | undefined => {
         ? parsed.paymentMethodIds.filter((id): id is string => typeof id === 'string')
         : undefined,
     }
+  } catch {
+    return undefined
+  }
+}
+
+const consumeHostedDeparture = (): HostedDeparture | undefined => {
+  try {
+    const raw = window.sessionStorage.getItem(DEPARTURE_KEY)
+    if (raw) window.sessionStorage.removeItem(DEPARTURE_KEY)
+    return parseDeparture(raw)
   } catch {
     return undefined
   }

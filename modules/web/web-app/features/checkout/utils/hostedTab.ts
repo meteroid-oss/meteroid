@@ -1,4 +1,9 @@
-import { HOSTED_STATUS_PARAM, isEmbeddedPortal } from './hostedReturn'
+import {
+  HOSTED_DEPARTURE_PARAM,
+  HOSTED_STATUS_PARAM,
+  isEmbeddedPortal,
+  pendingDeparture,
+} from './hostedReturn'
 
 /** Posted by `/portal/hosted-complete` to the frame that opened the hosted flow. */
 export const HOSTED_RETURN_MESSAGE = 'meteroid:hosted-return'
@@ -27,11 +32,18 @@ export const withHostedTab = async <T>(start: () => Promise<T>): Promise<T> => {
 }
 
 /** The outcome as a same-page return carries it, so the page's own return handling runs. */
-export const returnedUrl = (href: string, status: string, error?: string): string => {
+export const returnedUrl = (
+  href: string,
+  status: string,
+  error?: string,
+  departure?: string | null
+): string => {
   const url = new URL(href)
   url.searchParams.set(HOSTED_STATUS_PARAM, status)
   if (error) url.searchParams.set('hosted_error', error)
   else url.searchParams.delete('hosted_error')
+  if (departure) url.searchParams.set(HOSTED_DEPARTURE_PARAM, departure)
+  else url.searchParams.delete(HOSTED_DEPARTURE_PARAM)
   return url.toString()
 }
 
@@ -44,7 +56,7 @@ const followTab = (tab: Window) => {
   const finish = (status: string, error?: string) => {
     window.removeEventListener('message', onMessage)
     document.removeEventListener('visibilitychange', onVisible)
-    window.location.replace(returnedUrl(window.location.href, status, error))
+    window.location.replace(returnedUrl(window.location.href, status, error, pendingDeparture()))
   }
   const onMessage = (event: MessageEvent) => {
     if (event.origin !== window.location.origin || event.source !== tab) return

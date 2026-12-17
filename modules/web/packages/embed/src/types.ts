@@ -65,15 +65,16 @@ export interface BillingPortalOptions {
   onNavigate?: (target: string) => void
   /**
    * Called when the customer set up a payment method from the embed. A provider whose page can't
-   * be framed (Mollie, GoCardless, Stancer) opens in a new tab; the embed updates once it's done:
-   * `succeeded` when the method is saved, `processing` when the provider hasn't confirmed it yet.
-   * A hint for your UI: confirm with the API or a webhook before relying on it.
+   * be framed (Mollie, GoCardless, Stancer) opens in a new tab; the embed updates once it's done.
+   * The status is a `return_url`'s `meteroid_status`. A hint for your UI: confirm with the API or a
+   * webhook before relying on it.
    */
   onPaymentMethod?: (event: PaymentMethodEvent) => void
 }
 
 export interface PaymentMethodEvent {
-  status: 'succeeded' | 'processing'
+  /** `processing` while the provider confirms it; `canceled` when the customer left its page. */
+  status: 'succeeded' | 'processing' | 'failed' | 'canceled'
   /** The saved method, when known. */
   paymentMethodId?: string
 }

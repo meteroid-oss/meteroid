@@ -210,8 +210,8 @@ new tab itself and posts nothing.
 A payment provider whose page refuses to be framed (Mollie, GoCardless, Stancer) opens in a new
 tab, from the embed as from a framed checkout or invoice page. When the customer is done, the tab
 reports back and closes, and the frame updates as if the provider had returned to it. A method set
-up from the embed posts `meteroid:payment-method` with `succeeded` (or `processing` while the
-provider confirms it). Use it to move your UI along, and confirm through the API or a webhook
+up from the embed posts `meteroid:payment-method` with the status a `return_url` gets:
+`succeeded`, `processing` while the provider confirms it, `failed` or `canceled`. Use it to move your UI along, and confirm through the API or a webhook
 before activating anything. To bring the customer back to your page from that tab instead, mint
 the token with a `return_url` (see below).
 

@@ -55,10 +55,17 @@ fn merchant_return_hmac(key: &SecretString, url: &str) -> Hmac<Sha256> {
     mac
 }
 
+/// Where a hosted flow opened from an embedded portal returns: the tab reports back to the embed
+/// and closes, so it never goes on to a merchant return URL.
+pub const EMBED_HOSTED_COMPLETE_PATH: &str = "/portal/hosted-complete";
+
 /// `page` with the token's merchant return URL and its MAC, so the return handler can redirect
-/// off the portal's origin to that URL only.
+/// off the portal's origin to that URL only. An embed's page stays as it is.
 pub fn with_merchant_return(key: &SecretString, page: &str, merchant_url: &str) -> Option<String> {
     let mut url = url::Url::parse(page).ok()?;
+    if url.path() == EMBED_HOSTED_COMPLETE_PATH {
+        return Some(page.to_string());
+    }
     let mac = URL_SAFE_NO_PAD.encode(
         merchant_return_hmac(key, merchant_url)
             .finalize()
@@ -394,7 +401,7 @@ mod tests {
         let other = SecretString::from("other".to_string());
         let page = with_merchant_return(
             &key,
-            "https://portal.acme.com/portal/hosted-complete?x=1",
+            "https://portal.acme.com/portal/customer?x=1",
             "https://console.example.com/billing?org=1",
         )
         .unwrap();
@@ -408,6 +415,16 @@ mod tests {
         assert_eq!(
             verified_merchant_return(&key, "https://portal.acme.com/portal/customer"),
             None
+        );
+    }
+
+    #[test]
+    fn an_embeds_tab_never_goes_on_to_the_merchant() {
+        let key = SecretString::from("secret".to_string());
+        let page = "https://portal.acme.com/portal/hosted-complete?x=1";
+        assert_eq!(
+            with_merchant_return(&key, page, "https://console.example.com/billing").as_deref(),
+            Some(page)
         );
     }
 

@@ -47,8 +47,11 @@ const HOSTED_TOAST_ID = 'hosted-payment-method-return'
 const railNoun = (rail?: HostedRail) =>
   rail === 'directDebit' ? 'direct debit mandate' : rail === 'card' ? 'card' : 'payment method'
 
-/** Tells the page embedding the portal that a method set up on a provider's page arrived. */
-const notifyEmbedHost = (status: 'succeeded' | 'processing', paymentMethodId?: string) => {
+/** Tells the page embedding the portal how a set-up on a provider's page ended, as `meteroid_status` does. */
+const notifyEmbedHost = (
+  status: 'succeeded' | 'processing' | 'failed' | 'canceled',
+  paymentMethodId?: string
+) => {
   if (window.parent === window) return
   window.parent.postMessage({ type: 'meteroid:payment-method', status, paymentMethodId }, '*')
 }
@@ -287,6 +290,7 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
       toast.loading(`Confirming your ${railNoun(ret.departure?.rail)}…`, { id: HOSTED_TOAST_ID })
     } else {
       toast.error(hostedReturnErrorMessage(ret), { id: HOSTED_TOAST_ID })
+      notifyEmbedHost(ret.status === 'abandoned' ? 'canceled' : 'failed')
     }
   }, [hostedRet])
 
