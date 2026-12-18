@@ -252,4 +252,7 @@ Copyright 2026 Meteroid
 The code of this repository is licensed under the AGPL v3: see [LICENSE](LICENSE).
 Meteroid Enterprise and the default images are licensed under the Meteroid Enterprise License: see [editions/enterprise/LICENSE](editions/enterprise/LICENSE).
 
+Meteroid and the Meteroid logo are trademarks of Meteroid. The licenses above grant no rights to use them, except as our
+[trademark policy](TRADEMARKS.md) allows.
+
 For enterprise support or custom licensing, contact us at [hey@meteroid.com](mailto:hey@meteroid.com).
