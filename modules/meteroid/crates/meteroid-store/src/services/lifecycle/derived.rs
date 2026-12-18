@@ -477,7 +477,10 @@ impl Services {
         if matches!(issue, Issue::StateOnly)
             && (ends
                 || (periods_due && crosses)
-                || settles_a_switch(conn, &row, &step.transitions).await?)
+                || settles_a_switch(conn, &row, &step.transitions).await?
+                || !same_version_changes(conn, &row, derived.plan_version, now)
+                    .await?
+                    .is_empty())
         {
             db(SubscriptionRow::set_next_wake_at(conn, subscription_id, Some(now)).await)?;
             return Ok(Some(Stepped {
@@ -508,7 +511,7 @@ impl Services {
         self.write_state_tx(conn, &row, &stored, &derived, &step, ending)
             .await?;
 
-        let switches: Vec<(PlanVersionId, PlanVersionId, NaiveDate)> = step
+        let mut switches: Vec<(PlanVersionId, PlanVersionId, NaiveDate)> = step
             .transitions
             .iter()
             .filter_map(|transition| match transition {
@@ -516,10 +519,13 @@ impl Services {
                 Transition::Status { .. } => None,
             })
             .collect();
+        switches.extend(same_version_changes(conn, &row, derived.plan_version, now).await?);
+        switches.sort_by_key(|(_, _, on)| *on);
         for (from, to, on) in &switches {
             self.record_switch_tx(conn, actor, &row, *from, *to, *on, &stored_period)
                 .await?;
         }
+        record_left_unrecorded_tx(conn, &row, derived.plan_version, now).await?;
         let amended = self.record_amendments_tx(conn, &row, now).await?;
         self.record_waited_seat_changes_tx(conn, &row, now).await?;
         let plan_version = derived.plan_version.unwrap_or(row.plan_version_id);
@@ -529,8 +535,11 @@ impl Services {
             .unwrap_or(stored_period);
         if plan_version != row.plan_version_id {
             // Each switch on its day: the lines of the plan it leaves keep their coupons (B13).
-            let mut moves: Vec<(PlanVersionId, NaiveDate)> =
-                switches.iter().map(|(_, to, on)| (*to, *on)).collect();
+            let mut moves: Vec<(PlanVersionId, NaiveDate)> = switches
+                .iter()
+                .filter(|(from, to, _)| from != to)
+                .map(|(_, to, on)| (*to, *on))
+                .collect();
             if moves.last().is_none_or(|(to, _)| *to != plan_version) {
                 moves.push((plan_version, now.date_naive()));
             }
@@ -556,22 +565,12 @@ impl Services {
             .await)?;
         }
         // A switch to a free plan leaves the debts carried to its next invoice stranded (R-104).
-        for (_, to, on) in &switches {
+        for (_, to, on) in switches.iter().filter(|(from, to, _)| from != to) {
             if self.plan_is_free(conn, *to, tenant_id).await? {
                 let on = on.and_time(chrono::NaiveTime::MIN).and_utc();
                 self.reopen_stranded_debts_tx(conn, &row, on, now).await?;
             }
         }
-        // A change to another option of the same version switches no plan, and may keep the
-        // cadence: recorded as the period it starts begins.
-        if plan_version == row.plan_version_id
-            && derived.current_period != stored.current_period
-            && let Some((start, _)) = derived.current_period
-            && let Some(change) = written_ahead_change(conn, &row, plan_version, start).await?
-        {
-            record_changed_option(&self.store, conn, &row, &change, None).await?;
-        }
-
         // The fees in force today, restated before the documents that read it: a change at the
         // period's end moves the MRR with the renewal that applies it.
         let today = now.date_naive();
@@ -1786,15 +1785,96 @@ async fn written_ahead_change(
         )
         .await)?);
     }
-    Ok(changes.into_iter().find(|change| {
-        change.effective_at.date() == on
-            && change
-                .change
-                .pointer("/ApplyPlanChange/new_plan_version_id")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|id| id.parse::<PlanVersionId>().ok())
-                == Some(to)
-    }))
+    Ok(changes
+        .into_iter()
+        .find(|change| change.effective_at.date() == on && target_version(change) == Some(to)))
+}
+
+/// The plan changes written ahead, in force by `at` and still to record, that keep the version in
+/// force (another option, other prices): no plan transition names them, yet each applies as a
+/// switch from the version to itself, as an immediate one does (R-217). Those the stored period
+/// already passed are an earlier release's, recorded alone by [`record_left_unrecorded_tx`].
+async fn same_version_changes(
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    derived: Option<PlanVersionId>,
+    at: DateTime<Utc>,
+) -> StoreResult<Vec<(PlanVersionId, PlanVersionId, NaiveDate)>> {
+    Ok(unrecorded_same_version(conn, row, derived, at)
+        .await?
+        .into_iter()
+        .filter(|(change, _)| change.effective_at.date() > row.current_period_start)
+        .map(|(change, version)| (version, version, change.effective_at.date()))
+        .collect())
+}
+
+/// Marks applied the same-version changes an earlier release billed and never recorded: no
+/// give-back, option or signal, long settled by the invoices since.
+async fn record_left_unrecorded_tx(
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    derived: Option<PlanVersionId>,
+    at: DateTime<Utc>,
+) -> StoreResult<()> {
+    for (change, version) in unrecorded_same_version(conn, row, derived, at).await? {
+        let on = change.effective_at.date();
+        if on > row.current_period_start {
+            continue;
+        }
+        db(SubscriptionEventRow {
+            id: uuid::Uuid::now_v7(),
+            subscription_id: row.id,
+            event_type: SubscriptionEventType::Switch,
+            details: Some(serde_json::json!({
+                "new_plan_version_id": version.to_string(),
+                "old_plan_version_id": version.to_string(),
+                "event": change.id.as_uuid().to_string(),
+                "recorded_late": true,
+            })),
+            created_at: common_clock::now().naive_utc(),
+            mrr_delta: None,
+            bi_mrr_movement_log_id: None,
+            applies_to: on,
+        }
+        .insert(conn)
+        .await)?;
+    }
+    Ok(())
+}
+
+async fn unrecorded_same_version(
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    derived: Option<PlanVersionId>,
+    at: DateTime<Utc>,
+) -> StoreResult<Vec<(SubscriptionChangeRow, PlanVersionId)>> {
+    let version = derived.unwrap_or(row.plan_version_id);
+    let changes = db(SubscriptionChangeRow::list_in_force_unapplied(
+        conn,
+        &row.tenant_id,
+        row.id,
+        &[SubscriptionChangeKindEnum::PlanChange],
+        at.naive_utc(),
+    )
+    .await)?;
+    let mut kept = Vec::new();
+    for change in changes {
+        let on = change.effective_at.date();
+        if target_version(&change) == Some(version)
+            && !db(SubscriptionEventRow::switch_recorded(conn, row.id, version, on).await)?
+        {
+            kept.push((change, version));
+        }
+    }
+    Ok(kept)
+}
+
+fn target_version(change: &SubscriptionChangeRow) -> Option<PlanVersionId> {
+    change
+        .change
+        .pointer("/ApplyPlanChange/new_plan_version_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|id| id.parse::<PlanVersionId>().ok())
 }
 
 /// Whether a switch of `transitions` applies a change written ahead and is still to record: its

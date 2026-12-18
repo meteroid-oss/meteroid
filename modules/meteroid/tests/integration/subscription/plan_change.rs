@@ -4405,6 +4405,404 @@ async fn annual_basic_and_pro_by_option(env: &TestEnv) -> AnnualToOptions {
     seeded
 }
 
+/// Switching from Annual to Monthly on the same plan version leaves no pending change
+/// once the first monthly invoice has been paid.
+/// Rules: R-217
+#[rstest]
+#[tokio::test]
+async fn applied_option_change_leaves_no_pending_event(#[future] test_env: TestEnv) {
+    use common_domain::actor::Actor;
+    use meteroid_domain::enums::BillingPeriodEnum;
+    use meteroid_domain::plan_options::PlanOptionRef;
+    use meteroid_domain::subscription_changes::PlanTarget;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.set_consolidate_and_grace(false, 0).await;
+    let start = NaiveDate::from_ymd_opt(2027, 5, 17).unwrap();
+    let renewal = NaiveDate::from_ymd_opt(2028, 5, 17).unwrap();
+    let next_renewal = NaiveDate::from_ymd_opt(2028, 6, 17).unwrap();
+    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+
+    let version = annual_basic_and_pro_by_option(&env).await.pro;
+    let sub_id = subscription()
+        .plan_version(version)
+        .option("annual")
+        .start_date(start)
+        .on_start()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .has_count(1)
+        .invoice_at(0)
+        .has_period(start, renewal)
+        .has_total(12000)
+        .is_finalized_paid();
+
+    let monthly = PlanTarget {
+        version,
+        option: Some(PlanOptionRef::Alias("monthly".into())),
+        prices: vec![],
+    };
+    let change = env
+        .services()
+        .schedule_plan_change(Actor::System, sub_id, TENANT_ID, monthly, vec![])
+        .await
+        .expect("schedule monthly billing at renewal");
+    assert_eq!(change.scheduled_time, renewal.and_time(NaiveTime::MIN));
+
+    let before = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap();
+    assert_eq!(before.subscription.period, BillingPeriodEnum::Annual);
+    assert_eq!(before.pending_events.len(), 1);
+    assert_eq!(before.pending_events[0].id, change.id);
+
+    // Skip the paid year, then let the workers process renewal and the following day.
+    env.set_now(change.scheduled_time.and_utc() - chrono::Duration::hours(1));
+    env.run_until(renewal.succ_opt().unwrap()).await;
+
+    let after = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap();
+    assert_eq!(after.subscription.plan_version_id, version);
+    assert_eq!(after.subscription.period, BillingPeriodEnum::Monthly);
+    assert_eq!(after.subscription.current_period_end, Some(next_renewal));
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .has_count(2)
+        .invoice_at(1)
+        .has_period(renewal, next_renewal)
+        .has_total(1200)
+        .is_finalized_paid();
+
+    assert_eq!(
+        env.get_subscription(sub_id).await.plan_option_id,
+        Some(option_id(version, "monthly"))
+    );
+    assert!(
+        after.pending_events.is_empty(),
+        "the switch to monthly billing should no longer be pending after renewal"
+    );
+}
+
+/// Pro, sold Annual, switched to its Monthly option at the renewal of a paid year: the year from
+/// May 17, 2027, the switch on May 17, 2028, the month after it billed and paid.
+struct SwitchedToMonthly {
+    sub_id: SubscriptionId,
+    version: PlanVersionId,
+    change_id: ScheduledEventId,
+}
+
+const SWITCH_START: (i32, u32, u32) = (2027, 5, 17);
+
+fn switch_day(months: u32) -> NaiveDate {
+    let (year, month, day) = SWITCH_START;
+    NaiveDate::from_ymd_opt(year, month, day)
+        .unwrap()
+        .checked_add_months(chrono::Months::new(months))
+        .unwrap()
+}
+
+async fn annual_pro_switched_to_monthly(env: &TestEnv) -> SwitchedToMonthly {
+    use common_domain::actor::Actor;
+    use meteroid_domain::plan_options::PlanOptionRef;
+    use meteroid_domain::subscription_changes::PlanTarget;
+
+    env.seed_payments().await;
+    env.set_consolidate_and_grace(false, 0).await;
+    let (start, renewal) = (switch_day(0), switch_day(12));
+    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+
+    let version = annual_basic_and_pro_by_option(env).await.pro;
+    let sub_id = subscription()
+        .plan_version(version)
+        .option("annual")
+        .start_date(start)
+        .on_start()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+
+    let change = env
+        .services()
+        .schedule_plan_change(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PlanTarget {
+                version,
+                option: Some(PlanOptionRef::Alias("monthly".into())),
+                prices: vec![],
+            },
+            vec![],
+        )
+        .await
+        .expect("monthly billing from the renewal");
+    assert_eq!(change.scheduled_time, renewal.and_time(NaiveTime::MIN));
+
+    env.set_now(change.scheduled_time.and_utc() - chrono::Duration::hours(1));
+    env.run_until(renewal.succ_opt().unwrap()).await;
+    SwitchedToMonthly {
+        sub_id,
+        version,
+        change_id: change.id,
+    }
+}
+
+async fn pending_event_ids(env: &TestEnv, sub_id: SubscriptionId) -> Vec<ScheduledEventId> {
+    env.store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap()
+        .pending_events
+        .iter()
+        .map(|event| event.id)
+        .collect()
+}
+
+/// Deletes the Switch row naming `change_id`, as a release before it was recorded left it.
+async fn as_left_unrecorded(env: &TestEnv, sub_id: SubscriptionId, change_id: ScheduledEventId) {
+    use diesel_models::run::RunQueryDsl;
+    let deleted = diesel::sql_query(
+        "DELETE FROM subscription_event
+         WHERE subscription_id = $1 AND event_type = 'SWITCH' AND details ->> 'event' = $2",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(sub_id.as_uuid())
+    .bind::<diesel::sql_types::Text, _>(change_id.as_uuid().to_string())
+    .execute(&mut env.conn().await)
+    .await
+    .expect("the switch row deleted");
+    assert_eq!(deleted, 1, "one switch row named the change");
+}
+
+/// An option change the renewal applied is never withdrawn, by its own cancellation or by the
+/// plan change after it, even left unrecorded by an earlier release: its month stays billed as
+/// it was, and the next step records it.
+/// Rules: R-217
+#[rstest]
+#[tokio::test]
+async fn an_applied_option_change_is_never_withdrawn(#[future] test_env: TestEnv) {
+    use common_domain::actor::Actor;
+    use meteroid_domain::enums::BillingPeriodEnum;
+    use meteroid_domain::plan_options::PlanOptionRef;
+    use meteroid_domain::subscription_changes::PlanTarget;
+
+    let env = test_env.await;
+    let switched = annual_pro_switched_to_monthly(&env).await;
+    let sub_id = switched.sub_id;
+    let (renewal, next_renewal) = (switch_day(12), switch_day(13));
+
+    assert!(
+        env.services()
+            .cancel_scheduled_event(Actor::System, switched.change_id, sub_id, TENANT_ID)
+            .await
+            .is_err(),
+        "a recorded change is not pending"
+    );
+
+    as_left_unrecorded(&env, sub_id, switched.change_id).await;
+    assert_eq!(
+        pending_event_ids(&env, sub_id).await,
+        vec![switched.change_id]
+    );
+    assert!(
+        env.services()
+            .cancel_scheduled_event(Actor::System, switched.change_id, sub_id, TENANT_ID)
+            .await
+            .is_err(),
+        "the period it started is billed"
+    );
+    let back_to_annual = env
+        .services()
+        .schedule_plan_change(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PlanTarget {
+                version: switched.version,
+                option: Some(PlanOptionRef::Alias("annual".into())),
+                prices: vec![],
+            },
+            vec![],
+        )
+        .await
+        .expect("annual billing again from the next renewal");
+    assert_eq!(
+        back_to_annual.scheduled_time,
+        next_renewal.and_time(NaiveTime::MIN)
+    );
+
+    let sub = env.get_subscription(sub_id).await;
+    assert!(matches!(sub.period, DieselBillingPeriodEnum::Monthly));
+    assert_eq!(sub.current_period_start, renewal);
+    assert_eq!(
+        pending_event_ids(&env, sub_id).await,
+        vec![back_to_annual.id],
+        "recorded by the step of the change scheduled after it, not withdrawn"
+    );
+
+    env.run_until(next_renewal.succ_opt().unwrap()).await;
+    let after = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap();
+    assert_eq!(after.subscription.period, BillingPeriodEnum::Annual);
+    assert!(after.pending_events.is_empty());
+    assert_eq!(
+        env.get_subscription(sub_id).await.plan_option_id,
+        Some(option_id(switched.version, "annual"))
+    );
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(3);
+    invoices
+        .assert()
+        .invoice_at(1)
+        .has_period(renewal, next_renewal)
+        .has_total(1200)
+        .is_finalized_paid();
+    invoices
+        .assert()
+        .invoice_at(2)
+        .has_period(next_renewal, switch_day(25))
+        .has_total(12000);
+    assert_eq!(credited_by_notes(&env, sub_id).await, 0);
+}
+
+/// Pro sold Annual beside a monthly support fee renews monthly; its Monthly option scheduled for
+/// the period's end, Feb 1, ends the year billed in advance there, which gives back its unused
+/// days, 12000 × 334/365 = 10981, once, as a change to another plan does.
+/// Rules: R-077, R-217
+#[rstest]
+#[tokio::test]
+async fn an_option_change_at_a_monthly_end_gives_back_the_rest_of_the_year(
+    #[future] test_env: TestEnv,
+) {
+    use common_domain::actor::Actor;
+    use meteroid_domain::plan_options::PlanOptionRef;
+    use meteroid_domain::subscription_changes::PlanTarget;
+
+    let env = test_env.await;
+    env.set_consolidate_and_grace(false, 0).await;
+    let start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+    let switch = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
+    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+
+    let version = PlanVersionId::new();
+    let mut platform = SeedComp::rate(
+        PriceComponentId::new(),
+        "Platform Fee",
+        PRODUCT_PLATFORM_FEE_ID,
+        PriceId::new(),
+        DieselBillingPeriodEnum::Monthly,
+        Decimal::new(1200, 2),
+    );
+    platform.prices.push(SeedPrice {
+        id: PriceId::new(),
+        cadence: DieselBillingPeriodEnum::Annual,
+        pricing: Pricing::Rate {
+            rate: Decimal::new(12000, 2),
+        },
+    });
+    PlanSeed::new(PlanId::new(), "Pro with support", version)
+        .options(&[
+            ("Monthly", DieselBillingPeriodEnum::Monthly),
+            ("Annual", DieselBillingPeriodEnum::Annual),
+        ])
+        .components(vec![
+            platform,
+            SeedComp::extra_recurring(
+                PriceComponentId::new(),
+                "Support",
+                PRODUCT_EXTRA_ADVANCE_ID,
+                PriceId::new(),
+                DieselBillingPeriodEnum::Monthly,
+                Decimal::new(500, 2),
+                1,
+                BillingType::Advance,
+            ),
+        ])
+        .seed(&mut env.conn().await)
+        .await
+        .expect("a plan sold Monthly or Annual, with monthly support");
+
+    let sub_id = subscription()
+        .plan_version(version)
+        .option("annual")
+        .start_date(start)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+    env.get_subscription(sub_id)
+        .await
+        .assert()
+        .has_period_start(start)
+        .has_period_end(switch);
+
+    let change = env
+        .services()
+        .schedule_plan_change(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PlanTarget {
+                version,
+                option: Some(PlanOptionRef::Alias("monthly".into())),
+                prices: vec![],
+            },
+            vec![],
+        )
+        .await
+        .expect("monthly billing from the period's end");
+    assert_eq!(change.scheduled_time, switch.and_time(NaiveTime::MIN));
+
+    env.run_until(NaiveDate::from_ymd_opt(2025, 3, 2).unwrap())
+        .await;
+
+    assert_eq!(
+        env.get_subscription(sub_id).await.plan_option_id,
+        Some(option_id(version, "monthly"))
+    );
+    assert!(pending_event_ids(&env, sub_id).await.is_empty());
+    assert_eq!(credited_by_notes(&env, sub_id).await, 10981);
+
+    // Left unrecorded by an earlier release, recorded by the next renewal without its give-back.
+    as_left_unrecorded(&env, sub_id, change.id).await;
+    env.run_until(NaiveDate::from_ymd_opt(2025, 4, 2).unwrap())
+        .await;
+    assert!(pending_event_ids(&env, sub_id).await.is_empty());
+    assert_eq!(credited_by_notes(&env, sub_id).await, 10981);
+    let invoices = env.get_invoices(sub_id).await;
+    let billed: Vec<(NaiveDate, i64)> = invoices
+        .iter()
+        .map(|invoice| (invoice.billing_period_start, invoice.total))
+        .collect();
+    assert_eq!(
+        billed,
+        vec![
+            (start, 12500),
+            (switch, 1700),
+            (NaiveDate::from_ymd_opt(2025, 3, 1).unwrap(), 1700),
+            (NaiveDate::from_ymd_opt(2025, 4, 1).unwrap(), 1700),
+        ]
+    );
+}
+
 /// A change naming no option, to a version without the subscription's alias, lands on the option
 /// billing on the subscription's period: an annual subscriber stays annual, not on the first
 /// option sold.

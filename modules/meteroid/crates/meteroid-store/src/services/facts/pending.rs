@@ -1473,6 +1473,11 @@ pub(crate) async fn withdraw_pending_tx(
     };
     let written: WrittenFacts = serde_json::from_value(record)
         .map_err(|error| Report::new(StoreError::SerdeError("written facts".into(), error)))?;
+    if change.kind == SubscriptionChangeKindEnum::PlanChange
+        && applied_by_the_period(conn, change).await?
+    {
+        return Ok(false);
+    }
     if !db(SubscriptionChangeRow::withdraw(conn, &change.id, reason).await)? {
         return Ok(false);
     }
@@ -1492,6 +1497,25 @@ pub(crate) async fn withdraw_pending_tx(
     )
     .await)?;
     Ok(true)
+}
+
+/// Whether the stored period already started on or after the change's day: billed under it, even
+/// before its switch is recorded (one of an earlier release, a step still to run, R-217).
+async fn applied_by_the_period(
+    conn: &mut PgConn,
+    change: &SubscriptionChangeRow,
+) -> StoreResult<bool> {
+    let subscription = db(SubscriptionRow::get_subscription_by_id(
+        conn,
+        &change.tenant_id,
+        change.subscription_id,
+    )
+    .await)?
+    .subscription;
+    Ok(
+        change.effective_at.date() <= subscription.current_period_start
+            && change.effective_at <= common_clock::now().naive_utc(),
+    )
 }
 
 /// An amendment scheduled for its period's end that a later change left inside a period (a
