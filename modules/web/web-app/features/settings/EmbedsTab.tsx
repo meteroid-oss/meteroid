@@ -4,7 +4,7 @@ import { FunctionComponent } from 'react'
  * Developer-facing documentation for embedding the customer billing portal
  * into the tenant's own product. The portal itself is at
  * `/portal/customer?token=<CUSTOMER_PORTAL_TOKEN>`; tokens are minted
- * server-side and the `@md/portal-embed` SDK wraps the iframe.
+ * server-side and the `/embed.js` loader, or `@meteroid/react`, wraps the iframe.
  */
 const Code = ({ children }: { children: string }) => (
   <pre className="bg-muted text-foreground rounded-lg p-4 text-xs font-mono overflow-x-auto leading-relaxed">
@@ -84,11 +84,18 @@ export const EmbedsTab: FunctionComponent = () => {
 
       <Section
         title="2c. React component"
-        description="Install @md/portal-embed and render the typed wrapper."
+        description="Install @meteroid/react. The provider asks your backend for the token (step 1) and refreshes it."
       >
-        <Code>{`import { BillingPortal } from '@md/portal-embed/react'
+        <Code>{`npm install @meteroid/react
 
-<BillingPortal token={portalToken} view="plan" accent="#C6F94E" radius="Modern" />`}</Code>
+import { BillingEmbed, MeteroidProvider } from '@meteroid/react'
+
+<MeteroidProvider
+  getToken={() => fetch('/billing-token', { method: 'POST' }).then(r => r.json())}
+  customerKey={org.id}
+>
+  <BillingEmbed view="plan" accent="#C6F94E" radius="Modern" />
+</MeteroidProvider>`}</Code>
       </Section>
 
       <Section

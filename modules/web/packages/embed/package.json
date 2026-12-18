@@ -4,7 +4,7 @@
   "description": "Embeddable Meteroid customer billing portal — vanilla + React.",
   "type": "module",
   "sideEffects": false,
-  "private": false,
+  "private": true,
   "license": "MIT",
   "scripts": {
     "build": "tsup",

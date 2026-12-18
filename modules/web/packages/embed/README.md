@@ -14,20 +14,18 @@ wrapper.
 
 ## Install
 
-```sh
-pnpm add @md/portal-embed
-# react is only needed for the React entry point
-pnpm add react react-dom
-```
+Not published to npm: the web app serves this build as `/embed.js`, in step with the portal (see
+the script-tag quick start). In an app with a bundler, use
+[`@meteroid/browser`](https://www.npmjs.com/package/@meteroid/browser) or
+[`@meteroid/react`](https://www.npmjs.com/package/@meteroid/react), which embed the same views.
 
 ## Quick start — vanilla (`<script>`)
 
 ```html
+<script src="https://app.meteroid.com/embed.js"></script>
 <div id="billing"></div>
-<script type="module">
-  import { mountBillingPortal } from '@md/portal-embed'
-
-  const handle = mountBillingPortal('#billing', {
+<script>
+  const handle = Meteroid.mountBillingPortal('#billing', {
     token: PORTAL_TOKEN, // minted server-side, see below
     baseUrl: 'https://app.meteroid.com',
     view: 'plan',
@@ -49,20 +47,18 @@ pnpm add react react-dom
 
 ## Quick start — React
 
+Use [`@meteroid/react`](https://www.npmjs.com/package/@meteroid/react): its provider asks your
+backend for the token and refreshes it.
+
 ```tsx
-import { BillingPortal, BillingEmbed } from '@md/portal-embed/react'
+import { BillingEmbed, MeteroidProvider } from '@meteroid/react'
 
-export function Billing({ token }: { token: string }) {
-  return (
-    <>
-      {/* full portal */}
-      <BillingPortal token={token} accent="#C6F94E" />
-
-      {/* compact widget — BillingEmbed takes `view` up front */}
-      <BillingEmbed view="invoices" token={token} theme="dark" />
-    </>
-  )
-}
+<MeteroidProvider
+  getToken={() => fetch('/billing-token', { method: 'POST' }).then(r => r.json())}
+  customerKey={org.id}
+>
+  <BillingEmbed view="invoices" theme="dark" />
+</MeteroidProvider>
 ```
 
 ## Minting a portal token (proxy pattern)
@@ -141,16 +137,14 @@ portal runs it: the reasons and offers you configured when Retention is on, the
 plain confirmation otherwise. It resolves once the customer is done.
 
 ```js
-import { openCancelFlow } from '@md/portal-embed'
-
-const { outcome, effectiveDate } = await openCancelFlow({ token, subscriptionId: 'sub_123' })
+const { outcome, effectiveDate } = await Meteroid.openCancelFlow({ token, subscriptionId: 'sub_123' })
 // outcome: 'cancelled' | 'saved' | 'contact_requested' | 'closed'
 if (outcome !== 'closed') refreshBilling()
 ```
 
 The overlay closes when the customer is done; show your own confirmation, using `effectiveDate`.
 
-From the script tag, call `Meteroid.openCancelFlow(...)`. The token needs the
+The token needs the
 `manage` scope. For a flow in your own UI, use the server or client API's
 cancellation endpoints instead.
 
@@ -226,8 +220,7 @@ If you render the `<iframe>` yourself with a `sandbox` attribute, include `allow
   cancel flow as an overlay; see above.
 - `buildEmbedUrl(options) → string` — the iframe `src`, if you want to render the
   iframe yourself.
-- `<BillingPortal {...options} />` and `<BillingEmbed view {...options} />` from
-  `@md/portal-embed/react`.
+- In React, `@meteroid/react`'s `<BillingEmbed view {...options} />`.
 
 See `BillingPortalOptions` for the full option list.
 
