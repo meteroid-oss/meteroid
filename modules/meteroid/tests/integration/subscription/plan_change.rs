@@ -4405,6 +4405,92 @@ async fn annual_basic_and_pro_by_option(env: &TestEnv) -> AnnualToOptions {
     seeded
 }
 
+/// Switching from Annual to Monthly on the same plan version leaves no pending change
+/// once the first monthly invoice has been paid.
+#[rstest]
+#[tokio::test]
+async fn applied_option_change_leaves_no_pending_event(#[future] test_env: TestEnv) {
+    use common_domain::actor::Actor;
+    use meteroid_domain::enums::BillingPeriodEnum;
+    use meteroid_domain::plan_options::PlanOptionRef;
+    use meteroid_domain::subscription_changes::PlanTarget;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.set_consolidate_and_grace(false, 0).await;
+    let start = NaiveDate::from_ymd_opt(2027, 5, 17).unwrap();
+    let renewal = NaiveDate::from_ymd_opt(2028, 5, 17).unwrap();
+    let next_renewal = NaiveDate::from_ymd_opt(2028, 6, 17).unwrap();
+    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+
+    let version = annual_basic_and_pro_by_option(&env).await.pro;
+    let sub_id = subscription()
+        .plan_version(version)
+        .option("annual")
+        .start_date(start)
+        .on_start()
+        .no_trial()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    env.run_outbox_and_orchestration().await;
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .has_count(1)
+        .invoice_at(0)
+        .has_period(start, renewal)
+        .has_total(12000)
+        .is_finalized_paid();
+
+    let monthly = PlanTarget {
+        version,
+        option: Some(PlanOptionRef::Alias("monthly".into())),
+        prices: vec![],
+    };
+    let change = env
+        .services()
+        .schedule_plan_change(Actor::System, sub_id, TENANT_ID, monthly, vec![])
+        .await
+        .expect("schedule monthly billing at renewal");
+    assert_eq!(change.scheduled_time, renewal.and_time(NaiveTime::MIN));
+
+    let before = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap();
+    assert_eq!(before.subscription.period, BillingPeriodEnum::Annual);
+    assert_eq!(before.pending_events.len(), 1);
+    assert_eq!(before.pending_events[0].id, change.id);
+
+    // Skip the paid year, then let the workers process renewal and the following day.
+    env.set_now(change.scheduled_time.and_utc() - chrono::Duration::hours(1));
+    env.run_until(renewal.succ_opt().unwrap()).await;
+
+    let after = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .unwrap();
+    assert_eq!(after.subscription.plan_version_id, version);
+    assert_eq!(after.subscription.period, BillingPeriodEnum::Monthly);
+    assert_eq!(after.subscription.current_period_end, Some(next_renewal));
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .has_count(2)
+        .invoice_at(1)
+        .has_period(renewal, next_renewal)
+        .has_total(1200)
+        .is_finalized_paid();
+
+    assert!(
+        after.pending_events.is_empty(),
+        "the switch to monthly billing should no longer be pending after renewal"
+    );
+}
+
 /// A change naming no option, to a version without the subscription's alias, lands on the option
 /// billing on the subscription's period: an annual subscriber stays annual, not on the first
 /// option sold.
