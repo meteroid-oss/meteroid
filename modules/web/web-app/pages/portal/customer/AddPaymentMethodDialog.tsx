@@ -62,7 +62,11 @@ interface AddPaymentMethodDialogProps {
   onSuccess?: () => void
   cardConnectionId?: string
   directDebitConnectionId?: string
+  /** The tab it opens on, when that rail is offered. */
+  initialRail?: PaymentRail
 }
+
+export type PaymentRail = 'card' | 'directDebit'
 
 enum PaymentState {
   INITIAL = 'INITIAL',
@@ -247,10 +251,13 @@ export const AddPaymentMethodDialog: React.FC<AddPaymentMethodDialogProps> = ({
   onSuccess,
   cardConnectionId,
   directDebitConnectionId,
+  initialRail,
 }) => {
-  const [activeTab, setActiveTab] = useState<'card' | 'directDebit'>(
-    cardConnectionId ? 'card' : 'directDebit'
-  )
+  const [activeTab, setActiveTab] = useState<PaymentRail>(cardConnectionId ? 'card' : 'directDebit')
+  useEffect(() => {
+    const offered = initialRail === 'card' ? cardConnectionId : directDebitConnectionId
+    if (open && initialRail && offered) setActiveTab(initialRail)
+  }, [open, initialRail, cardConnectionId, directDebitConnectionId])
 
   // The dialog renders inside the PortalThemeProvider, so build the Stripe
   // appearance from the resolved portal config.

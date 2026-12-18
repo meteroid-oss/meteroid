@@ -5251,6 +5251,187 @@
         "x-idempotency": "required"
       }
     },
+    "/api/v2/customers/{id_or_external_id}/payment-method-options": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "List a customer's payment method options",
+        "description": "The payment methods the customer may set up with `POST …/payment-method-setups`, per the\nproviders of their invoicing entity.",
+        "operationId": "list_payment_method_options",
+        "parameters": [
+          {
+            "name": "id_or_external_id",
+            "in": "path",
+            "description": "Customer id, or its external id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodOptionList"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "type": "card",
+                      "available": true
+                    },
+                    {
+                      "type": "direct_debit",
+                      "available": true
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/v2/customers/{id_or_external_id}/payment-method-setups": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Start a payment method set-up",
+        "description": "The page to send the customer's browser to, to add a card or a direct debit mandate from your\nown UI. They come back to `return_url`.",
+        "operationId": "create_payment_method_setup",
+        "parameters": [
+          {
+            "name": "id_or_external_id",
+            "in": "path",
+            "description": "Customer id, or its external id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency-Key"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodSetupInput"
+              },
+              "example": {
+                "type": "direct_debit",
+                "return_url": "https://console.northwind.ai/billing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodSetup"
+                },
+                "example": {
+                  "type": "direct_debit",
+                  "url": "https://www.mollie.com/checkout/select-method/7UhSN1zuXS"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundWithKey"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictWithKey",
+            "description": "The provider cannot take the customer yet (e.g. no email), as `detail` says. Also `idempotency_request_in_progress`, `idempotency_response_lost`, `idempotency_response_not_kept`: see the `Idempotency-Key` header."
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "A type the customer is not offered, or a `return_url` that is not http(s). Also `idempotency_key_reused`: see the `Idempotency-Key` header."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
     "/api/v2/customers/{id_or_external_id}/payment-methods": {
       "get": {
         "tags": [
@@ -39750,6 +39931,87 @@
             "description": "Pass it as `after` for the next page; null on the last."
           }
         }
+      },
+      "PaymentMethodOption": {
+        "type": "object",
+        "description": "A payment method the customer may set up, per their invoicing entity's providers.",
+        "required": [
+          "type",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether a set-up starts; when not, `unavailable_reason` says why, as the customer may\nread it (a provider refusing the customer's details)."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          },
+          "unavailable_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentMethodOptionList": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodOption"
+            },
+            "description": "Only the types offered; none when the customer pays by bank transfer only."
+          }
+        }
+      },
+      "PaymentMethodSetup": {
+        "type": "object",
+        "description": "Where to send the customer's browser to add the payment method.",
+        "required": [
+          "type",
+          "url"
+        ],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          },
+          "url": {
+            "type": "string",
+            "description": "The provider's page (Mollie, GoCardless, Stancer), or the portal's form for a provider\nwhose form mounts in a page (Stripe). Single use: start a new set-up for a new attempt."
+          }
+        }
+      },
+      "PaymentMethodSetupInput": {
+        "type": "object",
+        "required": [
+          "type",
+          "return_url"
+        ],
+        "properties": {
+          "return_url": {
+            "type": "string",
+            "description": "Your page the customer comes back to, with\n`meteroid_status=succeeded|processing|failed|canceled`. A hint for your UI: confirm with\nthe payment methods' list or a webhook."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentMethodSetupType": {
+        "type": "string",
+        "description": "What a customer sets up: a card, or a direct debit mandate on their bank account.",
+        "enum": [
+          "card",
+          "direct_debit"
+        ],
+        "x-extensible-enum": [
+          "card",
+          "direct_debit"
+        ]
       },
       "PaymentMethodType": {
         "type": "string",

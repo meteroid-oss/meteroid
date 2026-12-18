@@ -194,14 +194,20 @@
   }
 }
 
-/* Embed mode: make the document see-through so the portal iframe blends into
-   the host page. `color-scheme` must be neutralized too — a `dark` scheme makes
-   the browser paint an opaque dark canvas behind a transparent body. These
-   `!important` rules beat ThemeProvider's inline `colorScheme`/`bg-background`. */
+/* Embed mode: a see-through document. A browser paints an opaque canvas under an iframe whose
+   root `color-scheme` differs from the iframe element's, so the root stays `normal` and the host
+   sets `color-scheme: normal` on the iframe (the SDKs do). The portal's own root follows its
+   theme, for native controls. These `!important` rules beat ThemeProvider's inline styles. */
 html.mtp-embed,
 html.mtp-embed body {
   background: transparent !important;
   color-scheme: normal !important;
+}
+html.mtp-embed [data-mtp-theme='dark'] {
+  color-scheme: dark;
+}
+html.mtp-embed [data-mtp-theme='light'] {
+  color-scheme: light;
 }
 
 /* Inter's display cut (optical size 32), for headings and large figures — "Inter Display" in Figma. */

@@ -168,6 +168,10 @@ the tenant's branding, then the built-in defaults.
 | `accent` | hex color, e.g. `#C6F94E`       | `?accent=`        |
 | `radius` | `Sharp` \| `Modern` \| `Rounded`| `?radius=`        |
 
+Building the `<iframe>` yourself? Give it `style="color-scheme: normal"`. On a page in a dark
+`color-scheme` the browser otherwise paints an opaque canvas under the embed's transparent
+background; the SDK sets it for you.
+
 ### Curated palette overrides
 
 To match a host product's look beyond the accent, override a small, stable set

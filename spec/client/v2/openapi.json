@@ -634,22 +634,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Nothing is to pay on it",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Meteroid-Version": {
-                "$ref": "#/components/headers/Meteroid-Version"
-              },
-              "Request-Id": {
-                "$ref": "#/components/headers/Request-Id"
-              }
-            }
+            "$ref": "#/components/responses/Conflict"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests2"
@@ -721,6 +706,133 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found, or no PDF yet"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests2"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "customer_token": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/client/v2/payment-method-options": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "List payment method options",
+        "description": "The payment methods the customer may set up with `POST /payment-method-setups`.",
+        "operationId": "list_payment_method_options",
+        "responses": {
+          "200": {
+            "description": "The options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodOptionList"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests2"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "customer_token": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/client/v2/payment-method-setups": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Start a payment method set-up",
+        "description": "The page to send the customer to, to add a card or a direct debit mandate; they come back to\n`return_url`. Requires the `manage` scope, and the portal letting the customer change their\npayment methods.",
+        "operationId": "create_payment_method_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodSetupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodSetup"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden2",
+            "description": "The portal does not let the customer change their payment methods"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The provider cannot take the customer yet, as `detail` says"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "A type the customer is not offered, or a `return_url` that is not http(s)"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests2"
@@ -3978,6 +4090,87 @@
           }
         }
       },
+      "PaymentMethodOption": {
+        "type": "object",
+        "description": "A payment method the customer may set up, per their invoicing entity's providers.",
+        "required": [
+          "type",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether a set-up starts; when not, `unavailable_reason` says why, as the customer may\nread it (a provider refusing the customer's details)."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          },
+          "unavailable_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentMethodOptionList": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodOption"
+            },
+            "description": "Only the types offered; none when the customer pays by bank transfer only."
+          }
+        }
+      },
+      "PaymentMethodSetup": {
+        "type": "object",
+        "description": "Where to send the customer's browser to add the payment method.",
+        "required": [
+          "type",
+          "url"
+        ],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          },
+          "url": {
+            "type": "string",
+            "description": "The provider's page (Mollie, GoCardless, Stancer), or the portal's form for a provider\nwhose form mounts in a page (Stripe). Single use: start a new set-up for a new attempt."
+          }
+        }
+      },
+      "PaymentMethodSetupInput": {
+        "type": "object",
+        "required": [
+          "type",
+          "return_url"
+        ],
+        "properties": {
+          "return_url": {
+            "type": "string",
+            "description": "Your page the customer comes back to, with\n`meteroid_status=succeeded|processing|failed|canceled`. A hint for your UI: confirm with\nthe payment methods' list or a webhook."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PaymentMethodSetupType"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentMethodSetupType": {
+        "type": "string",
+        "description": "What a customer sets up: a card, or a direct debit mandate on their bank account.",
+        "enum": [
+          "card",
+          "direct_debit"
+        ],
+        "x-extensible-enum": [
+          "card",
+          "direct_debit"
+        ]
+      },
       "PaymentMethodType": {
         "type": "string",
         "description": "What a payment method is.",
@@ -5815,6 +6008,24 @@
                   "request_id": "req_0194f3c2a7b84e6f9d1c5a2b3e4f6a7b"
                 }
               }
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Nothing is to pay on it",
+        "headers": {
+          "Meteroid-Version": {
+            "$ref": "#/components/headers/Meteroid-Version"
+          },
+          "Request-Id": {
+            "$ref": "#/components/headers/Request-Id"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }

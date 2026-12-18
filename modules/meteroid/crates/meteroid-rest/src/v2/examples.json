@@ -8267,5 +8267,29 @@
   },
   "duplicate_quote": {
     "request": {}
+  },
+  "list_payment_method_options": {
+    "response": {
+      "data": [
+        {
+          "type": "card",
+          "available": true
+        },
+        {
+          "type": "direct_debit",
+          "available": true
+        }
+      ]
+    }
+  },
+  "create_payment_method_setup": {
+    "request": {
+      "type": "direct_debit",
+      "return_url": "https://console.northwind.ai/billing"
+    },
+    "response": {
+      "type": "direct_debit",
+      "url": "https://www.mollie.com/checkout/select-method/7UhSN1zuXS"
+    }
   }
 }

@@ -13,6 +13,7 @@ pub(crate) mod credits;
 mod entitlement_overrides;
 pub(crate) mod entitlements;
 pub mod model;
+pub mod payment_method_setups;
 pub mod payment_methods;
 pub(crate) mod read;
 pub mod resources;
@@ -25,6 +26,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(write::archive_customer))
         .routes(routes!(write::unarchive_customer))
         .routes(routes!(write::create_portal_token))
+        .routes(routes!(payment_method_setups::list_payment_method_options))
+        .routes(routes!(payment_method_setups::create_payment_method_setup))
         .routes(routes!(entitlements::get_entitlements))
         .routes(routes!(entitlements::get_entitlement))
         .routes(routes!(entitlements::report_usage))

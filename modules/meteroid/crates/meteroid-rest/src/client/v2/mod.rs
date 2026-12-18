@@ -115,6 +115,12 @@ pub fn client_api_v2(
     let (router, mut open_api) = OpenApiRouter::with_openapi(ClientV2ApiDoc::openapi())
         .routes(routes!(billing::get_customer))
         .routes(routes!(billing::list_payment_methods))
+        .routes(routes!(
+            crate::v2::customers::payment_method_setups::client_list_payment_method_options
+        ))
+        .routes(routes!(
+            crate::v2::customers::payment_method_setups::client_create_payment_method_setup
+        ))
         .routes(routes!(billing::list_wallets))
         .routes(routes!(entitlements::get_entitlements))
         .routes(routes!(entitlements::check_entitlement))

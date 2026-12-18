@@ -40,6 +40,8 @@ export const mountBillingPortal = (
   iframe.style.width = '100%'
   iframe.style.border = 'none'
   iframe.style.display = 'block'
+  // A host page in a dark `color-scheme` would otherwise get an opaque canvas under the embed.
+  iframe.style.colorScheme = 'normal'
   iframe.style.height = `${opts.height ?? DEFAULT_HEIGHT}px`
   iframe.setAttribute('allow', 'payment')
   if (opts.className) iframe.className = opts.className

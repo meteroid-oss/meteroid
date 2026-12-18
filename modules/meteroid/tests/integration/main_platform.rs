@@ -70,6 +70,7 @@ mod test_rest_client_api_v2;
 mod test_rest_client_public;
 mod test_rest_entitlements;
 mod test_rest_invoice_payments;
+mod test_rest_payment_method_setups;
 mod test_rest_portal_token;
 mod test_rest_public_api;
 mod test_rest_rate_cards;

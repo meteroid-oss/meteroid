@@ -24,6 +24,8 @@ pub const SHOWN: &[&str] = &[
     "update_customer",
     "archive_customer",
     "unarchive_customer",
+    "list_payment_method_options",
+    "create_payment_method_setup",
     "list_plans",
     "create_plan",
     "get_plan",

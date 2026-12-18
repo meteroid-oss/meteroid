@@ -4,7 +4,10 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BillingInfo } from '@/features/checkout/components/BillingInfo'
-import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
+import {
+  AddPaymentMethodDialog,
+  type PaymentRail,
+} from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import {
   removePaymentMethod,
@@ -86,6 +89,7 @@ export const SettingsScreen = () => {
   const methods = overview.paymentMethods
 
   const [addOpen, setAddOpen] = useState(false)
+  const [addRail, setAddRail] = useState<PaymentRail>()
   const [editing, setEditing] = useState(false)
   const access = useAccountAccess()
   const methodsAccess = access('managePaymentMethods')
@@ -94,14 +98,19 @@ export const SettingsScreen = () => {
     methodsAccess === PortalAccess.ALLOWED &&
     !!(overview.cardConnectionId || overview.directDebitConnectionId)
 
-  // `?action=payment-method` links straight to adding a payment method; dropped once read so a
-  // reload or a provider's return does not open it again.
+  // `?action=payment-method` (with `rail=card|direct_debit`) links straight to adding a payment
+  // method; dropped once read so a reload or a provider's return does not open it again.
   const [searchParams, setSearchParams] = useSearchParams()
   useEffect(() => {
     if (searchParams.get('action') !== 'payment-method') return
     const next = new URLSearchParams(searchParams)
+    const rail = searchParams.get('rail')
     next.delete('action')
+    next.delete('rail')
     setSearchParams(next, { replace: true })
+    if (rail === 'card' || rail === 'direct_debit') {
+      setAddRail(rail === 'card' ? 'card' : 'directDebit')
+    }
     if (canAddMethod) setAddOpen(true)
   }, [searchParams, setSearchParams, canAddMethod])
 
@@ -319,6 +328,7 @@ export const SettingsScreen = () => {
         onOpenChange={setAddOpen}
         cardConnectionId={overview.cardConnectionId}
         directDebitConnectionId={overview.directDebitConnectionId}
+        initialRail={addRail}
         onSuccess={() => refetchOverview()}
       />
     </div>
