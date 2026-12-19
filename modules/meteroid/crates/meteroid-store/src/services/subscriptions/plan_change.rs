@@ -31,7 +31,7 @@ use diesel_models::subscriptions::{SubscriptionCycleRowPatch, SubscriptionRow};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::plan_options::OptionChoice;
 use meteroid_domain::plan_options::PlanOption;
@@ -1130,7 +1130,7 @@ impl Services {
                         conn,
                         &prepared.subscription_details,
                         &overlay,
-                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                        prepared.billing_change(effective_date),
                         outgoing.fee_credits(),
                         Default::default(),
                     )
@@ -2040,7 +2040,21 @@ impl Services {
         )
         .await?;
         let period = (period_start, period_end, outgoing.billed(change_date).2);
+        let details = &ctx.subscription_details;
+        let reset_billing_cycle = cfg!(feature = "reset-billing-cycle")
+            && details.subscription.status == SubscriptionStatusEnum::Active
+            && !leaves_free_plan
+            && !details.can_accrue_arrears()
+            && period_start < change_date
+            && change_date < period_end
+            && details.subscription.period == BillingPeriodEnum::Monthly
+            && ComponentMapping::derive_billing_period(&component_mappings)
+                == Some(BillingPeriodEnum::Annual)
+            && super::lock_in::assess_priced_tx(conn, details, change_date, change_date, false)
+                .await?
+                .is_none();
         Ok(PreparedPlanChange {
+            reset_billing_cycle,
             leaving: ctx.leaving,
             free_trial,
             leaves_free_plan,
@@ -2313,7 +2327,7 @@ impl Services {
             new_period
                 .clone()
                 .unwrap_or_else(|| prepared.subscription_details.subscription.period.into()),
-            prepared.starts_billing(),
+            prepared,
         )
         .await?;
         crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
@@ -2485,6 +2499,7 @@ pub struct PreparedPlanChange {
     /// False when an earlier release already netted the old plan's credits on the adjustment.
     settle_outgoing: bool,
     preview: PlanChangePreview,
+    reset_billing_cycle: bool,
     /// The period the change lands in and the share of it left from its day.
     period: (NaiveDate, NaiveDate, DayFraction),
     change_date: NaiveDate,
@@ -2546,12 +2561,24 @@ impl PreparedPlanChange {
         self.settle_outgoing = false;
         // That invoice billed the new plan prorated on the period: its grid stays.
         self.leaves_free_plan = false;
+        self.reset_billing_cycle = false;
         for line in &invoice.line_items {
             if let (Some(target), Some(id)) = (line.price_component_id, line.sub_component_id)
                 && let Some(slot) = self.new_component_ids.get_mut(&target)
             {
                 *slot = id;
             }
+        }
+    }
+
+    pub(in crate::services) fn resets_cycle_on(&self, on: NaiveDate) -> bool {
+        self.reset_billing_cycle && on == self.change_date
+    }
+
+    pub(in crate::services) fn billing_change(&self, on: NaiveDate) -> Change {
+        Change {
+            previous_period_start: self.resets_cycle_on(on).then_some(self.period.0),
+            ..Change::of_rows(on, GiveBack::Unused, "plan change")
         }
     }
 

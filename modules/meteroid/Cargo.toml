@@ -126,6 +126,7 @@ name = "integration_subscriptions_b"
 path = "tests/integration/main_subscriptions_b.rs"
 
 [features]
+reset-billing-cycle = ["meteroid-store/reset-billing-cycle"]
 # Embeds the metering server in the all-in-one standalone build (development and preview).
 # Shipped binaries never enable this.
 # The workers and the all-in-one runners: the standalone build and tests, not the API binary.

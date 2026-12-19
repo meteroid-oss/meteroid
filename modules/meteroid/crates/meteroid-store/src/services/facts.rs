@@ -1,6 +1,6 @@
 //! A subscription recorded as dated facts: each path that acts records what it decided, and the
 //! controller derives the state and the documents due from them.
-use chrono::{Days, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::enums::BillingPeriodEnum as DbBillingPeriod;
@@ -544,8 +544,7 @@ pub(crate) async fn record_trial_end_tx(
 }
 
 /// A plan change applied on `on` to `plan_version_id` on `cadence`: its plan window from then, and
-/// the trial it ends. `starts_billing`: it ended a free trial, billing starting on `on`. Returns
-/// the cadence it renews on (`cadence_of_change`).
+/// the trial it ends. Returns the cadence it renews on (`cadence_of_change`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn record_plan_change_tx(
     conn: &mut PgConn,
@@ -554,14 +553,22 @@ pub(crate) async fn record_plan_change_tx(
     on: NaiveDate,
     plan_version_id: common_domain::ids::PlanVersionId,
     cadence: DbBillingPeriod,
-    starts_billing: bool,
+    prepared: &super::subscriptions::plan_change::PreparedPlanChange,
 ) -> StoreResult<DbBillingPeriod> {
+    let starts_billing = prepared.starts_billing();
     let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
         .subscription;
     let as_created = starts_billing || on == billing_from(conn, &sub).await?;
     db(SubscriptionTrialRow::end_by(conn, subscription_id, on).await)?;
     let (windows, from) = windows_before(conn, subscription_id, on).await?;
-    let origin = if starts_billing {
+    let origin = if prepared.resets_cycle_on(on) {
+        db(SubscriptionRow::set_billing_day_anchor(conn, subscription_id, on.day() as i16).await)?;
+        // Earlier months were billed on the old day. Don't schedule them again on the new one.
+        let watermarks = (sub.reconcile_from, sub.reconcile_arrears_from);
+        let (from, arrears) = super::evaluate::load::settled_before(watermarks, on);
+        db(SubscriptionRow::set_reconcile_from(conn, subscription_id, from, arrears).await)?;
+        on
+    } else if starts_billing {
         from
     } else {
         decided_origin(conn, &sub, &windows, from, &cadence).await?
