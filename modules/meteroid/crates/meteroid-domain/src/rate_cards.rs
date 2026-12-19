@@ -1,4 +1,6 @@
 //! Rate cards: a metric's usage rated by its dimensions, independent of the plans that price it.
+use std::collections::{HashMap, HashSet};
+
 use billing_core::rate_card::{Entry, Pattern};
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
@@ -386,6 +388,17 @@ pub fn plan_upsert(
     let mut inserts: Vec<RateCardEntry> = Vec::new();
     let mut replaced: Vec<RateCardEntryId> = Vec::new();
     let mut summary = RateCardUpsert::default();
+    // Entries looked up by key and currency, not scanned: a synced card writes thousands at once.
+    let mut existing_of_key: HashMap<(&[Pattern], Option<&str>), Vec<&RateCardEntry>> =
+        HashMap::new();
+    for entry in existing {
+        existing_of_key
+            .entry((entry.key.as_slice(), entry.currency.as_deref()))
+            .or_default()
+            .push(entry);
+    }
+    let mut inserts_of_key: HashMap<(Vec<Pattern>, Option<String>), Vec<usize>> = HashMap::new();
+    let mut replaced_ids: HashSet<RateCardEntryId> = HashSet::new();
     for input in inputs {
         if input.key.len() != dimensions.len() {
             return invalid(format!(
@@ -402,19 +415,24 @@ pub fn plan_upsert(
             Some(currency) => format!("{} in {currency}", input.key.join(", ")),
             None => input.key.join(", "),
         };
-        if inserts.iter().any(|e| {
-            e.key == key && e.currency == input.currency && e.effective_from == input.effective_from
-        }) {
+        let slot = (key.clone(), input.currency.clone());
+        let inserted_of_key: &[usize] = inserts_of_key.get(&slot).map_or(&[], Vec::as_slice);
+        if inserted_of_key
+            .iter()
+            .any(|&i| inserts[i].effective_from == input.effective_from)
+        {
             return invalid(format!(
                 "{named} is written twice for {}",
                 input.effective_from
             ));
         }
-        let of_key: Vec<&RateCardEntry> = existing
-            .iter()
-            .filter(|e| !replaced.contains(&e.id))
-            .chain(&inserts)
-            .filter(|e| e.key == key && e.currency == input.currency)
+        let of_key: Vec<&RateCardEntry> = existing_of_key
+            .get(&(key.as_slice(), input.currency.as_deref()))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|e| !replaced_ids.contains(&e.id))
+            .chain(inserted_of_key.iter().map(|&i| &inserts[i]))
             .collect();
         let before = of_key
             .iter()
@@ -449,6 +467,7 @@ pub fn plan_upsert(
                 ));
             }
             replaced.extend(withdrawn.iter().map(|e| e.id));
+            replaced_ids.extend(withdrawn.iter().map(|e| e.id));
             summary.replaced += withdrawn.len();
             if !insert {
                 continue;
@@ -465,6 +484,7 @@ pub fn plan_upsert(
                 }
                 Some(entry) if entry.effective_from > today || correctable => {
                     replaced.push(entry.id);
+                    replaced_ids.insert(entry.id);
                     summary.replaced += 1;
                     if before == input.rate {
                         continue;
@@ -490,7 +510,9 @@ pub fn plan_upsert(
                         }
                         let stored: Vec<&RateCardEntry> = existing
                             .iter()
-                            .filter(|e| !replaced.contains(&e.id) && e.currency == input.currency)
+                            .filter(|e| {
+                                !replaced_ids.contains(&e.id) && e.currency == input.currency
+                            })
                             .collect();
                         if let Some(rated) = rerated(&stored, &key, input.effective_from, today) {
                             return invalid(format!(
@@ -504,6 +526,7 @@ pub fn plan_upsert(
                 }
             }
         }
+        inserts_of_key.entry(slot).or_default().push(inserts.len());
         inserts.push(RateCardEntry {
             id: RateCardEntryId::new(),
             key,
@@ -565,23 +588,28 @@ pub fn rates_changed(
     replaced: &[RateCardEntryId],
     effective_from: NaiveDate,
 ) -> RateCardRatesChanged {
-    let kept: Vec<&RateCardEntry> = existing
+    let replaced: HashSet<RateCardEntryId> = replaced.iter().copied().collect();
+    // Grouped by key and currency, not scanned: a synced card writes thousands at once.
+    let mut kept: HashMap<(&[Pattern], Option<&str>), Vec<&RateCardEntry>> = HashMap::new();
+    for entry in existing
         .iter()
         .filter(|e| !replaced.contains(&e.id))
         .chain(inserts)
-        .collect();
+    {
+        kept.entry((entry.key.as_slice(), entry.currency.as_deref()))
+            .or_default()
+            .push(entry);
+    }
     let changes = inserts
         .iter()
         .map(|entry| RateCardRateChange {
             key: entry.key_text(),
             currency: entry.currency.clone(),
             from: kept
-                .iter()
-                .filter(|e| {
-                    e.key == entry.key
-                        && e.currency == entry.currency
-                        && e.effective_from < entry.effective_from
-                })
+                .get(&(entry.key.as_slice(), entry.currency.as_deref()))
+                .into_iter()
+                .flatten()
+                .filter(|e| e.effective_from < entry.effective_from)
                 .max_by_key(|e| e.effective_from)
                 .and_then(|e| e.rate),
             to: entry.rate,
