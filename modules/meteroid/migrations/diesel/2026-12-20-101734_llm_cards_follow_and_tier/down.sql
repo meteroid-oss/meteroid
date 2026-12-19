@@ -13,10 +13,16 @@ FROM rate_card_entry e
 WHERE e.rate_card_id = t.id
   AND e.key[t.at] <> '*';
 
+-- Entries are never edited once written, but here every key only loses the dimension:
+-- the guard is off for this one update, inside this migration's transaction.
+ALTER TABLE rate_card_entry DISABLE TRIGGER trg_rate_card_entry_is_dated;
+
 UPDATE rate_card_entry e
 SET key = e.key[1:t.at - 1]
 FROM tiered_card t
 WHERE e.rate_card_id = t.id;
+
+ALTER TABLE rate_card_entry ENABLE TRIGGER trg_rate_card_entry_is_dated;
 
 UPDATE rate_card_sync s
 SET overrides = (SELECT coalesce(jsonb_agg(

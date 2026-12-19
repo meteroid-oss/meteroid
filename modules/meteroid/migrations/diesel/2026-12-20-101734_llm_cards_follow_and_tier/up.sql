@@ -21,9 +21,15 @@ UPDATE rate_card
 SET dimensions = dimensions || 'pricing_tier'::text
 WHERE id IN (SELECT id FROM tiered_card);
 
+-- Entries are never edited once written, but here every key only gains the new dimension:
+-- the guard is off for this one update, inside this migration's transaction.
+ALTER TABLE rate_card_entry DISABLE TRIGGER trg_rate_card_entry_is_dated;
+
 UPDATE rate_card_entry
 SET key = key || '*'::text
 WHERE rate_card_id IN (SELECT id FROM tiered_card);
+
+ALTER TABLE rate_card_entry ENABLE TRIGGER trg_rate_card_entry_is_dated;
 
 UPDATE rate_card_sync
 SET overrides = (SELECT coalesce(jsonb_agg(
