@@ -208,6 +208,7 @@ impl RateCard {
                 key: entry.key.clone(),
                 effective_from: entry.effective_from,
                 rate: entry.rate.map(|_| index),
+                label: None,
             })
             .collect();
         billing_core::rate_card::resolve(&self.dimensions, &rated, dimensions, on)

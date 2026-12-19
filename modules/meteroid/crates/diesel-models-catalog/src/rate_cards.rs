@@ -74,6 +74,7 @@ pub struct RateCardSyncRow {
     pub source_version: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub follows_rate_card_id: Option<RateCardId>,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]

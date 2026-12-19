@@ -60,6 +60,8 @@ pub struct Entry<T> {
     pub key: Vec<Pattern>,
     pub effective_from: NaiveDate,
     pub rate: Option<T>,
+    /// What an invoice line of the usage it rates is named, instead of the usage's values.
+    pub label: Option<String>,
 }
 
 /// The rate of usage carrying `dimensions` on `on`: of the keys matching it and not removed, the
@@ -161,12 +163,14 @@ mod tests {
             key: key.iter().map(|p| Pattern::parse(p)).collect(),
             effective_from: day(from),
             rate: Some(rate),
+            label: None,
         }
     }
 
     fn removal(key: &[&str], from: u32) -> Entry<u32> {
         Entry {
             rate: None,
+            label: None,
             ..entry(key, from, 0)
         }
     }

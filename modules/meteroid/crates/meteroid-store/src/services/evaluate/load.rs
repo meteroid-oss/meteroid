@@ -1183,6 +1183,7 @@ pub(crate) async fn card_rates(
                 key: entry.key.clone(),
                 effective_from: entry.effective_from,
                 rate: entry.rate,
+                label: entry.label.clone(),
             })
             .collect();
         cards.insert(

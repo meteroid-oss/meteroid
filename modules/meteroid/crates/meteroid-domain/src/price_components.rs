@@ -570,6 +570,7 @@ pub fn card_rates_with_overrides(
             effective_from: e.effective_from,
             // Out of range, the key has no rate: billing holds it rather than misprice it.
             rate: e.rate.and_then(|r| r.checked_mul(multiplier)),
+            label: e.label.clone(),
         })
         .chain(
             overrides
@@ -579,6 +580,7 @@ pub fn card_rates_with_overrides(
                     key,
                     effective_from: chrono::NaiveDate::MIN,
                     rate: Some(o.rate),
+                    label: None,
                 }),
         )
         .collect();
@@ -733,6 +735,7 @@ impl DimensionRates {
                     key: rate.key.iter().map(|p| Pattern::parse(p)).collect(),
                     effective_from: chrono::NaiveDate::MIN,
                     rate: Some(rate.rate),
+                    label: None,
                 })
                 .collect(),
             unit_size: self.unit_size,
@@ -2653,6 +2656,7 @@ mod override_tests {
             key: vec![Pattern::parse(key)],
             effective_from: chrono::NaiveDate::from_ymd_opt(from.0, from.1, 1).unwrap(),
             rate,
+            label: None,
         };
         billing_core::pricing::CardRates {
             dimensions: vec!["model".into()],

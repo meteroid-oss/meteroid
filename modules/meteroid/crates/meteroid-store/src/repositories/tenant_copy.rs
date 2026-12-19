@@ -80,7 +80,8 @@ const CATALOG: &[CopiedTable] = &[
         ..table("rate_card_entry", OF_TENANT)
     },
     CopiedTable {
-        mapped: &["rate_card_id"],
+        // The followed card is a copied rate card, its sync row written by the same INSERT.
+        mapped: &["rate_card_id", "follows_rate_card_id"],
         set: &[("synced_at", "NULL"), ("source_version", "NULL")],
         ..table("rate_card_sync", OF_TENANT)
     },

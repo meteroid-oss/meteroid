@@ -4323,6 +4323,7 @@ diesel::table! {
         source_version -> Nullable<Text>,
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
+        follows_rate_card_id -> Nullable<Uuid>,
     }
 }
 

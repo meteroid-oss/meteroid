@@ -157,12 +157,19 @@ fn rated_lines(
         if quantity <= Decimal::ZERO || exact <= Decimal::ZERO {
             continue;
         }
-        let name = card
-            .dimensions
-            .iter()
-            .filter_map(|key| dimensions.get(key).cloned())
-            .collect::<Vec<_>>()
-            .join(",");
+        let name = match card
+            .entries
+            .get(position)
+            .and_then(|entry| entry.label.clone())
+        {
+            Some(label) => label,
+            None => card
+                .dimensions
+                .iter()
+                .filter_map(|key| dimensions.get(key).cloned())
+                .collect::<Vec<_>>()
+                .join(","),
+        };
         let subline = SubLine {
             name,
             total: 0,
@@ -435,6 +442,7 @@ mod tests {
                     key: vec![Pattern::Exact(format!("m{i}"))],
                     effective_from: chrono::NaiveDate::MIN,
                     rate: Some(rate),
+                    label: None,
                 })
                 .collect(),
             unit_size: Decimal::ONE,
@@ -479,6 +487,7 @@ mod tests {
                     key: key.iter().map(|value| Pattern::parse(value)).collect(),
                     effective_from: chrono::NaiveDate::MIN,
                     rate: Some(*rate),
+                    label: None,
                 })
                 .collect(),
             unit_size: Decimal::ONE,
@@ -585,12 +594,26 @@ mod tests {
         assert_eq!(names, ["a/x,input", "b,input"]);
     }
 
+    #[test]
+    fn a_labelled_key_names_its_lines() {
+        let mut labelled = card(false);
+        labelled.entries[1].label = Some("b · Input".to_owned());
+        let usage = [
+            row("b", "p1", dec!(1000000)),
+            row("a/x", "p1", dec!(1000000)),
+        ];
+        let lines = usage_lines(&UsageModel::RateCard(labelled), &usage, 2, |_| None).unwrap();
+        let names: Vec<&str> = lines[0].sublines.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a/x,input", "b · Input"]);
+    }
+
     fn card(ignore_unrated: bool) -> super::super::CardRates {
         use crate::rate_card::{Entry, Pattern};
         let entry = |model: &str, rate| Entry {
             key: vec![Pattern::parse(model), Pattern::parse("input")],
             effective_from: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
             rate: Some(rate),
+            label: None,
         };
         super::super::CardRates {
             dimensions: vec!["model".into(), "token_type".into()],

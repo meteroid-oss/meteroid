@@ -195,6 +195,7 @@ impl RateCardSyncInterface for Store {
             source_version: None,
             created_at: now,
             updated_at: now,
+            follows_rate_card_id: settings.follows,
         };
         Ok(row.upsert(&mut conn).await?.try_into()?)
     }

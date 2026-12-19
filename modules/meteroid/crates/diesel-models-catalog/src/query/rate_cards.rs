@@ -6,6 +6,9 @@ use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
 use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
+/// Rows per INSERT: 9 parameters each stays under Postgres' 65,535 bind parameters.
+pub const ENTRY_ROWS_PER_INSERT: usize = 5_000;
+
 impl RateCardRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<RateCardRow> {
         use crate::schema::rate_card::dsl as c;
@@ -249,20 +252,21 @@ impl RateCardEntryRow {
             .into_db_result()
     }
 
+    /// Inserts `rows` in INSERTs of at most [`ENTRY_ROWS_PER_INSERT`]: a card synced with the
+    /// model catalog holds tens of thousands of entries.
     pub async fn insert_batch(conn: &mut PgConn, rows: &[RateCardEntryRow]) -> DbResult<()> {
         use crate::schema::rate_card_entry::dsl as e;
 
-        if rows.is_empty() {
-            return Ok(());
+        for chunk in rows.chunks(ENTRY_ROWS_PER_INSERT) {
+            let query = diesel::insert_into(e::rate_card_entry).values(chunk);
+            let query = crate::debug_sql(query);
+            query
+                .execute(conn)
+                .await
+                .attach("Error while inserting rate card entries")
+                .into_db_result()?;
         }
-        let query = diesel::insert_into(e::rate_card_entry).values(rows);
-        let query = crate::debug_sql(query);
-        query
-            .execute(conn)
-            .await
-            .map(|_| ())
-            .attach("Error while inserting rate card entries")
-            .into_db_result()
+        Ok(())
     }
 
     /// Removes entries not yet in force: a scheduled change replaced before its day.
@@ -372,6 +376,7 @@ impl crate::rate_cards::RateCardSyncRow {
                 s::scope.eq(&self.scope),
                 s::overrides.eq(&self.overrides),
                 s::paused.eq(self.paused),
+                s::follows_rate_card_id.eq(self.follows_rate_card_id),
                 s::updated_at.eq(self.updated_at),
             ))
             .returning(Self::as_returning());

@@ -121,6 +121,8 @@ pub struct RateCardSync {
     pub scope: Vec<String>,
     pub overrides: Vec<SyncOverride>,
     pub paused: bool,
+    /// The card whose markup, currencies and pause this one takes on each sync.
+    pub follows: Option<RateCardId>,
     pub synced_at: Option<DateTime<Utc>>,
     pub source_version: Option<String>,
 }
@@ -135,6 +137,8 @@ pub struct RateCardSyncSettings {
     pub scope: Vec<String>,
     pub overrides: Vec<SyncOverride>,
     pub paused: bool,
+    /// The card whose markup, currencies and pause this one takes on each sync.
+    pub follows: Option<RateCardId>,
 }
 
 impl RateCardSyncSettings {
@@ -146,6 +150,9 @@ impl RateCardSyncSettings {
         }
         if self.markup <= Decimal::ZERO {
             return invalid("a markup is positive");
+        }
+        if self.follows == Some(card.id) {
+            return invalid("a synced card can't follow itself");
         }
         if card.denomination == RateCardDenomination::Money {
             if self.currencies.is_empty() {
@@ -262,12 +269,14 @@ impl RateCardSync {
                         }
                     })
                     .collect();
+                // A label names the source's key: another key following its rates takes none.
+                let label = (key == rate.key).then(|| rate.label.clone()).flatten();
                 followed.insert(
                     key,
                     SourceRate {
                         key: rate.key.clone(),
                         rate: rate.rate,
-                        label: rate.label.clone(),
+                        label,
                     },
                 );
             }
@@ -403,6 +412,7 @@ impl TryFrom<RateCardSyncRow> for RateCardSync {
             scope: row.scope.into_iter().flatten().collect(),
             overrides,
             paused: row.paused,
+            follows: row.follows_rate_card_id,
             synced_at: row.synced_at,
             source_version: row.source_version,
         })
@@ -487,6 +497,7 @@ mod tests {
             scope: vec![],
             overrides,
             paused: false,
+            follows: None,
             synced_at: None,
             source_version: None,
         }
@@ -642,6 +653,7 @@ mod tests {
             scope: vec![],
             overrides: vec![],
             paused: false,
+            follows: None,
         };
         let checked = settings.clone().checked(&credit).unwrap();
         assert_eq!(
