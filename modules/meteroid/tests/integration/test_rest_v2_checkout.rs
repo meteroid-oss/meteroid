@@ -511,6 +511,57 @@ async fn test_rest_v2_checkout_completed_on_the_test_gateway() {
     assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
 }
 
+#[tokio::test]
+async fn a_monthly_subscription_renews_on_the_customers_local_anniversary() {
+    let f = fixture().await;
+    seed(&f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+
+    // The customer buys at 01:29 on June 2 in Istanbul, still 22:29 on June 1 UTC.
+    let purchase = chrono::DateTime::parse_from_rfc3339("2027-06-02T01:29:00+03:00").unwrap();
+    common_clock::test::set(purchase.to_utc());
+
+    // Omit `start_date` so billing starts on the day of payment.
+    let created = f
+        .post_once(
+            "/api/v2/checkout-sessions",
+            "checkout-local-start",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                // "billing_timezone": "Europe/Istanbul",
+                "quantities": {"users": "2"},
+                "trial": {"type": "none"}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+
+    // Pay through the test gateway.
+    let session = created.body["id"].as_str().unwrap();
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    assert_eq!(completed.body["status"], "completed");
+    let subscription = completed.body["subscription"]["id"].as_str().unwrap();
+
+    // One month after June 2 in Istanbul is July 2, even though the UTC date was June 1.
+    let read = f
+        .get(&format!("/api/v2/subscriptions/{subscription}"))
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    let renewal = purchase
+        .date_naive()
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap();
+    assert_eq!(read.body["current_period"]["end"], json!(renewal));
+}
+
 /// A plan change sold at a checkout, paid on the test gateway through the API for the amount its
 /// hosted page shows: the plan is changed and its invoice paid.
 #[tokio::test]
