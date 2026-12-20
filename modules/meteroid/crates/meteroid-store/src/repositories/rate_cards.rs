@@ -496,11 +496,11 @@ impl RateCardsInterface for Store {
                 // The deleted scheduled entries live on in the audit only.
                 let changed = rates_changed(&existing, &inserts, &replaced, effective_from);
                 // A cost card's corrected entries go whatever their day; a price's only if scheduled.
-                let floor = match card.purpose {
-                    RateCardPurpose::Cost => chrono::NaiveDate::MIN,
-                    _ => today,
+                let after = match card.purpose {
+                    RateCardPurpose::Cost => None,
+                    _ => Some(today),
                 };
-                RateCardEntryRow::delete_scheduled(conn, tenant_id, &replaced, floor).await?;
+                RateCardEntryRow::delete_scheduled(conn, tenant_id, &replaced, after).await?;
                 let now = common_clock::now();
                 let rows: Vec<RateCardEntryRow> = inserts
                     .into_iter()

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::errors::StoreError;
 use crate::rate_cards::{
     RateCard, RateCardDenomination, RateCardEntry, RateCardPurpose, RateCardRateInput,
-    RateCardRatesSet, currency_code, rates_at,
+    RateCardRatesSet, currency_code,
 };
 
 /// The places a synced rate is rounded to.
@@ -200,6 +200,26 @@ pub struct SourceRate {
     pub key: Vec<String>,
     pub rate: Decimal,
     pub label: Option<String>,
+    /// The day the source starts charging it: a price it announced ahead. None: in force now.
+    pub from: Option<NaiveDate>,
+}
+
+/// One key of a card in one currency (none on a credit card).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Slot {
+    key: Vec<String>,
+    currency: Option<String>,
+}
+
+/// A slot's rates by the day each starts; none: removed from that day.
+type History = BTreeMap<NaiveDate, Option<Decimal>>;
+
+/// The rate in force on `day` among one key's rates: the latest started by then.
+pub fn rate_on(rates: &[SourceRate], day: NaiveDate) -> Option<&SourceRate> {
+    rates
+        .iter()
+        .filter(|rate| rate.from.is_none_or(|from| from <= day))
+        .max_by_key(|rate| rate.from)
 }
 
 fn segment_matches(pattern: &str, value: &str) -> bool {
@@ -242,17 +262,22 @@ impl RateCardSync {
             .unwrap_or(self.markup)
     }
 
-    /// The source rate of each key the card follows: the source's own keys, then those an
-    /// override makes follow another, which replace them.
-    pub fn followed(&self, source: &[SourceRate]) -> BTreeMap<Vec<String>, SourceRate> {
-        let mut followed: BTreeMap<Vec<String>, SourceRate> = source
-            .iter()
-            .map(|rate| (rate.key.clone(), rate.clone()))
-            .collect();
+    /// The source rates of each key the card follows, the one in force now and those announced
+    /// ahead: the source's own keys, then those an override makes follow another, which replace
+    /// them.
+    pub fn followed(&self, source: &[SourceRate]) -> BTreeMap<Vec<String>, Vec<SourceRate>> {
+        let mut followed: BTreeMap<Vec<String>, Vec<SourceRate>> = BTreeMap::new();
+        for rate in source {
+            followed
+                .entry(rate.key.clone())
+                .or_default()
+                .push(rate.clone());
+        }
         for item in &self.overrides {
             let Some(source_key) = &item.source_key else {
                 continue;
             };
+            let mut redirected: BTreeMap<Vec<String>, Vec<SourceRate>> = BTreeMap::new();
             for rate in source
                 .iter()
                 .filter(|rate| key_matches(source_key, &rate.key))
@@ -271,15 +296,14 @@ impl RateCardSync {
                     .collect();
                 // A label names the source's key: another key following its rates takes none.
                 let label = (key == rate.key).then(|| rate.label.clone()).flatten();
-                followed.insert(
-                    key,
-                    SourceRate {
-                        key: rate.key.clone(),
-                        rate: rate.rate,
-                        label,
-                    },
-                );
+                redirected.entry(key).or_default().push(SourceRate {
+                    key: rate.key.clone(),
+                    rate: rate.rate,
+                    label,
+                    from: rate.from,
+                });
             }
+            followed.extend(redirected);
         }
         followed
     }
@@ -312,8 +336,10 @@ impl RateCardSync {
     /// The rates the card takes from `source`, each followed key not pinned in each currency
     /// unless the rate in force is already it: a key's first rate from `first_from` (today, or the
     /// day a newly mapped model was first used), a change of a price card's from tomorrow (so no
-    /// usage already rated today is rated anew), of a cost card's from today. At most two
-    /// batches, the first rates first.
+    /// usage already rated today is rated anew), of a cost card's from today, and a price the
+    /// source announced ahead from its day. A day the card holds a rate of the key from, later
+    /// than that, which the source no longer names, takes the source's rate of then: the price
+    /// it announced and withdrew is withdrawn. One batch per day, the earliest first.
     pub fn plan(
         &self,
         card: &RateCard,
@@ -326,45 +352,82 @@ impl RateCardSync {
             RateCardPurpose::Price => today.succ_opt().unwrap_or(today),
             RateCardPurpose::Cost => today,
         };
-        let in_force: BTreeMap<(Vec<String>, Option<String>), Decimal> =
-            rates_at(existing, change_from)
-                .into_iter()
-                .filter_map(|entry| {
-                    entry
-                        .rate
-                        .map(|rate| ((entry.key_text(), entry.currency.clone()), rate))
-                })
-                .collect();
-        let ever: std::collections::BTreeSet<(Vec<String>, Option<String>)> = existing
-            .iter()
-            .map(|entry| (entry.key_text(), entry.currency.clone()))
-            .collect();
-        let (mut first, mut changed) = (Vec::new(), Vec::new());
-        for (key, followed) in self.followed(source) {
+        let first_from = first_from.min(today);
+        let mut held: BTreeMap<Slot, History> = BTreeMap::new();
+        for entry in existing {
+            held.entry(Slot {
+                key: entry.key_text(),
+                currency: entry.currency.clone(),
+            })
+            .or_default()
+            .insert(entry.effective_from, entry.rate);
+        }
+        let mut batches: BTreeMap<NaiveDate, Vec<RateCardRateInput>> = BTreeMap::new();
+        for (key, rates) in self.followed(source) {
             if self.is_pinned(&key) {
                 continue;
             }
-            for (currency, rate) in self.written_rates(card, &key, followed.rate) {
-                let slot = (key.clone(), currency.clone());
-                if in_force.get(&slot) == Some(&rate) {
-                    continue;
-                }
-                let input = RateCardRateInput {
-                    key: key.clone(),
-                    currency,
-                    rate,
-                    label: followed.label.clone(),
+            let written_on =
+                |day: NaiveDate| -> BTreeMap<Option<String>, (Decimal, Option<String>)> {
+                    rate_on(&rates, day)
+                        .map(|rate| {
+                            self.written_rates(card, &key, rate.rate)
+                                .into_iter()
+                                .map(|(currency, written)| {
+                                    (currency, (written, rate.label.clone()))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default()
                 };
-                if ever.contains(&slot) {
-                    changed.push(input);
+            let announced: Vec<NaiveDate> = rates.iter().filter_map(|rate| rate.from).collect();
+            let currencies: std::collections::BTreeSet<Option<String>> =
+                std::iter::once(change_from)
+                    .chain(announced.iter().copied())
+                    .flat_map(|day| written_on(day).into_keys())
+                    .collect();
+            for currency in currencies {
+                let slot = Slot {
+                    key: key.clone(),
+                    currency: currency.clone(),
+                };
+                let start = if held.contains_key(&slot) {
+                    change_from
                 } else {
-                    first.push(input);
+                    first_from
+                };
+                // The key's history in the currency, as the batches before leave it.
+                let mut history = held.get(&slot).cloned().unwrap_or_default();
+                let mut days: std::collections::BTreeSet<NaiveDate> = announced
+                    .iter()
+                    .copied()
+                    .filter(|day| *day > start)
+                    .chain(history.keys().copied().filter(|day| *day > start))
+                    .collect();
+                days.insert(start);
+                for day in days {
+                    let Some((rate, label)) = written_on(day).remove(&currency) else {
+                        continue;
+                    };
+                    let in_force = history
+                        .range(..=day)
+                        .next_back()
+                        .and_then(|(_, rate)| *rate);
+                    if in_force == Some(rate) {
+                        continue;
+                    }
+                    history.insert(day, Some(rate));
+                    batches.entry(day).or_default().push(RateCardRateInput {
+                        key: key.clone(),
+                        currency: currency.clone(),
+                        rate,
+                        label,
+                    });
                 }
             }
         }
-        [(first_from.min(today), first), (change_from, changed)]
+        batches
             .into_iter()
-            .filter(|(_, rates)| !rates.is_empty())
             .map(|(effective_from, rates)| RateCardRatesSet {
                 effective_from: Some(effective_from),
                 rates,
@@ -513,16 +576,19 @@ mod tests {
                 key: key("gpt-4.1", "input"),
                 rate: dec!(0.000002),
                 label: None,
+                from: None,
             },
             SourceRate {
                 key: key("gpt-4.1", "output"),
                 rate: dec!(0.000008),
                 label: None,
+                from: None,
             },
             SourceRate {
                 key: key("gpt-4.1-mini", "input"),
                 rate: dec!(0.0000004),
                 label: None,
+                from: None,
             },
         ]
     }
@@ -622,6 +688,114 @@ mod tests {
         let set = sync(&card, vec![]).plan(&card, &existing, &source(), today(), today());
         assert_eq!(rate_of(&set, "gpt-4.1", "input", "USD"), None);
         assert_eq!(rate_of(&set, "gpt-4.1", "input", "EUR"), Some(dec!(2.16)));
+    }
+
+    fn entry(class: &str, day: NaiveDate, rate: Decimal) -> RateCardEntry {
+        RateCardEntry {
+            id: RateCardEntryId::new(),
+            key: vec![Pattern::parse("gpt-4.1"), Pattern::parse(class)],
+            currency: Some("USD".to_owned()),
+            effective_from: day,
+            rate: Some(rate),
+            label: None,
+        }
+    }
+
+    fn input_from(day: NaiveDate, rate: Decimal) -> SourceRate {
+        SourceRate {
+            key: key("gpt-4.1", "input"),
+            rate,
+            label: None,
+            from: Some(day),
+        }
+    }
+
+    fn usd_input(sets: &[RateCardRatesSet], day: NaiveDate) -> Option<Decimal> {
+        sets.iter()
+            .filter(|set| set.effective_from == Some(day))
+            .flat_map(|set| &set.rates)
+            .find(|rate| {
+                rate.key == key("gpt-4.1", "input") && rate.currency.as_deref() == Some("USD")
+            })
+            .map(|rate| rate.rate)
+    }
+
+    #[test]
+    fn a_price_announced_ahead_is_written_from_its_day() {
+        let new_year = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let mut announced = source();
+        announced.push(input_from(new_year, dec!(0.000003)));
+        for purpose in [RateCardPurpose::Price, RateCardPurpose::Cost] {
+            let card = card(purpose);
+            let existing = vec![entry("input", today(), dec!(2.4))];
+            let sets = sync(&card, vec![]).plan(&card, &existing, &announced, today(), today());
+            assert_eq!(usd_input(&sets, new_year), Some(dec!(3.6)), "{purpose:?}");
+            assert_eq!(sets.last().unwrap().effective_from, Some(new_year));
+            // Already written: nothing more.
+            let written = vec![
+                entry("input", today(), dec!(2.4)),
+                entry("input", new_year, dec!(3.6)),
+            ];
+            let again = sync(&card, vec![]).plan(&card, &written, &announced, today(), today());
+            assert_eq!(usd_input(&again, new_year), None);
+        }
+    }
+
+    #[test]
+    fn a_price_announced_for_a_day_already_passed_is_the_rate_in_force() {
+        let card = card(RateCardPurpose::Cost);
+        let mut announced = source();
+        announced.push(input_from(today() - chrono::Days::new(3), dec!(0.000003)));
+        let sets = sync(&card, vec![]).plan(&card, &[], &announced, today(), today());
+        assert_eq!(sets.len(), 1);
+        assert_eq!(usd_input(&sets, today()), Some(dec!(3.6)));
+    }
+
+    #[test]
+    fn a_price_announced_then_withdrawn_is_withdrawn() {
+        let card = card(RateCardPurpose::Price);
+        let new_year = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let existing = vec![
+            entry("input", today(), dec!(2.4)),
+            entry("input", new_year, dec!(3.6)),
+        ];
+        let sets = sync(&card, vec![]).plan(&card, &existing, &source(), today(), today());
+        // The rate of then is written on its day: the announced one is replaced by it.
+        assert_eq!(usd_input(&sets, new_year), Some(dec!(2.4)));
+    }
+
+    #[test]
+    fn a_price_announced_back_to_the_old_one_follows_a_change_before_it() {
+        let card = card(RateCardPurpose::Price);
+        let new_year = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let mut changed = vec![SourceRate {
+            rate: dec!(0.0000025),
+            ..source()[0].clone()
+        }];
+        changed.push(input_from(new_year, dec!(0.000002)));
+        let existing = vec![entry("input", today(), dec!(2.4))];
+        let sets = sync(&card, vec![]).plan(&card, &existing, &changed, today(), today());
+        assert_eq!(usd_input(&sets, today().succ_opt().unwrap()), Some(dec!(3)));
+        assert_eq!(usd_input(&sets, new_year), Some(dec!(2.4)));
+    }
+
+    #[test]
+    fn a_key_the_source_prices_from_a_later_day_only_starts_then() {
+        let card = card(RateCardPurpose::Price);
+        let new_year = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let ultrafast = SourceRate {
+            key: key("gpt-4.1", "ultrafast"),
+            rate: dec!(0.00001),
+            label: None,
+            from: Some(new_year),
+        };
+        let sets = sync(&card, vec![]).plan(&card, &[], &[ultrafast], today(), today());
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].effective_from, Some(new_year));
+        assert_eq!(
+            rate_of(&sets, "gpt-4.1", "ultrafast", "USD"),
+            Some(dec!(12))
+        );
     }
 
     #[test]

@@ -542,3 +542,78 @@ async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
         assert_eq!(get(path.into()).await.status(), 404, "{path}");
     }
 }
+
+/// A cost card's past entry corrected on its own day (a supplier's late invoice) is replaced.
+#[tokio::test]
+async fn a_cost_card_takes_a_correction_of_a_past_day() {
+    use common_domain::actor::Actor;
+    use meteroid_domain::rate_cards::{
+        RateCardDenomination, RateCardNew, RateCardPurpose, RateCardRateInput, RateCardRatesSet,
+        RateCardUnmatched, rates_at,
+    };
+    use meteroid_store::repositories::RateCardsInterface;
+    use rust_decimal_macros::dec;
+
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::PLANS).await;
+    let store = &setup.store;
+    let cost = store
+        .create_rate_card(
+            Actor::System,
+            RateCardNew {
+                tenant_id: crate::data::ids::TENANT_ID,
+                code: "bandwidth-costs".into(),
+                name: "Bandwidth costs".into(),
+                metric_id: METRIC_BANDWIDTH,
+                dimensions: vec!["region".into()],
+                denomination: RateCardDenomination::Money,
+                unit_size: rust_decimal::Decimal::ONE,
+                on_unmatched: RateCardUnmatched::Ignore,
+                purpose: RateCardPurpose::Cost,
+            },
+        )
+        .await
+        .expect("a cost card");
+    let today = common_clock::now().date_naive();
+    let past = today - chrono::Days::new(10);
+    let write = |rate| RateCardRatesSet {
+        effective_from: Some(past),
+        rates: vec![RateCardRateInput {
+            key: vec!["eu".into()],
+            currency: Some("EUR".into()),
+            rate,
+            label: None,
+        }],
+        remove: vec![],
+    };
+    store
+        .set_rate_card_rates(
+            Actor::System,
+            crate::data::ids::TENANT_ID,
+            cost.id,
+            write(dec!(1)),
+            today,
+        )
+        .await
+        .unwrap();
+    let corrected = store
+        .set_rate_card_rates(
+            Actor::System,
+            crate::data::ids::TENANT_ID,
+            cost.id,
+            write(dec!(2)),
+            today,
+        )
+        .await
+        .unwrap();
+    assert_eq!(corrected.replaced, 1);
+    let (_, entries) = store
+        .get_rate_card(crate::data::ids::TENANT_ID, cost.id)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(rates_at(&entries, past)[0].rate, Some(dec!(2)));
+}

@@ -269,22 +269,26 @@ impl RateCardEntryRow {
         Ok(())
     }
 
-    /// Removes entries not yet in force: a scheduled change replaced before its day.
+    /// Removes replaced entries: after `after` only when given (a scheduled change replaced
+    /// before its day), whatever their day otherwise (a cost card's correction).
     pub async fn delete_scheduled(
         conn: &mut PgConn,
         tenant_id: TenantId,
         ids: &[RateCardEntryId],
-        today: chrono::NaiveDate,
+        after: Option<chrono::NaiveDate>,
     ) -> DbResult<usize> {
         use crate::schema::rate_card_entry::dsl as e;
 
         if ids.is_empty() {
             return Ok(0);
         }
-        let query = diesel::delete(e::rate_card_entry)
+        let mut query = diesel::delete(e::rate_card_entry)
             .filter(e::tenant_id.eq(tenant_id))
             .filter(e::id.eq_any(ids))
-            .filter(e::effective_from.gt(today));
+            .into_boxed();
+        if let Some(after) = after {
+            query = query.filter(e::effective_from.gt(after));
+        }
         let query = crate::debug_sql(query);
         query
             .execute(conn)
