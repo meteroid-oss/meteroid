@@ -14,10 +14,10 @@ use meteroid_domain::rate_cards::{
 };
 use meteroid_grpc::meteroid::api::ratecards::v1::{
     CreateRateCardRequest, CreateRateCardResponse, GetRateCardRequest, GetRateCardResponse,
-    ListRateCardChangesRequest, ListRateCardChangesResponse, ListRateCardsRequest,
-    ListRateCardsResponse, LookupRateRequest, LookupRateResponse, RateCardUnmatched,
-    SetRateCardRatesRequest, SetRateCardRatesResponse, UpdateRateCardRequest,
-    UpdateRateCardResponse, rate_cards_service_server::RateCardsService,
+    ListRateCardChangesRequest, ListRateCardChangesResponse, ListRateCardLinesRequest,
+    ListRateCardLinesResponse, ListRateCardsRequest, ListRateCardsResponse, LookupRateRequest,
+    LookupRateResponse, RateCardUnmatched, SetRateCardRatesRequest, SetRateCardRatesResponse,
+    UpdateRateCardRequest, UpdateRateCardResponse, rate_cards_service_server::RateCardsService,
 };
 use meteroid_grpc_mapping::activity::entries::{
     decode_cursor, encode_cursor, entries_to_proto, resolve_limit,
@@ -174,10 +174,11 @@ impl RateCardsService for RateCardsServiceComponents {
             .unwrap_or_else(today);
         let (card, entries) = self
             .store
-            .get_rate_card_of_purpose(
+            .get_rate_card_rows(
                 tenant_id,
                 RateCardId::from_proto(inner.id)?,
                 RateCardPurpose::Price,
+                &inner.first_values,
             )
             .await
             .map_err(store_status)?;
@@ -189,6 +190,30 @@ impl RateCardsService for RateCardsServiceComponents {
                 .collect(),
             entries: entries.iter().map(mapping::entry_to_proto).collect(),
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn list_rate_card_lines(
+        &self,
+        request: Request<ListRateCardLinesRequest>,
+    ) -> Result<Response<ListRateCardLinesResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let inner = request.into_inner();
+        let (card, entries) = self
+            .store
+            .get_rate_card_of_purpose(
+                tenant_id,
+                RateCardId::from_proto(inner.rate_card_id.clone())?,
+                RateCardPurpose::Price,
+            )
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(mapping::lines_of(
+            &card,
+            &entries,
+            today(),
+            inner.search.as_deref().unwrap_or_default(),
+        )))
     }
 
     #[tracing::instrument(skip_all)]

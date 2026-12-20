@@ -9,6 +9,8 @@ service RateCardsService {
   rpc CreateRateCard(CreateRateCardRequest) returns (CreateRateCardResponse) {}
   rpc ListRateCards(ListRateCardsRequest) returns (ListRateCardsResponse) {}
   rpc GetRateCard(GetRateCardRequest) returns (GetRateCardResponse) {}
+  // A large card's rows as a line per value of its first dimension.
+  rpc ListRateCardLines(ListRateCardLinesRequest) returns (ListRateCardLinesResponse) {}
   // Renames the card or changes what its unmatched usage does; held invoices are retried.
   rpc UpdateRateCard(UpdateRateCardRequest) returns (UpdateRateCardResponse) {}
   // Sets rates and removes keys, the whole batch from one day: a repeated sync changes nothing.
@@ -64,6 +66,9 @@ message GetRateCardRequest {
   string id = 1;
   // ISO date `rates` are read on; today when unset.
   optional string at = 2;
+  // Only the rows whose first dimension is one of these values (a line of
+  // `ListRateCardLines`); every row when empty.
+  repeated string first_values = 3;
 }
 message GetRateCardResponse {
   RateCard card = 1;
@@ -71,6 +76,23 @@ message GetRateCardResponse {
   repeated RateCardEntry entries = 2;
   // The rate of each key and currency in force on `at`, removed keys left out.
   repeated RateCardEntry rates = 3;
+}
+
+message ListRateCardLinesRequest {
+  string rate_card_id = 1;
+  // Keeps the rows whose pattern or label holds it, in any case.
+  optional string search = 2;
+}
+
+message ListRateCardLinesResponse {
+  // Every line the search left, by value: one per model, few enough to send whole.
+  repeated RateCardLine lines = 1;
+  // Every row of the card, searched or not.
+  uint32 total_rows = 2;
+  // Each dimension's patterns over every row, searched or not.
+  repeated RateCardDimensionPatterns patterns = 3;
+  // The currencies of the card's rates, none on a credit card.
+  repeated string currencies = 4;
 }
 
 message SetRateCardRatesRequest {

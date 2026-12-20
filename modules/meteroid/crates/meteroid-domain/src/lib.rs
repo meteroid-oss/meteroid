@@ -131,6 +131,7 @@ pub mod price_change_events;
 pub mod price_headline;
 pub mod pricing_pages;
 pub mod product_family_journeys;
+pub mod rate_card_lines;
 pub mod rate_card_sync;
 pub mod rate_cards;
 pub mod rollouts;

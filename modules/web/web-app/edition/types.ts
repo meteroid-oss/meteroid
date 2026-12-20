@@ -797,6 +797,11 @@ export interface RateCardRowsContext {
   card?: RateCard
   /** The card's rates in force today, a line per key and currency. */
   rates: RateCardEntry[]
+  /**
+   * The values of the card's first dimension whose rows are loaded (`rates` holds theirs only):
+   * empty when every row is, unset until the sheet knows the card's size.
+   */
+  firstValues?: string[]
   /** Refreshes the sheet's rates and history after a module wrote rates. */
   onRatesChanged: () => void
 }
@@ -823,11 +828,25 @@ export interface RateCardRowFilter {
   label: string
   options: { value: string; label: string }[]
   test: (key: string[], value: string) => boolean
+  /** On a large card, whether a line (a value of the first dimension) passes. */
+  testLine?: (line: string, value: string) => boolean
+}
+
+/** What a module says of a large card's line: the rows of one value of its first dimension. */
+export interface RateCardLineNote {
+  group?: string
+  badge?: { label: string; tone: RateCardRowTone; tooltip?: string }
 }
 
 export interface RateCardRows {
   /** The note of the stored row of `key`, if any. */
   note: (key: string[]) => RateCardRowNote | undefined
+  /** The note of a large card's line, before its rows are loaded. */
+  line?: (value: string) => RateCardLineNote | undefined
+  /** A value of a dimension in words, e.g. a token class. */
+  valueName?: (dimension: string, value: string) => string | undefined
+  /** Where a value of a dimension sorts, lowest first; unranked values follow by name. */
+  valueRank?: (dimension: string, value: string) => number | undefined
   /** The order of the groups the notes name; others follow, by name. */
   groups?: string[]
   filters?: RateCardRowFilter[]

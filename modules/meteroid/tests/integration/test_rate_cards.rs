@@ -196,6 +196,7 @@ async fn a_rate_card_syncs_in_bulk_and_rates_by_the_most_specific_key() {
         .get_rate_card(grpc::GetRateCardRequest {
             id: card.id.clone(),
             at: Some(june.into()),
+            first_values: vec![],
         })
         .await
         .expect("get")
@@ -468,6 +469,7 @@ async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
         .get_rate_card(grpc::GetRateCardRequest {
             id: cost.id.as_proto(),
             at: None,
+            first_values: vec![],
         })
         .await
         .unwrap_err();
@@ -506,6 +508,14 @@ async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
         .await
         .unwrap_err();
     assert_eq!(changes.code(), Code::NotFound);
+    let lines = cards
+        .list_rate_card_lines(grpc::ListRateCardLinesRequest {
+            rate_card_id: cost.id.as_proto(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(lines.code(), Code::NotFound);
 
     let api_key = clients
         .api_tokens
@@ -616,4 +626,155 @@ async fn a_cost_card_takes_a_correction_of_a_past_day() {
         .unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(rates_at(&entries, past)[0].rate, Some(dec!(2)));
+}
+
+/// A large card reads as a line per model, a page at a time, and a line's rows load alone.
+#[tokio::test]
+async fn a_large_rate_card_reads_as_lines_and_loads_a_line_alone() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::PLANS).await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.clone().as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let mut cards = clients.rate_cards.clone();
+    let card = cards
+        .create_rate_card(grpc::CreateRateCardRequest {
+            code: "llm".into(),
+            name: "LLM tokens".into(),
+            metric_id: METRIC_BANDWIDTH.as_proto(),
+            dimensions: vec!["model".into(), "token_class".into(), "pricing_tier".into()],
+            credit_unit_id: None,
+            on_unmatched: grpc::RateCardUnmatched::Hold.into(),
+            unit_size: Some("1000000".into()),
+        })
+        .await
+        .expect("create")
+        .into_inner()
+        .card
+        .expect("card");
+    let rate = |model: &str, class: &str, tier: &str, rate: &str, label: Option<&str>| {
+        grpc::RateCardRateInput {
+            key: vec![model.into(), class.into(), tier.into()],
+            currency: Some("USD".into()),
+            rate: rate.into(),
+            label: label.map(str::to_owned),
+        }
+    };
+    let set = |effective_from: &str, rates: Vec<grpc::RateCardRateInput>| {
+        let mut cards = cards.clone();
+        let request = grpc::SetRateCardRatesRequest {
+            rate_card_id: card.id.clone(),
+            effective_from: Some(effective_from.into()),
+            rates,
+            remove: vec![],
+        };
+        async move { cards.set_rate_card_rates(request).await.expect("rates") }
+    };
+    set(
+        "2026-01-01",
+        vec![
+            rate("claude", "input", "*", "3", None),
+            rate("gemini", "input", "*", "1.25", None),
+            rate("gpt-5", "input", "*", "1.25", None),
+            rate("gpt-5", "output", "*", "10", None),
+            rate(
+                "gpt-5",
+                "input",
+                "batch",
+                "0.625",
+                Some("gpt-5 batch input"),
+            ),
+            rate("*", "*", "*", "20", None),
+        ],
+    )
+    .await;
+    set("2099-01-01", vec![rate("gpt-5", "input", "*", "1.5", None)]).await;
+
+    let lines = |search: Option<&str>| {
+        let mut cards = cards.clone();
+        let request = grpc::ListRateCardLinesRequest {
+            rate_card_id: card.id.clone(),
+            search: search.map(str::to_owned),
+        };
+        async move {
+            cards
+                .list_rate_card_lines(request)
+                .await
+                .expect("lines")
+                .into_inner()
+        }
+    };
+    let first = lines(None).await;
+    assert_eq!(first.total_rows, 6);
+    assert_eq!(
+        first
+            .lines
+            .iter()
+            .map(|line| line.value.as_str())
+            .collect::<Vec<_>>(),
+        vec!["*", "claude", "gemini", "gpt-5"]
+    );
+    let gpt = &first.lines[3];
+    assert_eq!((gpt.value.as_str(), gpt.rows), ("gpt-5", 3));
+    assert_eq!(gpt.next_change.as_deref(), Some("2099-01-01"));
+    assert_eq!(
+        (
+            gpt.ranges[0].currency.as_deref(),
+            gpt.ranges[0].low.as_str(),
+            gpt.ranges[0].high.as_str()
+        ),
+        (Some("USD"), "0.625", "10")
+    );
+    let tiers = &first.patterns[2];
+    assert_eq!(tiers.dimension, "pricing_tier");
+    assert_eq!(
+        tiers
+            .patterns
+            .iter()
+            .map(|p| (p.pattern.as_str(), p.rows))
+            .collect::<Vec<_>>(),
+        vec![("*", 5), ("batch", 1)]
+    );
+    assert_eq!(first.currencies, vec!["USD"]);
+
+    let by_label = lines(Some("BATCH INPUT")).await;
+    assert_eq!(by_label.lines.len(), 1);
+    assert_eq!(
+        (by_label.lines[0].value.as_str(), by_label.lines[0].rows),
+        ("gpt-5", 1)
+    );
+
+    let line = cards
+        .get_rate_card(grpc::GetRateCardRequest {
+            id: card.id.clone(),
+            at: None,
+            first_values: vec!["gpt-5".into()],
+        })
+        .await
+        .expect("a line's rows")
+        .into_inner();
+    assert!(line.entries.iter().all(|entry| entry.key[0] == "gpt-5"));
+    assert_eq!(
+        line.entries.len(),
+        4,
+        "its entries, the one scheduled included"
+    );
+    assert_eq!(line.rates.len(), 3);
+    let whole = cards
+        .get_rate_card(grpc::GetRateCardRequest {
+            id: card.id.clone(),
+            at: None,
+            first_values: vec![],
+        })
+        .await
+        .expect("every row")
+        .into_inner();
+    assert_eq!(whole.entries.len(), 7);
 }

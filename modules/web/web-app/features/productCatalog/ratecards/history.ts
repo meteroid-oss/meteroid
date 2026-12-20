@@ -30,9 +30,12 @@ export interface KeyHistory {
 
 const isAnyOther = (key: string[]) => key.every(pattern => pattern === '*')
 
-/** "gpt-5 · input", "any · cached"; Anything else for the key matching anything. */
-export const keyLabel = (key: string[]) =>
-  isAnyOther(key) ? 'Anything else' : key.map(p => (p === '*' ? 'any' : p)).join(' · ')
+/**
+ * "gpt-5 · input", "any · cached"; Anything else for the key matching anything, unless the key is
+ * a part of one (`anyOther: false`).
+ */
+export const keyLabel = (key: string[], { anyOther = true }: { anyOther?: boolean } = {}) =>
+  anyOther && isAnyOther(key) ? 'Anything else' : key.map(p => (p === '*' ? 'any' : p)).join(' · ')
 
 /**
  * Each key and currency's entries on `today`: every rate it had, the one in force and those
@@ -78,6 +81,31 @@ export function filterHistory(histories: KeyHistory[], text: string): KeyHistory
   const needle = text.trim().toLowerCase()
   if (!needle) return histories
   return histories.filter(h => keyLabel(h.key).toLowerCase().includes(needle))
+}
+
+/** A large card's histories by the value of their first dimension; those of `*` apart. */
+export function historiesByLine(histories: KeyHistory[]): {
+  byLine: Map<string, KeyHistory[]>
+  rest: KeyHistory[]
+} {
+  const byLine = new Map<string, KeyHistory[]>()
+  const rest: KeyHistory[] = []
+  for (const history of histories) {
+    const value = history.key[0]
+    if (value === undefined || value === '*') rest.push(history)
+    else if (byLine.has(value)) byLine.get(value)?.push(history)
+    else byLine.set(value, [history])
+  }
+  return { byLine, rest }
+}
+
+/**
+ * An opened line's histories a search leaves: those whose key holds it, or every one when the
+ * search found the line by its name or group instead.
+ */
+export function lineHistories(histories: KeyHistory[], text: string): KeyHistory[] {
+  const kept = filterHistory(histories, text)
+  return kept.length ? kept : histories
 }
 
 /**

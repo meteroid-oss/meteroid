@@ -1,5 +1,7 @@
 //! Rate cards between the store and the gRPC API, shared with the Enterprise cost cards.
+use chrono::NaiveDate;
 use meteroid_domain::entity_activity::ActivityType;
+use meteroid_domain::rate_card_lines::rate_card_lines;
 use meteroid_domain::rate_cards::{
     RateCard, RateCardDenomination, RateCardEntry, RateCardRatesChanged, RateCardUnmatched,
 };
@@ -101,4 +103,50 @@ pub fn change_to_proto(entry: ActivityEntry) -> Option<proto::RateCardChange> {
             })
             .collect(),
     })
+}
+
+pub fn lines_of(
+    card: &RateCard,
+    entries: &[RateCardEntry],
+    on: NaiveDate,
+    search: &str,
+) -> proto::ListRateCardLinesResponse {
+    let summed = rate_card_lines(entries, card.dimensions.len(), on, search);
+    proto::ListRateCardLinesResponse {
+        lines: summed
+            .lines
+            .into_iter()
+            .map(|line| proto::RateCardLine {
+                value: line.value,
+                rows: line.rows as u32,
+                ranges: line
+                    .ranges
+                    .into_iter()
+                    .map(|(currency, range)| proto::RateCardRateRange {
+                        currency,
+                        low: range.low.normalize().to_string(),
+                        high: range.high.normalize().to_string(),
+                    })
+                    .collect(),
+                next_change: line.next_change.map(|day| day.to_string()),
+            })
+            .collect(),
+        total_rows: summed.rows as u32,
+        patterns: card
+            .dimensions
+            .iter()
+            .zip(summed.patterns)
+            .map(|(dimension, patterns)| proto::RateCardDimensionPatterns {
+                dimension: dimension.clone(),
+                patterns: patterns
+                    .into_iter()
+                    .map(|(pattern, rows)| proto::RateCardPatternRows {
+                        pattern,
+                        rows: rows as u32,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        currencies: summed.currencies.into_iter().flatten().collect(),
+    }
 }

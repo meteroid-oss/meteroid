@@ -348,6 +348,18 @@ impl RateCardSync {
         today: NaiveDate,
         first_from: NaiveDate,
     ) -> Vec<RateCardRatesSet> {
+        self.plan_followed(card, existing, self.followed(source), today, first_from)
+    }
+
+    /// Each key is planned on its own, so planning a few keys needs only their own entries.
+    pub fn plan_followed(
+        &self,
+        card: &RateCard,
+        existing: &[RateCardEntry],
+        followed: BTreeMap<Vec<String>, Vec<SourceRate>>,
+        today: NaiveDate,
+        first_from: NaiveDate,
+    ) -> Vec<RateCardRatesSet> {
         let change_from = match card.purpose {
             RateCardPurpose::Price => today.succ_opt().unwrap_or(today),
             RateCardPurpose::Cost => today,
@@ -363,7 +375,7 @@ impl RateCardSync {
             .insert(entry.effective_from, entry.rate);
         }
         let mut batches: BTreeMap<NaiveDate, Vec<RateCardRateInput>> = BTreeMap::new();
-        for (key, rates) in self.followed(source) {
+        for (key, rates) in followed {
             if self.is_pinned(&key) {
                 continue;
             }

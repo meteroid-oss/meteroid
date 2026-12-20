@@ -252,6 +252,34 @@ impl RateCardEntryRow {
             .into_db_result()
     }
 
+    /// The card's entries whose key starts with one of `first_values` (the rows of a line).
+    pub async fn list_by_card_first_values(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+        first_values: &[String],
+    ) -> DbResult<Vec<RateCardEntryRow>> {
+        use crate::schema::rate_card_entry::dsl as e;
+        use diesel::sql_types::{Array, Bool, Text};
+
+        let query = e::rate_card_entry
+            .filter(e::tenant_id.eq(tenant_id))
+            .filter(e::rate_card_id.eq(rate_card_id))
+            .filter(
+                diesel::dsl::sql::<Bool>("rate_card_entry.key[1] = ANY(")
+                    .bind::<Array<Text>, _>(first_values.to_vec())
+                    .sql(")"),
+            )
+            .order((e::key.asc(), e::effective_from.asc()))
+            .select(RateCardEntryRow::as_select());
+        let query = crate::debug_sql(query);
+        query
+            .load(conn)
+            .await
+            .attach("Error while listing rate card entries of a line")
+            .into_db_result()
+    }
+
     /// Inserts `rows` in INSERTs of at most [`ENTRY_ROWS_PER_INSERT`]: a card synced with the
     /// model catalog holds tens of thousands of entries.
     pub async fn insert_batch(conn: &mut PgConn, rows: &[RateCardEntryRow]) -> DbResult<()> {

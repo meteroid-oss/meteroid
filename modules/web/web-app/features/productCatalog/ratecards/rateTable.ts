@@ -95,10 +95,12 @@ export function columnsOf(
   tenantCurrencies: string[],
   rows: Row[],
   draft: Draft,
-  only?: string
+  only?: string,
+  // A large card's currencies, of the rows not loaded too.
+  currencies: string[] = []
 ): string[] {
   if (!isMoney(card)) return [CREDITS]
-  const extra = new Set<string>()
+  const extra = new Set<string>(currencies)
   for (const r of rows) Object.keys(r.cells).forEach(c => extra.add(c))
   for (const edits of Object.values(draft.edits)) Object.keys(edits).forEach(c => extra.add(c))
   const held = [...extra].filter(Boolean).sort()
@@ -234,7 +236,9 @@ export function unratedAfter(
   rows: Row[],
   draft: Draft,
   dimensions: string[],
-  seen: Record<string, string[]>
+  seen: Record<string, string[]>,
+  // A large card's: each dimension's patterns of the rated rows not in `rows`.
+  elsewhere: string[][] = []
 ): { values: { dimension: string; values: string[] }[] } | undefined {
   const shown = draftRows(rows, draft)
   if (shown.some(row => row.anyOther && ratedAfter(row, draft))) return undefined
@@ -245,7 +249,9 @@ export function unratedAfter(
     .map((dimension, i) => ({
       dimension,
       values: (seen[dimension] ?? []).filter(
-        value => !keys.some(key => patternMatches(key[i] ?? '*', value))
+        value =>
+          !keys.some(key => patternMatches(key[i] ?? '*', value)) &&
+          !(elsewhere[i] ?? []).some(pattern => patternMatches(pattern, value))
       ),
     }))
     .filter(({ values }) => values.length > 0)

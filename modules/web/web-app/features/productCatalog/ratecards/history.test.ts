@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 
 import { RateCardEntrySchema } from '@/rpc/api/ratecards/v1/models_pb'
 
-import { filterHistory, keyLabel, rateHistory, withdrawal } from './history'
+import {
+  filterHistory,
+  historiesByLine,
+  keyLabel,
+  lineHistories,
+  rateHistory,
+  withdrawal,
+} from './history'
 
 const entry = (key: string[], currency: string, from: string, rate?: string) =>
   create(RateCardEntrySchema, {
@@ -42,6 +49,32 @@ describe('rate card history', () => {
     const histories = rateHistory(entries, '2026-11-24')
     expect(filterHistory(histories, 'ANY').map(h => h.anyOther)).toEqual([true])
     expect(filterHistory(histories, ' ')).toHaveLength(3)
+  })
+
+  it("puts a large card's histories under their model, the `*` ones apart", () => {
+    const histories = rateHistory(
+      [
+        entry(['gpt-5', 'input'], 'USD', '2026-01-01', '1'),
+        entry(['gpt-5', 'output'], 'USD', '2026-01-01', '8'),
+        entry(['claude', 'input'], 'USD', '2026-01-01', '3'),
+        entry(['*', 'input'], 'USD', '2026-01-01', '2'),
+        entry(['*', '*'], 'USD', '2026-01-01', '5'),
+      ],
+      '2026-11-24'
+    )
+    const { byLine, rest } = historiesByLine(histories)
+    expect([...byLine].map(([model, of]) => [model, of.length])).toEqual([
+      ['claude', 1],
+      ['gpt-5', 2],
+    ])
+    expect(rest.map(h => keyLabel(h.key))).toEqual(['any · input', 'Anything else'])
+
+    const gpt5 = byLine.get('gpt-5') ?? []
+    expect(lineHistories(gpt5, 'output').map(h => keyLabel(h.key))).toEqual(['gpt-5 · output'])
+    // Under its line, the rest of a key: `*` reads "any", never Anything else.
+    expect(keyLabel(['*', '*'], { anyOther: false })).toBe('any · any')
+    // Found by its provider's name, not a key: every rate of it shows.
+    expect(lineHistories(gpt5, 'openai')).toHaveLength(2)
   })
 
   it('tells a scheduled entry replaced on its day from one withdrawn', () => {

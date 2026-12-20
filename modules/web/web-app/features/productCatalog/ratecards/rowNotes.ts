@@ -1,5 +1,6 @@
 import type { Row } from './rateTable'
 import type {
+  RateCardLineNote,
   RateCardRowFilter,
   RateCardRowNote,
   RateCardRowTone,
@@ -16,8 +17,17 @@ export interface RowNote {
   actions: NonNullable<RateCardRowNote['actions']>
 }
 
+/** The notes of every module on a large card's line. */
+export interface LineNote {
+  group?: string
+  badges: NonNullable<RateCardLineNote['badge']>[]
+}
+
 export interface RowNotes {
   note: (key: string[]) => RowNote | undefined
+  line: (value: string) => LineNote | undefined
+  valueName: (dimension: string, value: string) => string | undefined
+  valueRank: (dimension: string, value: string) => number | undefined
   groups: string[]
   filters: RateCardRowFilter[]
 }
@@ -46,6 +56,21 @@ export function mergeRowNotes(sources: (RateCardRows | undefined)[]): RowNotes {
         actions: notes.flatMap(note => note.actions ?? []),
       }
     },
+    line: value => {
+      const notes = given.flatMap(source => {
+        const note = source.line?.(value)
+        return note ? [note] : []
+      })
+      if (notes.length === 0) return undefined
+      return {
+        group: notes.find(note => note.group)?.group,
+        badges: notes.flatMap(note => (note.badge ? [note.badge] : [])),
+      }
+    },
+    valueName: (dimension, value) =>
+      given.map(source => source.valueName?.(dimension, value)).find(name => name !== undefined),
+    valueRank: (dimension, value) =>
+      given.map(source => source.valueRank?.(dimension, value)).find(rank => rank !== undefined),
     groups: given.flatMap(source => source.groups ?? []),
     filters: given.flatMap(source => source.filters ?? []),
   }
@@ -122,7 +147,8 @@ export function groupRows(
   for (const row of stored) {
     const group = groupOf(row)
     if (group === undefined) ungrouped.push(row)
-    else byGroup.set(group, [...(byGroup.get(group) ?? []), row])
+    else if (byGroup.has(group)) byGroup.get(group)?.push(row)
+    else byGroup.set(group, [row])
   }
   const rank = (group: string) => {
     const at = order.indexOf(group)
@@ -133,5 +159,37 @@ export function groupRows(
     .map(label => ({ label, rows: byGroup.get(label) ?? [] }))
   if (ungrouped.length) groups.push({ label: 'Other', rows: ungrouped })
   if (tail.length) groups.push({ rows: tail })
+  return groups
+}
+
+export interface LineGroup<T> {
+  /** Unset: the lines are not grouped. */
+  label?: string
+  lines: T[]
+}
+
+/** Lines under the headings their notes name, in `order` then by name; lines of none under "Other". */
+export function groupLines<T>(
+  lines: T[],
+  groupOf: (line: T) => string | undefined,
+  order: string[]
+): LineGroup<T>[] {
+  if (!lines.some(line => groupOf(line) !== undefined)) return [{ lines }]
+  const byGroup = new Map<string, T[]>()
+  const ungrouped: T[] = []
+  for (const line of lines) {
+    const group = groupOf(line)
+    if (group === undefined) ungrouped.push(line)
+    else if (byGroup.has(group)) byGroup.get(group)?.push(line)
+    else byGroup.set(group, [line])
+  }
+  const rank = (group: string) => {
+    const at = order.indexOf(group)
+    return at < 0 ? order.length : at
+  }
+  const groups: LineGroup<T>[] = [...byGroup.keys()]
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(label => ({ label, lines: byGroup.get(label) ?? [] }))
+  if (ungrouped.length) groups.push({ label: 'Other', lines: ungrouped })
   return groups
 }

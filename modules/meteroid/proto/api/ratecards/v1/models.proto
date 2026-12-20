@@ -45,3 +45,32 @@ message RateCardEntry {
   // A key of `*` on every dimension: the "Any other" row, rating what no other key does.
   bool any_other = 7;
 }
+
+// The rows of one value of a card's first dimension (a model), summed up on one line.
+message RateCardLine {
+  string value = 1;
+  // Its keys rated now or from a later day.
+  uint32 rows = 2;
+  // Its lowest and highest rate in force, by currency.
+  repeated RateCardRateRange ranges = 3;
+  // ISO date: the first day after today one of its rates changes.
+  optional string next_change = 4;
+}
+
+message RateCardRateRange {
+  // Unset on a credit card.
+  optional string currency = 1;
+  string low = 2;
+  string high = 3;
+}
+
+// The patterns a card's rows use on one dimension, with how many rows use each.
+message RateCardDimensionPatterns {
+  string dimension = 1;
+  repeated RateCardPatternRows patterns = 2;
+}
+
+message RateCardPatternRows {
+  string pattern = 1;
+  uint32 rows = 2;
+}

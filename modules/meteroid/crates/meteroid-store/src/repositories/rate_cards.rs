@@ -71,6 +71,16 @@ pub trait RateCardsInterface {
         id: RateCardId,
     ) -> StoreResult<(RateCard, Vec<RateCardEntry>)>;
 
+    /// The card and the entries of the rows whose first dimension is one of `first_values`;
+    /// every entry when empty. Not found when the card is not of `purpose`.
+    async fn get_rate_card_rows(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+        purpose: RateCardPurpose,
+        first_values: &[String],
+    ) -> StoreResult<(RateCard, Vec<RateCardEntry>)>;
+
     /// The card, without its entries.
     async fn find_rate_card(&self, tenant_id: TenantId, id: RateCardId) -> StoreResult<RateCard>;
 
@@ -358,6 +368,33 @@ impl RateCardsInterface for Store {
             .into_iter()
             .map(Into::into)
             .collect();
+        Ok((card, entries))
+    }
+
+    async fn get_rate_card_rows(
+        &self,
+        tenant_id: TenantId,
+        id: RateCardId,
+        purpose: RateCardPurpose,
+        first_values: &[String],
+    ) -> StoreResult<(RateCard, Vec<RateCardEntry>)> {
+        if first_values.is_empty() {
+            return self.get_rate_card_of_purpose(tenant_id, id, purpose).await;
+        }
+        let mut conn = self.get_conn().await?;
+        let card: RateCard = RateCardRow::find(&mut conn, tenant_id, id)
+            .await?
+            .ok_or_else(|| not_found(id))?
+            .try_into()?;
+        if card.purpose != purpose {
+            return Err(not_found(id));
+        }
+        let entries =
+            RateCardEntryRow::list_by_card_first_values(&mut conn, tenant_id, id, first_values)
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect();
         Ok((card, entries))
     }
 
