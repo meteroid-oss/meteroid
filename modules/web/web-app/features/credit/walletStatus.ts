@@ -21,3 +21,7 @@ export const walletHealthDescription: Record<WalletHealthKey, string> = {
  * estimate, so a stale number is never shown next to the balance it contradicts. */
 export const liveUpdatingLabel = 'Updating…'
 export const liveUpdatingDescription = 'Recalculating after a recent change.'
+
+/** How often a page asks again while a balance shows "Updating…". The server recomputes it
+ * within a minute, and the page keeps no connection that would tell it when. */
+export const refetchWhileStale = (stale: boolean) => (stale ? 5_000 : false)

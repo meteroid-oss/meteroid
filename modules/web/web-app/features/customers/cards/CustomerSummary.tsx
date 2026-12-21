@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 
 import { creditUnitName, formatWalletAmount, walletTitle } from '@/features/credit/format'
 import { paymentMethodLabel } from '@/features/credit/paymentMethods'
+import { useCustomerWallets } from '@/features/credit/useCustomerWallets'
 import {
   DashboardCard,
   DashboardCardTitle,
@@ -22,7 +23,6 @@ import {
   getUpcomingInvoice,
   listSubscriptions,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
-import { listCustomerWallets } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
 
 import type { CustomerMoneyTotal } from '@/rpc/api/customers/v1/customers_pb'
 import type { Customer } from '@/rpc/api/customers/v1/models_pb'
@@ -192,7 +192,7 @@ export const CustomerSummaryStrip = ({
 
 /** The plan's credit first (a credit-unit wallet), else the account credit in the customer's currency. */
 const CreditBalanceTile = ({ customerId, currency }: { customerId: string; currency?: string }) => {
-  const query = useQuery(listCustomerWallets, { customerId }, { staleTime: SUMMARY_STALE_MS })
+  const query = useCustomerWallets(customerId, { staleTime: SUMMARY_STALE_MS })
   const wallets = query.data?.wallets ?? []
   if (query.isLoading) return <Tile label="Credit balance" loading />
   if (wallets.length === 0)

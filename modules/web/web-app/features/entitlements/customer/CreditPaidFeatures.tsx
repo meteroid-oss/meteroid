@@ -5,6 +5,7 @@ import { useQueries } from '@tanstack/react-query'
 import { ArrowUpRight } from 'lucide-react'
 
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
+import { useCustomerWallets } from '@/features/credit/useCustomerWallets'
 import {
   FrameGroup,
   QuietButton,
@@ -26,9 +27,7 @@ import {
 import { productGroups } from '@/features/entitlements/productGroups'
 import { effectiveValueLabel, isLimitReached } from '@/features/entitlements/utils'
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
-import { useQuery } from '@/lib/connectrpc'
 import { getUpcomingInvoice } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
-import { listCustomerWallets } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
 
 import type { CreditPaidFeature, CreditPayer } from '@/rpc/api/entitlements/v1/entitlements_pb'
 import type { EffectiveEntitlement } from '@/rpc/api/entitlements/v1/models_pb'
@@ -42,7 +41,7 @@ type Props = {
 }
 
 export const CreditPaidFeatures = ({ customerId, entitlements, paid, onViewCredit }: Props) => {
-  const wallets = useQuery(listCustomerWallets, { customerId })
+  const wallets = useCustomerWallets(customerId)
   const rows = paid.flatMap(feature => {
     const entitlement = entitlements.find(e => e.feature?.id === feature.featureId)
     return entitlement ? [{ feature, entitlement }] : []

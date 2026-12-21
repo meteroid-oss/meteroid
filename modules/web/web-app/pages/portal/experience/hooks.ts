@@ -4,6 +4,7 @@ import { useCallback, useContext, useMemo } from 'react'
 
 import { slotItems } from '@/edition'
 import { managesCustomerPortal, pagePortalToken } from '@/features/auth/portalToken'
+import { refetchWhileStale } from '@/features/credit/walletStatus'
 import { useQuery } from '@/lib/connectrpc'
 import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import {
@@ -138,7 +139,15 @@ export const useLicenses = () => useQuery(listLicenses, {}, { retry: false })
 export const useInPortalShell = () => !!useContext(PortalNavContext)
 
 export const useCreditOverview = () =>
-  useQuery(getCreditOverview, {}, { enabled: useInPortalShell() })
+  useQuery(
+    getCreditOverview,
+    {},
+    {
+      enabled: useInPortalShell(),
+      refetchInterval: query =>
+        refetchWhileStale(!!query.state.data?.wallets.some(({ wallet }) => wallet?.liveStale)),
+    }
+  )
 
 export const useUsageLimits = () => useQuery(listUsageLimits, {}, { enabled: useInPortalShell() })
 

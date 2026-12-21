@@ -38,6 +38,7 @@ import { WalletUsageChart } from '@/features/credit/WalletUsageChart'
 import { walletTitle } from '@/features/credit/format'
 import { invalidateWallets } from '@/features/credit/labels'
 import { dailyUsageTotal, walletDailyUsageInput } from '@/features/credit/usageChartData'
+import { useCustomerWallets } from '@/features/credit/useCustomerWallets'
 import { useLiveSubscriptions } from '@/features/credit/useLiveSubscriptions'
 import { MAX_FUNDING_SUBSCRIPTIONS, useWalletPeriods } from '@/features/credit/useWalletPeriods'
 import { periodCreditGranted, periodUtilization } from '@/features/credit/walletPeriodUsage'
@@ -56,7 +57,6 @@ import { useQuery } from '@/lib/connectrpc'
 import { parseAndFormatDateTime } from '@/lib/utils/date'
 import {
   getCustomerCreditActivity,
-  listCustomerWallets,
   listWalletDailyUsageCost,
 } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
 
@@ -108,7 +108,7 @@ export const CustomerWalletsPanel = ({
   paymentMethods,
   defaultPaymentMethodId,
 }: Props) => {
-  const query = useQuery(listCustomerWallets, { customerId })
+  const query = useCustomerWallets(customerId)
   // 'add-credit' opens the wallet for the credit chosen, then adds credit to it.
   const [creating, setCreating] = useState<'wallet' | 'add-credit' | null>(null)
   const [action, setAction] = useState<{ action: Action; wallet: Wallet } | null>(null)

@@ -45,6 +45,7 @@ import { AddCreditDialog } from '@/features/credit/AddCreditDialog'
 import { WalletSettingsDialog } from '@/features/credit/WalletSettingsDialog'
 import { walletTitle } from '@/features/credit/format'
 import { chargedMethodLabel } from '@/features/credit/paymentMethods'
+import { useCustomerWallets } from '@/features/credit/useCustomerWallets'
 import { CustomPropertyValue } from '@/features/customproperties/CustomPropertyValue'
 import { useCustomPropertyRows } from '@/features/customproperties/useCustomPropertyRows'
 import { useResourceTypes } from '@/features/resources/hooks'
@@ -123,7 +124,6 @@ import {
   getUpcomingInvoice,
   listSubscriptions,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
-import { listCustomerWallets } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
 import { parseAndFormatDate } from '@/utils/date'
 import { useTypedParams } from '@/utils/params'
 
@@ -301,7 +301,7 @@ export const Subscription = () => {
   const customerId = data?.customerId
   const live = !!data && LIVE_STATUSES.includes(data.status)
   const customerQuery = useQuery(getCustomerById, customerId ? { id: customerId } : skipToken)
-  const walletsQuery = useQuery(listCustomerWallets, customerId ? { customerId } : skipToken)
+  const walletsQuery = useCustomerWallets(customerId)
   const receivablesQuery = useQuery(
     getSubscriptionReceivables,
     data && canViewInvoices ? { subscriptionId: data.id } : skipToken
