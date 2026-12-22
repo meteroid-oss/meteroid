@@ -260,13 +260,14 @@ impl Services {
         let entity_terms =
             PaymentTerms::following(invoice.invoice_date, invoicing_entity.net_terms);
         let payment_terms = match invoice.due_date {
-            Some(due) if due != entity_terms.due_on() => PaymentTerms::overriding(
-                invoice.invoice_date,
-                invoice.invoice_date,
-                due,
-                common_clock::now().naive_utc(),
-            )
-            .map_err(|_| invalid("An invoice is due on or after its invoice date"))?,
+            Some(due) if due != entity_terms.due_on() => entity_terms
+                .overridden_to(
+                    invoice.invoice_date,
+                    invoice.invoice_date,
+                    due,
+                    common_clock::now().naive_utc(),
+                )
+                .map_err(|_| invalid("An invoice is due on or after its invoice date"))?,
             _ => entity_terms,
         };
         let invoice_new = InvoiceNew {

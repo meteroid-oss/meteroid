@@ -6,6 +6,9 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaymentTerms {
+    /// The terms it was created with, which it states again once no longer overridden.
+    inherited_net_terms: u32,
+    /// The terms it states: its inherited terms, or counted to an overridden due date.
     net_terms: u32,
     due_on: NaiveDate,
     overridden_at: Option<NaiveDateTime>,
@@ -16,6 +19,7 @@ impl PaymentTerms {
     pub fn following(invoice_date: NaiveDate, net_terms: impl TryInto<u32>) -> Self {
         let net_terms = net_terms.try_into().unwrap_or(0);
         Self {
+            inherited_net_terms: net_terms,
             net_terms,
             due_on: due_on(invoice_date, net_terms),
             overridden_at: None,
@@ -24,7 +28,8 @@ impl PaymentTerms {
 
     /// Due on `due`, overridden by an operator at `at`. Its terms count from `invoice_date`; a due
     /// date before `issued_on`, the day the invoice shows as issued, is refused.
-    pub fn overriding(
+    pub fn overridden_to(
+        self,
         invoice_date: NaiveDate,
         issued_on: NaiveDate,
         due: NaiveDate,
@@ -37,28 +42,53 @@ impl PaymentTerms {
             ))
         })?;
         Ok(Self {
+            inherited_net_terms: self.inherited_net_terms,
             net_terms: net_terms_until(invoice_date, due),
             due_on: due,
             overridden_at: Some(at),
         })
     }
 
-    /// As an invoice row stores them. A row without a due date, written before every invoice
-    /// had one, is due its terms after its invoice date.
+    /// Its inherited terms again, due that many days after `invoice_date`.
+    pub fn back_to_inherited(self, invoice_date: NaiveDate) -> Self {
+        Self::following(invoice_date, self.inherited_net_terms)
+    }
+
+    /// As an invoice row stores them. A draft's `net_terms` are its inherited terms; an issued
+    /// invoice's are the terms it states. An overridden due date states the terms counted to it,
+    /// either way. A row without a due date, written before every invoice had one, is due its
+    /// terms after its invoice date.
     pub fn from_columns(
         invoice_date: NaiveDate,
         net_terms: i32,
         due_at: Option<NaiveDateTime>,
         overridden_at: Option<NaiveDateTime>,
     ) -> Self {
-        match due_at {
-            Some(due_at) => Self {
-                net_terms: net_terms.try_into().unwrap_or(0),
+        let inherited = Self::following(invoice_date, net_terms);
+        match (due_at, overridden_at) {
+            (Some(due_at), Some(_)) => Self {
+                net_terms: net_terms_until(invoice_date, due_at.date()),
                 due_on: due_at.date(),
                 overridden_at,
+                ..inherited
             },
-            None => Self::following(invoice_date, net_terms),
+            (Some(due_at), None) => Self {
+                due_on: due_at.date(),
+                ..inherited
+            },
+            (None, _) => inherited,
         }
+    }
+
+    /// The `net_terms` an invoice row stores: a draft's inherited terms, so it can go back to them,
+    /// else the terms it states.
+    pub fn stored_net_terms(&self, is_draft: bool) -> i32 {
+        let terms = if is_draft {
+            self.inherited_net_terms
+        } else {
+            self.net_terms
+        };
+        i32::try_from(terms).unwrap_or(i32::MAX)
     }
 
     /// The terms it carries once issued on `issued_on`: an overridden due date is kept, its terms
@@ -69,6 +99,7 @@ impl PaymentTerms {
             Some(_) => {
                 let due = self.due_on.max(issued_on);
                 Self {
+                    inherited_net_terms: self.inherited_net_terms,
                     net_terms: net_terms_until(issued_on, due),
                     due_on: due,
                     overridden_at: self.overridden_at,
@@ -120,8 +151,9 @@ mod tests {
     /// Rules: R-218
     #[test]
     fn an_overridden_due_date_is_kept_and_its_terms_counted_to_it() {
-        let terms =
-            PaymentTerms::overriding(day(10, 1), day(10, 11), day(12, 1), at(day(10, 1))).unwrap();
+        let terms = PaymentTerms::following(day(10, 1), 30)
+            .overridden_to(day(10, 1), day(10, 11), day(12, 1), at(day(10, 1)))
+            .unwrap();
         assert_eq!(terms.net_terms(), 61);
 
         let issued = terms.issued_on(day(10, 11));
@@ -136,7 +168,12 @@ mod tests {
     /// Rules: R-218
     #[test]
     fn a_due_date_before_the_issue_day_is_refused() {
-        let refused = PaymentTerms::overriding(day(10, 1), day(10, 1), day(9, 30), at(day(10, 1)));
+        let refused = PaymentTerms::following(day(10, 1), 30).overridden_to(
+            day(10, 1),
+            day(10, 1),
+            day(9, 30),
+            at(day(10, 1)),
+        );
         assert!(refused.is_err());
     }
 
@@ -146,5 +183,33 @@ mod tests {
         let terms = PaymentTerms::from_columns(day(10, 1), 30, None, None);
         assert_eq!(terms.due_on(), day(10, 31));
         assert_eq!(PaymentTerms::following(day(10, 1), -5).due_on(), day(10, 1));
+    }
+
+    /// An override keeps the terms it was created with, and they come back once it is cleared.
+    /// A draft row stores its inherited terms, read back as the terms counted to its due date.
+    /// Rules: R-218
+    #[test]
+    fn a_cleared_override_states_its_inherited_terms_again() {
+        let overridden = PaymentTerms::following(day(10, 1), 30)
+            .overridden_to(day(10, 1), day(10, 1), day(12, 1), at(day(10, 1)))
+            .unwrap();
+        assert_eq!(overridden.net_terms(), 61);
+        assert_eq!(overridden.stored_net_terms(true), 30);
+        assert_eq!(overridden.stored_net_terms(false), 61);
+
+        let read_back = PaymentTerms::from_columns(
+            day(10, 1),
+            overridden.stored_net_terms(true),
+            Some(overridden.due_at()),
+            overridden.overridden_at(),
+        );
+        assert_eq!(read_back, overridden);
+
+        let cleared = read_back
+            .issued_on(day(10, 5))
+            .back_to_inherited(day(10, 5));
+        assert_eq!(cleared.net_terms(), 30);
+        assert_eq!(cleared.due_on(), day(11, 4));
+        assert_eq!(cleared.overridden_at(), None);
     }
 }

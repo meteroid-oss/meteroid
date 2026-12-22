@@ -228,41 +228,6 @@ fn emission_anchor_from(
     }
 }
 
-/// Where an invoice takes its net terms from when its due date is not overridden (R-218).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NetTermsSource {
-    /// A correction states its parent's.
-    ParentInvoice(InvoiceId),
-    /// A consolidated invoice states its members', which share them.
-    ConsolidatedMembers,
-    /// A subscription's period or adjustment invoice states the subscription's.
-    Subscription(SubscriptionId),
-    /// Any other, one-off or manual, states its invoicing entity's.
-    InvoicingEntity,
-}
-
-impl NetTermsSource {
-    pub fn of(
-        invoice_type: &InvoiceType,
-        parent_invoice_id: Option<InvoiceId>,
-        subscription_id: Option<SubscriptionId>,
-        consolidates_members: bool,
-    ) -> Self {
-        if let Some(parent) = parent_invoice_id {
-            return Self::ParentInvoice(parent);
-        }
-        if consolidates_members {
-            return Self::ConsolidatedMembers;
-        }
-        match subscription_id {
-            Some(subscription) if *invoice_type != InvoiceType::OneOff => {
-                Self::Subscription(subscription)
-            }
-            _ => Self::InvoicingEntity,
-        }
-    }
-}
-
 /// A resolved appendix carried by an invoice. This is the already-projected, already-grouped
 /// presentation snapshot — it mirrors `meteroid_invoicing::model::Annex` and performs no
 /// computation at render time.
@@ -388,13 +353,16 @@ impl Invoice {
         issued_on: NaiveDate,
         at: NaiveDateTime,
     ) -> Result<(), StoreError> {
-        self.payment_terms = PaymentTerms::overriding(self.invoice_date, issued_on, due, at)?;
+        self.payment_terms =
+            self.payment_terms
+                .overridden_to(self.invoice_date, issued_on, due, at)?;
         Ok(())
     }
 
-    /// Drops an overridden due date (R-218): it is due `net_terms` after its invoice date again.
-    pub fn follow_net_terms(&mut self, net_terms: impl TryInto<u32>) {
-        self.payment_terms = PaymentTerms::following(self.invoice_date, net_terms);
+    /// Drops an overridden due date (R-218): it is due its inherited terms, the ones it was created
+    /// with, after its invoice date again.
+    pub fn clear_due_date_override(&mut self) {
+        self.payment_terms = self.payment_terms.back_to_inherited(self.invoice_date);
     }
 
     /// Dates it as issued on `issued_on` (R-218): finalization stamps with this, draft rendering
@@ -612,7 +580,7 @@ pub struct TaxBreakdownItem {
 #[owned_try_into(InvoiceRowNew, StoreErrorReport)]
 #[ghosts(
     id: {InvoiceId::new()},
-    net_terms: {@.payment_terms.net_terms()},
+    net_terms: {@.payment_terms.stored_net_terms(@.status == InvoiceStatusEnum::Draft)},
     due_at: {Some(@.payment_terms.due_at())},
     due_date_overridden_at: {@.payment_terms.overridden_at()},
 )]
@@ -1396,7 +1364,7 @@ mod payment_terms_tests {
     }
 
     /// An overridden due date survives the draft being issued later, and clearing it goes back
-    /// to the terms. Rules: R-218
+    /// to the terms it was created with. Rules: R-218
     #[test]
     fn an_invoice_keeps_its_overridden_due_date_until_cleared() {
         let mut draft = invoice(InvoiceStatusEnum::Draft);
@@ -1417,40 +1385,8 @@ mod payment_terms_tests {
         assert_eq!(issued.due_date(), day(12, 1));
         assert_eq!(issued.payment_terms.net_terms(), 51);
 
-        draft.follow_net_terms(45);
-        assert_eq!(draft.due_date(), day(11, 15));
+        draft.clear_due_date_override();
+        assert_eq!(draft.due_date(), day(10, 31));
         assert_eq!(draft.payment_terms.overridden_at(), None);
-    }
-
-    /// Each kind of draft takes its default terms from one source. Rules: R-218
-    #[test]
-    fn the_default_terms_come_from_the_draft_s_kind() {
-        let parent = InvoiceId::new();
-        let subscription = SubscriptionId::new();
-        assert_eq!(
-            NetTermsSource::of(
-                &InvoiceType::Recurring,
-                Some(parent),
-                Some(subscription),
-                false
-            ),
-            NetTermsSource::ParentInvoice(parent)
-        );
-        assert_eq!(
-            NetTermsSource::of(&InvoiceType::Recurring, None, Some(subscription), true),
-            NetTermsSource::ConsolidatedMembers
-        );
-        assert_eq!(
-            NetTermsSource::of(&InvoiceType::Adjustment, None, Some(subscription), false),
-            NetTermsSource::Subscription(subscription)
-        );
-        assert_eq!(
-            NetTermsSource::of(&InvoiceType::OneOff, None, Some(subscription), false),
-            NetTermsSource::InvoicingEntity
-        );
-        assert_eq!(
-            NetTermsSource::of(&InvoiceType::OneOff, None, None, false),
-            NetTermsSource::InvoicingEntity
-        );
     }
 }
