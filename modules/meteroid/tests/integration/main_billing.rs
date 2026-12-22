@@ -45,6 +45,7 @@ mod test_invoice_edits;
 mod test_invoice_usage_snapshot;
 mod test_invoicing_entity;
 mod test_mains_cancellations_migrated;
+mod test_manual_invoice_net_terms;
 mod test_minimum_tax;
 mod test_minimum_true_up;
 mod test_one_off_invoice_tax;

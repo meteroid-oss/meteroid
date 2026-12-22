@@ -78,7 +78,11 @@ async fn converted_quote(h: &Halyard) -> (CustomerId, SubscriptionId, Invoice) {
     });
     let (sub, first) = h.start(request).await;
     let first = first.expect("INV-1");
-    assert_eq!(first.net_terms, 0, "a credit plan's net terms default to 0");
+    assert_eq!(
+        first.payment_terms.net_terms(),
+        0,
+        "a credit plan's net terms default to 0"
+    );
     assert_eq!(
         money(&first),
         (45_000, 0, 0, 0, 45_000, 0, 45_000),

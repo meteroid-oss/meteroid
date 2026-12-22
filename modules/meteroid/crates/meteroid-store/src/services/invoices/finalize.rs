@@ -769,9 +769,7 @@ impl Services {
             }
 
             let carry_dates = super::carry_forward::CarryDates {
-                issued_on: issue.issued_on.map_or(invoice.invoice_date, |day| {
-                    invoice.dates_if_issued_on(day).0
-                }),
+                issued_on: issue.issued_on.unwrap_or(invoice.invoice_date),
                 billed_through: super::carry_forward::billed_through(
                     patch.line_items.iter().map(|line| line.end_date),
                     invoice.invoice_date,
@@ -1233,13 +1231,13 @@ impl Services {
         let seller: meteroid_domain::InvoicingEntity = invoicing_entity.clone().into();
 
         // A draft has no emission date — it anchors on `billing_period_start` until now. A live
-        // finalization stamps invoice_date with the issue day and rebases due_at on it, so a draft
-        // that outlived its period (grace, late usage import) is not issued already overdue.
-        // Backdated subscriptions (historical imports) and manual invoices (operator-chosen
-        // dates) keep their stored dates.
-        let (invoice_date, due_at) = match issue.issued_on {
-            Some(day) => invoice.dates_if_issued_on(day),
-            None => (invoice.invoice_date, invoice.due_at),
+        // finalization stamps invoice_date with the issue day and dates it from there (R-218): due
+        // its net terms later, so a draft that outlived its period is not issued already overdue,
+        // or on its overridden due date, its net terms counted to it. Backdated
+        // subscriptions (historical imports) and manual invoices keep their stored dates.
+        let (invoice_date, payment_terms) = match issue.issued_on {
+            Some(day) => (day, invoice.payment_terms.issued_on(day)),
+            None => (invoice.invoice_date, invoice.payment_terms),
         };
 
         let new_invoice_number = format_document_number(
@@ -1273,7 +1271,8 @@ impl Services {
             applied_coupons_json,
             finalized_at,
             invoice_date,
-            due_at,
+            Some(payment_terms.due_at()),
+            payment_terms.net_terms(),
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;

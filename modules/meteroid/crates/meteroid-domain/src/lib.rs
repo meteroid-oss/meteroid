@@ -62,6 +62,7 @@ pub mod invoice_annex_templates;
 pub mod invoice_collection;
 pub mod invoice_finalize_failures;
 pub mod invoices;
+pub mod payment_terms;
 pub mod plan_options;
 pub mod plans;
 pub mod tax_categories;

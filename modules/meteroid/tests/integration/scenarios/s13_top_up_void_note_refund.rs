@@ -8,6 +8,7 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use meteroid_domain::credit::{CreditCost, GrantClassification};
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_domain::wallet_events::WalletCreditUnrecoveredEvent;
 use meteroid_domain::{Invoice, InvoiceNew, LineItem, PaymentStatusEnum};
@@ -155,11 +156,10 @@ pub(super) async fn one_off(
             amount_due: total,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(invoice_date, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: details.into(),
             seller_details: entity.clone().into(),

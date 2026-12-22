@@ -381,6 +381,7 @@ pub mod invoices {
                 .filter_map(|line| line.promotional_credit)
                 .sum::<i64>()
         });
+        let due_at = invoice.payment_terms.due_at();
         let line_items = domain_invoice_lines_to_server(invoice.line_items);
 
         let coupon_line_items = domain_coupon_line_item_to_server(invoice.coupons);
@@ -405,11 +406,11 @@ pub mod invoices {
             discount: invoice.discount,
             total: invoice.total,
             amount_due: invoice.amount_due,
-            net_terms: invoice.net_terms,
+            net_terms: invoice.payment_terms.net_terms(),
             reference: invoice.reference,
             memo: invoice.memo,
             local_id: invoice.id.as_proto(), // todo remove me
-            due_at: invoice.due_at.as_proto(),
+            due_at: Some(due_at).as_proto(),
             plan_name: invoice.plan_name,
             customer_details: Some(domain_inline_customer_to_server(&invoice.customer_details)?),
             line_items,
@@ -658,6 +659,7 @@ pub mod invoices {
     }
 
     pub fn domain_to_server(value: domain::InvoiceWithCustomer) -> Invoice {
+        let due_at = value.invoice.payment_terms.due_at();
         let minimum_shortfall = domain_invoice_lines::minimum_shortfall(&value.invoice.line_items);
         Invoice {
             id: value.invoice.id.to_string(),
@@ -668,7 +670,7 @@ pub mod invoices {
             customer_name: value.customer.name.to_string(),
             subscription_id: value.invoice.subscription_id.map(|x| x.to_string()),
             currency: value.invoice.currency,
-            due_at: value.invoice.due_at.as_proto(),
+            due_at: Some(due_at).as_proto(),
             total: value.invoice.total,
             payment_status: payment_status_domain_to_server(value.invoice.payment_status).into(),
             einvoicing_status: einvoicing_status_to_server(value.invoice.einvoicing_status).into(),

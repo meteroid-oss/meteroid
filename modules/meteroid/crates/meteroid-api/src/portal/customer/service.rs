@@ -189,7 +189,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 )
                 .into(),
                 invoice_date: inv.invoice.invoice_date.as_proto(),
-                due_date: inv.invoice.due_at.as_proto(),
+                due_date: Some(inv.invoice.payment_terms.due_at()).as_proto(),
                 total_cents: inv.invoice.total.to_non_negative_u64(),
                 amount_due_cents: inv.invoice.amount_due.to_non_negative_u64(),
                 currency: inv.invoice.currency.clone(),
@@ -356,7 +356,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                     )
                     .into(),
                     invoice_date: inv.invoice.invoice_date.as_proto(),
-                    due_date: inv.invoice.due_at.as_proto(),
+                    due_date: Some(inv.invoice.payment_terms.due_at()).as_proto(),
                     total_cents: inv.invoice.total.to_non_negative_u64(),
                     amount_due_cents: inv.invoice.amount_due.to_non_negative_u64(),
                     currency: inv.invoice.currency.clone(),

@@ -15,6 +15,7 @@ pub mod give_back;
 pub mod issued;
 pub mod merge;
 pub mod minimum;
+pub mod payment_terms;
 pub mod pricer;
 pub mod pricing;
 pub mod proration;

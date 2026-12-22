@@ -393,7 +393,7 @@ fn invoice_summary(invoice: &Invoice, amount_minor: i64, label: Option<String>) 
     InvoiceSummary {
         number: invoice.invoice_number.clone(),
         invoice_date: invoice.invoice_date,
-        due_date: invoice.due_at.map_or(invoice.invoice_date, |d| d.date()),
+        due_date: invoice.due_date(),
         amount_minor,
         currency: invoice.currency.clone(),
         label,
@@ -1502,7 +1502,8 @@ impl Services {
         test_mode: bool,
     ) -> StoreResult<EmailRenderInput> {
         let today = common_clock::now().date_naive();
-        let due = today + chrono::Days::new(entity.net_terms.max(0) as u64);
+        let due = meteroid_domain::payment_terms::PaymentTerms::following(today, entity.net_terms)
+            .due_on();
         let number = "INV-2026-0042".to_string();
         let currency = entity.accounting_currency.clone();
         let summary = InvoiceSummary {

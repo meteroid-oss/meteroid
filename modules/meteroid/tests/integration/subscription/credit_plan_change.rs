@@ -7,6 +7,7 @@
 //! credit note no higher than what its unused paid credit is worth. Any other pack is bought whole.
 //! Other test binaries include this file: reach the harness through `meteroid_testkit`, not
 //! `crate::harness`.
+use meteroid_domain::payment_terms::PaymentTerms;
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
@@ -1819,11 +1820,10 @@ async fn legacy_pending_adjustment(
             amount_due: 8_500,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(today, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: customer.into(),
             seller_details: entity.into(),

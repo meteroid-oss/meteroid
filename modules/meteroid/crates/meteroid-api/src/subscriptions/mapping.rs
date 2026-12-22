@@ -1973,7 +1973,9 @@ pub mod upcoming {
     ) -> UpcomingInvoice {
         let invoice_date = details.subscription.current_period_start;
         let net_terms = details.subscription.net_terms;
-        let due_date = invoice_date + chrono::Duration::days(net_terms as i64);
+        let due_date =
+            meteroid_domain::payment_terms::PaymentTerms::following(invoice_date, net_terms)
+                .due_on();
 
         UpcomingInvoice {
             currency: details.subscription.currency.clone(),

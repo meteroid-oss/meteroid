@@ -112,11 +112,7 @@ async fn september_billed(h: &Halyard) -> (CustomerId, Invoice) {
         "{:?}",
         lines(&invoice)
     );
-    assert_eq!(
-        invoice.due_at.map(|due| due.date()),
-        Some(day(10, 31)),
-        "net 30"
-    );
+    assert_eq!(Some(invoice.due_date()), Some(day(10, 31)), "net 30");
     let grants = h.grants(customer).await;
     assert_eq!(grant(&grants, "MANUAL", "PROMOTIONAL", 50_000).remaining, 0);
     assert_eq!(

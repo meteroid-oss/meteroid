@@ -10,6 +10,7 @@ use common_domain::ids::{CreditGrantId, CustomerId};
 use diesel_models::enums::CustomerTaxStatusEnum;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::{
     CreateSubscription, InvoiceNew, InvoicingEntityPatch, SubscriptionActivationCondition,
     SubscriptionNew,
@@ -256,11 +257,10 @@ async fn a_line_the_credit_took_whole_is_taxed_again_once_the_credit_is_gone() -
             amount_due: content.amount_due,
             applied_credits: 0,
             promotional_credits: content.promotional_credits,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(today, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: stored.into(),
             seller_details: entity.into(),

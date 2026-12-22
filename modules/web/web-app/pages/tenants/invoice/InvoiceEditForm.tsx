@@ -230,8 +230,8 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
     name: 'lines',
   })
 
-  // The prefilled due date is the projected value; only persist it when the operator actually
-  // changed it, so we don't echo the projection back and defeat the emission-date rebase.
+  // The prefilled due date is the projected value; only send it when the operator changed it, as a
+  // sent date overrides the due date and no longer follows the issue day.
   // Compare the yyyy-MM-dd strings that actually get sent (value-based and timezone-consistent),
   // not the Date objects — parseDate yields UTC midnight while a picker emits local midnight.
   const dueDateOverridden = (d?: Date) => {

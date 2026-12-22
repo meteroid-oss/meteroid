@@ -30,6 +30,7 @@ import {
   cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
+import { differenceInCalendarDays } from 'date-fns'
 import { MoreVertical, Package, PanelRight, Plus, Ticket, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useFieldArray } from 'react-hook-form'
@@ -390,6 +391,11 @@ export const InvoiceCreate = () => {
     { enabled: Boolean(customerQuery.data?.customer?.invoicingEntityId) }
   )
   const netTerms = invoicingEntityQuery.data?.entity?.netTerms
+  const watchedDueDate = methods.watch('dueDate')
+  const statedNetTerms =
+    watchedInvoiceDate && watchedDueDate
+      ? differenceInCalendarDays(watchedDueDate, watchedInvoiceDate)
+      : undefined
 
   useEffect(() => {
     if (watchedInvoiceDate && invoicingEntityQuery.data?.entity?.netTerms) {
@@ -512,9 +518,17 @@ export const InvoiceCreate = () => {
                       <SettingsRow
                         label="Due date"
                         hint={
-                          netTerms
-                            ? `Net ${netTerms} days, the invoicing entity’s terms.`
-                            : 'Optional.'
+                          statedNetTerms === undefined
+                            ? netTerms
+                              ? `Net ${netTerms} days, the invoicing entity’s terms.`
+                              : 'Optional.'
+                            : statedNetTerms < 0
+                              ? 'Pick a due date on or after the invoice date.'
+                              : statedNetTerms === 0
+                                ? 'Due on receipt.'
+                                : statedNetTerms === netTerms
+                                  ? `Net ${statedNetTerms} days, the invoicing entity’s terms.`
+                                  : `Net ${statedNetTerms} days on the invoice.`
                         }
                       >
                         <GenericFormField

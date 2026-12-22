@@ -5,6 +5,7 @@ use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId};
 use meteroid_domain::StoreResult;
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::{
     DetailedInvoice, Invoice, InvoiceNew, InvoicingEntityPatch, PaginationRequest,
 };
@@ -215,11 +216,10 @@ impl TestEnv {
                 amount_due: 0,
                 applied_credits: 0,
                 promotional_credits: 0,
-                net_terms: subscription.net_terms,
+                payment_terms: PaymentTerms::following(invoice_date, subscription.net_terms),
                 reference: None,
                 purchase_order: None,
                 memo: None,
-                due_at: None,
                 plan_name: None,
                 customer_details: customer.into(),
                 seller_details: invoicing_entity.into(),

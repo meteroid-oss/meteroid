@@ -965,13 +965,10 @@ mod mapper {
 
         let mut metadata = invoicing_model::InvoiceMetadata {
             currency,
-            due_date: invoice.due_at.map_or(
-                issue_date + chrono::Duration::days(i64::from(invoice.net_terms)),
-                |d| d.date(),
-            ),
+            due_date: invoice.due_date(),
             number: invoice.invoice_number,
             issue_date,
-            payment_term: invoice.net_terms as u32,
+            payment_term: invoice.payment_terms.net_terms().unsigned_abs(),
             total_amount: meteroid_money::Money::from_minor(invoice.total, currency),
             tax_amount: meteroid_money::Money::from_minor(invoice.tax_amount, currency),
             subtotal: meteroid_money::Money::from_minor(invoice.subtotal, currency),

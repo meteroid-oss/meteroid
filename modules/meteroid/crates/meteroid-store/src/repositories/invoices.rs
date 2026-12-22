@@ -440,33 +440,7 @@ impl InvoiceInterface for Store {
             return Ok(HashMap::new());
         }
         let mut conn = self.get_conn().await?;
-
-        let rows =
-            InvoiceRow::get_subscriptions_projection_context(&mut conn, subscription_ids).await?;
-
-        Ok(rows
-            .into_iter()
-            .map(
-                |(id, backdated, auto_advance, grace_period_hours, consolidate, terminated_at)| {
-                    // Consolidating entities floor the effective grace, so mirror that here or the
-                    // projected issue date can land a day before the real finalization.
-                    let grace_period_hours = if consolidate {
-                        grace_period_hours.max(CONSOLIDATION_MIN_GRACE_HOURS)
-                    } else {
-                        grace_period_hours
-                    };
-                    (
-                        id,
-                        EmissionProjectionContext {
-                            backdated,
-                            auto_advance,
-                            grace_period_hours,
-                            terminated_at,
-                        },
-                    )
-                },
-            )
-            .collect())
+        emission_projection_contexts_tx(&mut conn, subscription_ids).await
     }
 
     async fn project_draft_emission_dates(&self, invoice: &mut Invoice) -> StoreResult<bool> {
@@ -1845,6 +1819,38 @@ pub fn carry_over_tax_findings(source: &[TaxBreakdownItem], rebuilt: &mut [TaxBr
             .find(|s| s.name == item.name && s.tax_rate == item.tax_rate)
             .and_then(|s| s.tax_kind);
     }
+}
+
+/// How each subscription's drafts are issued, to project the dates their finalization will stamp.
+pub(crate) async fn emission_projection_contexts_tx(
+    conn: &mut PgConn,
+    subscription_ids: &[SubscriptionId],
+) -> StoreResult<HashMap<SubscriptionId, EmissionProjectionContext>> {
+    let rows = InvoiceRow::get_subscriptions_projection_context(conn, subscription_ids).await?;
+
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, backdated, auto_advance, grace_period_hours, consolidate, terminated_at)| {
+                // Consolidating entities floor the effective grace, so mirror that here or the
+                // projected issue date can land a day before the real finalization.
+                let grace_period_hours = if consolidate {
+                    grace_period_hours.max(CONSOLIDATION_MIN_GRACE_HOURS)
+                } else {
+                    grace_period_hours
+                };
+                (
+                    id,
+                    EmissionProjectionContext {
+                        backdated,
+                        auto_advance,
+                        grace_period_hours,
+                        terminated_at,
+                    },
+                )
+            },
+        )
+        .collect())
 }
 
 #[cfg(test)]

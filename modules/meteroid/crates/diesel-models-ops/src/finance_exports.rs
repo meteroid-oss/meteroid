@@ -1,11 +1,11 @@
 //! The rows the billing exports of Finance › Exports read. Amounts stay in their own currency.
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     BillableMetricId, CustomerId, InvoiceId, InvoicingEntityId, PaymentTransactionId, ProductId,
 };
 use diesel::QueryableByName;
-use diesel::sql_types::{BigInt, Nullable, Text, Timestamp, Uuid as SqlUuid};
+use diesel::sql_types::{BigInt, Date, Integer, Nullable, Text, Timestamp, Uuid as SqlUuid};
 
 /// What an invoice's settled payments brought, net of the reversals that reopened it.
 #[derive(QueryableByName, Debug)]
@@ -57,6 +57,10 @@ pub struct AgingInvoiceRow {
     pub currency: String,
     #[diesel(sql_type = Timestamp)]
     pub finalized_at: NaiveDateTime,
+    #[diesel(sql_type = Date)]
+    pub invoice_date: NaiveDate,
+    #[diesel(sql_type = Integer)]
+    pub net_terms: i32,
     #[diesel(sql_type = Nullable<Timestamp>)]
     pub due_at: Option<NaiveDateTime>,
     #[diesel(sql_type = Nullable<Timestamp>)]

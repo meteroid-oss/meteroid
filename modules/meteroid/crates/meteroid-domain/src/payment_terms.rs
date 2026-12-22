@@ -1,0 +1,150 @@
+//! An invoice's due date and the net terms it states, kept together so they always agree (R-218).
+
+use crate::errors::StoreError;
+use billing_core::payment_terms::{due_on, net_terms_until, overridden_net_terms};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentTerms {
+    net_terms: u32,
+    due_on: NaiveDate,
+    overridden_at: Option<NaiveDateTime>,
+}
+
+impl PaymentTerms {
+    /// Due `net_terms` days after `invoice_date`. Negative terms are due on receipt.
+    pub fn following(invoice_date: NaiveDate, net_terms: impl TryInto<u32>) -> Self {
+        let net_terms = net_terms.try_into().unwrap_or(0);
+        Self {
+            net_terms,
+            due_on: due_on(invoice_date, net_terms),
+            overridden_at: None,
+        }
+    }
+
+    /// Due on `due`, overridden by an operator at `at`. Its terms count from `invoice_date`; a due
+    /// date before `issued_on`, the day the invoice shows as issued, is refused.
+    pub fn overriding(
+        invoice_date: NaiveDate,
+        issued_on: NaiveDate,
+        due: NaiveDate,
+        at: NaiveDateTime,
+    ) -> Result<Self, StoreError> {
+        overridden_net_terms(issued_on, due).map_err(|refused| {
+            StoreError::InvalidArgument(format!(
+                "An invoice is due on or after the day it is issued ({})",
+                refused.issued_on
+            ))
+        })?;
+        Ok(Self {
+            net_terms: net_terms_until(invoice_date, due),
+            due_on: due,
+            overridden_at: Some(at),
+        })
+    }
+
+    /// As an invoice row stores them. A row without a due date, written before every invoice
+    /// had one, is due its terms after its invoice date.
+    pub fn from_columns(
+        invoice_date: NaiveDate,
+        net_terms: i32,
+        due_at: Option<NaiveDateTime>,
+        overridden_at: Option<NaiveDateTime>,
+    ) -> Self {
+        match due_at {
+            Some(due_at) => Self {
+                net_terms: net_terms.try_into().unwrap_or(0),
+                due_on: due_at.date(),
+                overridden_at,
+            },
+            None => Self::following(invoice_date, net_terms),
+        }
+    }
+
+    /// The terms it carries once issued on `issued_on`: an overridden due date is kept, its terms
+    /// counted to it (due on receipt once that date has passed); otherwise it is due its net
+    /// terms after `issued_on`.
+    pub fn issued_on(self, issued_on: NaiveDate) -> Self {
+        match self.overridden_at {
+            Some(_) => {
+                let due = self.due_on.max(issued_on);
+                Self {
+                    net_terms: net_terms_until(issued_on, due),
+                    due_on: due,
+                    overridden_at: self.overridden_at,
+                }
+            }
+            None => Self::following(issued_on, self.net_terms),
+        }
+    }
+
+    /// The days to pay it states, never negative.
+    pub fn net_terms(&self) -> i32 {
+        i32::try_from(self.net_terms).unwrap_or(i32::MAX)
+    }
+
+    pub fn due_on(&self) -> NaiveDate {
+        self.due_on
+    }
+
+    pub fn overridden_at(&self) -> Option<NaiveDateTime> {
+        self.overridden_at
+    }
+
+    /// Midnight of the day it is due.
+    pub fn due_at(&self) -> NaiveDateTime {
+        self.due_on.and_time(NaiveTime::MIN)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, d).unwrap()
+    }
+
+    fn at(d: NaiveDate) -> NaiveDateTime {
+        d.and_time(NaiveTime::MIN)
+    }
+
+    /// Rules: R-218
+    #[test]
+    fn issued_later_it_stays_due_its_net_terms_after_its_issue() {
+        let terms = PaymentTerms::following(day(12, 1), 30).issued_on(day(12, 10));
+        assert_eq!(terms.due_on(), NaiveDate::from_ymd_opt(2027, 1, 9).unwrap());
+        assert_eq!(terms.net_terms(), 30);
+    }
+
+    /// Rules: R-218
+    #[test]
+    fn an_overridden_due_date_is_kept_and_its_terms_counted_to_it() {
+        let terms =
+            PaymentTerms::overriding(day(10, 1), day(10, 11), day(12, 1), at(day(10, 1))).unwrap();
+        assert_eq!(terms.net_terms(), 61);
+
+        let issued = terms.issued_on(day(10, 11));
+        assert_eq!(issued.due_on(), day(12, 1));
+        assert_eq!(issued.net_terms(), 51);
+
+        let past_it = terms.issued_on(day(12, 5));
+        assert_eq!(past_it.due_on(), day(12, 5));
+        assert_eq!(past_it.net_terms(), 0);
+    }
+
+    /// Rules: R-218
+    #[test]
+    fn a_due_date_before_the_issue_day_is_refused() {
+        let refused = PaymentTerms::overriding(day(10, 1), day(10, 1), day(9, 30), at(day(10, 1)));
+        assert!(refused.is_err());
+    }
+
+    /// Rules: R-218
+    #[test]
+    fn a_row_without_a_due_date_is_due_its_terms_after_its_invoice_date() {
+        let terms = PaymentTerms::from_columns(day(10, 1), 30, None, None);
+        assert_eq!(terms.due_on(), day(10, 31));
+        assert_eq!(PaymentTerms::following(day(10, 1), -5).due_on(), day(10, 1));
+    }
+}

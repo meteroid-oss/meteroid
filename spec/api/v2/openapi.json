@@ -36034,7 +36034,7 @@
           "due_date": {
             "type": "string",
             "format": "date",
-            "description": "When it is due: `invoice_date` plus `net_terms`, unless set by hand; absent on a draft\nwhose due date is computed when it is issued."
+            "description": "When it is due: `invoice_date` plus `net_terms`, unless the due date was overridden;\n`net_terms` then counts the days up to it."
           },
           "dunning_status": {
             "description": "Where the automatic charge's retries stand; read on a single invoice, absent from lists\nand outside dunning (no automatic charge failed and none is paused, or nothing is due).",

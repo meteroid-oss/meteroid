@@ -179,11 +179,7 @@ pub(super) fn invoice_import(
         },
         eur_rate,
     };
-    let deadline = invoice
-        .due_at
-        .map(|due| due.date())
-        .filter(|due| *due >= invoice.invoice_date)
-        .unwrap_or(invoice.invoice_date);
+    let deadline = invoice.due_date().max(invoice.invoice_date);
 
     import(
         &document,

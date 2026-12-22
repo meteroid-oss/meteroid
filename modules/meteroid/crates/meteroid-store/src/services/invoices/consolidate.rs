@@ -7,7 +7,7 @@ use crate::services::credit::value_application::{EstimateContext, billed_periods
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
 use crate::services::invoice_lines::invoice_lines::PricedInvoice;
 use crate::store::PgConn;
-use chrono::NaiveTime;
+
 use common_domain::ids::{
     BaseId, CustomerId, InvoiceId, InvoicingEntityId, SubscriptionId, TenantId,
 };
@@ -22,6 +22,7 @@ use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 use meteroid_domain::outbox_event::{InvoiceEvent, OutboxEvent};
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::{
     CouponLineItem, Invoice, InvoiceLinesPatch, InvoiceNew, InvoicePaymentStatus,
     InvoiceStatusEnum, InvoiceType, LineItem, TaxBreakdownItem,
@@ -116,7 +117,8 @@ impl Services {
                     .map(|_| ());
             }
 
-            // Opt-in: when the invoicing entity hasn't enabled consolidation, finalize singly.
+            // Opt-in: when the invoicing entity hasn't enabled consolidation, finalize singly. So is
+            // a draft whose due date was overridden: it keeps that date (R-218).
             let invoicing_entity = InvoicingEntityRow::get_invoicing_entity_by_id_and_tenant(
                 conn,
                 trigger.invoicing_entity_id,
@@ -124,7 +126,9 @@ impl Services {
             )
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-            if !invoicing_entity.consolidate_recurring_invoices {
+            if !invoicing_entity.consolidate_recurring_invoices
+                || trigger.payment_terms.overridden_at().is_some()
+            {
                 return self
                     .settle_recurring_invoice_tx(
                         conn,
@@ -167,7 +171,7 @@ impl Services {
                     currency: &trigger.currency,
                     auto_advance: trigger.auto_advance,
                     invoicing_entity_id: trigger.invoicing_entity_id,
-                    net_terms: trigger.net_terms,
+                    net_terms: trigger.payment_terms.net_terms(),
                     purchase_order: trigger.purchase_order.as_deref(),
                 },
             )
@@ -361,10 +365,6 @@ impl Services {
 
             // The parent spans several plans, so it has no subscription_id/plan_version and
             // process_mrr is a no-op for it (members already logged their MRR at draft time).
-            let due_at = (trigger.invoice_date
-                + chrono::Duration::days(i64::from(trigger.net_terms)))
-            .and_time(NaiveTime::MIN);
-
             let invoice_new = InvoiceNew {
                 status: InvoiceStatusEnum::Draft,
                 tenant_id,
@@ -392,11 +392,13 @@ impl Services {
                 amount_due,
                 applied_credits,
                 promotional_credits,
-                net_terms: trigger.net_terms,
+                payment_terms: PaymentTerms::following(
+                    trigger.invoice_date,
+                    trigger.payment_terms.net_terms(),
+                ),
                 reference: None,
                 purchase_order: trigger.purchase_order.clone(),
                 memo: None,
-                due_at: Some(due_at),
                 plan_name: None,
                 customer_details: trigger.customer_details.clone(),
                 seller_details: trigger.seller_details.clone(),

@@ -103,6 +103,9 @@ pub struct InvoiceRow {
     pub carried_balance: i64,
     /// false: no automatic charge is made for it, neither its first nor a retry.
     pub auto_collection: bool,
+    /// Set when an operator overrode this invoice's due date: it keeps that date when issued, its
+    /// net terms counted to it. Null means it is due its net terms after the day it is issued.
+    pub due_date_overridden_at: Option<NaiveDateTime>,
 }
 
 impl InvoiceRow {
@@ -154,8 +157,11 @@ pub struct InvoiceRowPatch {
     pub reference: Option<String>,
     #[diesel(treat_none_as_null = true)]
     pub purchase_order: Option<String>,
+    pub net_terms: i32,
     #[diesel(treat_none_as_null = true)]
     pub due_at: Option<NaiveDateTime>,
+    #[diesel(treat_none_as_null = true)]
+    pub due_date_overridden_at: Option<NaiveDateTime>,
     pub invoicing_entity_id: InvoicingEntityId,
     pub subtotal: i64,
     pub tax_amount: i64,
@@ -220,6 +226,8 @@ pub struct InvoiceRowNew {
     pub billing_period_start: NaiveDate,
     /// See `InvoiceRow::tax_inclusive`.
     pub tax_inclusive: bool,
+    /// See `InvoiceRow::due_date_overridden_at`.
+    pub due_date_overridden_at: Option<NaiveDateTime>,
 }
 
 /// An issued invoice still owed, with only what receivables and pending pack credit read.

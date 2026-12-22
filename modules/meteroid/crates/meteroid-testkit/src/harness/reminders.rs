@@ -1,5 +1,6 @@
 //! Payment reminder test helpers: sequences, finalized invoice fixtures, audience evaluation.
 
+use meteroid_domain::payment_terms::PaymentTerms;
 use std::collections::{BTreeMap, HashSet};
 
 use bytes::Bytes;
@@ -248,11 +249,10 @@ impl TestEnv {
                 amount_due: fixture.amount_due,
                 applied_credits: 0,
                 promotional_credits: 0,
-                net_terms: 30,
+                payment_terms: PaymentTerms::from_columns(today, 30, Some(due), None),
                 reference: None,
                 purchase_order: None,
                 memo: None,
-                due_at: Some(due),
                 plan_name: None,
                 customer_details: customer.into(),
                 seller_details: invoicing_entity.into(),

@@ -44,10 +44,10 @@ async fn test_finalization_stamps_emission_date(#[future] test_env: TestEnv) {
         invoice.invoice_date, today,
         "finalized invoice carries the emission date, not the period start"
     );
-    let due = invoice.due_at.expect("due date").date();
+    let due = invoice.due_date();
     assert_eq!(
         due,
-        today + chrono::Duration::days(i64::from(invoice.net_terms)),
+        today + chrono::Duration::days(i64::from(invoice.payment_terms.net_terms())),
         "due date is rebased on the emission date"
     );
 }
@@ -90,15 +90,13 @@ async fn test_backdated_subscription_keeps_period_dates(#[future] test_env: Test
     );
 }
 
-/// An operator-set due date on the draft survives the emission-date stamping.
+/// A due date overridden on a draft is kept when the draft is issued later, its net terms counted
+/// from the issue day to it.
+/// Rules: R-218
 #[rstest]
 #[tokio::test]
-async fn test_operator_due_date_survives_finalization(#[future] test_env: TestEnv) {
+async fn test_an_overridden_due_date_survives_finalization(#[future] test_env: TestEnv) {
     let env = test_env.await;
-
-    // A far-future grace keeps the renewal invoice in draft (the creation invoice
-    // finalizes inline under Immediate billing, so the renewal is the draft we edit).
-    env.set_consolidate_and_grace(false, 300_000).await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
     let period_2_start = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
@@ -108,6 +106,8 @@ async fn test_operator_due_date_survives_finalization(#[future] test_env: TestEn
         .start_date(start_date)
         .on_start()
         .no_trial()
+        // Its drafts wait for a manual finalize, so the draft shows as issued today.
+        .no_auto_advance()
         .create(env.services())
         .await;
 
@@ -121,24 +121,25 @@ async fn test_operator_due_date_survives_finalization(#[future] test_env: TestEn
         .expect("invoice for the second period");
     assert!(draft.can_edit(), "invoice should still be a draft");
 
-    let operator_due = NaiveDate::from_ymd_opt(2030, 5, 5).unwrap();
+    let overridden_on = chrono::Utc::now().date_naive();
+    let overridden_due = overridden_on + chrono::Duration::days(60);
     env.services()
         .update_draft_invoice(
             draft.id,
             TENANT_ID,
             UpdateInvoiceParams {
-                due_date: Some(Some(operator_due)),
+                due_date: Some(Some(overridden_due)),
                 ..Default::default()
             },
         )
         .await
         .expect("update draft due date");
 
+    common_clock::test::advance(chrono::Duration::days(5));
     env.manual_finalize_invoice(draft.id)
         .await
         .expect("finalize draft");
 
-    let today = chrono::Utc::now().date_naive();
     let invoice = env
         .get_invoices(sub_id)
         .await
@@ -147,11 +148,17 @@ async fn test_operator_due_date_survives_finalization(#[future] test_env: TestEn
         .expect("invoice for the second period");
 
     assert!(!invoice.can_edit(), "invoice should be finalized");
-    assert_eq!(invoice.invoice_date, today);
+    let issued_on = overridden_on + chrono::Duration::days(5);
+    assert_eq!(invoice.invoice_date, issued_on);
     assert_eq!(
-        invoice.due_at.expect("due date").date(),
-        operator_due,
-        "operator-set due date is kept"
+        invoice.due_date(),
+        overridden_due,
+        "issued later, it keeps the overridden date"
+    );
+    assert_eq!(
+        invoice.payment_terms.net_terms(),
+        55,
+        "its terms are counted from the issue day"
     );
 }
 

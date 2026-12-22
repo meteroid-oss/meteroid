@@ -5,13 +5,14 @@ use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::invoices::apply_tax_rates_to_priced_lines;
 use crate::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 use crate::services::Services;
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::ids::{CustomerId, TenantId};
 use common_utils::decimals::ToSubunit;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_lines::SubLineItem;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::utils::local_id::{IdType, LocalId};
 use meteroid_domain::{
     Address, ChargeType, Customer, CustomerTaxStatus, InlineCustomer, InvoiceAnnex, InvoiceNew,
@@ -255,6 +256,19 @@ impl Services {
             None => customer.into(),
         };
 
+        // A due date other than the one the invoicing entity's terms give overrides them.
+        let entity_terms =
+            PaymentTerms::following(invoice.invoice_date, invoicing_entity.net_terms);
+        let payment_terms = match invoice.due_date {
+            Some(due) if due != entity_terms.due_on() => PaymentTerms::overriding(
+                invoice.invoice_date,
+                invoice.invoice_date,
+                due,
+                common_clock::now().naive_utc(),
+            )
+            .map_err(|_| invalid("An invoice is due on or after its invoice date"))?,
+            _ => entity_terms,
+        };
         let invoice_new = InvoiceNew {
             status: meteroid_domain::InvoiceStatusEnum::Draft,
             tenant_id,
@@ -279,13 +293,12 @@ impl Services {
             promotional_credits: 0,
             subtotal,
             tax_amount: total_tax_amount,
-            net_terms: invoicing_entity.net_terms, // todo derive from due_date?
+            payment_terms,
             discount: discount.unwrap_or(0) - discount_tax,
             invoice_number: "draft".to_string(),
             reference: invoice.reference,
             purchase_order: invoice.purchase_order,
             memo: invoice.memo,
-            due_at: invoice.due_date.map(|d| d.and_time(NaiveTime::MIN)),
             customer_details,
             seller_details: invoicing_entity.clone().into(),
             auto_advance: false,

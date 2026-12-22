@@ -2191,6 +2191,7 @@ diesel::table! {
         waived_at -> Nullable<Timestamp>,
         carried_balance -> Int8,
         auto_collection -> Bool,
+        due_date_overridden_at -> Nullable<Timestamp>,
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod summary;
 
+use meteroid_domain::payment_terms::PaymentTerms;
 use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -120,11 +121,15 @@ async fn owed_invoice(
             amount_due,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 10,
+            payment_terms: PaymentTerms::from_columns(
+                invoice_date,
+                10,
+                Some(due_on.and_hms_opt(0, 0, 0).unwrap()),
+                None,
+            ),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: Some(due_on.and_hms_opt(0, 0, 0).unwrap()),
             plan_name: None,
             customer_details: customer.into(),
             seller_details: seller.into(),

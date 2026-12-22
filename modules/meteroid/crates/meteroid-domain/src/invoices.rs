@@ -3,6 +3,7 @@ use crate::connectors::ConnectionMeta;
 use crate::einvoicing::{EInvoicingReport, EInvoicingStatus};
 use crate::errors::{StoreError, StoreErrorReport};
 use crate::invoice_lines::LineItem;
+use crate::payment_terms::PaymentTerms;
 use crate::payment_transactions::PaymentTransaction;
 use crate::{Address, CouponLineItem, Customer, InvoicingEntity, PlanVersionOverview};
 
@@ -51,10 +52,11 @@ pub struct Invoice {
     pub total: i64,
     pub amount_due: i64,
     pub applied_credits: i64,
-    pub net_terms: i32,
+    /// Its due date and the net terms it states (R-218).
+    #[from(PaymentTerms::from_columns(@.invoice_date, @.net_terms, @.due_at, @.due_date_overridden_at))]
+    pub payment_terms: PaymentTerms,
     pub reference: Option<String>,
     pub memo: Option<String>,
-    pub due_at: Option<NaiveDateTime>,
     pub plan_name: Option<String>,
     #[from(serde_json::from_value(~).map_err(| e | {
     StoreError::SerdeError("Failed to deserialize customer_details".to_string(), e)
@@ -226,6 +228,41 @@ fn emission_anchor_from(
     }
 }
 
+/// Where an invoice takes its net terms from when its due date is not overridden (R-218).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetTermsSource {
+    /// A correction states its parent's.
+    ParentInvoice(InvoiceId),
+    /// A consolidated invoice states its members', which share them.
+    ConsolidatedMembers,
+    /// A subscription's period or adjustment invoice states the subscription's.
+    Subscription(SubscriptionId),
+    /// Any other, one-off or manual, states its invoicing entity's.
+    InvoicingEntity,
+}
+
+impl NetTermsSource {
+    pub fn of(
+        invoice_type: &InvoiceType,
+        parent_invoice_id: Option<InvoiceId>,
+        subscription_id: Option<SubscriptionId>,
+        consolidates_members: bool,
+    ) -> Self {
+        if let Some(parent) = parent_invoice_id {
+            return Self::ParentInvoice(parent);
+        }
+        if consolidates_members {
+            return Self::ConsolidatedMembers;
+        }
+        match subscription_id {
+            Some(subscription) if *invoice_type != InvoiceType::OneOff => {
+                Self::Subscription(subscription)
+            }
+            _ => Self::InvoicingEntity,
+        }
+    }
+}
+
 /// A resolved appendix carried by an invoice. This is the already-projected, already-grouped
 /// presentation snapshot — it mirrors `meteroid_invoicing::model::Annex` and performs no
 /// computation at render time.
@@ -338,22 +375,34 @@ impl Invoice {
         self.tracks_live_seller() && self.customer_details_overridden_at.is_none()
     }
 
-    /// The dates this invoice would carry if issued on `today`: `today` as the emission date and
-    /// a due date rebased on it — unless an operator has taken ownership of the due date, which
-    /// survives untouched. Ownership means anything other than the draft's computed default:
-    /// an explicit date, or a cleared (`None`) due date. Finalization stamps with this; draft
-    /// rendering projects with it. Callers gate on backdated subscriptions and manual invoices
-    /// themselves, which keep their stored dates.
-    pub fn dates_if_issued_on(&self, today: NaiveDate) -> (NaiveDate, Option<NaiveDateTime>) {
-        let net_terms = chrono::Duration::days(i64::from(self.net_terms));
-        let default_due = (self.invoice_date + net_terms).and_time(chrono::NaiveTime::MIN);
-        // Only rebase the untouched default; an operator-set or cleared (None) date survives.
-        let due_at = if self.due_at == Some(default_due) {
-            Some((today + net_terms).and_time(chrono::NaiveTime::MIN))
-        } else {
-            self.due_at
-        };
-        (today, due_at)
+    /// The day it is due (R-218).
+    pub fn due_date(&self) -> NaiveDate {
+        self.payment_terms.due_on()
+    }
+
+    /// Overrides its due date (R-218): it keeps `due` when issued. A date before `issued_on`,
+    /// the day it shows as issued, is refused.
+    pub fn override_due_date(
+        &mut self,
+        due: NaiveDate,
+        issued_on: NaiveDate,
+        at: NaiveDateTime,
+    ) -> Result<(), StoreError> {
+        self.payment_terms = PaymentTerms::overriding(self.invoice_date, issued_on, due, at)?;
+        Ok(())
+    }
+
+    /// Drops an overridden due date (R-218): it is due `net_terms` after its invoice date again.
+    pub fn follow_net_terms(&mut self, net_terms: impl TryInto<u32>) {
+        self.payment_terms = PaymentTerms::following(self.invoice_date, net_terms);
+    }
+
+    /// Dates it as issued on `issued_on` (R-218): finalization stamps with this, draft rendering
+    /// projects with it. Callers gate on backdated subscriptions and manual invoices themselves,
+    /// which keep their stored dates.
+    pub fn issue_on(&mut self, issued_on: NaiveDate) {
+        self.invoice_date = issued_on;
+        self.payment_terms = self.payment_terms.issued_on(issued_on);
     }
 
     /// Projects onto a draft the dates finalization will stamp, for display. No-op on finalized,
@@ -380,24 +429,37 @@ impl Invoice {
         grace_period_hours: i32,
         terminated_at: Option<NaiveDateTime>,
     ) -> bool {
-        if self.can_edit() && !self.manual && !backdated {
-            let opens = self.billing_period_start.and_time(chrono::NaiveTime::MIN);
-            let window_end = terminated_at
-                .filter(|at| at.date() == self.billing_period_start && self.created_at >= *at)
-                .map_or(opens, |at| at.max(opens));
-            let issued_on = emission_anchor_from(
-                common_clock::now().date_naive(),
-                window_end,
-                auto_advance,
-                grace_period_hours,
-            );
-            let (invoice_date, due_at) = self.dates_if_issued_on(issued_on);
-            self.invoice_date = invoice_date;
-            self.due_at = due_at;
-            true
-        } else {
-            false
+        match self.projected_issue_date(backdated, auto_advance, grace_period_hours, terminated_at)
+        {
+            Some(issued_on) => {
+                self.issue_on(issued_on);
+                true
+            }
+            None => false,
         }
+    }
+
+    /// The day a draft finalization will stamp as issued, `None` when it keeps its stored dates.
+    fn projected_issue_date(
+        &self,
+        backdated: bool,
+        auto_advance: bool,
+        grace_period_hours: i32,
+        terminated_at: Option<NaiveDateTime>,
+    ) -> Option<NaiveDate> {
+        if !(self.can_edit() && !self.manual && !backdated) {
+            return None;
+        }
+        let opens = self.billing_period_start.and_time(chrono::NaiveTime::MIN);
+        let window_end = terminated_at
+            .filter(|at| at.date() == self.billing_period_start && self.created_at >= *at)
+            .map_or(opens, |at| at.max(opens));
+        Some(emission_anchor_from(
+            common_clock::now().date_naive(),
+            window_end,
+            auto_advance,
+            grace_period_hours,
+        ))
     }
 
     pub fn project_emission_dates_with(&mut self, ctx: Option<EmissionProjectionContext>) -> bool {
@@ -408,6 +470,19 @@ impl Invoice {
             ctx.grace_period_hours,
             ctx.terminated_at,
         )
+    }
+
+    /// The day it shows as issued: the day a draft's finalization will stamp, else its stored
+    /// invoice date.
+    pub fn shown_issue_date(&self, ctx: Option<EmissionProjectionContext>) -> NaiveDate {
+        let ctx = ctx.unwrap_or_default();
+        self.projected_issue_date(
+            ctx.backdated,
+            ctx.auto_advance,
+            ctx.grace_period_hours,
+            ctx.terminated_at,
+        )
+        .unwrap_or(self.invoice_date)
     }
 
     /// Overlays the live customer record onto a tracking draft. No-op once frozen or overridden,
@@ -535,7 +610,12 @@ pub struct TaxBreakdownItem {
 
 #[derive(Debug, o2o)]
 #[owned_try_into(InvoiceRowNew, StoreErrorReport)]
-#[ghosts(id: {InvoiceId::new()})]
+#[ghosts(
+    id: {InvoiceId::new()},
+    net_terms: {@.payment_terms.net_terms()},
+    due_at: {Some(@.payment_terms.due_at())},
+    due_date_overridden_at: {@.payment_terms.overridden_at()},
+)]
 pub struct InvoiceNew {
     #[into(~.into())]
     pub status: InvoiceStatusEnum,
@@ -565,11 +645,12 @@ pub struct InvoiceNew {
     pub amount_due: i64,
     pub applied_credits: i64,
     pub promotional_credits: i64,
-    pub net_terms: i32,
+    /// See `Invoice::payment_terms`.
+    #[ghost]
+    pub payment_terms: PaymentTerms,
     pub reference: Option<String>,
     pub purchase_order: Option<String>,
     pub memo: Option<String>,
-    pub due_at: Option<NaiveDateTime>, // TODO due_date
     pub plan_name: Option<String>,
     #[into(serde_json::to_value(& ~).map_err(| e | {
     StoreError::SerdeError("Failed to serialize customer_details".to_string(), e)
@@ -847,10 +928,9 @@ impl From<InvoiceNew> for Invoice {
             amount_due: value.amount_due,
             applied_credits: 0,
             promotional_credits: value.promotional_credits,
-            net_terms: value.net_terms,
+            payment_terms: value.payment_terms,
             reference: value.reference,
             memo: value.memo,
-            due_at: value.due_at,
             plan_name: value.plan_name,
             customer_details: value.customer_details,
             customer_details_overridden_at: None,
@@ -1074,7 +1154,7 @@ mod identity_tests {
         }
     }
 
-    fn invoice(status: InvoiceStatusEnum) -> Invoice {
+    pub(super) fn invoice(status: InvoiceStatusEnum) -> Invoice {
         Invoice {
             id: InvoiceId::new(),
             status,
@@ -1097,10 +1177,9 @@ mod identity_tests {
             total: 0,
             amount_due: 0,
             applied_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(), 0),
             reference: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: customer_details("Stored Customer"),
             seller_details: seller_details("Stored Seller"),
@@ -1303,5 +1382,75 @@ mod identity_tests {
             zip_code: None,
         });
         assert!(!base.matches_record(&address));
+    }
+}
+
+#[cfg(test)]
+mod payment_terms_tests {
+    use super::identity_tests::invoice;
+    use super::*;
+    use chrono::NaiveTime;
+
+    fn day(m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, d).unwrap()
+    }
+
+    /// An overridden due date survives the draft being issued later, and clearing it goes back
+    /// to the terms. Rules: R-218
+    #[test]
+    fn an_invoice_keeps_its_overridden_due_date_until_cleared() {
+        let mut draft = invoice(InvoiceStatusEnum::Draft);
+        draft.invoice_date = day(10, 1);
+        draft.payment_terms = PaymentTerms::following(day(10, 1), 30);
+
+        let refused =
+            draft.override_due_date(day(9, 30), day(10, 1), day(10, 1).and_time(NaiveTime::MIN));
+        assert!(refused.is_err());
+        assert_eq!(draft.due_date(), day(10, 31));
+
+        draft
+            .override_due_date(day(12, 1), day(10, 1), day(10, 1).and_time(NaiveTime::MIN))
+            .unwrap();
+        let mut issued = draft.clone();
+        issued.issue_on(day(10, 11));
+        assert_eq!(issued.invoice_date, day(10, 11));
+        assert_eq!(issued.due_date(), day(12, 1));
+        assert_eq!(issued.payment_terms.net_terms(), 51);
+
+        draft.follow_net_terms(45);
+        assert_eq!(draft.due_date(), day(11, 15));
+        assert_eq!(draft.payment_terms.overridden_at(), None);
+    }
+
+    /// Each kind of draft takes its default terms from one source. Rules: R-218
+    #[test]
+    fn the_default_terms_come_from_the_draft_s_kind() {
+        let parent = InvoiceId::new();
+        let subscription = SubscriptionId::new();
+        assert_eq!(
+            NetTermsSource::of(
+                &InvoiceType::Recurring,
+                Some(parent),
+                Some(subscription),
+                false
+            ),
+            NetTermsSource::ParentInvoice(parent)
+        );
+        assert_eq!(
+            NetTermsSource::of(&InvoiceType::Recurring, None, Some(subscription), true),
+            NetTermsSource::ConsolidatedMembers
+        );
+        assert_eq!(
+            NetTermsSource::of(&InvoiceType::Adjustment, None, Some(subscription), false),
+            NetTermsSource::Subscription(subscription)
+        );
+        assert_eq!(
+            NetTermsSource::of(&InvoiceType::OneOff, None, Some(subscription), false),
+            NetTermsSource::InvoicingEntity
+        );
+        assert_eq!(
+            NetTermsSource::of(&InvoiceType::OneOff, None, None, false),
+            NetTermsSource::InvoicingEntity
+        );
     }
 }

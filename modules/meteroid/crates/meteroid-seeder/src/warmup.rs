@@ -591,7 +591,7 @@ async fn settle_tenant(
             if inv.payment_status != InvoicePaymentStatus::Unpaid || inv.amount_due <= 0 {
                 continue;
             }
-            let due = inv.due_at.map(|d| d.date()).unwrap_or(inv.invoice_date);
+            let due = inv.due_date();
             if due > today - ChronoDuration::days(COLLECTED_AFTER_DAYS) {
                 continue; // recent: keep it as an open receivable
             }

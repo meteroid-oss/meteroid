@@ -429,15 +429,6 @@ pub async fn update_invoice(
         }
         return Ok(written(&state, tenant_id, StatusCode::OK, invoice.id).await);
     }
-    if let Some(Some(due_date)) = body.due_date
-        && due_date < invoice.invoice_date
-    {
-        return Err(Problem::field(
-            "/due_date",
-            "invalid",
-            "An invoice is due on or after its date",
-        ));
-    }
     let line_items = match &body.lines {
         Some(lines) => {
             if lines.is_empty() {
@@ -468,6 +459,8 @@ pub async fn update_invoice(
         annexes: None,
         custom_properties: body.custom_properties,
     };
+    // An overridden due date is checked against the day the draft shows as issued, which only the
+    // store knows (R-218).
     state
         .services
         .update_draft_invoice(invoice.id, tenant_id, params)

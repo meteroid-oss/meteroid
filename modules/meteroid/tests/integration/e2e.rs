@@ -1,3 +1,4 @@
+use meteroid_domain::payment_terms::PaymentTerms;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -495,9 +496,6 @@ async fn test_metering_e2e() {
             subscription_id: Some(SubscriptionId::from_proto(&subscription.id).unwrap()),
             cycle_index: None,
             currency: subscription.currency.clone(),
-            due_at: Some(
-                period_2_start.naive_utc() + chrono::Duration::days(subscription.net_terms as i64),
-            ),
             plan_name: None,
             invoice_number: "2021-0001".to_string(),
             line_items: Vec::new(),
@@ -510,7 +508,15 @@ async fn test_metering_e2e() {
             amount_due: 100,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::from_columns(
+                period_2_start.date_naive(),
+                0,
+                Some(
+                    period_2_start.naive_utc()
+                        + chrono::Duration::days(subscription.net_terms as i64),
+                ),
+                None,
+            ),
             reference: None,
             purchase_order: None,
             memo: None,

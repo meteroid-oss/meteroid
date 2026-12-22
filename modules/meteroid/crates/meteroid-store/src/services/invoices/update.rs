@@ -2,17 +2,19 @@ use crate::repositories::InvoiceInterface;
 use crate::repositories::invoices::{apply_tax_rates_to_priced_lines, carry_over_tax_findings};
 use crate::services::Services;
 use crate::services::invoices::manual::{rate_by_customer, state_customer_tax};
-use chrono::{NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{InvoiceId, TenantId};
 use common_utils::decimals::ToSubunit;
 use diesel_models::PgConn;
 use diesel_models::customers::CustomerRow;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowPatch};
 use diesel_models::invoicing_entities::InvoicingEntityRow;
+use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::bail;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoices::CustomerDetailsUpdate;
+use meteroid_domain::invoices::NetTermsSource;
 use meteroid_domain::utils::local_id::{IdType, LocalId};
 use meteroid_domain::{
     Customer, DetailedInvoice, InlineCustomer, Invoice, LineItem, UpdateInvoiceParams,
@@ -28,12 +30,18 @@ impl Services {
         tenant_id: TenantId,
         params: UpdateInvoiceParams,
     ) -> StoreResult<DetailedInvoice> {
-        self.store
+        let mut updated = self
+            .store
             .transaction(|conn| {
                 self.update_draft_invoice_tx(conn, id, tenant_id, params)
                     .scope_boxed()
             })
-            .await
+            .await?;
+        // Its dates as reads show them, an overridden due date among them.
+        self.store
+            .project_draft_emission_dates(&mut updated.invoice)
+            .await?;
+        Ok(updated)
     }
 
     pub async fn preview_draft_invoice_update(
@@ -588,12 +596,78 @@ impl Services {
         if let Some(purchase_order) = params.purchase_order {
             invoice.purchase_order = purchase_order;
         }
-        if let Some(due_date) = params.due_date {
-            invoice.due_at = due_date.map(|d| d.and_time(NaiveTime::MIN));
+        match params.due_date {
+            // Checked against the day the draft shows as issued, as the operator saw it.
+            Some(Some(due)) => {
+                let issued_on = shown_issue_date(conn, &invoice).await?;
+                invoice.override_due_date(due, issued_on, common_clock::now().naive_utc())?;
+            }
+            Some(None) => {
+                let net_terms = default_net_terms(conn, &invoice).await?;
+                invoice.follow_net_terms(net_terms);
+            }
+            None => {}
         }
 
         Ok((invoice, customer_details_overridden_at))
     }
+}
+
+/// The day a draft shows as issued: the day its finalization will stamp.
+async fn shown_issue_date(conn: &mut PgConn, invoice: &Invoice) -> StoreResult<NaiveDate> {
+    let ctx = match invoice.subscription_id {
+        Some(subscription_id) => {
+            crate::repositories::invoices::emission_projection_contexts_tx(conn, &[subscription_id])
+                .await?
+                .remove(&subscription_id)
+        }
+        None => None,
+    };
+    Ok(invoice.shown_issue_date(ctx))
+}
+
+/// The net terms a draft states when its due date is not overridden, from its `NetTermsSource`.
+async fn default_net_terms(conn: &mut PgConn, invoice: &Invoice) -> StoreResult<i32> {
+    let report = Into::<error_stack::Report<StoreError>>::into;
+    let consolidated_members =
+        InvoiceRow::list_consolidated_children(conn, invoice.tenant_id, invoice.id)
+            .await
+            .map_err(report)?;
+    let source = NetTermsSource::of(
+        &invoice.invoice_type,
+        invoice.parent_invoice_id,
+        invoice.subscription_id,
+        !consolidated_members.is_empty(),
+    );
+    let net_terms = match source {
+        NetTermsSource::ParentInvoice(parent_id) => {
+            InvoiceRow::find_by_id(conn, invoice.tenant_id, parent_id)
+                .await
+                .map_err(report)?
+                .net_terms
+        }
+        NetTermsSource::ConsolidatedMembers => consolidated_members
+            .first()
+            .map_or(invoice.payment_terms.net_terms(), |member| member.net_terms),
+        NetTermsSource::Subscription(subscription_id) => {
+            SubscriptionRow::get_subscription_by_id(conn, &invoice.tenant_id, subscription_id)
+                .await
+                .map_err(report)?
+                .subscription
+                .net_terms
+        }
+        NetTermsSource::InvoicingEntity => {
+            InvoicingEntityRow::get_invoicing_entity_by_id_and_tenant(
+                conn,
+                invoice.invoicing_entity_id,
+                invoice.tenant_id,
+            )
+            .await
+            .map_err(report)?
+            .net_terms
+        }
+    };
+    Ok(net_terms)
 }
 
 fn draft_patch(
@@ -619,7 +693,9 @@ fn draft_patch(
         memo: invoice.memo.clone(),
         reference: invoice.reference.clone(),
         purchase_order: invoice.purchase_order.clone(),
-        due_at: invoice.due_at,
+        net_terms: invoice.payment_terms.net_terms(),
+        due_at: Some(invoice.payment_terms.due_at()),
+        due_date_overridden_at: invoice.payment_terms.overridden_at(),
         invoicing_entity_id: invoice.invoicing_entity_id,
         subtotal: invoice.subtotal,
         tax_amount: invoice.tax_amount,

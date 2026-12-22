@@ -12,6 +12,7 @@ use diesel_models::enums::CustomerTaxStatusEnum;
 use meteroid::services::invoice_rendering::InvoicePreviewRenderingService;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::{
     CreateSubscription, EInvoicingFormat, Invoice, InvoiceNew, InvoicingEntityPatch,
     SubscriptionActivationCondition, SubscriptionNew,
@@ -266,11 +267,10 @@ async fn draft(
             amount_due: content.amount_due,
             applied_credits: 0,
             promotional_credits: content.promotional_credits,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(today, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: stored.into(),
             seller_details: entity.into(),

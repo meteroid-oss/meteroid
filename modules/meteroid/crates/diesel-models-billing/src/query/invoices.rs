@@ -911,6 +911,7 @@ impl InvoiceRow {
         finalized_at: NaiveDateTime,
         invoice_date: chrono::NaiveDate,
         due_at: Option<NaiveDateTime>,
+        net_terms: i32,
     ) -> DbResult<usize> {
         use crate::schema::invoice::dsl as i_dsl;
         use diesel_models_core::run::RunQueryDsl;
@@ -931,6 +932,7 @@ impl InvoiceRow {
                 i_dsl::finalized_at.eq(finalized_at),
                 i_dsl::invoice_date.eq(invoice_date),
                 i_dsl::due_at.eq(due_at),
+                i_dsl::net_terms.eq(net_terms),
                 i_dsl::invoice_number.eq(new_invoice_number),
                 i_dsl::reference.eq(payment_reference),
                 i_dsl::coupons.eq(coupons),
@@ -1800,6 +1802,8 @@ impl InvoiceRow {
             .filter(i_dsl::subscription_id.is_not_null())
             .filter(i_dsl::parent_invoice_id.is_null())
             .filter(i_dsl::consolidated_into_invoice_id.is_null())
+            // An overridden due date is the draft's own; a consolidated invoice states one (R-218).
+            .filter(i_dsl::due_date_overridden_at.is_null())
             // A draft with a live payment attached is owned by a payment flow (checkout
             // acceptance, card 3DS). Merging it would bill the same period twice — once via
             // the consolidated parent, once when the in-flight charge settles — and strand

@@ -136,7 +136,7 @@ impl AgingInvoiceRow {
     ) -> DbResult<Vec<AgingInvoiceRow>> {
         let raw_sql = r"
             SELECT i.id, i.customer_id, c.name AS customer_name, c.alias AS customer_alias,
-                   i.currency, i.finalized_at, i.due_at, i.voided_at,
+                   i.currency, i.finalized_at, i.invoice_date, i.net_terms, i.due_at, i.voided_at,
                    i.marked_as_uncollectible_at AS uncollectible_at, i.amount_due
             FROM invoice i
             JOIN customer c ON c.id = i.customer_id

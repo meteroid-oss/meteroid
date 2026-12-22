@@ -1,6 +1,7 @@
 //! A voided recurring invoice is terminal (FOLLOWUPS 140): the lifecycle never bills its period
 //! again nor credits it back; only an explicit regeneration bills the period again.
 use chrono::NaiveDate;
+use meteroid_domain::payment_terms::PaymentTerms;
 
 use common_domain::actor::Actor;
 use meteroid_domain::enums::InvoiceStatusEnum;
@@ -406,12 +407,11 @@ async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again
             amount_due: 0,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: january.net_terms,
+            payment_terms: PaymentTerms::following(day(2, 1), january.payment_terms.net_terms()),
             invoice_number: "draft".to_string(),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: january.plan_name.clone(),
             customer_details: january.customer_details.clone(),
             seller_details: january.seller_details.clone(),

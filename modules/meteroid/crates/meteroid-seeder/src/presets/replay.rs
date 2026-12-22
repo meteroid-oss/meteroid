@@ -1160,7 +1160,7 @@ impl<'r, 'a> Replayer<'r, 'a> {
                 && invoice.payment_status != InvoicePaymentStatus::Paid
                 && invoice.amount_due > 0
             {
-                open.push((handle.to_string(), invoice.due_at));
+                open.push((handle.to_string(), Some(invoice.payment_terms.due_at())));
             }
         }
         let mut wanted_open: Vec<(String, Option<NaiveDateTime>)> = expected

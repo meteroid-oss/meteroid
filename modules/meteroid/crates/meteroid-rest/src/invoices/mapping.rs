@@ -24,7 +24,7 @@ pub fn domain_to_rest(
         id: d.id,
         currency: currencies::mapping::from_str(d.currency.as_str())?,
         invoice_date: d.invoice_date,
-        due_date: d.due_at.map(|dt| dt.date()),
+        due_date: Some(d.due_date()),
         // The stable "moment" of the invoice, always present (see the model doc).
         billing_period_start: Some(d.billing_period_start),
         tax_inclusive: d.tax_inclusive,
@@ -63,7 +63,7 @@ pub fn domain_to_rest(
         invoice_type: map_invoice_type_to_rest(d.invoice_type),
         parent_invoice_id: d.parent_invoice_id,
         child_invoice_id,
-        net_terms: d.net_terms,
+        net_terms: d.payment_terms.net_terms(),
         reference: d.reference,
         purchase_order: d.purchase_order,
         created_at: d.created_at.into(),

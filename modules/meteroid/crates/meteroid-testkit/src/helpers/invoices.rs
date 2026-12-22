@@ -1,5 +1,6 @@
 //! Hand-authored one-off invoices of the seeded customer (Uber), finalized and paid as the
 //! credit tests state them.
+use meteroid_domain::payment_terms::PaymentTerms;
 use std::sync::Arc;
 
 use common_domain::actor::Actor;
@@ -101,11 +102,10 @@ pub async fn draft(setup: &MeteroidSetup, lines: Vec<LineItem>) -> TestResult<In
             amount_due: total,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(today, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: customer.into(),
             seller_details: entity.into(),
@@ -255,11 +255,10 @@ pub async fn taxed_draft(
             amount_due: total,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: 0,
+            payment_terms: PaymentTerms::following(today, 0),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: None,
             customer_details: customer.into(),
             seller_details: entity.into(),

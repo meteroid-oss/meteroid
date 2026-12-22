@@ -219,7 +219,7 @@ pub fn recurring_finalization_at(
 
 /// The day a recurring invoice billed on `invoice_date` is issued (and charged when charged
 /// automatically), and the day it is due: finalization re-dates it to its issue day and rebases
-/// the due date on it (`Invoice::dates_if_issued_on`).
+/// the due date on it (`PaymentTerms::issued_on`).
 pub fn recurring_issue_and_due(
     invoice_date: NaiveDate,
     net_terms: u32,
@@ -229,7 +229,7 @@ pub fn recurring_issue_and_due(
     let issued_on = recurring_finalization_at(invoice_date, grace_period_hours, consolidate).date();
     (
         issued_on,
-        issued_on + chrono::Duration::days(i64::from(net_terms)),
+        crate::payment_terms::PaymentTerms::following(issued_on, net_terms).due_on(),
     )
 }
 

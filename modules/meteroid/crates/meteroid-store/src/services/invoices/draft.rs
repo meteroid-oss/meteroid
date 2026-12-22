@@ -12,6 +12,7 @@ use error_stack::{Report, ResultExt, bail};
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::errors::{StoreError, StoreErrorReport};
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::subscription_changes::{ProrationLineItem, ProrationResult};
 use meteroid_domain::{
     Customer, InlineCustomer, InlineInvoicingEntity, Invoice, InvoiceNew, InvoicePaymentStatus,
@@ -402,9 +403,6 @@ impl Services {
             }
         }
 
-        let due_date = (invoice_date + chrono::Duration::days(i64::from(subscription.net_terms)))
-            .and_time(NaiveTime::MIN);
-
         let invoicing_entity = self
             .store
             .get_invoicing_entity_with_conn(conn, tenant_id, Some(customer.invoicing_entity_id))
@@ -446,12 +444,11 @@ impl Services {
             amount_due: invoice_content.amount_due,
             applied_credits: invoice_content.applied_credits,
             promotional_credits: invoice_content.promotional_credits,
-            net_terms: subscription.net_terms as i32,
+            payment_terms: PaymentTerms::following(invoice_date, subscription.net_terms),
             subtotal: invoice_content.subtotal,
             reference: None,
             purchase_order: subscription.purchase_order.clone(),
             memo: subscription.invoice_memo.clone(),
-            due_at: Some(due_date),
             plan_name: Some(subscription.plan_name.clone()),
             invoice_number: invoice_number.to_string(),
             customer_details: customer.into(),
@@ -514,10 +511,6 @@ impl Services {
             .await
             .change_context(StoreError::InvoiceComputationError)?;
 
-        let due_date = (invoice_date
-            + chrono::Duration::days(i64::from(invoicing_entity.net_terms)))
-        .and_time(NaiveTime::MIN);
-
         // Draft invoice uses "draft" as invoice number
         let invoice_number = "draft";
 
@@ -542,12 +535,11 @@ impl Services {
             amount_due: invoice_content.amount_due,
             applied_credits: invoice_content.applied_credits,
             promotional_credits: invoice_content.promotional_credits,
-            net_terms: invoicing_entity.net_terms,
+            payment_terms: PaymentTerms::following(invoice_date, invoicing_entity.net_terms),
             subtotal: invoice_content.subtotal,
             reference: None,
             purchase_order: None,
             memo,
-            due_at: Some(due_date),
             plan_name: None,
             invoice_number: invoice_number.to_string(),
             customer_details: InlineCustomer {
@@ -691,8 +683,6 @@ impl Services {
             .collect();
 
         let invoice_date = common_clock::now().date_naive();
-        let due_date = (invoice_date + chrono::Duration::days(i64::from(parent.net_terms)))
-            .and_time(NaiveTime::MIN);
 
         let invoice_new = InvoiceNew {
             tenant_id: parent.tenant_id,
@@ -717,12 +707,11 @@ impl Services {
             amount_due: parent.total,
             applied_credits: 0,
             promotional_credits: parent.promotional_credits,
-            net_terms: parent.net_terms,
+            payment_terms: PaymentTerms::following(invoice_date, parent.payment_terms.net_terms()),
             subtotal: parent.subtotal,
             reference: parent.reference.clone(),
             purchase_order: parent.purchase_order.clone(),
             memo: None,
-            due_at: Some(due_date),
             plan_name: parent.plan_name.clone(),
             invoice_number: "draft".to_string(),
             customer_details: parent.customer_details.clone(),
@@ -1007,9 +996,6 @@ impl Services {
         };
 
         let invoice_date = proration.change_date;
-        let due_date = (invoice_date + chrono::Duration::days(i64::from(subscription.net_terms)))
-            .and_time(NaiveTime::MIN);
-
         let invoice_new = InvoiceNew {
             tenant_id: subscription.tenant_id,
             customer_id: subscription.customer_id,
@@ -1031,12 +1017,11 @@ impl Services {
             amount_due: content.computed.amount_due,
             applied_credits: content.computed.applied_credits,
             promotional_credits: content.computed.promotional_credits,
-            net_terms: subscription.net_terms as i32,
+            payment_terms: PaymentTerms::following(invoice_date, subscription.net_terms),
             subtotal: content.computed.subtotal,
             reference: None,
             purchase_order: subscription.purchase_order.clone(),
             memo: subscription.invoice_memo.clone(),
-            due_at: Some(due_date),
             plan_name: Some(subscription.plan_name.clone()),
             invoice_number: "draft".to_string(),
             customer_details: customer.clone().into(),

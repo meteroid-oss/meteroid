@@ -13,6 +13,7 @@ use diesel_models::products::ProductRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::coupons::{CouponDiscount, CouponNew};
 use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::payment_terms::PaymentTerms;
 use meteroid_domain::subscription_coupons::CreateSubscriptionCoupon;
 use meteroid_domain::{
     Address, BillingPeriodEnum, CreateSubscription, CreateSubscriptionCoupons, CustomerTaxRate,
@@ -2477,12 +2478,14 @@ pub(crate) async fn insert_plain_draft(
             amount_due: from.total,
             applied_credits: 0,
             promotional_credits: 0,
-            net_terms: from.net_terms,
+            payment_terms: PaymentTerms::following(
+                from.invoice_date,
+                from.payment_terms.net_terms(),
+            ),
             invoice_number: "draft".to_string(),
             reference: None,
             purchase_order: None,
             memo: None,
-            due_at: None,
             plan_name: from.plan_name.clone(),
             customer_details: from.customer_details.clone(),
             seller_details: from.seller_details.clone(),

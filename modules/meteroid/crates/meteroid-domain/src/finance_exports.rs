@@ -179,7 +179,7 @@ pub fn invoice_document(invoice: &Invoice, amount_paid: i64) -> DocumentRow {
         document_type: "invoice",
         number: invoice.invoice_number.clone(),
         issue_date: Some(invoice.invoice_date),
-        due_date: invoice.due_at.map(|at| at.date()),
+        due_date: Some(invoice.due_date()),
         customer_id: invoice.customer_id,
         customer: invoice.customer_details.clone(),
         currency: invoice.currency.clone(),
@@ -381,8 +381,7 @@ pub struct AgingInvoice {
     pub customer_alias: Option<String>,
     pub currency: String,
     pub finalized_at: NaiveDateTime,
-    /// Due on finalization when unset.
-    pub due_at: Option<NaiveDateTime>,
+    pub due_at: NaiveDateTime,
     pub voided_at: Option<NaiveDateTime>,
     pub uncollectible_at: Option<NaiveDateTime>,
     /// Today's amount due.
@@ -476,7 +475,7 @@ pub fn aging_rows(invoices: &[AgingInvoice], as_of: NaiveDate) -> Vec<AgingRow> 
         let Some(owed) = open_at(invoice, as_of) else {
             continue;
         };
-        let due = invoice.due_at.unwrap_or(invoice.finalized_at).date();
+        let due = invoice.due_at.date();
         let key = (
             invoice.customer_name.to_lowercase(),
             invoice.customer_id,
@@ -633,7 +632,7 @@ mod tests {
             customer_alias: None,
             currency: "EUR".to_string(),
             finalized_at: due - chrono::Duration::days(30),
-            due_at: Some(due),
+            due_at: due,
             voided_at: None,
             uncollectible_at: None,
             amount_due,

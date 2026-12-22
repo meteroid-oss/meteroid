@@ -244,7 +244,13 @@ impl FinanceExportsInterface for Store {
                     customer_alias: r.customer_alias,
                     currency: r.currency,
                     finalized_at: r.finalized_at,
-                    due_at: r.due_at,
+                    due_at: meteroid_domain::payment_terms::PaymentTerms::from_columns(
+                        r.invoice_date,
+                        r.net_terms,
+                        r.due_at,
+                        None,
+                    )
+                    .due_at(),
                     voided_at: r.voided_at,
                     uncollectible_at: r.uncollectible_at,
                     amount_due: r.amount_due,
