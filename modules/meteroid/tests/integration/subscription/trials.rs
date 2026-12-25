@@ -450,6 +450,7 @@ async fn test_onstart_vs_oncheckout_trial_end_comparison(#[future] test_env: Tes
 
 /// OnStart free trial charged automatically through a routed provider, with no payment method:
 /// its end awaits payment (the offer's default without_card, R-179), its opening invoice issued.
+/// Paid, it is active again, with a second `Activated` webhook: its trial's start sent the first.
 #[rstest]
 #[tokio::test]
 async fn test_onstart_free_trial_with_auto_charge_enabled(#[future] test_env: TestEnv) {
@@ -486,6 +487,57 @@ async fn test_onstart_free_trial_with_auto_charge_enabled(#[future] test_env: Te
     // Should have an invoice after trial ends
     let invoices = env.get_invoices(sub_id).await;
     assert!(!invoices.is_empty(), "Should have invoice after trial ends");
+    assert_eq!(
+        activated_webhooks(&env, sub_id).await,
+        1,
+        "its trial's start, not its expiry"
+    );
+
+    // Paid, it is running again: its consumers hear of it as they heard of its start.
+    let opening = &invoices[0];
+    env.services()
+        .mark_invoice_as_paid(
+            meteroid_domain::entity_activity::Actor::System,
+            TENANT_ID,
+            opening.id,
+            rust_decimal::Decimal::new(opening.total, 2),
+            chrono::Utc::now().fixed_offset(),
+            None,
+        )
+        .await
+        .expect("paid");
+    env.run_outbox_and_orchestration().await;
+    env.process_cycles().await;
+    env.get_subscription(sub_id).await.assert().is_active();
+    assert_eq!(activated_webhooks(&env, sub_id).await, 2);
+    env.process_cycles().await;
+    assert_eq!(activated_webhooks(&env, sub_id).await, 2);
+}
+
+/// The subscription's `Activated` webhooks on the `webhook_out` queue.
+async fn activated_webhooks(env: &TestEnv, id: common_domain::ids::SubscriptionId) -> usize {
+    use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+    use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
+    use meteroid_domain::pgmq::PgmqQueue;
+    use meteroid_store::repositories::pgmq::PgmqInterface;
+
+    env.store()
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            MessageReadQty(500),
+            MessageReadVtSec(0),
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|message| message.message)
+        .filter_map(|message| serde_json::from_value::<OutboxEvent>(message.0).ok())
+        .filter(|event| {
+            matches!(event, OutboxEvent::SubscriptionUpdated(updated)
+                if updated.subscription_id == id
+                    && updated.change_type == Some(SubscriptionUpdateType::Activated))
+        })
+        .count()
 }
 
 // =============================================================================

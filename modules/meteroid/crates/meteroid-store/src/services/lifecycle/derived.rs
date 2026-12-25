@@ -755,14 +755,18 @@ impl Services {
             self.reopen_stranded_debts_tx(conn, &row, ended, now)
                 .await?;
         }
-        let activated = step.transitions.iter().any(|transition| {
-            matches!(
-                transition,
-                Transition::Status {
-                    to: Status::Active,
-                    ..
-                }
-            )
+        // A paid trial bills from its start like an active subscription: one paid for before its
+        // start date opens nothing on it, its invoice issued at the payment.
+        let paid_trial = facts.trial.is_some_and(|trial| !trial.free);
+        let activated = step.transitions.iter().any(|transition| match transition {
+            Transition::Status {
+                to: Status::Active, ..
+            } => true,
+            Transition::Status {
+                to: Status::Trialing,
+                ..
+            } => paid_trial,
+            _ => false,
         });
         if opened || activated {
             self.book_created_mrr_tx(conn, tenant_id, subscription_id)

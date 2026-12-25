@@ -1,10 +1,16 @@
 //! The one way a subscription starts: every transition to Active or TrialActive from a state that
 //! had not started goes through `mark_subscription_started_tx`, so what is owed at start (the
-//! credit of promo codes applied before it started) follows every activation path.
+//! credit of promo codes applied before it started, its `Activated` webhook) follows every
+//! activation path, once. An activation paid before the start date only settles
+//! the start: the billing controller starts the subscription on that date, through here too.
 use crate::services::Services;
-use crate::services::credit::coupon_grant::mint_started_subscription_coupon_credit_tx;
+use crate::services::credit::coupon_grant::{
+    has_started, mint_started_subscription_coupon_credit_tx,
+};
+use crate::services::evaluate::bill::midnight;
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDate, Utc};
+use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::enums::SubscriptionStatusEnum;
 pub(crate) use diesel_models::subscription_facts::StartSettledBy;
@@ -12,6 +18,7 @@ use diesel_models::subscriptions::{SubscriptionCycleRowPatch, SubscriptionRow};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
 use scoped_futures::ScopedFutureExt;
 
 pub(crate) enum StartTransition {
@@ -72,6 +79,15 @@ pub(in crate::services) async fn mark_subscription_started_at_tx(
     transition: StartTransition,
     at: DateTime<Utc>,
 ) -> StoreResult<()> {
+    let before = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .subscription;
+    if let StartTransition::Activate { by, .. } = &transition
+        && at < midnight(before.start_date)
+    {
+        return settle_start_before_its_date_tx(conn, services, &before, *by, at).await;
+    }
     let starts_trial = match &transition {
         StartTransition::Activate { status, .. } => *status == SubscriptionStatusEnum::TrialActive,
         StartTransition::TrialExpiredToActive { .. } => false,
@@ -82,16 +98,7 @@ pub(in crate::services) async fn mark_subscription_started_at_tx(
         StartTransition::TrialExpiredToActive { .. } => Some(StartSettledBy::Payment),
         StartTransition::Cycle(_) => None,
     };
-    let end_date = match &transition {
-        StartTransition::Cycle(_) => None,
-        _ => {
-            SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?
-                .subscription
-                .end_date
-        }
-    };
+    let end_date = before.end_date;
     match transition {
         StartTransition::Activate {
             current_period_start,
@@ -135,21 +142,7 @@ pub(in crate::services) async fn mark_subscription_started_at_tx(
     }
     .map_err(Into::<Report<StoreError>>::into)?;
     if let Some(by) = settled_by {
-        crate::services::facts::settle_start_tx(
-            conn,
-            tenant_id,
-            subscription_id,
-            at.naive_utc(),
-            by,
-        )
-        .await?;
-        crate::services::trials::ending::convert_awaiting_payment_tx(
-            conn,
-            tenant_id,
-            subscription_id,
-            at.naive_utc(),
-        )
-        .await?;
+        settle_start_at_tx(conn, tenant_id, subscription_id, by, at).await?;
     }
     mint_started_subscription_coupon_credit_tx(
         conn,
@@ -169,7 +162,62 @@ pub(in crate::services) async fn mark_subscription_started_at_tx(
         )
         .await?;
     }
+    let after = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .subscription;
+    // Only the write that starts it: a repeated activation, or a renewal, finds it started. A
+    // trial that expired unpaid had stopped, so its payment starts it again.
+    if !has_started(&before) && has_started(&after) {
+        services
+            .emit_subscription_updated_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                SubscriptionUpdateType::Activated,
+            )
+            .await?;
+    }
     Ok(())
+}
+
+/// An activation paid before the start date: activated when paid, so a cancellation before the
+/// start gives the payment back and counts it out no earlier than it was counted in. Its status
+/// and period stay the billing controller's, pending until the start date.
+async fn settle_start_before_its_date_tx(
+    conn: &mut PgConn,
+    services: &Services,
+    row: &SubscriptionRow,
+    by: StartSettledBy,
+    at: DateTime<Utc>,
+) -> StoreResult<()> {
+    SubscriptionRow::stamp_activated_at(conn, &row.id, &row.tenant_id, at.naive_utc())
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    settle_start_at_tx(conn, row.tenant_id, row.id, by, at).await?;
+    services
+        .derive_state_tx(conn, &Actor::System, row.tenant_id, row.id, at)
+        .await?;
+    Ok(())
+}
+
+/// Records that the start is paid for, `by`, at `at`: a trial awaiting that payment converts.
+async fn settle_start_at_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    by: StartSettledBy,
+    at: DateTime<Utc>,
+) -> StoreResult<()> {
+    crate::services::facts::settle_start_tx(conn, tenant_id, subscription_id, at.naive_utc(), by)
+        .await?;
+    crate::services::trials::ending::convert_awaiting_payment_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+        at.naive_utc(),
+    )
+    .await
 }
 
 impl crate::services::ServicesEdge {

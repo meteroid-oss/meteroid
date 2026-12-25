@@ -529,6 +529,170 @@ async fn a_manually_activated_paid_trial_bills_its_first_period() {
     assert_eq!(totals(&env, id).await, vec![9_900]);
 }
 
+/// The subscription's `Activated` webhooks on the `webhook_out` queue.
+async fn activated_webhooks(env: &TestEnv, id: SubscriptionId) -> usize {
+    use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+    use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
+    use meteroid_domain::pgmq::PgmqQueue;
+    use meteroid_store::repositories::pgmq::PgmqInterface;
+
+    env.store()
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            MessageReadQty(500),
+            MessageReadVtSec(0),
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|message| message.message)
+        .filter_map(|message| serde_json::from_value::<OutboxEvent>(message.0).ok())
+        .filter(|event| {
+            matches!(event, OutboxEvent::SubscriptionUpdated(updated)
+                if updated.subscription_id == id
+                    && updated.change_type == Some(SubscriptionUpdateType::Activated))
+        })
+        .count()
+}
+
+/// The New Business booked for the subscription: its date, and whether an invoice carries it.
+async fn new_business(env: &TestEnv, id: SubscriptionId) -> Vec<(NaiveDate, bool)> {
+    use diesel::{ExpressionMethods, QueryDsl};
+    use diesel_models::enums::MrrMovementType;
+    use diesel_models::run::RunQueryDsl;
+    use diesel_models::schema::bi_mrr_movement_log::dsl as m;
+
+    m::bi_mrr_movement_log
+        .filter(m::subscription_id.eq(id))
+        .filter(m::movement_type.eq(MrrMovementType::NewBusiness))
+        .select((m::applies_to, m::invoice_id))
+        .load::<(NaiveDate, Option<uuid::Uuid>)>(&mut env.conn().await)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(on, invoice)| (on, invoice.is_some()))
+        .collect()
+}
+
+/// A subscription the lifecycle starts on its date sends its one `Activated` webhook then.
+#[tokio::test]
+async fn a_subscription_starting_on_its_date_sends_activated_once() {
+    let env = env().await;
+    let version = plan(&env).await;
+    let id = lifecycle_activated(&env, version).await;
+    assert_eq!(activated_webhooks(&env, id).await, 0);
+
+    env.run_until(day(2024, 1, 2)).await;
+    assert_eq!(
+        env.get_subscription(id).await.status,
+        SubscriptionStatusEnum::Active
+    );
+    assert_eq!(activated_webhooks(&env, id).await, 1);
+    assert_eq!(
+        new_business(&env, id).await,
+        vec![(day(2024, 1, 1), true)],
+        "booked by its first invoice"
+    );
+
+    env.run_until(day(2024, 2, 2)).await;
+    assert_eq!(
+        activated_webhooks(&env, id).await,
+        1,
+        "a renewal is no start"
+    );
+}
+
+/// A subscription created on its start date sends its one `Activated` webhook at creation, as one
+/// starting later sends it at its start.
+#[tokio::test]
+async fn a_subscription_started_at_creation_sends_activated_once() {
+    let env = env().await;
+    let version = plan(&env).await;
+    env.set_now(at(2024, 1, 1));
+    let id = subscription()
+        .plan_version(version)
+        .start_date(day(2024, 1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    assert_eq!(
+        env.get_subscription(id).await.status,
+        SubscriptionStatusEnum::Active
+    );
+    assert_eq!(activated_webhooks(&env, id).await, 1);
+
+    env.run_until(day(2024, 2, 2)).await;
+    assert_eq!(
+        activated_webhooks(&env, id).await,
+        1,
+        "a renewal is no start"
+    );
+}
+
+/// A paid trial activated before its start date is billed at once and stays pending until that
+/// date, when the lifecycle starts it and sends its `Activated` webhook. Its New Business is booked
+/// once, by the invoice of its first period, dated on its start.
+/// Rules: R-219
+#[tokio::test]
+async fn a_paid_trial_activated_before_its_start_date_starts_on_that_date() {
+    let env = env().await;
+    env.set_now(day(2023, 12, 20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    let id = subscription()
+        .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
+        .start_date(day(2024, 1, 1))
+        .manual()
+        .trial(meteroid_domain::trials::TrialRequest::Custom {
+            length: meteroid_domain::trials::TrialLength::Days(7),
+            free: None,
+            trial_plan: Some(None),
+            at_end: None,
+            without_card: None,
+        })
+        .no_auto_charge()
+        .create(env.services())
+        .await;
+
+    env.services()
+        .activate_subscription_manual(TENANT_ID, id)
+        .await
+        .expect("activated");
+    let paid = env.get_subscription(id).await;
+    assert_eq!(
+        (paid.status.clone(), paid.current_period_end),
+        (
+            SubscriptionStatusEnum::PendingActivation,
+            Some(day(2024, 2, 1))
+        ),
+        "pending until its date, holding the month it paid for, not the trial's week"
+    );
+    assert_eq!(totals(&env, id).await, vec![9_900]);
+    assert_eq!(new_business(&env, id).await, vec![(day(2024, 1, 1), true)]);
+    assert_eq!(activated_webhooks(&env, id).await, 0);
+
+    env.run_until(day(2024, 1, 2)).await;
+    assert_eq!(
+        env.get_subscription(id).await.status,
+        SubscriptionStatusEnum::TrialActive
+    );
+    assert_eq!(totals(&env, id).await, vec![9_900]);
+    assert_eq!(new_business(&env, id).await, vec![(day(2024, 1, 1), true)]);
+    assert_eq!(activated_webhooks(&env, id).await, 1);
+
+    env.run_until(day(2024, 1, 10)).await;
+    assert_eq!(
+        env.get_subscription(id).await.status,
+        SubscriptionStatusEnum::Active,
+        "the trial ended on January 8"
+    );
+    assert_eq!(new_business(&env, id).await, vec![(day(2024, 1, 1), true)]);
+    assert_eq!(
+        activated_webhooks(&env, id).await,
+        1,
+        "a trial's end is no start"
+    );
+}
+
 /// The replay's entry points rewrite a sandbox's past only.
 #[tokio::test]
 async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {

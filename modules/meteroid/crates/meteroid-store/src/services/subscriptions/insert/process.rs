@@ -29,7 +29,7 @@ use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::enums::{CustomPropertyEntityType, SubscriptionEventType};
 use meteroid_domain::errors::{StoreError, StoreErrorReport};
-use meteroid_domain::outbox_event::SubscriptionOrigin;
+use meteroid_domain::outbox_event::{SubscriptionOrigin, SubscriptionUpdateType};
 use meteroid_domain::slot_transactions::SlotTransactionNewInternal;
 use meteroid_domain::subscriptions::PaymentSetupResult;
 use meteroid_domain::utils::periods::{
@@ -1869,6 +1869,26 @@ impl Services {
                                 .insert(conn)
                                 .await
                                 .map_err(|e| StoreError::DatabaseError(e.error))?;
+                        }
+                    }
+
+                    // A subscription created already started sends its `Activated` as every start
+                    // does (see `start.rs`); an import or a dry run starts nothing.
+                    for (sub, proc) in inserted.iter().zip(processed.iter()) {
+                        let started = match sub.status {
+                            SubscriptionStatusEnum::Active => true,
+                            SubscriptionStatusEnum::TrialActive => !sub.pending_checkout,
+                            _ => false,
+                        };
+                        if started && !proc.skip_past_invoices && !proc.dry_run {
+                            services
+                                .emit_subscription_updated_tx(
+                                    conn,
+                                    tenant_id,
+                                    sub.id,
+                                    SubscriptionUpdateType::Activated,
+                                )
+                                .await?;
                         }
                     }
 

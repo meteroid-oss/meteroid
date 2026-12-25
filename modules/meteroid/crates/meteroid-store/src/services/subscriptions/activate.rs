@@ -12,7 +12,6 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::Subscription;
 use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionActivationCondition};
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::outbox_event::SubscriptionUpdateType;
 use meteroid_domain::utils::periods::calculate_advance_period_range;
 use scoped_futures::ScopedFutureExt;
 
@@ -164,15 +163,6 @@ impl Services {
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
 
-                    services
-                        .emit_subscription_updated_tx(
-                            conn,
-                            tenant_id,
-                            subscription_id,
-                            SubscriptionUpdateType::Activated,
-                        )
-                        .await?;
-
                     Ok((updated, invoice_id))
                 }
                 .scope_boxed()
@@ -269,20 +259,12 @@ impl Services {
         )
         .await?;
 
-        // Billed before activation; a free trial is not billed yet.
+        // Billed before activation; a free trial is not billed yet. Its invoice booked it already
+        // unless it billed nothing then (a usage-only plan).
         if billed {
             self.book_created_mrr_tx(conn, *tenant_id, *subscription_id)
                 .await?;
         }
-
-        self.emit_subscription_updated_tx(
-            conn,
-            *tenant_id,
-            *subscription_id,
-            SubscriptionUpdateType::Activated,
-        )
-        .await?;
-
         Ok(())
     }
 }

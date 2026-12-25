@@ -514,6 +514,54 @@ fn a_checkout_start_not_settled_bills_its_first_period_alone() {
     assert_eq!(before.next_wake, Some(at(2024, 3, 1, 0)));
 }
 
+/// A start paid before its date stays pending until then, its period the one it paid for: a
+/// paid trial's first month, a free trial's days wherever its billing starts.
+/// Rules: R-219
+#[test]
+fn a_start_paid_before_its_date_holds_the_period_it_paid_for() {
+    let mut paid_trial = subscription(d(2024, 1, 2), 2, 1);
+    paid_trial.start.settled = Some(at(2024, 1, 1, 22));
+    paid_trial.start.checkout = true;
+    paid_trial.trial = Some(Trial {
+        from: d(2024, 1, 2),
+        until: d(2024, 1, 16),
+        free: false,
+        after: AfterTrial::Bills,
+    });
+    paid_trial.fees.push(fixed(10, 1, d(2024, 1, 2), 1, 3_100));
+    let pending = run(&paid_trial, at(2024, 1, 1, 23));
+    assert_eq!(pending.state.status, Status::Pending);
+    assert_eq!(
+        pending.state.current_period,
+        Some((d(2024, 1, 2), Some(d(2024, 2, 2))))
+    );
+
+    let mut free_trial = paid_trial.clone();
+    free_trial.trial = free_trial.trial.map(|trial| Trial {
+        free: true,
+        ..trial
+    });
+    let pending = run(&free_trial, at(2024, 1, 1, 23));
+    assert_eq!(pending.state.status, Status::Pending);
+    assert_eq!(
+        pending.state.current_period,
+        Some((d(2024, 1, 2), Some(d(2024, 1, 16))))
+    );
+
+    // A free trial from a billing start after the start date: still its days.
+    let mut billing_later = free_trial.clone();
+    billing_later.trial = billing_later.trial.map(|trial| Trial {
+        from: d(2024, 1, 5),
+        until: d(2024, 1, 19),
+        ..trial
+    });
+    let pending = run(&billing_later, at(2024, 1, 1, 23));
+    assert_eq!(
+        pending.state.current_period,
+        Some((d(2024, 1, 5), Some(d(2024, 1, 19))))
+    );
+}
+
 /// Rules: R-013
 #[test]
 fn a_cancellation_before_the_checkout_settled_bills_nothing() {

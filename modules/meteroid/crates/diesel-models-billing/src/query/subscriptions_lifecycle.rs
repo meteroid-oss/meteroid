@@ -1,5 +1,5 @@
 use crate::errors::IntoDbResult;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 
 use crate::lock::CustomerLock;
 use crate::subscriptions::{
@@ -43,6 +43,29 @@ impl SubscriptionRow {
             .execute(conn)
             .await
             .attach("Error while activating subscription")
+            .into_db_result()?;
+
+        Ok(())
+    }
+
+    /// A subscription paid before its start date, activated when paid: its status and period
+    /// stay the billing controller's until that date.
+    pub async fn stamp_activated_at(
+        conn: &mut PgConn,
+        id: &SubscriptionId,
+        tenant_id: &TenantId,
+        at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::subscription::dsl as s_dsl;
+
+        diesel::update(s_dsl::subscription)
+            .filter(s_dsl::id.eq(id))
+            .filter(s_dsl::tenant_id.eq(tenant_id))
+            .filter(s_dsl::activated_at.is_null())
+            .set(s_dsl::activated_at.eq(at))
+            .execute(conn)
+            .await
+            .attach("Error while stamping the subscription's activation")
             .into_db_result()?;
 
         Ok(())

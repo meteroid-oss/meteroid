@@ -3,12 +3,17 @@
 //! coupons), replayed by their Idempotency-Key, read, listed by cursor, cancelled; snake_case
 //! enums, prefixed ids, and the problems a refused request answers.
 use crate::data::ids::TENANT_ID;
-use crate::helpers::rest_v2::fixture;
+use crate::helpers::rest_v2::{Fixture, fixture};
 use crate::helpers::rest_v2::{seed, seed_sites, site};
-use common_domain::ids::BaseId;
+use common_domain::ids::{BaseId, SubscriptionId};
+use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel_models::run::RunQueryDsl;
+use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_store::repositories::pgmq::PgmqInterface;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use std::str::FromStr;
 
 fn ids(page: &Value) -> Vec<String> {
     page["data"]
@@ -501,6 +506,7 @@ async fn test_rest_v2_checkout_completed_on_the_test_gateway() {
         .get(&format!("/api/v2/subscriptions/{subscription}"))
         .await;
     assert_eq!(read.body["status"], "active", "{:#}", read.body);
+    assert_eq!(activated_webhooks(&f, &subscription).await, 1);
 
     let again = f
         .post(
@@ -509,6 +515,270 @@ async fn test_rest_v2_checkout_completed_on_the_test_gateway() {
         )
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
+}
+
+fn at(instant: &str) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(instant)
+        .unwrap()
+        .to_utc()
+}
+
+/// The billing controller over the customers due, without the daily sweep that recomputes every
+/// wake: what is due must have been woken by its writer.
+async fn run_due_billing_controllers(f: &Fixture) {
+    f.setup
+        .services
+        .run_billing_controller_one_step(10_000)
+        .await
+        .unwrap();
+}
+
+async fn run_billing_controller(f: &Fixture) {
+    f.setup.services.sweep_billing_controller().await.unwrap();
+    f.setup
+        .services
+        .run_billing_controller_one_step(10_000)
+        .await
+        .unwrap();
+}
+
+/// The subscription's `Activated` webhooks on the `webhook_out` queue.
+async fn activated_webhooks(f: &Fixture, subscription: &str) -> usize {
+    let subscription = SubscriptionId::from_str(subscription).unwrap();
+    f.setup
+        .store
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            MessageReadQty(500),
+            MessageReadVtSec(0),
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|message| message.message)
+        .filter_map(|message| serde_json::from_value::<OutboxEvent>(message.0).ok())
+        .filter(|event| match event {
+            OutboxEvent::SubscriptionUpdated(updated) => {
+                updated.subscription_id == subscription
+                    && updated.change_type == Some(SubscriptionUpdateType::Activated)
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// A monthly checkout paid at 22:29 UTC on June 1 for a June 2 start; its subscription's id.
+async fn paid_before_its_start_date(f: &Fixture, key: &str) -> String {
+    seed(f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    common_clock::test::set(at("2027-06-01T22:29:00Z"));
+    let created = f
+        .post_once(
+            "/api/v2/checkout-sessions",
+            key,
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "start_date": "2027-06-02",
+                "quantities": {"users": "2"},
+                "trial": {"type": "none"}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let session = created.body["id"].as_str().unwrap();
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    completed.body["subscription"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A checkout paid before its start date leaves the subscription pending until that date, as the
+/// billing controller reads it. The controller starts it on the date, without billing it again,
+/// and sends its one `Activated` webhook then.
+/// Rules: R-219
+#[tokio::test]
+async fn a_checkout_paid_before_its_start_date_starts_on_that_date() {
+    let f = fixture().await;
+    let subscription = paid_before_its_start_date(&f, "checkout-paid-before-start").await;
+    let path = format!("/api/v2/subscriptions/{subscription}");
+
+    let paid = f.get(&path).await;
+    assert_eq!(paid.body["status"], "pending_activation", "{:#}", paid.body);
+    assert_eq!(paid.body["current_period"]["start"], "2027-06-02");
+    assert_eq!(paid.body["current_period"]["end"], "2027-07-02");
+    run_due_billing_controllers(&f).await;
+    let swept = f.get(&path).await;
+    assert_eq!(
+        swept.body["status"], "pending_activation",
+        "{:#}",
+        swept.body
+    );
+    assert_eq!(activated_webhooks(&f, &subscription).await, 0);
+
+    common_clock::test::set(at("2027-06-02T00:00:01Z"));
+    run_due_billing_controllers(&f).await;
+    let started = f.get(&path).await;
+    assert_eq!(started.body["status"], "active", "{:#}", started.body);
+    assert_eq!(started.body["current_period"]["start"], "2027-06-02");
+    assert_eq!(started.body["current_period"]["end"], "2027-07-02");
+    assert_eq!(activated_webhooks(&f, &subscription).await, 1);
+
+    run_due_billing_controllers(&f).await;
+    assert_eq!(activated_webhooks(&f, &subscription).await, 1);
+    let invoices = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    assert_eq!(
+        invoices.body["data"].as_array().unwrap().len(),
+        1,
+        "{:#}",
+        invoices.body
+    );
+}
+
+/// A subscription awaiting its checkout, paid before its start date, starts on that date as one
+/// created by a checkout does: pending until then, with one `Activated` webhook at its start.
+/// Rules: R-219
+#[tokio::test]
+async fn a_subscription_checkout_paid_before_its_start_date_starts_on_that_date() {
+    let f = fixture().await;
+    seed(&f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    common_clock::test::set(at("2027-06-01T22:29:00Z"));
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "create-on-checkout-later",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "start_date": "2027-06-02",
+                "quantities": {"users": "2"},
+                "activation": "on_checkout"
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let subscription = created.body["id"].as_str().unwrap().to_owned();
+    let session = created.body["checkout_session"]["id"].as_str().unwrap();
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    let path = format!("/api/v2/subscriptions/{subscription}");
+
+    run_billing_controller(&f).await;
+    let paid = f.get(&path).await;
+    assert_eq!(paid.body["status"], "pending_activation", "{:#}", paid.body);
+    assert_eq!(paid.body["current_period"]["end"], "2027-07-02");
+    assert_eq!(activated_webhooks(&f, &subscription).await, 0);
+
+    common_clock::test::set(at("2027-06-02T00:00:01Z"));
+    run_billing_controller(&f).await;
+    let started = f.get(&path).await;
+    assert_eq!(started.body["status"], "active", "{:#}", started.body);
+    assert_eq!(activated_webhooks(&f, &subscription).await, 1);
+    let invoices = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    assert_eq!(
+        invoices.body["data"].as_array().unwrap().len(),
+        1,
+        "{:#}",
+        invoices.body
+    );
+}
+
+/// A subscription paid for before its start date and cancelled before it gives the payment back:
+/// it is cancelled with a credit note, not aborted.
+/// Rules: R-219, R-013
+#[tokio::test]
+async fn a_checkout_paid_before_its_start_date_cancelled_before_it_gives_the_payment_back() {
+    let f = fixture().await;
+    let subscription = paid_before_its_start_date(&f, "checkout-cancelled-before-start").await;
+    let base = format!("/api/v2/subscriptions/{subscription}");
+
+    let preview = f
+        .post(
+            &format!("{base}/cancel/preview"),
+            json!({"when": {"type": "immediate"}}),
+        )
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:#}", preview.body);
+    let invoices = f
+        .get(&format!("/api/v2/invoices?subscription={subscription}"))
+        .await;
+    let paid = &invoices.body["data"][0];
+    let credit_note = preview.body["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["type"] == "credit_note")
+        .unwrap_or_else(|| panic!("no credit note: {:#}", preview.body));
+    assert_eq!(
+        credit_note["total"].as_i64().unwrap(),
+        -paid["total"].as_i64().unwrap(),
+        "{credit_note:#} {paid:#}"
+    );
+    let cancelled = f
+        .post_once(
+            &format!("{base}/cancel"),
+            "cancel-before-start",
+            json!({"when": {"type": "immediate"}}),
+        )
+        .await;
+    assert_eq!(cancelled.status, StatusCode::OK, "{:#}", cancelled.body);
+    assert_eq!(
+        cancelled.body["subscription"]["status"], "cancelled",
+        "{:#}",
+        cancelled.body
+    );
+
+    // Counted from its payment, it leaves the active subscriptions on its cancellation, never
+    // before it was counted.
+    #[derive(diesel::QueryableByName, Debug, PartialEq)]
+    struct Lifecycle {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        kind: String,
+        #[diesel(sql_type = diesel::sql_types::Date)]
+        applies_to: chrono::NaiveDate,
+    }
+    let events: Vec<Lifecycle> = diesel::sql_query(
+        "SELECT event_type::text AS kind, applies_to FROM subscription_event
+         WHERE subscription_id = $1 AND event_type IN ('ACTIVATED', 'CANCELLED')
+         ORDER BY created_at",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(SubscriptionId::from_str(&subscription).unwrap().as_uuid())
+    .load(&mut f.setup.store.get_conn().await.unwrap())
+    .await
+    .unwrap();
+    let paid_on = chrono::NaiveDate::from_ymd_opt(2027, 6, 1).unwrap();
+    assert_eq!(
+        events,
+        vec![
+            Lifecycle {
+                kind: "ACTIVATED".to_owned(),
+                applies_to: paid_on,
+            },
+            Lifecycle {
+                kind: "CANCELLED".to_owned(),
+                applies_to: paid_on,
+            },
+        ]
+    );
 }
 
 /// A plan change sold at a checkout, paid on the test gateway through the API for the amount its

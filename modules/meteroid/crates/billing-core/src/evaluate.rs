@@ -2010,6 +2010,17 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         let pending_checkout = !settled && facts.start.checkout;
         let current_period = match status {
             Status::Cancelled | Status::Completed => self.end.map(|end| (end, None)),
+            // Paid before its start date, the period is the one paid for: its free trial, or its
+            // first period, which a cancellation before the start gives back.
+            Status::Pending if settled && self.now < midnight(facts.start.date) => {
+                match facts.trial.filter(|trial| trial.free) {
+                    Some(trial) => Some((trial.from, Some(trial.until))),
+                    None => self
+                        .billing_start
+                        .and_then(|start| self.period_of(start))
+                        .map(|(start, end)| (start, Some(self.uncancelled_end(start, end)))),
+                }
+            }
             // Started and still to settle, the first period is open-ended, as stored until then.
             Status::Pending if !settled && self.now >= midnight(facts.start.date) => {
                 self.billing_start.map(|start| (start, None))

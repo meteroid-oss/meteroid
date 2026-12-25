@@ -504,7 +504,6 @@ impl Services {
                             current_period_end = Some(range.end);
                         }
 
-                        // TODO send a subscription_activated event
                         mark_subscription_started_at_tx(
                             conn,
                             self,
