@@ -80,6 +80,8 @@ http = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
 
 [features]
+# Start a full year on an immediate switch from monthly to annual billing.
+reset-billing-cycle = []
 # Panics injected into a subscription's steps, in debug test builds only.
 test-faults = []
 # Provider APIs served by test stand-ins instead of the real hosts.

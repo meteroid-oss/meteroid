@@ -74,6 +74,8 @@ pub(in crate::services) struct Change {
     pub at: DateTime<Utc>,
     pub touched: Touched,
     pub give_back: GiveBack,
+    /// On a cycle reset, read the invoices for the month the change cuts short.
+    pub previous_period_start: Option<NaiveDate>,
     /// Whether the packs it starts are bought on its adjustment invoice.
     pub bills_packs: bool,
     /// Whether it writes documents of its own; else its renewal bills what it owes.
@@ -94,6 +96,7 @@ impl Change {
             at: midnight(on),
             touched: Touched::Changed,
             give_back,
+            previous_period_start: None,
             bills_packs: true,
             documents: true,
             label,
@@ -132,6 +135,7 @@ impl Change {
             at,
             touched: Touched::Ended,
             give_back: GiveBack::Unused,
+            previous_period_start: None,
             bills_packs: false,
             documents: false,
             label: "ending",
@@ -413,7 +417,14 @@ fn plan(
                 .chain(ended.iter().filter(|e| e.key != line.key))
                 .any(|e| line.bills(&e.key));
         if unowed {
-            let kept = if orphan {
+            // The new billing day makes the old month appear to end on the switch.
+            // Its invoice line still has the dates the customer actually paid for.
+            let kept = if change.previous_period_start.is_some() && line.from < on {
+                let billed = line.quoted_of(line.subtotal);
+                billed
+                    - billing_core::DayFraction::remaining(line.from, line.until, on)
+                        .prorate(billed)
+            } else if orphan {
                 let days = (line.until - line.from).num_days();
                 let covered = (0..days)
                     .map(|n| line.from + chrono::Days::new(n as u64))
@@ -751,6 +762,7 @@ async fn evaluated(
     }
     let mut evaluation =
         evaluate(&loaded.facts, change.at, None, &StorePricer).map_err(pricing_error)?;
+    let start = change.previous_period_start.unwrap_or(change.on);
     let from = evaluation
         .charges
         .iter()
@@ -759,7 +771,7 @@ async fn evaluated(
                 && (charge.key.until > change.on || charge.key.from >= change.on)
         })
         .map(|charge| charge.key.from)
-        .fold(change.on, |a, b| a.min(b));
+        .fold(start, NaiveDate::min);
     let mut billed = load_billed(conn, tenant_id, subscription_id, from, None, None).await?;
     if bought.is_some() {
         let pending = pending_purchases(conn, tenant_id, subscription_id).await?;

@@ -1508,6 +1508,7 @@ async fn statuses(
 /// The old fees give back 17 of January's 31 days: 2900 × 17/31 = 1590, 1000 × 17/31 = 548. The
 /// year's grid starts on the next monthly renewal, Feb 1 (R-084), so the stub is the 17 days to it
 /// of the year [2023-02-01, 2024-02-01): 29000 × 17/365 = 1351 (R-079). Feb 1 bills the year.
+#[cfg(not(feature = "reset-billing-cycle"))]
 #[tokio::test]
 async fn an_immediate_change_to_annual_bills_the_stub_to_the_next_renewal() {
     let (env, _) = usage_env().await;
@@ -1531,6 +1532,35 @@ async fn an_immediate_change_to_annual_bills_the_stub_to_the_next_renewal() {
             "Adjustment 2024-01-15: Platform Fee (prorated) 2024-01-15..2024-02-01 1351",
             "Recurring 2024-02-01: Platform Fee 2024-02-01..2025-02-01 29000",
             "Recurring 2025-02-01: Platform Fee 2025-02-01..2026-02-01 29000",
+        ]
+    );
+}
+
+/// With a billing cycle reset, the same Jan 15 change credits the 17 unused days
+/// of January and bills 290.00 for the full year starting Jan 15. Nothing is due on Feb 1.
+/// The next annual fee is due on Jan 15, 2025.
+#[cfg(feature = "reset-billing-cycle")]
+#[tokio::test]
+async fn an_immediate_change_to_annual_with_a_cycle_reset_bills_the_year_from_the_change() {
+    let (env, _) = usage_env().await;
+    let annual = fee_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(290)).await;
+    let sub_id = start(&env, PLAN_VERSION_STARTER_ID, day(2024, 1, 1)).await;
+    change_now(&env, sub_id, annual, day(2024, 1, 15)).await;
+    assert_eq!(
+        period(&env, sub_id).await,
+        (day(2024, 1, 15), Some(day(2025, 1, 15)))
+    );
+    env.process_cycles().await;
+
+    assert_eq!(
+        documents(&env, sub_id).await,
+        vec![
+            "Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 2900",
+            "Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 1000",
+            "note on Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 -1590",
+            "note on Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 -548",
+            "Adjustment 2024-01-15: Platform Fee 2024-01-15..2025-01-15 29000",
+            "Recurring 2025-01-15: Platform Fee 2025-01-15..2026-01-15 29000",
         ]
     );
 }

@@ -21,7 +21,7 @@ use rust_decimal::Decimal;
 use super::bill::{
     Order, OrderKey, as_written, evaluated_at, lineages_of, midnight, nominals, render, row_of,
 };
-use super::change::{Change, GiveBack, change_documents, credit_context_of};
+use super::change::{Change, change_documents, credit_context_of};
 use super::load::{LoadedFacts, Overlay, facts_of_details, load_facts_on_rows, load_facts_with};
 use super::pricer::StorePricer;
 use super::usage::read_usage;
@@ -155,6 +155,9 @@ pub(in crate::services) async fn details_after(
         }
         after.subscription.plan_version_id = window.plan_version_id;
         after.subscription.period = window.cadence;
+        if let Some(day) = overlay.billing_day_anchor {
+            after.subscription.billing_day_anchor = day as u16;
+        }
     }
     Ok(after)
 }
@@ -448,6 +451,12 @@ impl Services {
             if !prepared.is_trial() {
                 overlay.settled_before = Some(change_date);
             }
+        } else if prepared.resets_cycle_on(change_date)
+            && let Some(window) = overlay.rows.plan_window.as_mut()
+        {
+            window.cadence_origin = change_date;
+            overlay.billing_day_anchor = Some(change_date.day());
+            overlay.settled_before = Some(change_date);
         }
         Ok(overlay)
     }
@@ -506,7 +515,7 @@ impl Services {
                     conn,
                     &prepared.subscription_details,
                     &overlay,
-                    Change::of_rows(change_date, GiveBack::Unused, "plan change"),
+                    prepared.billing_change(change_date),
                     packs,
                     AdjustmentCoupons {
                         coupons,
