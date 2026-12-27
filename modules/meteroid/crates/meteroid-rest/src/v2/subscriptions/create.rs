@@ -22,7 +22,7 @@ use crate::v2::extract::Body;
 use crate::v2::idempotency::committed;
 use crate::v2::ids;
 use crate::v2::phase_terms::{ChargeScope, PlanCharges, TermsAsked, plan_in, terms_in};
-use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
+use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -501,7 +501,7 @@ pub(crate) fn offer_refusal(
     coupon_codes: &[String],
 ) -> Option<Problem> {
     let refusal = OfferRefusal::of(error)?;
-    let message = store_message(error.current_context());
+    let message = error.current_context().message();
     let pointer = coupon_codes
         .iter()
         .position(|code| names_code(&message, code))
@@ -868,7 +868,7 @@ pub(crate) async fn resolve_purchase(
 
     // Each usage-levels charge on the level asked, checked against its cell, else its lowest.
     settle_levels(&cells, &mut components)
-        .map_err(|error| Problem::field("/levels", "invalid", store_message(&error)))?;
+        .map_err(|error| Problem::field("/levels", "invalid", error.message()))?;
 
     let introduces_credit = components.extra_components.iter().any(|extra| {
         extra

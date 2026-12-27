@@ -13092,7 +13092,7 @@
       },
       "CheckoutPaymentKeptAsCreditEventData": {
         "type": "object",
-        "description": "A self-serve checkout was paid but its subscription could not be created (its resource was\nsold meanwhile, or is no longer the customer's): the payment is kept as the customer's credit\nand the checkout is cancelled.",
+        "description": "A checkout was paid but its subscription or plan change did not go through: the payment is\nkept as the customer's credit, and the checkout is cancelled unless it had already expired.",
         "required": [
           "customer_id",
           "checkout_session_id",
@@ -13133,7 +13133,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why the subscription was refused."
+            "description": "Why the subscription or the plan change did not go through."
           },
           "resource_id": {
             "oneOf": [
@@ -27531,7 +27531,7 @@
     "checkout_session.payment_kept_as_credit": {
       "post": {
         "summary": "checkout_session.payment_kept_as_credit webhook",
-        "description": "A self-serve checkout was paid but its subscription could not be created; the payment was kept as the customer's credit and the checkout cancelled",
+        "description": "A checkout was paid but its subscription or plan change did not go through; the payment was kept as the customer's credit",
         "operationId": "webhook_checkout_session_payment_kept_as_credit",
         "tags": [
           "webhooks"

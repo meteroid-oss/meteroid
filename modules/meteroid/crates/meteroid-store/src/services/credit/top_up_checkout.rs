@@ -392,6 +392,7 @@ impl Services {
             trial_offer_id: None,
             trial_request: None,
             offer_request: None,
+            billing_cycle: None,
         }
         .insert_or_get(&mut conn)
         .await?;

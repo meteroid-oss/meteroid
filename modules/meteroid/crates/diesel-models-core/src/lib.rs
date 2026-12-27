@@ -18,6 +18,7 @@ pub mod customers;
 pub use diesel_schema::enums;
 pub mod errors;
 pub mod lock;
+pub mod plan_change_settings;
 pub mod plan_versions;
 pub mod production_revenue;
 pub mod query;

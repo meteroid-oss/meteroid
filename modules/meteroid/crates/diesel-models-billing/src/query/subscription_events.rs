@@ -295,6 +295,30 @@ impl SubscriptionEventRow {
         .into_db_result()
     }
 
+    /// The start of the period a plan switch on `on` cut short when it restarted the billing
+    /// cycle; None when it kept the cycle.
+    pub async fn cut_period_start(
+        conn: &mut PgConn,
+        subscription_uid: SubscriptionId,
+        on: NaiveDate,
+    ) -> DbResult<Option<NaiveDate>> {
+        use diesel::sql_types::{Date, Uuid};
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::sql_query(
+            "SELECT max((details -> 'cycle_reset' ->> 'cut_period_start')::date) AS origin \
+             FROM subscription_event \
+             WHERE subscription_id = $1 AND applies_to = $2 AND event_type = 'SWITCH'",
+        )
+        .bind::<Uuid, _>(subscription_uid)
+        .bind::<Date, _>(on)
+        .get_result::<CadenceOrigin>(conn)
+        .await
+        .map(|row| row.origin)
+        .attach("Error while reading the period a billing cycle reset cut short")
+        .into_db_result()
+    }
+
     /// Records, unless already recorded, where the grid of the cadence the plan switch on `on`
     /// opened starts. The subscription must be the locked customer's.
     pub async fn record_cadence_origin(

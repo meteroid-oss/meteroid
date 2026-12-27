@@ -4,6 +4,7 @@ use crate::repositories::price_components::PriceComponentInterface;
 use crate::services::Services;
 use crate::services::evaluate::change::{Change, GiveBack, change_documents};
 use crate::services::subscriptions::currency::{plan_options_of, record_plan_option};
+use crate::services::subscriptions::cycle_reset::{self, CycleDecision, CycleReset, CycleSubject};
 use crate::services::subscriptions::proration::{
     DayFraction, OwnGrid, detect_plan_change_direction,
 };
@@ -49,7 +50,9 @@ use meteroid_domain::subscription_changes::{
     PlanChangeMode, PlanChangeOutcome, PlanChangePreview, PlanChangePreviewExtended,
     PlanChangePreviewFull, PreviewPart, ProrationSummary, RemovedComponent,
 };
-use meteroid_domain::subscription_changes::{PlanTarget, TargetPrice};
+use meteroid_domain::subscription_changes::{
+    BillingCycle, ChargedPeriod, PeriodShare, PlanTarget, TargetPrice,
+};
 use meteroid_domain::subscription_components::{
     ComponentParameterization, ComponentParameters, SubscriptionComponent,
     SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionFee,
@@ -948,6 +951,7 @@ impl Services {
                         proration: Some(proration),
                         change_direction: prepared.direction,
                         immediate_allowed,
+                        default_billing_cycle: prepared.default_cycle.alignment(),
                         currency,
                     },
                     outcome,
@@ -1031,6 +1035,7 @@ impl Services {
                     proration: None,
                     change_direction,
                     immediate_allowed,
+                    default_billing_cycle: None,
                     currency,
                 },
                 outcome,
@@ -1130,7 +1135,7 @@ impl Services {
                         conn,
                         &prepared.subscription_details,
                         &overlay,
-                        Change::of_rows(effective_date, GiveBack::Unused, "plan change"),
+                        prepared.billing_change(effective_date),
                         outgoing.fee_credits(),
                         Default::default(),
                     )
@@ -1818,7 +1823,17 @@ impl Services {
         subscription: &meteroid_domain::Subscription,
         on: NaiveDate,
     ) -> StoreResult<Vec<meteroid_domain::LineItem>> {
-        let change = Change::of_rows(on, GiveBack::Unused, "plan change");
+        let change = Change {
+            previous_period_start:
+                diesel_models::subscription_events::SubscriptionEventRow::cut_period_start(
+                    conn,
+                    subscription.id,
+                    on,
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?,
+            ..Change::of_rows(on, GiveBack::Unused, "plan change")
+        };
         Ok(change_documents(
             conn,
             subscription.tenant_id,
@@ -1920,6 +1935,7 @@ impl Services {
         drafts: DraftTarget,
     ) -> StoreResult<PreparedPlanChange> {
         let target_version = target.version;
+        let requested_cycle = target.billing_cycle;
         let ctx = load_validated_plan_change_context(
             conn,
             &self.store,
@@ -2040,7 +2056,28 @@ impl Services {
         )
         .await?;
         let period = (period_start, period_end, outgoing.billed(change_date).2);
+        let cadence = ComponentMapping::derive_billing_period(&component_mappings)
+            .unwrap_or(ctx.subscription_details.subscription.period);
+        let cycle_subject = CycleSubject {
+            details: &ctx.subscription_details,
+            period: (period_start, period_end),
+            on: change_date,
+            cadence,
+            starts_billing: free_trial || leaves_free_plan,
+        };
+        let cycle = cycle_reset::decide(conn, &cycle_subject, requested_cycle).await?;
+        let default_cycle = match requested_cycle {
+            Some(_) => {
+                cycle_reset::decide(conn, &cycle_subject, None)
+                    .await?
+                    .billing_cycle
+            }
+            None => cycle.billing_cycle,
+        };
         Ok(PreparedPlanChange {
+            cycle,
+            default_cycle,
+            cadence,
             leaving: ctx.leaving,
             free_trial,
             leaves_free_plan,
@@ -2314,6 +2351,7 @@ impl Services {
                 .clone()
                 .unwrap_or_else(|| prepared.subscription_details.subscription.period.into()),
             prepared.starts_billing(),
+            prepared.cycle_reset_on(change_date),
         )
         .await?;
         crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
@@ -2342,11 +2380,7 @@ impl Services {
             Vec::new()
         };
 
-        let sub_event = diesel_models::subscription_events::SubscriptionEventRow {
-            id: uuid::Uuid::now_v7(),
-            subscription_id,
-            event_type: diesel_models::enums::SubscriptionEventType::Switch,
-            details: Some(if settles_outgoing {
+        let mut details = if settles_outgoing {
                 // Marks the change whose ended lines are settled, now or once their invoice is issued.
                 serde_json::json!({
                     "new_plan_version_id": new_plan_version_id.to_string(),
@@ -2362,7 +2396,28 @@ impl Services {
                     "old_plan_version_id": old_plan_version_id.to_string(),
                     "mode": "immediate",
                 })
-            }),
+        };
+        let reset = prepared.cycle_reset_on(change_date);
+        if let (Some(reset), Some(object)) = (reset, details.as_object_mut()) {
+            // The grid it opened, for the readers of switches, and the period it cut short, for
+            // its settlement once that period's draft is issued.
+            object.insert(
+                "cadence_origin".to_owned(),
+                serde_json::json!(reset.first_period_start.to_string()),
+            );
+            object.insert(
+                "cycle_reset".to_owned(),
+                serde_json::json!({
+                    "billing_cycle": billing_cycle_label(prepared.cycle.billing_cycle),
+                    "cut_period_start": reset.cut_period_start.map(|day| day.to_string()),
+                }),
+            );
+        }
+        let sub_event = diesel_models::subscription_events::SubscriptionEventRow {
+            id: uuid::Uuid::now_v7(),
+            subscription_id,
+            event_type: diesel_models::enums::SubscriptionEventType::Switch,
+            details: Some(details),
             created_at: common_clock::now().naive_utc(),
             mrr_delta: None,
             bi_mrr_movement_log_id: None,
@@ -2375,11 +2430,15 @@ impl Services {
 
         if prepared.starts_billing() {
             // Billing starts fresh on change_date: the period, billing start and anchor from it,
-            // and a trial it ends becomes Active.
-            let new_anchor = change_date.day();
+            // and a trial it ends becomes Active. A cycle aligned later starts with a stub to it.
+            let first_period_start = reset.map_or(change_date, |reset| reset.first_period_start);
+            let new_anchor = first_period_start.day();
             let billing_period: meteroid_domain::enums::BillingPeriodEnum = renews_on.into();
-            let period_range =
+            let mut period_range =
                 calculate_advance_period_range(change_date, new_anchor, true, &billing_period);
+            if first_period_start > change_date {
+                period_range.end = first_period_start;
+            }
 
             let patch = SubscriptionCycleRowPatch {
                 id: subscription_id,
@@ -2477,6 +2536,12 @@ impl Services {
 
 /// Intermediate struct holding validated and computed data from the prepare phase.
 pub struct PreparedPlanChange {
+    /// What the change does to the billing cycle.
+    cycle: CycleDecision,
+    /// The billing cycle the tenant's default gives this change, shown beside the one it asks.
+    default_cycle: BillingCycle,
+    /// The billing period the change moves to.
+    cadence: meteroid_domain::enums::BillingPeriodEnum,
     pub subscription_details: meteroid_domain::SubscriptionDetails,
     component_mappings: Vec<ComponentMapping>,
     new_component_ids: HashMap<PriceComponentId, SubscriptionPriceComponentId>,
@@ -2546,12 +2611,29 @@ impl PreparedPlanChange {
         self.settle_outgoing = false;
         // That invoice billed the new plan prorated on the period: its grid stays.
         self.leaves_free_plan = false;
+        self.cycle = CycleDecision::KEPT;
         for line in &invoice.line_items {
             if let (Some(target), Some(id)) = (line.price_component_id, line.sub_component_id)
                 && let Some(slot) = self.new_component_ids.get_mut(&target)
             {
                 *slot = id;
             }
+        }
+    }
+
+    /// The billing cycle reset the change makes when laid on `on`, none when it keeps the grid.
+    pub(in crate::services) fn cycle_reset_on(&self, on: NaiveDate) -> Option<CycleReset> {
+        self.cycle.reset.filter(|_| on == self.change_date)
+    }
+
+    /// The change as its documents read it on `on`: a cycle it restarts reads the period it cuts
+    /// short from the dates its lines billed.
+    pub(in crate::services) fn billing_change(&self, on: NaiveDate) -> Change {
+        Change {
+            previous_period_start: self
+                .cycle_reset_on(on)
+                .and_then(|reset| reset.cut_period_start),
+            ..Change::of_rows(on, GiveBack::Unused, "plan change")
         }
     }
 
@@ -2605,7 +2687,34 @@ impl PreparedPlanChange {
             days_in_period,
             pack_changes,
             due_now,
+            charged_period: if opening { None } else { self.charged_period() },
         }
+    }
+
+    /// The days the change's charge pays for: up to the period's end when the billing day stays,
+    /// up to the new cycle's first billing day, or a full period when the cycle starts that day.
+    fn charged_period(&self) -> Option<ChargedPeriod> {
+        let from = self.change_date;
+        let (_, period_end, _) = self.period;
+        let prorated = |until| ChargedPeriod {
+            from,
+            until,
+            share: PeriodShare::Prorated,
+        };
+        let Some(reset) = self.cycle.reset else {
+            return Some(prorated(period_end));
+        };
+        if reset.first_period_start > from {
+            return Some(prorated(reset.first_period_start));
+        }
+        let grid =
+            billing_core::timeline::Grid::from_start(from, from.day(), self.cadence.as_months())?;
+        let (_, until) = grid.period_containing(from)?;
+        Some(ChargedPeriod {
+            from,
+            until,
+            share: PeriodShare::Whole,
+        })
     }
 
     /// `base` (the subscription now, or as it was at a past cycle) moved to the target version, in
@@ -2755,6 +2864,11 @@ impl PreparedPlanChange {
     /// Nothing billed before the change, billing starts on it: a free trial it ends, or a plan
     /// billing nothing it leaves inside the period. The new plan's first period runs from its day,
     /// billed whole on the opening invoice; nothing is prorated or given back.
+    /// The billing cycle the change applies, as decided from its request or the tenant's default.
+    pub(crate) fn billing_cycle(&self) -> BillingCycle {
+        self.cycle.billing_cycle
+    }
+
     pub fn starts_billing(&self) -> bool {
         self.free_trial || self.leaves_free_plan
     }
@@ -2763,8 +2877,12 @@ impl PreparedPlanChange {
     /// starting on the change: a plan billing nothing is left so only then. False when that quote
     /// no longer applies (invoiced since, or its plan bills now).
     pub(crate) fn follow_quote(&mut self, quoted: bool) -> bool {
-        if !quoted {
+        if !quoted && self.leaves_free_plan {
             self.leaves_free_plan = false;
+            // Decided for billing starting on the change: within its period it keeps the grid.
+            if !self.free_trial {
+                self.cycle = CycleDecision::KEPT;
+            }
         }
         !quoted || self.starts_billing()
     }
@@ -2777,6 +2895,16 @@ impl PreparedPlanChange {
 
     pub fn is_trial(&self) -> bool {
         self.subscription_details.subscription.status == SubscriptionStatusEnum::TrialActive
+    }
+}
+
+/// How a switch's event names the billing cycle it applied, as the API spells it.
+fn billing_cycle_label(cycle: BillingCycle) -> String {
+    match cycle {
+        BillingCycle::Unchanged => "unchanged".to_owned(),
+        BillingCycle::PlanChangeDate => "plan_change_date".to_owned(),
+        BillingCycle::StartOfMonth => "start_of_month".to_owned(),
+        BillingCycle::Date(_) => "date".to_owned(),
     }
 }
 

@@ -6,7 +6,7 @@ use common_domain::ids::{
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use rust_decimal::Decimal;
 
-use crate::enums::{CheckoutSessionStatusEnum, CheckoutTypeEnum};
+use crate::enums::{BillingCycleAlignmentEnum, CheckoutSessionStatusEnum, CheckoutTypeEnum};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::checkout_session)]
@@ -67,6 +67,9 @@ pub struct CheckoutSessionRow {
     /// The offer asked, `{"type": "plan" | "none" | "offer", "id"?}`; `None`: the plan's.
     pub offer_request: Option<serde_json::Value>,
     pub store_committed_at: chrono::NaiveDateTime,
+    /// The billing cycle a plan change applies: as its request names it, else as its payment was
+    /// quoted.
+    pub billing_cycle: Option<BillingCycleAlignmentEnum>,
 }
 
 #[derive(Debug, Insertable)]
@@ -119,4 +122,5 @@ pub struct CheckoutSessionRowNew {
     pub trial_request: Option<serde_json::Value>,
     /// The offer asked, `{"type": "plan" | "none" | "offer", "id"?}`; `None`: the plan's.
     pub offer_request: Option<serde_json::Value>,
+    pub billing_cycle: Option<BillingCycleAlignmentEnum>,
 }

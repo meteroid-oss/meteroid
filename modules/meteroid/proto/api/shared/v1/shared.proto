@@ -9,6 +9,16 @@ enum BillingPeriod {
   SEMIANNUAL = 3;
 }
 
+// Where an immediate plan change starts the first full billing period.
+enum BillingCycleAlignment {
+  // On the current billing day, after a partial period up to it.
+  BILLING_CYCLE_ALIGNMENT_UNCHANGED = 0;
+  // On the change's effective date, with no partial period.
+  BILLING_CYCLE_ALIGNMENT_PLAN_CHANGE_DATE = 1;
+  // On the first 1st of a month on or after the effective date.
+  BILLING_CYCLE_ALIGNMENT_START_OF_MONTH = 2;
+}
+
 // BT-34 / BT-49 — where a party receives e-invoices: a CEF EAS scheme (e.g. "0225" for
 // the French directory, "0088" for a GLN, "EM" for an email) and the address under it.
 message ElectronicAddress {

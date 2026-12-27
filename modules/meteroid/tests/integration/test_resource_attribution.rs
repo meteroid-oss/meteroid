@@ -2900,6 +2900,7 @@ fn self_serve_checkout(
         checkout_type: meteroid_domain::checkout_sessions::CheckoutType::SelfServe,
         subscription_id: None,
         change_date: None,
+        billing_cycle: None,
         success_url: None,
         cancel_url: None,
         resource_id: Some(resource_id),
@@ -3618,7 +3619,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
     assert_eq!(logged[0].amount, Some(amount));
 }
 
-async fn kept_as_credit_events(
+pub(crate) async fn kept_as_credit_events(
     env: &TestEnv,
 ) -> Vec<meteroid_domain::outbox_event::CheckoutPaymentKeptAsCreditEvent> {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};

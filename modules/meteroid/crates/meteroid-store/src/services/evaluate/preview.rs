@@ -21,7 +21,7 @@ use rust_decimal::Decimal;
 use super::bill::{
     Order, OrderKey, as_written, evaluated_at, lineages_of, midnight, nominals, render, row_of,
 };
-use super::change::{Change, GiveBack, change_documents, credit_context_of};
+use super::change::{Change, change_documents, credit_context_of};
 use super::load::{LoadedFacts, Overlay, facts_of_details, load_facts_on_rows, load_facts_with};
 use super::pricer::StorePricer;
 use super::usage::read_usage;
@@ -155,6 +155,9 @@ pub(in crate::services) async fn details_after(
         }
         after.subscription.plan_version_id = window.plan_version_id;
         after.subscription.period = window.cadence;
+        if let Some(day) = overlay.billing_day_anchor {
+            after.subscription.billing_day_anchor = day as u16;
+        }
     }
     Ok(after)
 }
@@ -430,9 +433,11 @@ impl Services {
                 row.lineage_id = Some(*root);
             }
         }
+        let reset = prepared.cycle_reset_on(change_date);
         if prepared.starts_billing_on(change_date) {
+            let first_period_start = reset.map(|reset| reset.first_period_start);
             if let Some(window) = overlay.rows.plan_window.as_mut() {
-                window.cadence_origin = window.from_date;
+                window.cadence_origin = first_period_start.unwrap_or(window.from_date);
                 window.cadence = crate::services::facts::cadence_of_change(
                     conn,
                     sub.id,
@@ -444,10 +449,21 @@ impl Services {
                 .await?
                 .into();
             }
-            overlay.billing_day_anchor = Some(change_date.day());
+            overlay.billing_day_anchor = Some(first_period_start.unwrap_or(change_date).day());
             if !prepared.is_trial() {
                 overlay.settled_before = Some(change_date);
             }
+        } else if let Some(reset) = reset
+            && let Some(window) = overlay.rows.plan_window.as_mut()
+        {
+            // As the change records it: the grid from the first period, the earlier periods
+            // billed on the old day settled.
+            window.cadence_origin = reset.first_period_start;
+            overlay.billing_day_anchor = Some(reset.first_period_start.day());
+            overlay.restart = Some(super::load::Restart {
+                on: change_date,
+                cut_period_start: reset.cut_period_start.unwrap_or(change_date),
+            });
         }
         Ok(overlay)
     }
@@ -506,7 +522,7 @@ impl Services {
                     conn,
                     &prepared.subscription_details,
                     &overlay,
-                    Change::of_rows(change_date, GiveBack::Unused, "plan change"),
+                    prepared.billing_change(change_date),
                     packs,
                     AdjustmentCoupons {
                         coupons,

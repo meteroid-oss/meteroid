@@ -235,7 +235,7 @@ pub async fn idempotency(
             Problem::field(
                 IDEMPOTENCY_KEY_HEADER,
                 "invalid",
-                crate::v2::problem::store_message(error.current_context()),
+                error.current_context().message(),
             )
         })
     }) {

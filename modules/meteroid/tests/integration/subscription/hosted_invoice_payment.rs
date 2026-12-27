@@ -411,6 +411,7 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,

@@ -1798,6 +1798,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                             .clone()
                             .map(meteroid_domain::plan_options::PlanOptionRef::Alias),
                         prices,
+                        billing_cycle: None,
                     },
                     crate::services::subscriptions::plan_change::SwitchFrom {
                         plan_version_id: in_force,

@@ -33,9 +33,15 @@ import { creditUnitNames } from '@/features/subscriptions/subscriptionPrice'
 import { useQuery } from '@/lib/connectrpc'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { formatCurrency } from '@/lib/utils/numbers'
-import { changePlanAtom } from '@/pages/tenants/subscription/changePlan/state'
+import {
+  BillingCycleField,
+  billingCycleIncomplete,
+  billingCycleRequest,
+} from '@/pages/tenants/subscription/changePlan/BillingCycleField'
+import { changePlanAtom, planLabel } from '@/pages/tenants/subscription/changePlan/state'
 import { usePlanChangeParameters } from '@/pages/tenants/subscription/changePlan/usePlanChangeParameters'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
+import { BillingCycleAlignment } from '@/rpc/api/shared/v1/shared_pb'
 import {
   ScheduledEventType,
   SubscriptionFeeBillingPeriod,
@@ -50,9 +56,14 @@ import { parseAndFormatDate } from '@/utils/date'
 
 import type { CreditUnitNames } from '@/features/subscriptions/subscriptionPrice'
 import type {
+  ChargedPeriod,
   PlanChangePackLine,
   SubscriptionFee_FeeCreditUnit,
 } from '@/rpc/api/subscriptions/v1/models_pb'
+
+/** The days the change's charge pays for: "New plan, Dec 25, 2026 – Jan 1, 2027 · prorated". */
+const chargedPeriodLabel = (period: ChargedPeriod) =>
+  `New plan, ${parseAndFormatDate(period.from)} – ${parseAndFormatDate(period.until)}${period.prorated ? ' · prorated' : ''}`
 
 const scheduledEventLabel = (eventType: ScheduledEventType): string => {
   switch (eventType) {
@@ -98,10 +109,19 @@ export const StepConfirm = () => {
   const { previousStep } = useWizard()
   const [state, setState] = useAtom(changePlanAtom)
   const [forceAnnual, setForceAnnual] = useState(false)
+  const [cycleError, setCycleError] = useState<string>()
+  // Kept across a refused choice, whose preview fails: it doesn't depend on the choice.
+  const [defaultCycle, setDefaultCycle] = useState<BillingCycleAlignment>()
 
   const scheduleMut = useMutation(schedulePlanChange)
   const previewMut = useMutation(previewPlanChange)
   const { parameterizedComponents, prices, ready } = usePlanChangeParameters()
+  // A change at the period's end is the renewal's: it keeps the billing cycle.
+  const immediateCycle =
+    state.applyMode === PlanChangeApplyMode.IMMEDIATE
+      ? billingCycleRequest(state.billingCycle)
+      : undefined
+  const cycleKey = JSON.stringify(immediateCycle ?? null)
 
   // Re-fetch preview when apply mode changes to get correct effective_date and proration
   useEffect(() => {
@@ -114,14 +134,22 @@ export const StepConfirm = () => {
           parameterizedComponents,
           option: state.option,
           prices,
+          billingCycle: immediateCycle,
         },
         {
           onSuccess: data => {
+            setCycleError(undefined)
+            if (data.defaultBillingCycle !== undefined) setDefaultCycle(data.defaultBillingCycle)
             setState(prev => ({ ...prev, preview: data }))
           },
           onError: error => {
-            toast.error(rpcErrorMessage(error, 'Failed to preview the plan change'))
             setState(prev => ({ ...prev, preview: undefined }))
+            // A billing cycle refused stays on its field, so it can be changed.
+            if (immediateCycle) {
+              setCycleError(rpcErrorMessage(error, 'This billing cycle is not available'))
+              return
+            }
+            toast.error(rpcErrorMessage(error, 'Failed to preview the plan change'))
             if (state.applyMode === PlanChangeApplyMode.IMMEDIATE) {
               setState(prev => ({ ...prev, applyMode: PlanChangeApplyMode.END_OF_PERIOD }))
             }
@@ -129,7 +157,7 @@ export const StepConfirm = () => {
         }
       )
     }
-  }, [state.applyMode, ready])
+  }, [state.applyMode, ready, cycleKey])
 
   const subscriptionQuery = useQuery(
     getSubscriptionDetails,
@@ -207,6 +235,7 @@ export const StepConfirm = () => {
         parameterizedComponents,
         option: state.option,
         prices,
+        billingCycle: immediateCycle,
       })
 
       if (isImmediate) {
@@ -244,12 +273,16 @@ export const StepConfirm = () => {
               <div className="flex items-center gap-4">
                 <div className="flex-1 rounded-lg border border-border p-3">
                   <div className="text-xs text-muted-foreground">Current plan</div>
-                  <div className="text-sm font-medium text-foreground">{state.currentPlanName}</div>
+                  <div className="text-sm font-medium text-foreground">
+                    {planLabel(state.currentPlanName, state.currentOptionName)}
+                  </div>
                 </div>
                 <ArrowRight className="h-5 w-5 text-muted-foreground shrink-0" />
                 <div className="flex-1 rounded-lg border border-brand/30 bg-brand/5 p-3">
                   <div className="text-xs text-muted-foreground">New plan</div>
-                  <div className="text-sm font-medium text-foreground">{state.targetPlanName}</div>
+                  <div className="text-sm font-medium text-foreground">
+                    {planLabel(state.targetPlanName, state.targetOptionName)}
+                  </div>
                 </div>
               </div>
             </CardContent>
@@ -299,6 +332,20 @@ export const StepConfirm = () => {
                 </div>
               </RadioGroup>
 
+              {isImmediate && (
+                <div className="mt-4 border-t border-border pt-4">
+                  <BillingCycleField
+                    value={state.billingCycle}
+                    defaultAlignment={defaultCycle}
+                    onChange={billingCycle => {
+                      setCycleError(undefined)
+                      setState(prev => ({ ...prev, billingCycle }))
+                    }}
+                    error={cycleError}
+                  />
+                </div>
+              )}
+
               {isImmediate && isAnnual && (
                 <div className="mt-4">
                   <Alert variant="warning">
@@ -334,13 +381,21 @@ export const StepConfirm = () => {
               <CardContent>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Credits (unused old plan)</span>
+                    <span className="text-muted-foreground">
+                      {preview.proration.daysInPeriod > 0
+                        ? `Credit for ${preview.proration.daysRemaining} unused days of ${preview.proration.daysInPeriod}`
+                        : 'Credits (unused old plan)'}
+                    </span>
                     <span className="text-foreground">
                       {formatCurrency(preview.proration.creditsTotalCents, currency)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Charges (new plan remainder)</span>
+                    <span className="text-muted-foreground">
+                      {preview.proration.chargedPeriod
+                        ? chargedPeriodLabel(preview.proration.chargedPeriod)
+                        : 'Charges (new plan)'}
+                    </span>
                     <span className="text-foreground">
                       {formatCurrency(preview.proration.chargesTotalCents, currency)}
                     </span>
@@ -352,13 +407,6 @@ export const StepConfirm = () => {
                       {formatCurrency(preview.proration.netAmountCents, currency)}
                     </span>
                   </div>
-                  {preview.proration.daysInPeriod > 0 && (
-                    <div className="text-xs text-muted-foreground mt-2">
-                      {preview.proration.daysRemaining} of {preview.proration.daysInPeriod} days
-                      remaining in current period (
-                      {Math.round(preview.proration.prorationFactor * 100)}% prorated)
-                    </div>
-                  )}
                   {preview.proration.packChanges.length > 0 && (
                     <div className="border-t border-border mt-3 pt-3 space-y-2">
                       <div className="text-xs font-medium text-muted-foreground">Credits</div>
@@ -467,6 +515,7 @@ export const StepConfirm = () => {
             previewMut.isPending ||
             !preview ||
             (isImmediate && !immediateAllowed) ||
+            (isImmediate && billingCycleIncomplete(state.billingCycle)) ||
             (isImmediate && isAnnual && !forceAnnual)
           }
           className="min-w-[180px]"

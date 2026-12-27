@@ -18,6 +18,9 @@ import type {
   PlanChangeCheckoutContext,
 } from '@/rpc/portal/checkout/v1/checkout_pb'
 
+// A plan's name, with its option's when the plan sells several: "Pro · Annual".
+const withOption = (plan: string, option?: string) => (option ? `${plan} · ${option}` : plan)
+
 // Helper to format dates
 const formatDate = (dateString: string): string => {
   const date = new Date(dateString)
@@ -192,7 +195,11 @@ const SubscriptionSummary: React.FC<SubscriptionSummaryProps> = ({
             {planChangeContext && (
               <div className="mt-3 text-xs text-muted-foreground space-y-0.5">
                 <div>
-                  {planChangeContext.currentPlanName} → {planChangeContext.newPlanName}
+                  {withOption(
+                    planChangeContext.currentPlanName,
+                    planChangeContext.currentOptionName
+                  )}{' '}
+                  → {withOption(planChangeContext.newPlanName, planChangeContext.newOptionName)}
                 </div>
                 {planChangeContext.effectiveDate && (
                   <div>Effective {formatDate(planChangeContext.effectiveDate)}</div>

@@ -514,6 +514,7 @@ async fn checkout_promo_codes_draw_on_the_customer_code_budget() {
                 checkout_type: CheckoutType::SelfServe,
                 subscription_id: None,
                 change_date: None,
+                billing_cycle: None,
                 success_url: None,
                 cancel_url: None,
                 resource_id: None,

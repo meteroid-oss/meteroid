@@ -364,6 +364,19 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    /// The refusal as a person reads it: a refusal's own sentence, without the kind of error
+    /// before it; any other error as it displays.
+    pub fn message(&self) -> String {
+        match self {
+            StoreError::InvalidArgument(message)
+            | StoreError::Conflict(message)
+            | StoreError::FailedPrecondition(message)
+            | StoreError::Forbidden(message)
+            | StoreError::ValueNotFound(message) => message.clone(),
+            other => other.to_string(),
+        }
+    }
+
     /// A row a query expected was not there: the resource asked for does not exist.
     pub fn is_row_not_found(&self) -> bool {
         matches!(

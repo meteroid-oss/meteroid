@@ -288,7 +288,19 @@ impl Ending {
             credits_minimum: false,
             tied_packs: HashSet::new(),
             reach_months: 0,
-            from_facts: Some(Change::of_rows(at, GiveBack::Unused, "plan change").read_now()),
+            from_facts: Some(
+                Change {
+                    previous_period_start:
+                        diesel_models::subscription_events::SubscriptionEventRow::cut_period_start(
+                            conn,
+                            subscription_id,
+                            at,
+                        )
+                        .await?,
+                    ..Change::of_rows(at, GiveBack::Unused, "plan change")
+                }
+                .read_now(),
+            ),
             amendment: false,
         };
         let last_day = at.pred_opt().unwrap_or(at);
@@ -884,11 +896,7 @@ impl Services {
         change_date: NaiveDate,
     ) -> StoreResult<Vec<CreditNoteId>> {
         let mut ending = Ending::of_change(prepared, change_date);
-        ending.from_facts = Some(Change::of_rows(
-            change_date,
-            GiveBack::Unused,
-            "plan change",
-        ));
+        ending.from_facts = Some(prepared.billing_change(change_date));
         let Some(scope) =
             EndingScope::of_subscription(&prepared.subscription_details.subscription, &ending)
         else {

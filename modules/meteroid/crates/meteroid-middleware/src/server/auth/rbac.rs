@@ -132,10 +132,15 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         }
 
         // ---- billing operations, split per sub-area ----
-        "SubscriptionsService"
-        | "RolloutsService"
-        | "SubscriptionTrialsService"
-        | "RetentionService" => rw(method, SubscriptionsRead, SubscriptionsManage),
+        // The plan change defaults are a policy, like the renewal notice policy.
+        "SubscriptionsService" => match method {
+            "GetPlanChangeSettings" => RouteAuth::Requires(PoliciesRead),
+            "UpdatePlanChangeSettings" => RouteAuth::Requires(PoliciesManage),
+            _ => rw(method, SubscriptionsRead, SubscriptionsManage),
+        },
+        "RolloutsService" | "SubscriptionTrialsService" | "RetentionService" => {
+            rw(method, SubscriptionsRead, SubscriptionsManage)
+        }
         // The agreement a quote's subscription joins is quote work.
         "VolumeAgreementsService" => match method {
             "GetQuoteAgreement" | "SetQuoteAgreement" => rw(method, QuotesRead, QuotesManage),
@@ -709,6 +714,16 @@ mod tests {
                 PoliciesManage,
             ),
             ("RenewalsService", "GetRenewalSettings", PoliciesRead),
+            (
+                "SubscriptionsService",
+                "GetPlanChangeSettings",
+                PoliciesRead,
+            ),
+            (
+                "SubscriptionsService",
+                "UpdatePlanChangeSettings",
+                PoliciesManage,
+            ),
             ("RenewalsService", "UpdateRenewalSettings", PoliciesManage),
             (
                 "QuoteApprovalsService",

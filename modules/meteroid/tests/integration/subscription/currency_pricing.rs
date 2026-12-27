@@ -902,6 +902,7 @@ async fn an_option_asked_moves_the_subscription_to_it() {
             version,
             option: Some(PlanOptionRef::Id(options[1].id)),
             prices: Vec::new(),
+            billing_cycle: None,
         },
     )
     .await
@@ -1477,6 +1478,7 @@ async fn an_option_on_the_same_cadence_applies_at_once() {
             version,
             option: Some(PlanOptionRef::Id(options[1].id)),
             prices: Vec::new(),
+            billing_cycle: None,
         },
     )
     .await
@@ -1512,6 +1514,7 @@ async fn an_option_on_the_same_cadence_applies_at_the_period_end() {
                 version,
                 option: Some(PlanOptionRef::Id(options[1].id)),
                 prices: Vec::new(),
+                billing_cycle: None,
             },
             vec![],
         )

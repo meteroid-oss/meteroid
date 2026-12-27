@@ -924,6 +924,7 @@ impl PurchaseLinks {
                 checkout_type: CheckoutType::SelfServe,
                 subscription_id: None,
                 change_date: None,
+                billing_cycle: None,
                 success_url: sale.settings.success_url.clone(),
                 cancel_url: sale.settings.cancel_url.clone(),
                 resource_id: None,

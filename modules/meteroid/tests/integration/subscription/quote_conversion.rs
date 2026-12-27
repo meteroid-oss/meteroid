@@ -427,10 +427,9 @@ async fn a_failed_conversion_is_recorded_announced_once_and_settled_by_cancellin
         .await
         .conversion_failure
         .expect("the failure kept with the quote");
-    assert!(
-        failure.error.contains("contract term ended on 2024-02-01"),
-        "{}",
-        failure.error
+    assert_eq!(
+        failure.error,
+        "the quote's contract term ended on 2024-02-01: it cannot convert, cancel the quote"
     );
     assert!(failure.failed_at >= at(2, 5, 12).naive_utc());
     assert!(failure.failed_at < at(2, 6, 12).naive_utc());

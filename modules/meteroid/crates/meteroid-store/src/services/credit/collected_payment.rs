@@ -26,7 +26,8 @@ pub(crate) struct Collection {
     pub at: DateTime<Utc>,
 }
 
-/// Keeps `amount` of `payment` as paid credit of the customer, once per payment.
+/// Keeps `amount` of `payment` as paid credit of the customer, once per payment: true when this
+/// call kept it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn keep_collected_payment_tx(
     conn: &mut PgConn,
@@ -39,7 +40,7 @@ pub(crate) async fn keep_collected_payment_tx(
     currency: &str,
     collected_at: DateTime<Utc>,
     reason: &str,
-) -> StoreResult<()> {
+) -> StoreResult<bool> {
     if amount <= 0
         || CustomerCreditGrantRow::find_by_source(
             conn,
@@ -50,7 +51,7 @@ pub(crate) async fn keep_collected_payment_tx(
         .await?
         .is_some()
     {
-        return Ok(());
+        return Ok(false);
     }
     let now = common_clock::now();
     credit::fund_tx(
@@ -71,7 +72,7 @@ pub(crate) async fn keep_collected_payment_tx(
     )
     .await?;
     log::warn!("payment {payment}: {amount} kept as customer credit ({reason})");
-    Ok(())
+    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -76,6 +76,7 @@ export const SETTINGS_SEARCH_ENTRIES: Record<string, SettingsSearchEntry[]> = {
     'Default product tax category'
   ),
   payments: entries('Payment method routing'),
+  'plan-changes': entries('Billing cycle', 'Moving to another billing period'),
   emails: [
     ...entries('Payment reminders'),
     ...inSubTab(

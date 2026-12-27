@@ -19,20 +19,21 @@ use meteroid_grpc::meteroid::api::subscriptions::v1::{
     CancelSubscriptionRequest, CancelSubscriptionResponse, CreateSubscriptionRequest,
     CreateSubscriptionResponse, CreateSubscriptionsRequest, CreateSubscriptionsResponse,
     GenerateCheckoutTokenRequest, GenerateCheckoutTokenResponse, GetPlanChangeOptionRequest,
-    GetPlanChangeOptionResponse, GetSlotsValueRequest, GetSlotsValueResponse,
-    GetSubscriptionComponentUsageRequest, GetSubscriptionComponentUsageResponse,
-    GetSubscriptionMinimumProgressRequest, GetSubscriptionMinimumProgressResponse,
-    GetSubscriptionReceivablesRequest, GetSubscriptionReceivablesResponse,
-    GetSubscriptionUsageRequest, GetSubscriptionUsageResponse, GetUpcomingInvoiceRequest,
-    GetUpcomingInvoiceResponse, ListCapacityLevelsRequest, ListCapacityLevelsResponse,
-    ListSlotTransactionsRequest, ListSlotTransactionsResponse, ListSubscriptionsRequest,
-    ListSubscriptionsResponse, ListUnattributedUsageRequest, ListUnattributedUsageResponse,
-    MrrChange, PreviewAmendmentRequest, PreviewAmendmentResponse, PreviewCreateSubscriptionRequest,
-    PreviewCreateSubscriptionResponse, PreviewPlanChangeRequest, PreviewPlanChangeResponse,
-    PreviewSlotUpdateRequest, PreviewSlotUpdateResponse, SchedulePlanChangeRequest,
-    SchedulePlanChangeResponse, SubscriptionDetails, SubscriptionMinimumProgress,
-    SubscriptionReceivables, SyncToHubspotRequest, SyncToHubspotResponse, UpdateSlotsRequest,
-    UpdateSlotsResponse, UpdateSubscriptionRequest, UpdateSubscriptionResponse,
+    GetPlanChangeOptionResponse, GetPlanChangeSettingsRequest, GetPlanChangeSettingsResponse,
+    GetSlotsValueRequest, GetSlotsValueResponse, GetSubscriptionComponentUsageRequest,
+    GetSubscriptionComponentUsageResponse, GetSubscriptionMinimumProgressRequest,
+    GetSubscriptionMinimumProgressResponse, GetSubscriptionReceivablesRequest,
+    GetSubscriptionReceivablesResponse, GetSubscriptionUsageRequest, GetSubscriptionUsageResponse,
+    GetUpcomingInvoiceRequest, GetUpcomingInvoiceResponse, ListCapacityLevelsRequest,
+    ListCapacityLevelsResponse, ListSlotTransactionsRequest, ListSlotTransactionsResponse,
+    ListSubscriptionsRequest, ListSubscriptionsResponse, ListUnattributedUsageRequest,
+    ListUnattributedUsageResponse, MrrChange, PreviewAmendmentRequest, PreviewAmendmentResponse,
+    PreviewCreateSubscriptionRequest, PreviewCreateSubscriptionResponse, PreviewPlanChangeRequest,
+    PreviewPlanChangeResponse, PreviewSlotUpdateRequest, PreviewSlotUpdateResponse,
+    SchedulePlanChangeRequest, SchedulePlanChangeResponse, SubscriptionDetails,
+    SubscriptionMinimumProgress, SubscriptionReceivables, SyncToHubspotRequest,
+    SyncToHubspotResponse, UpdatePlanChangeSettingsRequest, UpdatePlanChangeSettingsResponse,
+    UpdateSlotsRequest, UpdateSlotsResponse, UpdateSubscriptionRequest, UpdateSubscriptionResponse,
 };
 
 use crate::subscriptions::error::SubscriptionApiError;
@@ -51,6 +52,7 @@ use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::subscriptions::{
     CancellationEffectiveAt, SubscriptionInterfaceAuto, SubscriptionListFilter,
 };
+use meteroid_store::services::plan_change_settings;
 
 fn added_component_to_grpc(
     a: meteroid_domain::subscription_changes::AddedComponent,
@@ -1026,10 +1028,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             version: PlanVersionId::from_proto(inner.new_plan_version_id)?,
             option: crate::plans::mapping::plans::option_ref_from_proto(inner.option),
             prices: mapping::plan_change::map_target_prices(inner.prices)?,
+            billing_cycle: mapping::plan_change::billing_cycle_from_proto(inner.billing_cycle)?,
         };
         let component_params =
             mapping::plan_change::map_component_parameterizations(inner.parameterized_components)?;
         let mode = mapping::plan_change::map_apply_mode(inner.apply_mode);
+        mapping::plan_change::ensure_billing_cycle_applies(mode, target.billing_cycle)?;
 
         match mode {
             meteroid_domain::subscription_changes::PlanChangeMode::Immediate => {
@@ -1108,6 +1112,40 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         }))
     }
 
+    #[tracing::instrument(skip_all)]
+    async fn get_plan_change_settings(
+        &self,
+        request: Request<GetPlanChangeSettingsRequest>,
+    ) -> Result<Response<GetPlanChangeSettingsResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let settings = plan_change_settings::get_settings(&self.store, tenant_id)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
+        Ok(Response::new(GetPlanChangeSettingsResponse {
+            settings: Some(mapping::plan_change::settings_to_proto(settings)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn update_plan_change_settings(
+        &self,
+        request: Request<UpdatePlanChangeSettingsRequest>,
+    ) -> Result<Response<UpdatePlanChangeSettingsResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let inner = request.into_inner();
+        let period_change_alignment = inner
+            .period_change_alignment
+            .map(mapping::plan_change::alignment_from_proto)
+            .transpose()?;
+        let settings =
+            plan_change_settings::update_settings(&self.store, tenant_id, period_change_alignment)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?;
+        Ok(Response::new(UpdatePlanChangeSettingsResponse {
+            settings: Some(mapping::plan_change::settings_to_proto(settings)),
+        }))
+    }
+
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
     async fn preview_plan_change(
         &self,
@@ -1122,10 +1160,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             version: PlanVersionId::from_proto(inner.new_plan_version_id)?,
             option: crate::plans::mapping::plans::option_ref_from_proto(inner.option),
             prices: mapping::plan_change::map_target_prices(inner.prices)?,
+            billing_cycle: mapping::plan_change::billing_cycle_from_proto(inner.billing_cycle)?,
         };
         let component_params =
             mapping::plan_change::map_component_parameterizations(inner.parameterized_components)?;
         let mode = mapping::plan_change::map_apply_mode(inner.apply_mode);
+        mapping::plan_change::ensure_billing_cycle_applies(mode, target.billing_cycle)?;
 
         let result = self
             .services
@@ -1232,6 +1272,9 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             immediate_allowed: result.immediate_allowed,
             timeline,
             currency: result.currency,
+            default_billing_cycle: result
+                .default_billing_cycle
+                .map(|alignment| mapping::plan_change::alignment_to_proto(alignment) as i32),
         }))
     }
 

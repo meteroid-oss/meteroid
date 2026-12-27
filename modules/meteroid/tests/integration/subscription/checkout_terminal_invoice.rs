@@ -71,6 +71,7 @@ async fn create_activation_session(
             checkout_type: CheckoutType::SubscriptionActivation,
             subscription_id: Some(subscription_id),
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,

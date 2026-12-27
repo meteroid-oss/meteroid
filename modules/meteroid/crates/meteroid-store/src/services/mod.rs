@@ -46,6 +46,7 @@ mod payment;
 mod test_gateway_checkout;
 pub use payment::reconcile::SettlementFee;
 pub(crate) mod phase_offers;
+pub mod plan_change_settings;
 pub(crate) mod plan_phases;
 pub(crate) mod portal_credit;
 mod prices;

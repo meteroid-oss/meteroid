@@ -6,7 +6,7 @@ use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::entitlements::model::{EntitlementEffect, EntitlementValue, grant_value};
 use crate::v2::ids;
-use crate::v2::problem::{Problem, store_message};
+use crate::v2::problem::Problem;
 use crate::v2::refs::{AddOnRef, CouponRef, FeatureRef, ReferenceIds, Refs};
 use crate::v2::vocab::{
     AddOnEnd, AddOnEndInput, AddOnKept, AddOnRemoved, CreditScope, DiscountValue, FixedDiscount,
@@ -265,9 +265,9 @@ fn window_in(
         anchor: window.from.into(),
         duration: window.duration.to_grant(),
     };
-    window.validate(kind).map_err(|error| {
-        Problem::field(format!("{at}/window"), "invalid", store_message(&error))
-    })?;
+    window
+        .validate(kind)
+        .map_err(|error| Problem::field(format!("{at}/window"), "invalid", error.message()))?;
     Ok(window)
 }
 

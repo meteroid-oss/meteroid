@@ -8,7 +8,7 @@ import { PageSection } from '@/components/layouts/shared/PageSection'
 import { TargetChargesTable } from '@/features/subscriptions/planChange/TargetChargesTable'
 import { changeCurrencyOf } from '@/features/subscriptions/planChange/changeCurrency'
 import { ComponentChoiceControls } from '@/pages/tenants/subscription/changePlan/ComponentChoiceControls'
-import { changePlanAtom } from '@/pages/tenants/subscription/changePlan/state'
+import { changePlanAtom, planLabel } from '@/pages/tenants/subscription/changePlan/state'
 import { usePlanChangeParameters } from '@/pages/tenants/subscription/changePlan/usePlanChangeParameters'
 import { previewPlanChange } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
@@ -143,7 +143,7 @@ export const StepReviewMapping = () => {
       <PageSection
         header={{
           title: 'Review component mapping',
-          subtitle: `${state.currentPlanName} → ${state.targetPlanName}`,
+          subtitle: `${planLabel(state.currentPlanName, state.currentOptionName)} → ${planLabel(state.targetPlanName, state.targetOptionName)}`,
         }}
       >
         {previewMut.isError && (

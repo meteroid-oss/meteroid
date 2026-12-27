@@ -1219,6 +1219,7 @@ async fn other_checkout(env: &TestEnv, customer_id: CustomerId) -> CheckoutSessi
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,
@@ -2045,6 +2046,7 @@ async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
         })

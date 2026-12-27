@@ -264,6 +264,32 @@ message PlanChangeTargetPrice {
   string price = 2;
 }
 
+// What an immediate plan change asks for: an alignment, or one specific date.
+message PlanChangeBillingCycle {
+  oneof billing_cycle {
+    meteroid.api.shared.v1.BillingCycleAlignment alignment = 1;
+    // As YYYY-MM-DD: the first day of the first full billing period, after the effective date
+    // and at most one new billing period after it.
+    string date = 2;
+  }
+}
+
+// The account's plan change defaults.
+message PlanChangeSettings {
+  // Applied to an immediate change to another billing period whose request names no billing
+  // cycle. A change keeping its billing period keeps its billing day.
+  meteroid.api.shared.v1.BillingCycleAlignment period_change_alignment = 1;
+}
+
+message GetPlanChangeSettingsRequest {}
+message GetPlanChangeSettingsResponse { PlanChangeSettings settings = 1; }
+
+message UpdatePlanChangeSettingsRequest {
+  // Unset leaves it unchanged.
+  optional meteroid.api.shared.v1.BillingCycleAlignment period_change_alignment = 1;
+}
+message UpdatePlanChangeSettingsResponse { PlanChangeSettings settings = 1; }
+
 message SchedulePlanChangeRequest {
   string subscription_id = 1;
   string new_plan_version_id = 2;
@@ -272,6 +298,9 @@ message SchedulePlanChangeRequest {
   // The option of the new version, by alias or id; unset: see `GetPlanChangeOption`.
   optional string option = 5;
   repeated PlanChangeTargetPrice prices = 6;
+  // Where an immediate change starts the first full billing period. Unset: the account's
+  // `period_change_alignment` for a change to another billing period, else unchanged.
+  optional PlanChangeBillingCycle billing_cycle = 7;
 }
 
 message SchedulePlanChangeResponse {
@@ -288,6 +317,9 @@ message PreviewPlanChangeRequest {
   // The option of the new version, by alias or id; unset: see `GetPlanChangeOption`.
   optional string option = 5;
   repeated PlanChangeTargetPrice prices = 6;
+  // Where an immediate change starts the first full billing period. Unset: the account's
+  // `period_change_alignment` for a change to another billing period, else unchanged.
+  optional PlanChangeBillingCycle billing_cycle = 7;
 }
 
 // The option a plan change moves the subscription to (`option`, else the one a change naming none
@@ -330,6 +362,9 @@ message PreviewPlanChangeResponse {
   // The currency of its amounts: the subscription's, unless the change fixes a provisional one
   // in another (ADR-0028).
   string currency = 9;
+  // What the account setting does to an immediate change's billing cycle, whatever the request
+  // asks; unset at the period's end.
+  optional meteroid.api.shared.v1.BillingCycleAlignment default_billing_cycle = 10;
 }
 
 message ProrationSummary {
@@ -349,6 +384,8 @@ message ProrationSummary {
   int64 arrears_charge_cents = 8;
   // Credit packs the change bills, and what it does to the old packs' credit.
   repeated PlanChangePackLine pack_changes = 9;
+  // The period an immediate change's charge pays for; unset for an opening invoice.
+  optional ChargedPeriod charged_period = 10;
 }
 
 message PlanChangeMatchedComponent {
@@ -736,6 +773,8 @@ service SubscriptionsService {
   rpc SchedulePlanChange(SchedulePlanChangeRequest) returns (SchedulePlanChangeResponse);
   rpc PreviewPlanChange(PreviewPlanChangeRequest) returns (PreviewPlanChangeResponse);
   rpc GetPlanChangeOption(GetPlanChangeOptionRequest) returns (GetPlanChangeOptionResponse);
+  rpc GetPlanChangeSettings(GetPlanChangeSettingsRequest) returns (GetPlanChangeSettingsResponse);
+  rpc UpdatePlanChangeSettings(UpdatePlanChangeSettingsRequest) returns (UpdatePlanChangeSettingsResponse);
   rpc CancelPlanChange(CancelPlanChangeRequest) returns (CancelPlanChangeResponse);
   rpc CancelScheduledEvent(CancelScheduledEventRequest) returns (CancelScheduledEventResponse);
   rpc PreviewAmendment(PreviewAmendmentRequest) returns (PreviewAmendmentResponse);

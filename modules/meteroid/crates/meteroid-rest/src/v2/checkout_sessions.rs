@@ -852,6 +852,7 @@ pub async fn create_checkout_session(
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: body.success_url,
             cancel_url: body.cancel_url,
             resource_id,

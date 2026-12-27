@@ -1231,12 +1231,63 @@ pub struct PlanChangeInput {
     /// subscription billing nothing (a free plan, no period to wait for): `immediate`.
     #[serde(default)]
     pub when: Option<When>,
+    /// Where an immediate change starts the first full billing period; not `date` with a
+    /// `checkout`. Left out: the account's default for a change to another billing period, else
+    /// the billing day.
+    #[serde(default)]
+    pub billing_cycle: Option<BillingCycleInput>,
     /// Sold at a checkout: when the change is an immediate upgrade and the customer can pay
     /// online, it is not made yet; the answer is `checkout_required` with the `checkout` to send
     /// the customer to, and the change is made once it is paid. Otherwise the change is made as
     /// without it. Not with `prices`: a checkout sells the plan's own prices.
     #[serde(default)]
     pub checkout: Option<ChangeCheckoutInput>,
+}
+
+/// Where an immediate plan change starts the first full billing period.
+#[derive(Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[schema(as = PlanChangeBillingCycle)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BillingCycleInput {
+    Unchanged(UnchangedBillingCycle),
+    PlanChangeDate(PlanChangeDateBillingCycle),
+    StartOfMonth(StartOfMonthBillingCycle),
+    Date(DateBillingCycle),
+}
+
+/// On the current billing day, after a partial period up to it.
+#[derive(Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct UnchangedBillingCycle {}
+
+/// On the change's effective date, with no partial period.
+#[derive(Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PlanChangeDateBillingCycle {}
+
+/// On the first 1st of a month on or after the effective date, after a partial period up to it.
+#[derive(Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct StartOfMonthBillingCycle {}
+
+/// On `date`, after a partial period up to it.
+#[derive(Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DateBillingCycle {
+    /// After the effective date, and at most one new billing period after it.
+    pub date: NaiveDate,
+}
+
+impl From<BillingCycleInput> for meteroid_domain::subscription_changes::BillingCycle {
+    fn from(input: BillingCycleInput) -> Self {
+        use meteroid_domain::subscription_changes::BillingCycle;
+        match input {
+            BillingCycleInput::Unchanged(_) => BillingCycle::Unchanged,
+            BillingCycleInput::PlanChangeDate(_) => BillingCycle::PlanChangeDate,
+            BillingCycleInput::StartOfMonth(_) => BillingCycle::StartOfMonth,
+            BillingCycleInput::Date(DateBillingCycle { date }) => BillingCycle::Date(date),
+        }
+    }
 }
 
 /// Where the customer goes back to from the checkout selling a plan change.
@@ -1655,4 +1706,46 @@ pub struct ChangeResult {
     /// does not express, read with API v1): the change is made all the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subscription: Option<Subscription>,
+}
+
+#[cfg(test)]
+mod billing_cycle_input_tests {
+    use super::{
+        BillingCycleInput, DateBillingCycle, PlanChangeDateBillingCycle, StartOfMonthBillingCycle,
+        UnchangedBillingCycle,
+    };
+    use chrono::NaiveDate;
+
+    fn read(json: &str) -> Result<BillingCycleInput, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+
+    #[test]
+    fn each_type_reads() {
+        assert_eq!(
+            read(r#"{"type":"unchanged"}"#).unwrap(),
+            BillingCycleInput::Unchanged(UnchangedBillingCycle {})
+        );
+        assert_eq!(
+            read(r#"{"type":"plan_change_date"}"#).unwrap(),
+            BillingCycleInput::PlanChangeDate(PlanChangeDateBillingCycle {})
+        );
+        assert_eq!(
+            read(r#"{"type":"start_of_month"}"#).unwrap(),
+            BillingCycleInput::StartOfMonth(StartOfMonthBillingCycle {})
+        );
+        assert_eq!(
+            read(r#"{"type":"date","date":"2024-03-10"}"#).unwrap(),
+            BillingCycleInput::Date(DateBillingCycle {
+                date: NaiveDate::from_ymd_opt(2024, 3, 10).unwrap()
+            })
+        );
+    }
+
+    #[test]
+    fn a_date_only_goes_with_the_date_type() {
+        assert!(read(r#"{"type":"start_of_month","date":"2024-03-10"}"#).is_err());
+        assert!(read(r#"{"type":"date"}"#).is_err());
+        assert!(read(r#"{"type":"next_month"}"#).is_err());
+    }
 }

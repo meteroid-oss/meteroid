@@ -765,8 +765,8 @@ impl Services {
                             CheckoutSessionStatus::Cancelled | CheckoutSessionStatus::Expired
                         )
                     {
-                        if matches!(phase, CheckoutPaymentPhase::Settled) {
-                            keep_collected_payment_tx(
+                        if matches!(phase, CheckoutPaymentPhase::Settled)
+                            && keep_collected_payment_tx(
                                 conn,
                                 &*services.store.hooks.credit,
                                 event.tenant_id,
@@ -777,6 +777,20 @@ impl Services {
                                 &event.currency,
                                 collected_at(event),
                                 "Payment for a plan change checkout that was cancelled or expired",
+                            )
+                            .await?
+                        {
+                            let reason = if session.status == CheckoutSessionStatus::Expired {
+                                "the checkout expired before its payment settled"
+                            } else {
+                                "the checkout was cancelled before its payment settled"
+                            };
+                            report_payment_kept_as_credit(
+                                services,
+                                conn,
+                                event,
+                                &session,
+                                reason.to_string(),
                             )
                             .await?;
                         }
@@ -989,7 +1003,7 @@ impl Services {
                                     if matches!(phase, CheckoutPaymentPhase::AcceptedInFlight) {
                                         return Ok(());
                                     }
-                                    keep_collected_payment_tx(
+                                    let kept = keep_collected_payment_tx(
                                         conn,
                                         &*services.store.hooks.credit,
                                         event.tenant_id,
@@ -1009,30 +1023,16 @@ impl Services {
                                     )
                                     .await
                                     .map_err(Into::<Report<StoreError>>::into)?;
-                                    let kept = OutboxEvent::checkout_payment_kept_as_credit(
-                                        CheckoutPaymentKeptAsCreditEvent {
-                                            id: common_domain::ids::EventId::new(),
-                                            tenant_id: event.tenant_id,
-                                            customer_id: session.customer_id,
-                                            checkout_session_id,
-                                            payment_transaction_id: event.payment_transaction_id,
-                                            plan_version_id: session.plan_version_id,
-                                            resource_id: session.resource_id,
-                                            amount: event.amount,
-                                            currency: event.currency.clone(),
-                                            reason: error.current_context().to_string(),
-                                        },
-                                    );
-                                    services
-                                        .store
-                                        .internal
-                                        .record_audit_tx(
+                                    if kept {
+                                        report_payment_kept_as_credit(
+                                            services,
                                             conn,
-                                            event.tenant_id,
-                                            &Actor::System,
-                                            AuditInput::Outbox(kept),
+                                            event,
+                                            &session,
+                                            error.current_context().message(),
                                         )
                                         .await?;
+                                    }
                                     return Ok(());
                                 }
                                 Err(error) => return Err(error),
@@ -1321,7 +1321,7 @@ impl Services {
                                     if matches!(phase, CheckoutPaymentPhase::AcceptedInFlight) {
                                         return Ok(());
                                     }
-                                    keep_collected_payment_tx(
+                                    let kept = keep_collected_payment_tx(
                                         conn,
                                         &*services.store.hooks.credit,
                                         event.tenant_id,
@@ -1334,6 +1334,26 @@ impl Services {
                                         "Payment for a plan change that could not apply",
                                     )
                                     .await?;
+                                    // Nothing it sold was delivered: the checkout is cancelled, not
+                                    // completed.
+                                    CheckoutSessionRow::mark_cancelled(
+                                        conn,
+                                        event.tenant_id,
+                                        checkout_session_id,
+                                    )
+                                    .await
+                                    .map_err(Into::<Report<StoreError>>::into)?;
+                                    if kept {
+                                        report_payment_kept_as_credit(
+                                            services,
+                                            conn,
+                                            event,
+                                            &session,
+                                            error.current_context().message(),
+                                        )
+                                        .await?;
+                                    }
+                                    return Ok(());
                                 }
                                 Err(error) => return Err(error),
                             }
@@ -1668,6 +1688,39 @@ impl Services {
 
 /// A change that can never apply, however often retried: what its payment collected is kept as
 /// credit. Anything else (database, metering, network) is retried with the event.
+/// Tells the tenant a checkout's payment was kept as the customer's credit instead of buying what
+/// the checkout sold.
+async fn report_payment_kept_as_credit(
+    services: &Services,
+    conn: &mut crate::store::PgConn,
+    event: &PaymentTransactionEvent,
+    session: &meteroid_domain::checkout_sessions::CheckoutSession,
+    reason: String,
+) -> StoreResult<()> {
+    let kept = OutboxEvent::checkout_payment_kept_as_credit(CheckoutPaymentKeptAsCreditEvent {
+        id: common_domain::ids::EventId::new(),
+        tenant_id: event.tenant_id,
+        customer_id: session.customer_id,
+        checkout_session_id: session.id,
+        payment_transaction_id: event.payment_transaction_id,
+        plan_version_id: session.plan_version_id,
+        resource_id: session.resource_id,
+        amount: event.amount,
+        currency: event.currency.clone(),
+        reason,
+    });
+    services
+        .store
+        .internal
+        .record_audit_tx(
+            conn,
+            event.tenant_id,
+            &Actor::System,
+            AuditInput::Outbox(kept),
+        )
+        .await
+}
+
 fn can_never_apply(error: &Report<StoreError>) -> bool {
     matches!(
         error.current_context(),

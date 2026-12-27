@@ -4448,6 +4448,7 @@ async fn applied_option_change_leaves_no_pending_event(#[future] test_env: TestE
         version,
         option: Some(PlanOptionRef::Alias("monthly".into())),
         prices: vec![],
+        billing_cycle: None,
     };
     let change = env
         .services()
@@ -4546,6 +4547,7 @@ async fn annual_pro_switched_to_monthly(env: &TestEnv) -> SwitchedToMonthly {
                 version,
                 option: Some(PlanOptionRef::Alias("monthly".into())),
                 prices: vec![],
+                billing_cycle: None,
             },
             vec![],
         )
@@ -4635,6 +4637,7 @@ async fn an_applied_option_change_is_never_withdrawn(#[future] test_env: TestEnv
                 version: switched.version,
                 option: Some(PlanOptionRef::Alias("annual".into())),
                 prices: vec![],
+                billing_cycle: None,
             },
             vec![],
         )
@@ -4764,6 +4767,7 @@ async fn an_option_change_at_a_monthly_end_gives_back_the_rest_of_the_year(
                 version,
                 option: Some(PlanOptionRef::Alias("monthly".into())),
                 prices: vec![],
+                billing_cycle: None,
             },
             vec![],
         )

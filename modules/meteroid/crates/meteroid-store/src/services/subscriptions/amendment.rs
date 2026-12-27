@@ -294,6 +294,7 @@ impl Services {
                     days_in_period,
                     pack_changes: Vec::new(),
                     due_now: None,
+                    charged_period: None,
                 }
             });
 

@@ -6,6 +6,7 @@ use common_domain::ids::{
     CreditNoteId, InvoiceId, PlanVersionId, PriceComponentId, ProductId, SubscriptionAddOnId,
     SubscriptionPriceComponentId,
 };
+use diesel_models::enums::BillingCycleAlignmentEnum;
 use serde::{Deserialize, Serialize};
 
 /// What a plan change moves to: an option of a plan version, in the subscription's currency.
@@ -17,6 +18,9 @@ pub struct PlanTarget {
     /// Prices the change sets on the target's charges priced by one amount, over the catalog's
     /// (R-163).
     pub prices: Vec<TargetPrice>,
+    /// Where an immediate change starts the first full billing period. None: the tenant's
+    /// default for a change to another billing period, else unchanged.
+    pub billing_cycle: Option<BillingCycle>,
 }
 
 /// A charge of the plan changed to, at its own price: an override row, never carried.
@@ -32,6 +36,7 @@ impl From<PlanVersionId> for PlanTarget {
             version,
             option: None,
             prices: Vec::new(),
+            billing_cycle: None,
         }
     }
 }
@@ -40,6 +45,95 @@ impl From<PlanVersionId> for PlanTarget {
 pub enum PlanChangeMode {
     Immediate,
     EndOfPeriod,
+}
+
+/// Where an immediate plan change starts the first full billing period, as a setting can say it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BillingCycleAlignment {
+    /// On the current billing day, after a stub period to it (R-084).
+    #[default]
+    Unchanged,
+    /// On the effective date, with no stub period.
+    PlanChangeDate,
+    /// On the first 1st of a month on or after the effective date.
+    StartOfMonth,
+}
+
+impl From<BillingCycleAlignmentEnum> for BillingCycleAlignment {
+    fn from(value: BillingCycleAlignmentEnum) -> Self {
+        match value {
+            BillingCycleAlignmentEnum::Unchanged => Self::Unchanged,
+            BillingCycleAlignmentEnum::PlanChangeDate => Self::PlanChangeDate,
+            BillingCycleAlignmentEnum::StartOfMonth => Self::StartOfMonth,
+        }
+    }
+}
+
+impl From<BillingCycleAlignment> for BillingCycleAlignmentEnum {
+    fn from(value: BillingCycleAlignment) -> Self {
+        match value {
+            BillingCycleAlignment::Unchanged => Self::Unchanged,
+            BillingCycleAlignment::PlanChangeDate => Self::PlanChangeDate,
+            BillingCycleAlignment::StartOfMonth => Self::StartOfMonth,
+        }
+    }
+}
+
+/// What an immediate plan change asks for: an alignment, or one specific date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BillingCycle {
+    Unchanged,
+    PlanChangeDate,
+    StartOfMonth,
+    /// The first day of the first full billing period: after the effective date, and at most one
+    /// new billing period after it.
+    Date(NaiveDate),
+}
+
+impl BillingCycle {
+    /// The alignment it follows; None for a date.
+    pub fn alignment(self) -> Option<BillingCycleAlignment> {
+        match self {
+            BillingCycle::Unchanged => Some(BillingCycleAlignment::Unchanged),
+            BillingCycle::PlanChangeDate => Some(BillingCycleAlignment::PlanChangeDate),
+            BillingCycle::StartOfMonth => Some(BillingCycleAlignment::StartOfMonth),
+            BillingCycle::Date(_) => None,
+        }
+    }
+}
+
+/// A checkout settles a cycle counted from its change's day: a fixed date could pass before then.
+impl TryFrom<BillingCycle> for BillingCycleAlignment {
+    type Error = String;
+
+    fn try_from(cycle: BillingCycle) -> Result<Self, Self::Error> {
+        match cycle {
+            BillingCycle::Unchanged => Ok(Self::Unchanged),
+            BillingCycle::PlanChangeDate => Ok(Self::PlanChangeDate),
+            BillingCycle::StartOfMonth => Ok(Self::StartOfMonth),
+            BillingCycle::Date(_) => {
+                Err("a checkout's billing cycle cannot start on a fixed date".to_string())
+            }
+        }
+    }
+}
+
+impl From<BillingCycleAlignment> for BillingCycle {
+    fn from(alignment: BillingCycleAlignment) -> Self {
+        match alignment {
+            BillingCycleAlignment::Unchanged => BillingCycle::Unchanged,
+            BillingCycleAlignment::PlanChangeDate => BillingCycle::PlanChangeDate,
+            BillingCycleAlignment::StartOfMonth => BillingCycle::StartOfMonth,
+        }
+    }
+}
+
+/// The tenant's plan change defaults.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlanChangeSettings {
+    /// Applied to an immediate change to another billing period whose request names no billing
+    /// cycle. A change keeping its billing period keeps its billing day.
+    pub period_change_alignment: BillingCycleAlignment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +158,9 @@ pub struct PlanChangePreviewExtended {
     pub change_direction: ChangeDirection,
     /// False when a minimum commitment holds the change to the period's end.
     pub immediate_allowed: bool,
+    /// What the tenant's default does to an immediate change's billing cycle, whatever the
+    /// change asks; None at the period's end.
+    pub default_billing_cycle: Option<BillingCycleAlignment>,
     /// The currency the change is priced in: the subscription's, unless a provisional one is
     /// fixed in another by it (ADR-0028).
     pub currency: String,
@@ -112,6 +209,26 @@ pub struct ProrationSummary {
     /// What paying for the change settles now, as its checkout charges it; None when not priced.
     #[serde(default)]
     pub due_now: Option<DueNow>,
+    /// The period an immediate plan change's charge pays for; None for other changes and for an
+    /// opening invoice.
+    #[serde(default)]
+    pub charged_period: Option<ChargedPeriod>,
+}
+
+/// The days a plan change's charge pays for, from the change's day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChargedPeriod {
+    pub from: NaiveDate,
+    /// Exclusive: the first day the charge no longer covers.
+    pub until: NaiveDate,
+    pub share: PeriodShare,
+}
+
+/// How much of a full billing period a charge covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PeriodShare {
+    Whole,
+    Prorated,
 }
 
 /// The totals of the document an immediate change bills on: taxed, its coupons applied, and the

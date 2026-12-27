@@ -74,6 +74,10 @@ pub(in crate::services) struct Change {
     pub at: DateTime<Utc>,
     pub touched: Touched,
     pub give_back: GiveBack,
+    /// A change restarting the billing cycle: the start of the period it cuts short. The new
+    /// billing day reshapes that period on the facts, so what it keeps is read from the dates its
+    /// lines billed.
+    pub previous_period_start: Option<NaiveDate>,
     /// Whether the packs it starts are bought on its adjustment invoice.
     pub bills_packs: bool,
     /// Whether it writes documents of its own; else its renewal bills what it owes.
@@ -94,6 +98,7 @@ impl Change {
             at: midnight(on),
             touched: Touched::Changed,
             give_back,
+            previous_period_start: None,
             bills_packs: true,
             documents: true,
             label,
@@ -132,6 +137,7 @@ impl Change {
             at,
             touched: Touched::Ended,
             give_back: GiveBack::Unused,
+            previous_period_start: None,
             bills_packs: false,
             documents: false,
             label: "ending",
@@ -413,7 +419,12 @@ fn plan(
                 .chain(ended.iter().filter(|e| e.key != line.key))
                 .any(|e| line.bills(&e.key));
         if unowed {
-            let kept = if orphan {
+            let kept = if change.previous_period_start.is_some() && line.from < on {
+                let billed = line.quoted_of(line.subtotal);
+                billed
+                    - billing_core::DayFraction::remaining(line.from, line.until, on)
+                        .prorate(billed)
+            } else if orphan {
                 let days = (line.until - line.from).num_days();
                 let covered = (0..days)
                     .map(|n| line.from + chrono::Days::new(n as u64))
@@ -687,7 +698,12 @@ async fn with_usage_riding_on_its_day(
     issued: &[IssuedLine],
     own: &[DocumentSlot],
     change: &Change,
+    its_day_written: bool,
 ) -> StoreResult<Evaluation> {
+    // A restart opens the period on its day with no invoice yet: its renewal bills that usage.
+    if change.previous_period_start.is_some() && !its_day_written {
+        return Ok(evaluation);
+    }
     let its_day = DocumentSlot::Recurring {
         period_start: change.on,
     };
@@ -751,6 +767,7 @@ async fn evaluated(
     }
     let mut evaluation =
         evaluate(&loaded.facts, change.at, None, &StorePricer).map_err(pricing_error)?;
+    let start = change.previous_period_start.unwrap_or(change.on);
     let from = evaluation
         .charges
         .iter()
@@ -759,7 +776,7 @@ async fn evaluated(
                 && (charge.key.until > change.on || charge.key.from >= change.on)
         })
         .map(|charge| charge.key.from)
-        .fold(change.on, |a, b| a.min(b));
+        .fold(start, NaiveDate::min);
     let mut billed = load_billed(conn, tenant_id, subscription_id, from, None, None).await?;
     if bought.is_some() {
         let pending = pending_purchases(conn, tenant_id, subscription_id).await?;
@@ -776,8 +793,24 @@ async fn evaluated(
             .await?;
         }
         (Some(client), Touched::Changed) => {
+            let its_day_written = InvoiceRow::find_existing_recurring_invoice(
+                conn,
+                tenant_id,
+                subscription_id,
+                change.on,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .is_some();
             evaluation = with_usage_riding_on_its_day(
-                conn, client, &loaded, evaluation, &issued, &own, change,
+                conn,
+                client,
+                &loaded,
+                evaluation,
+                &issued,
+                &own,
+                change,
+                its_day_written,
             )
             .await?;
         }

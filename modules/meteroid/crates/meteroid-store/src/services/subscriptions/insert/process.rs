@@ -1858,6 +1858,7 @@ impl Services {
                                 checkout_type: CheckoutType::SubscriptionActivation,
                                 subscription_id: Some(sub.id),
                                 change_date: None,
+                                billing_cycle: None,
                                 success_url: None,
                                 cancel_url: None,
                                 resource_id: sub.resource_id,

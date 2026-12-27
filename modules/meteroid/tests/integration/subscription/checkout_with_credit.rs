@@ -50,6 +50,7 @@ async fn leetcode_session_until(env: &TestEnv, end_date: Option<NaiveDate>) -> C
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,

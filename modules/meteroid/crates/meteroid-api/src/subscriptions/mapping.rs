@@ -1412,7 +1412,8 @@ pub mod plan_change {
     use super::price_components::map_billing_period_from_grpc;
     use common_domain::ids::PriceComponentId;
     use meteroid_domain::subscription_changes::{
-        ChangeDirection, PlanChangeMode, ProrationSummary, TargetPrice,
+        BillingCycle, BillingCycleAlignment, ChangeDirection, PlanChangeMode, PlanChangeSettings,
+        ProrationSummary, TargetPrice,
     };
     use meteroid_domain::subscription_components::{
         ComponentParameterization, ComponentParameters,
@@ -1472,6 +1473,73 @@ pub mod plan_change {
         }
     }
 
+    pub fn alignment_from_proto(value: i32) -> Result<BillingCycleAlignment, Status> {
+        match api_shared::BillingCycleAlignment::try_from(value) {
+            Ok(api_shared::BillingCycleAlignment::Unchanged) => {
+                Ok(BillingCycleAlignment::Unchanged)
+            }
+            Ok(api_shared::BillingCycleAlignment::PlanChangeDate) => {
+                Ok(BillingCycleAlignment::PlanChangeDate)
+            }
+            Ok(api_shared::BillingCycleAlignment::StartOfMonth) => {
+                Ok(BillingCycleAlignment::StartOfMonth)
+            }
+            Err(_) => Err(Status::invalid_argument(format!(
+                "{value} is not a billing cycle alignment"
+            ))),
+        }
+    }
+
+    pub fn alignment_to_proto(
+        alignment: BillingCycleAlignment,
+    ) -> api_shared::BillingCycleAlignment {
+        match alignment {
+            BillingCycleAlignment::Unchanged => api_shared::BillingCycleAlignment::Unchanged,
+            BillingCycleAlignment::PlanChangeDate => {
+                api_shared::BillingCycleAlignment::PlanChangeDate
+            }
+            BillingCycleAlignment::StartOfMonth => api_shared::BillingCycleAlignment::StartOfMonth,
+        }
+    }
+
+    /// A change at the period's end is the renewal's: it keeps the billing cycle.
+    pub fn ensure_billing_cycle_applies(
+        mode: PlanChangeMode,
+        billing_cycle: Option<BillingCycle>,
+    ) -> Result<(), Status> {
+        match (mode, billing_cycle) {
+            (PlanChangeMode::EndOfPeriod, Some(cycle)) if cycle != BillingCycle::Unchanged => {
+                Err(Status::invalid_argument(
+                    "A change at the period's end keeps the billing cycle: leave out billing_cycle",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The billing cycle a plan change asks for; None when the request names none.
+    pub fn billing_cycle_from_proto(
+        proto: Option<api::PlanChangeBillingCycle>,
+    ) -> Result<Option<BillingCycle>, Status> {
+        use api::plan_change_billing_cycle::BillingCycle as Choice;
+        let cycle = match proto.and_then(|p| p.billing_cycle) {
+            None => return Ok(None),
+            Some(Choice::Alignment(value)) => alignment_from_proto(value)?.into(),
+            Some(Choice::Date(date)) => chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+                .map(BillingCycle::Date)
+                .map_err(|_| {
+                    Status::invalid_argument(format!("{date} is not a YYYY-MM-DD date"))
+                })?,
+        };
+        Ok(Some(cycle))
+    }
+
+    pub fn settings_to_proto(settings: PlanChangeSettings) -> api::PlanChangeSettings {
+        api::PlanChangeSettings {
+            period_change_alignment: alignment_to_proto(settings.period_change_alignment) as i32,
+        }
+    }
+
     pub fn change_direction_to_string(dir: ChangeDirection) -> String {
         match dir {
             ChangeDirection::Upgrade => "upgrade".to_string(),
@@ -1495,6 +1563,10 @@ pub mod plan_change {
                 .iter()
                 .map(pack_change_to_grpc)
                 .collect(),
+            charged_period: summary
+                .charged_period
+                .as_ref()
+                .map(meteroid_grpc_mapping::portal_subscription::charged_period_to_proto),
         }
     }
 

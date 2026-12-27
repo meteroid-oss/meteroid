@@ -14,6 +14,7 @@ import {
   Menu,
   Palette,
   ReceiptText,
+  Repeat,
   Settings2,
   ShieldCheck,
   Users,
@@ -39,6 +40,7 @@ import { GeneralTab } from '@/features/settings/tabs/GeneralTab'
 import { IntegrationsTab } from '@/features/settings/tabs/IntegrationsTab'
 import { InvoiceTab } from '@/features/settings/tabs/InvoiceTab'
 import { PaymentMethodsTab } from '@/features/settings/tabs/PaymentsTab'
+import { PlanChangesTab } from '@/features/settings/tabs/PlanChangesTab'
 import { RenewalsTab } from '@/features/settings/tabs/RenewalsTab'
 import { ResourceTypesTab } from '@/features/settings/tabs/ResourceTypesTab'
 import { TaxesTab } from '@/features/settings/tabs/TaxesTab'
@@ -146,57 +148,179 @@ export const TenantSettings: FunctionComponent = () => {
     {
       title: 'Workspace',
       items: [
-        { value: 'general', label: 'General', icon: Settings2, permission: 'settings:read', show: !isExpress, content: <GeneralTab /> },
-        { value: 'merchant', label: 'Business details', icon: Building2, permission: 'billing:settings:read', show: true, content: <CompanyTab /> },
-        { value: 'branding', label: 'Branding', icon: Palette, permission: 'billing:settings:read', show: true, content: <BrandingTab /> },
-        { value: 'users', label: 'Members', icon: Users, permission: null, show: !isExpress, content: <UsersTab /> },
-        { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, permission: null, show: editionId() === 'oss', content: <EnterpriseTab /> },
+        {
+          value: 'general',
+          label: 'General',
+          icon: Settings2,
+          permission: 'settings:read',
+          show: !isExpress,
+          content: <GeneralTab />,
+        },
+        {
+          value: 'merchant',
+          label: 'Business details',
+          icon: Building2,
+          permission: 'billing:settings:read',
+          show: true,
+          content: <CompanyTab />,
+        },
+        {
+          value: 'branding',
+          label: 'Branding',
+          icon: Palette,
+          permission: 'billing:settings:read',
+          show: true,
+          content: <BrandingTab />,
+        },
+        {
+          value: 'users',
+          label: 'Members',
+          icon: Users,
+          permission: null,
+          show: !isExpress,
+          content: <UsersTab />,
+        },
+        {
+          value: 'enterprise',
+          label: 'Enterprise',
+          title: 'Meteroid Enterprise',
+          icon: Briefcase,
+          permission: null,
+          show: editionId() === 'oss',
+          content: <EnterpriseTab />,
+        },
       ],
     },
     {
       title: 'Billing',
       items: [
-        { value: 'invoices', label: 'Invoices', icon: ReceiptText, permission: 'billing:settings:read', show: true, content: <InvoiceTab /> },
-        { value: 'taxes', label: 'Taxes', icon: Landmark, permission: 'billing:settings:read', show: true, content: <TaxesTab /> },
-        { value: 'payments', label: 'Payment methods', icon: CreditCard, permission: 'billing:settings:read', show: true, content: <PaymentMethodsTab /> },
-        { value: 'renewals', label: 'Renewals', icon: CalendarClock, permission: 'policies:read', show: editionId() !== 'oss', content: <RenewalsTab /> },
+        {
+          value: 'invoices',
+          label: 'Invoices',
+          icon: ReceiptText,
+          permission: 'billing:settings:read',
+          show: true,
+          content: <InvoiceTab />,
+        },
+        {
+          value: 'taxes',
+          label: 'Taxes',
+          icon: Landmark,
+          permission: 'billing:settings:read',
+          show: true,
+          content: <TaxesTab />,
+        },
+        {
+          value: 'payments',
+          label: 'Payment methods',
+          icon: CreditCard,
+          permission: 'billing:settings:read',
+          show: true,
+          content: <PaymentMethodsTab />,
+        },
+        {
+          value: 'plan-changes',
+          label: 'Plan changes',
+          icon: Repeat,
+          permission: 'policies:read',
+          show: true,
+          content: <PlanChangesTab />,
+        },
+        {
+          value: 'renewals',
+          label: 'Renewals',
+          icon: CalendarClock,
+          permission: 'policies:read',
+          show: editionId() !== 'oss',
+          content: <RenewalsTab />,
+        },
       ],
     },
     {
       title: 'Customer experience',
       items: [
-        { value: 'portal', label: 'Customer portal', icon: AppWindow, permission: 'policies:read', show: !isExpress, content: <CustomerPortalTab /> },
-        { value: 'emails', label: 'Customer emails', icon: Mail, permission: 'settings:read', show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
+        {
+          value: 'portal',
+          label: 'Customer portal',
+          icon: AppWindow,
+          permission: 'policies:read',
+          show: !isExpress,
+          content: <CustomerPortalTab />,
+        },
+        {
+          value: 'emails',
+          label: 'Customer emails',
+          icon: Mail,
+          permission: 'settings:read',
+          show: true,
+          content: <CustomerEmailsTab />,
+          badge: emailsBadge,
+        },
       ],
     },
     {
       title: 'Finance',
       items: [
-        { value: 'accounting', label: 'Accounting', icon: BookOpenCheck, permission: 'accounting:read', show: accountingTabs.length > 0, content: <AccountingSection /> },
+        {
+          value: 'accounting',
+          label: 'Accounting',
+          icon: BookOpenCheck,
+          permission: 'accounting:read',
+          show: accountingTabs.length > 0,
+          content: <AccountingSection />,
+        },
       ],
     },
     {
       title: 'Integrations',
       items: [
-        { value: 'integrations', label: 'Integrations', icon: Blocks, permission: 'developers:read', show: true, content: <IntegrationsTab /> },
+        {
+          value: 'integrations',
+          label: 'Integrations',
+          icon: Blocks,
+          permission: 'developers:read',
+          show: true,
+          content: <IntegrationsTab />,
+        },
       ],
     },
     {
       title: 'Data model',
       items: [
-        { value: 'resource-types', label: 'Resource types', icon: Boxes, permission: 'catalog:read', show: !isExpress, content: <ResourceTypesTab /> },
+        {
+          value: 'resource-types',
+          label: 'Resource types',
+          icon: Boxes,
+          permission: 'catalog:read',
+          show: !isExpress,
+          content: <ResourceTypesTab />,
+        },
       ],
     },
     {
       title: 'Organization',
       items: [
-        { value: 'security', label: 'Security', icon: ShieldCheck, permission: null, show: !isExpress, content: <SecuritySection /> },
+        {
+          value: 'security',
+          label: 'Security',
+          icon: ShieldCheck,
+          permission: null,
+          show: !isExpress,
+          content: <SecuritySection />,
+        },
       ],
     },
     {
       title: 'Advanced',
       items: [
-        { value: 'batch-jobs', label: 'Batch jobs', icon: Layers, permission: 'developers:read', show: true, content: <BatchJobsTab /> },
+        {
+          value: 'batch-jobs',
+          label: 'Batch jobs',
+          icon: Layers,
+          permission: 'developers:read',
+          show: true,
+          content: <BatchJobsTab />,
+        },
       ],
     },
   ]
@@ -251,7 +375,10 @@ export const TenantSettings: FunctionComponent = () => {
         const brand = getComputedStyle(found).getPropertyValue('--brand').trim()
         found.animate(
           [
-            { backgroundColor: `hsl(${brand} / 0.22)`, boxShadow: `0 0 0 4px hsl(${brand} / 0.22)` },
+            {
+              backgroundColor: `hsl(${brand} / 0.22)`,
+              boxShadow: `0 0 0 4px hsl(${brand} / 0.22)`,
+            },
             { backgroundColor: 'transparent', boxShadow: '0 0 0 4px transparent' },
           ],
           { duration: 1800, easing: 'ease-out' }
@@ -376,10 +503,7 @@ export const TenantSettings: FunctionComponent = () => {
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <div
-              ref={contentRef}
-              className="flex-1 overflow-y-auto px-4 pb-5 pt-10 sm:px-6"
-            >
+            <div ref={contentRef} className="flex-1 overflow-y-auto px-4 pb-5 pt-10 sm:px-6">
               {/* The tab's column, centred in the panel; its title scrolls with it. */}
               <div className="mx-auto w-full max-w-3xl">
                 <h2 className="mb-6 border-b border-border pb-4 text-xl font-semibold tracking-tight">

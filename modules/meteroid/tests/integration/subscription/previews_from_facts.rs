@@ -1054,6 +1054,7 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
         })

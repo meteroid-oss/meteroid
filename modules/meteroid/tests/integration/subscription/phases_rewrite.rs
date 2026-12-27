@@ -649,6 +649,7 @@ async fn a_plan_change_prices_the_charges_it_moves_to(#[future] test_env: TestEn
                     component_id: COMP_STARTER_PLATFORM_FEE_ID,
                     price: dec!(79.00),
                 }],
+                billing_cycle: None,
             },
             vec![],
         )
@@ -666,6 +667,7 @@ async fn a_plan_change_prices_the_charges_it_moves_to(#[future] test_env: TestEn
                     component_id: COMP_PRO_PLATFORM_FEE_ID,
                     price: dec!(79.00),
                 }],
+                billing_cycle: None,
             },
             vec![],
         )

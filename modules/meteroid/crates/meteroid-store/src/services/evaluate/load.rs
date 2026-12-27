@@ -215,6 +215,29 @@ pub(crate) fn settled_before(
     )
 }
 
+/// A billing cycle restarted on `on`. The fees billed in advance are settled up to `on`, as the old
+/// billing day billed them. The usage is settled only up to the start of the period the restart
+/// cuts short, so that period's usage up to `on` still bills, on the change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Restart {
+    pub on: NaiveDate,
+    pub cut_period_start: NaiveDate,
+}
+
+pub(crate) fn restarted(
+    (reconcile_from, arrears_from): (Option<NaiveDate>, Option<NaiveDate>),
+    restart: Restart,
+) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    let Restart {
+        on,
+        cut_period_start,
+    } = restart;
+    (
+        Some(reconcile_from.map_or(on, |from| from.max(on))),
+        Some(arrears_from.map_or(cut_period_start, |from| from.max(cut_period_start))),
+    )
+}
+
 /// The rows a change not yet written would write, laid over the stored ones by a preview, which
 /// writes nothing.
 #[derive(Clone, Debug)]
@@ -225,6 +248,9 @@ pub struct Overlay {
     /// A change leaving a plan billing nothing: what came before its day is settled for good, as
     /// it writes the reconcile watermark ([`settled_before`]).
     pub settled_before: Option<NaiveDate>,
+    /// A change restarting the billing cycle, as it writes the reconcile watermarks
+    /// ([`restarted`]).
+    pub restart: Option<Restart>,
     /// A cancellation not recorded yet, requested on `rows.on`: the ending a preview lays over.
     pub ending: Option<Ending>,
     /// A plan change: its coupons rescoped to `rows.plan_window`'s plan on `rows.on`, as the
@@ -248,6 +274,7 @@ impl Overlay {
             rows,
             billing_day_anchor: None,
             settled_before: None,
+            restart: None,
             ending: None,
             rescopes_coupons: false,
             ending_keeps_advance: false,
@@ -281,6 +308,7 @@ impl Overlay {
             },
             billing_day_anchor: None,
             settled_before: None,
+            restart: None,
             ending: Some(Ending {
                 at,
                 kind: EndingKind::Cancel,
@@ -568,6 +596,9 @@ async fn load_facts_of(
     let mut watermarks = db(SubscriptionRow::reconcile_from(conn, subscription_id).await)?;
     if let Some(on) = overlay.and_then(|overlay| overlay.settled_before) {
         watermarks = settled_before(watermarks, on);
+    }
+    if let Some(restart) = overlay.and_then(|overlay| overlay.restart) {
+        watermarks = restarted(watermarks, restart);
     }
     let (reconcile_from, arrears_from) = watermarks;
     if let Some(change) = change {

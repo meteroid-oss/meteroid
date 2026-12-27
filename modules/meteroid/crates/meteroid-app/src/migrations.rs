@@ -118,12 +118,7 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE quote ADD COLUMN IF NOT EXISTS trial_free BOOLEAN,
         ADD COLUMN IF NOT EXISTS trial_plan_id UUID,
         ADD COLUMN IF NOT EXISTS trial_end_action TEXT NOT NULL DEFAULT 'CONVERT';
-    ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS trial_free BOOLEAN,
-        ADD COLUMN IF NOT EXISTS trial_offer_id UUID,
-        ADD COLUMN IF NOT EXISTS trial_request JSONB,
-        ADD COLUMN IF NOT EXISTS offer_request JSONB;
     ALTER TABLE quote ADD COLUMN IF NOT EXISTS resource_id UUID;
-    ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS sold_for_resource_type_id UUID;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_unlisted BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE plan ADD COLUMN IF NOT EXISTS pricing_custom_prices JSONB NOT NULL DEFAULT '[]';
@@ -141,8 +136,6 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS charge_kinds TEXT[],
         ADD COLUMN IF NOT EXISTS charge_product_ids UUID[];
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL
-        DEFAULT clock_timestamp();
-    ALTER TABLE checkout_session ADD COLUMN IF NOT EXISTS store_committed_at TIMESTAMPTZ NOT NULL
         DEFAULT clock_timestamp();
     DO $$ BEGIN
         -- Created after the conversion on a database that predates offers.

@@ -4,6 +4,7 @@ pub(crate) mod cadence;
 pub(in crate::services) mod cancel;
 pub(crate) mod charge_sources;
 pub(crate) mod currency;
+pub(crate) mod cycle_reset;
 pub(crate) mod effective_plan;
 pub(in crate::services) mod end_date;
 mod minimum;

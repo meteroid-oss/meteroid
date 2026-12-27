@@ -538,7 +538,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             let resources =
                 crate::v2::customers::resources::resource_refs(reader, tenant_id, e.resource_id)
                     .await?;
-            // The session is cancelled as the payment is kept: it has no page to read.
+            // The session is cancelled or expired as the payment is kept: it has no page to read.
             let session = resource_or_id(
                 crate::v2::checkout_sessions::session_without_page(
                     reader,
@@ -1614,13 +1614,12 @@ pub struct TooManyGroupsEventData {
     pub as_of: ApiDateTime,
 }
 
-/// A self-serve checkout was paid but its subscription could not be created (its resource was
-/// sold meanwhile, or is no longer the customer's): the payment is kept as the customer's credit
-/// and the session is cancelled.
+/// A checkout was paid but its subscription or plan change did not go through: the payment is
+/// kept as the customer's credit, and the checkout is cancelled unless it had already expired.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct CheckoutPaymentKeptAsCreditEventData {
     pub customer: CustomerRef,
-    /// The checkout session, cancelled, as `GET /checkout-sessions/{id}` reads it.
+    /// The checkout session, cancelled or expired, as `GET /checkout-sessions/{id}` reads it.
     #[schema(value_type = CheckoutSession)]
     pub checkout_session: Value,
     /// The payment kept as credit.
@@ -1635,7 +1634,7 @@ pub struct CheckoutPaymentKeptAsCreditEventData {
     /// Credited to the customer, in minor units of `currency`.
     pub amount: i64,
     pub currency: String,
-    /// Why the subscription was refused.
+    /// Why the subscription or the plan change did not go through.
     pub reason: String,
 }
 

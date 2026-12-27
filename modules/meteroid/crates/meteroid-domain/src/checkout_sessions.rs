@@ -49,6 +49,9 @@ pub struct CheckoutSession {
 
     // Basic subscription parameters
     pub billing_start_date: Option<NaiveDate>,
+    /// The billing cycle a plan change applies: as its request names it, else as its payment was
+    /// quoted; None before a payment when the request names none.
+    pub billing_cycle: Option<crate::subscription_changes::BillingCycleAlignment>,
     pub billing_day_anchor: Option<i16>,
     pub net_terms: Option<i32>,
     /// The trial it asks, as it was sent (R-153).
@@ -114,6 +117,7 @@ impl CheckoutSession {
             version: self.subscription_plan_version_id()?,
             option: self.option_ref(),
             prices: Vec::new(),
+            billing_cycle: self.billing_cycle.map(Into::into),
         })
     }
 
@@ -309,6 +313,7 @@ impl From<CheckoutSessionRow> for CheckoutSession {
             plan_version_id: row.plan_version_id,
             option: row.plan_option,
             billing_start_date: row.billing_start_date,
+            billing_cycle: row.billing_cycle.map(Into::into),
             billing_day_anchor: row.billing_day_anchor,
             net_terms: row.net_terms,
             trial,
@@ -383,6 +388,8 @@ pub struct CreateCheckoutSession {
     pub checkout_type: CheckoutType,
     pub subscription_id: Option<SubscriptionId>,
     pub change_date: Option<NaiveDate>,
+    /// On a plan change: the billing cycle its request names.
+    pub billing_cycle: Option<crate::subscription_changes::BillingCycleAlignment>,
     pub success_url: Option<String>,
     pub cancel_url: Option<String>,
     /// The stored resource the subscription is for (§3.5).
@@ -464,6 +471,7 @@ impl CreateCheckoutSession {
             trial_offer_id: None,
             trial_request,
             offer_request: self.offer.stored(),
+            billing_cycle: self.billing_cycle.map(Into::into),
         })
     }
 }

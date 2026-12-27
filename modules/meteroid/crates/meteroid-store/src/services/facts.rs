@@ -1,6 +1,6 @@
 //! A subscription recorded as dated facts: each path that acts records what it decided, and the
 //! controller derives the state and the documents due from them.
-use chrono::{Days, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::enums::BillingPeriodEnum as DbBillingPeriod;
@@ -544,8 +544,9 @@ pub(crate) async fn record_trial_end_tx(
 }
 
 /// A plan change applied on `on` to `plan_version_id` on `cadence`: its plan window from then, and
-/// the trial it ends. `starts_billing`: it ended a free trial, billing starting on `on`. Returns
-/// the cadence it renews on (`cadence_of_change`).
+/// the trial it ends. `starts_billing`: it ended a free trial, billing starting on `on`. `reset`:
+/// it restarts the billing cycle, its grid from the reset's first period. Returns the cadence it
+/// renews on (`cadence_of_change`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn record_plan_change_tx(
     conn: &mut PgConn,
@@ -555,16 +556,37 @@ pub(crate) async fn record_plan_change_tx(
     plan_version_id: common_domain::ids::PlanVersionId,
     cadence: DbBillingPeriod,
     starts_billing: bool,
+    reset: Option<crate::services::subscriptions::cycle_reset::CycleReset>,
 ) -> StoreResult<DbBillingPeriod> {
     let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
         .subscription;
     let as_created = starts_billing || on == billing_from(conn, &sub).await?;
     db(SubscriptionTrialRow::end_by(conn, subscription_id, on).await)?;
     let (windows, from) = windows_before(conn, subscription_id, on).await?;
-    let origin = if starts_billing {
-        from
-    } else {
-        decided_origin(conn, &sub, &windows, from, &cadence).await?
+    let origin = match (reset, starts_billing) {
+        // The row's anchor is written with the period billing starts.
+        (Some(reset), true) => reset.first_period_start,
+        (Some(reset), false) => {
+            let first = reset.first_period_start;
+            db(
+                SubscriptionRow::set_billing_day_anchor(conn, subscription_id, first.day() as i16)
+                    .await,
+            )?;
+            // The periods before `on` were billed on the old day: the new one never bills them.
+            let watermarks = (sub.reconcile_from, sub.reconcile_arrears_from);
+            let restart = super::evaluate::load::Restart {
+                on,
+                cut_period_start: reset.cut_period_start.unwrap_or(on),
+            };
+            let (from, arrears_from) = super::evaluate::load::restarted(watermarks, restart);
+            db(
+                SubscriptionRow::set_reconcile_from(conn, subscription_id, from, arrears_from)
+                    .await,
+            )?;
+            first
+        }
+        (None, true) => from,
+        (None, false) => decided_origin(conn, &sub, &windows, from, &cadence).await?,
     };
     let cadence = cadence_of_change(conn, subscription_id, on, cadence, as_created, &[]).await?;
     db(SubscriptionPlanWindowRow::open(

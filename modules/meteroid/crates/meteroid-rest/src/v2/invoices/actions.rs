@@ -14,7 +14,7 @@ use crate::AppState;
 use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::IDEMPOTENCY_KEY_HEADER;
 use crate::v2::ids;
-use crate::v2::problem::{Problem, store_message};
+use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
@@ -59,7 +59,7 @@ fn identity(
         Problem::field(
             IDEMPOTENCY_KEY_HEADER,
             "invalid",
-            store_message(error.current_context()),
+            error.current_context().message(),
         )
     })
 }

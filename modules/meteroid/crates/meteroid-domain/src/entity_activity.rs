@@ -881,7 +881,8 @@ impl From<&OutboxEvent> for Option<Activity> {
                 }
                 a
             }
-            // The customer paid and got no subscription: on its timeline, beside the credit.
+            // The customer paid and got neither the subscription nor the plan change: on its
+            // timeline, beside the credit.
             OutboxEvent::CheckoutPaymentKeptAsCredit(e) => Activity::new(
                 ActivityType::CheckoutPaymentKeptAsCredit,
                 EntityType::PaymentTransaction,

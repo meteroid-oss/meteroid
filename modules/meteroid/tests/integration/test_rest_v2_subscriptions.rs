@@ -592,6 +592,26 @@ async fn test_rest_v2_subscription_changes() {
         previewed.body["subscription_after"]["plan"]["option"],
         "monthly"
     );
+    // A checkout's payment can settle after a fixed date passes: it takes a cycle counted from the
+    // change's day only.
+    let on_a_fixed_date = f
+        .post(
+            &format!("{base}/plan-change/preview"),
+            json!({
+                "plan": "scale",
+                "when": {"type": "immediate"},
+                "billing_cycle": {"type": "date", "date": "2030-01-01"},
+                "checkout": {}
+            }),
+        )
+        .await;
+    assert_eq!(
+        on_a_fixed_date.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        on_a_fixed_date.body
+    );
+    assert_eq!(on_a_fixed_date.body["errors"][0]["path"], "/billing_cycle");
     let platform_after = charge(&previewed.body["subscription_after"], "platform");
     assert_eq!(platform_after["prices"][0]["model"]["price"], "199");
     let still = f.get(base).await;
@@ -635,6 +655,39 @@ async fn test_rest_v2_subscription_changes() {
         .await;
     assert_eq!(on_a_date.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(on_a_date.body["code"], "when_refused");
+    // A change at the period's end keeps the billing cycle: its preview refuses one as the
+    // change does.
+    let restarted_at_the_end = json!({
+        "plan": "studio",
+        "when": {"type": "period_end"},
+        "billing_cycle": {"type": "plan_change_date"}
+    });
+    let refused_preview = f
+        .post(
+            &format!("{base}/plan-change/preview"),
+            restarted_at_the_end.clone(),
+        )
+        .await;
+    assert_eq!(
+        refused_preview.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        refused_preview.body
+    );
+    assert_eq!(refused_preview.body["errors"][0]["path"], "/billing_cycle");
+    let refused = f
+        .post_once(
+            &format!("{base}/plan-change"),
+            "restart-at-the-end",
+            restarted_at_the_end,
+        )
+        .await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        refused.body
+    );
     let downgrade = json!({"plan": "studio", "when": {"type": "period_end"}});
     let downgrade_preview = f
         .post(&format!("{base}/plan-change/preview"), downgrade.clone())

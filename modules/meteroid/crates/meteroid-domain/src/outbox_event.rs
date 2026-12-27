@@ -148,8 +148,8 @@ pub enum OutboxEvent {
     CustomerSignalRaised(Box<CustomerSignalEvent>),
     CustomerSignalEscalated(Box<CustomerSignalEvent>),
     CustomerSignalResolved(Box<CustomerSignalEvent>),
-    /// A paid self-serve checkout whose subscription its resource refused for good: the payment
-    /// was kept as customer credit and the session cancelled.
+    /// A paid checkout whose subscription or plan change did not go through: the payment was kept
+    /// as customer credit.
     CheckoutPaymentKeptAsCredit(Box<CheckoutPaymentKeptAsCreditEvent>),
     /// Queued as `RetentionRenewalUpcoming` before renewals merged into one event.
     #[serde(alias = "RetentionRenewalUpcoming")]
@@ -1668,7 +1668,7 @@ pub struct CheckoutPaymentKeptAsCreditEvent {
     /// In the currency's minor units.
     pub amount: i64,
     pub currency: String,
-    /// The refusal of the subscription.
+    /// Why the subscription or the plan change did not go through.
     pub reason: String,
 }
 

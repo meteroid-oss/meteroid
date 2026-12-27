@@ -5,7 +5,7 @@ use crate::AppState;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::ids;
 use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
-use crate::v2::problem::{Problem, store_message};
+use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
@@ -236,7 +236,7 @@ pub async fn create_managed_quantity(
 ) -> Result<(StatusCode, Json<ManagedQuantity>), Problem> {
     let code = body.code.trim().to_owned();
     validate_quantity_code(&code)
-        .map_err(|error| Problem::field("/code", "invalid", store_message(&error)))?;
+        .map_err(|error| Problem::field("/code", "invalid", error.message()))?;
     let name = body.name.trim().to_owned();
     if name.is_empty() {
         return Err(Problem::field("/name", "required", "A quantity has a name"));

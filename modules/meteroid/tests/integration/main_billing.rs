@@ -7,6 +7,7 @@ use meteroid_testkit::{data, harness, helpers, metering_it, meteroid_it};
 mod test_add_ons;
 mod test_billable_metric;
 mod test_billing;
+mod test_billing_cycle_reset;
 mod test_cadence_change;
 mod test_catalog_codes;
 mod test_change_draft_deletion;

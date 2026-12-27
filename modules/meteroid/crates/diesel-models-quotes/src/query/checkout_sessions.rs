@@ -1,5 +1,7 @@
 use crate::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
-use crate::enums::{CheckoutSessionStatusEnum, CheckoutTypeEnum, PaymentStatusEnum};
+use crate::enums::{
+    BillingCycleAlignmentEnum, CheckoutSessionStatusEnum, CheckoutTypeEnum, PaymentStatusEnum,
+};
 use crate::errors::IntoDbResult;
 use crate::lock::CustomerLock;
 use crate::{DbResult, PgConn};
@@ -342,6 +344,32 @@ impl CheckoutSessionRow {
             .get_result(conn)
             .await
             .attach("Error while marking checkout session as awaiting payment")
+            .into_db_result()
+    }
+
+    /// The billing cycle a plan-change checkout's payment is quoted with, unless the checkout
+    /// already holds one: asked by its request, or quoted to a payment tried before.
+    pub async fn record_billing_cycle(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CheckoutSessionId,
+        billing_cycle: BillingCycleAlignmentEnum,
+    ) -> DbResult<()> {
+        use crate::schema::checkout_session::dsl as cs_dsl;
+
+        let query = diesel::update(cs_dsl::checkout_session)
+            .filter(cs_dsl::id.eq(id))
+            .filter(cs_dsl::tenant_id.eq(tenant_id))
+            .filter(cs_dsl::billing_cycle.is_null())
+            .set(cs_dsl::billing_cycle.eq(Some(billing_cycle)));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while recording the checkout session's billing cycle default")
             .into_db_result()
     }
 

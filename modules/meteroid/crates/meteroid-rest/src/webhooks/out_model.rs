@@ -2108,9 +2108,8 @@ impl From<RenewalUpcomingEvent> for WebhookOutRenewalUpcomingEventData {
     }
 }
 
-/// A self-serve checkout was paid but its subscription could not be created (its resource was
-/// sold meanwhile, or is no longer the customer's): the payment is kept as the customer's credit
-/// and the checkout is cancelled.
+/// A checkout was paid but its subscription or plan change did not go through: the payment is
+/// kept as the customer's credit, and the checkout is cancelled unless it had already expired.
 #[skip_serializing_none]
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = CheckoutPaymentKeptAsCreditEventData)]
@@ -2131,7 +2130,7 @@ pub struct WebhookOutCheckoutPaymentKeptAsCreditEventData {
     /// Credited to the customer, in the currency's minor units.
     pub amount: i64,
     pub currency: String,
-    /// Why the subscription was refused.
+    /// Why the subscription or the plan change did not go through.
     pub reason: String,
 }
 
@@ -3674,7 +3673,7 @@ impl WebhookOutEventTypeEnum {
                     .to_string()
             }
             WebhookOutEventTypeEnum::CheckoutPaymentKeptAsCredit => {
-                "A self-serve checkout was paid but its subscription could not be created; the payment was kept as the customer's credit and the checkout cancelled"
+                "A checkout was paid but its subscription or plan change did not go through; the payment was kept as the customer's credit"
                     .to_string()
             }
             WebhookOutEventTypeEnum::WorkflowRunStarted => "A workflow run started".to_string(),

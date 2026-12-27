@@ -365,6 +365,7 @@ async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,

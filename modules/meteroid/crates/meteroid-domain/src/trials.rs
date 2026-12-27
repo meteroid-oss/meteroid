@@ -250,6 +250,7 @@ impl TrialEndPreview {
                     .clone()
                     .map(crate::plan_options::PlanOptionRef::Alias),
                 prices: Vec::new(),
+                billing_cycle: None,
             })
     }
 }

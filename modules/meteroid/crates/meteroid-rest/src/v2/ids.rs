@@ -40,13 +40,8 @@ use std::str::FromStr;
 pub fn check_code(code: Option<&str>, id_prefix: &str) -> Result<(), Problem> {
     match code {
         None => Ok(()),
-        Some(code) => validate_code(code, id_prefix).map_err(|error| {
-            Problem::field(
-                "/code",
-                "invalid",
-                crate::v2::problem::store_message(&error),
-            )
-        }),
+        Some(code) => validate_code(code, id_prefix)
+            .map_err(|error| Problem::field("/code", "invalid", error.message())),
     }
 }
 

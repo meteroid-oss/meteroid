@@ -731,6 +731,14 @@ message SubscriptionFee {
 }
 
 // A credit pack line of an immediate plan change: a new pack billed, or what changes for an old one.
+// The days a plan change's charge pays for, from the change's day up to `until`, excluded.
+message ChargedPeriod {
+  string from = 1;
+  string until = 2;
+  // Less than a full billing period.
+  bool prorated = 3;
+}
+
 message PlanChangePackLine {
   enum Kind {
     KIND_UNSPECIFIED = 0;

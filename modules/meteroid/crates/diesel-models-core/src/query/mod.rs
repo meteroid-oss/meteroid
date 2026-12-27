@@ -5,6 +5,7 @@ pub mod dead_letter;
 pub mod encrypted_columns;
 pub mod outbox_event;
 pub mod pgmq;
+pub mod plan_change_settings;
 pub mod plan_versions;
 pub mod production_revenue;
 pub mod renewals;

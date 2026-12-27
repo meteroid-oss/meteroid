@@ -2,8 +2,8 @@
 //! amendment and a cancellation, each with a `/preview` taking the same body and writing nothing.
 //! Each runs on the store service the gRPC API runs it on; `when` is checked in `when.rs`.
 use super::model::{
-    AmendmentInput, CancelInput, Cancellation, ChangeCheckout, ChangePreview, ChangeResult,
-    ChangeStatus, Direction, DocumentType, EarlyTermination, LevelChangeInput, Money,
+    AmendmentInput, BillingCycleInput, CancelInput, Cancellation, ChangeCheckout, ChangePreview,
+    ChangeResult, ChangeStatus, Direction, DocumentType, EarlyTermination, LevelChangeInput, Money,
     PlanChangeInput, PlanRef, PreviewPart, QuantityChangeInput, Schedule, ScheduledChange,
     ScheduledChangeList, SeatActivation, Subscription, SubscriptionCharge, SubscriptionStatus,
     When, WhenType,
@@ -22,7 +22,7 @@ use crate::v2::deprecated::renamed;
 use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed, committed_write};
 use crate::v2::ids;
-use crate::v2::problem::{Problem, store_message};
+use crate::v2::problem::Problem;
 use crate::v2::refs::{ReferenceIds, Refs};
 use axum::Extension;
 use axum::Json;
@@ -386,13 +386,14 @@ async fn plan_change_ask(
     // The level held of each product the new plan sells in levels, else the one asked or its
     // lowest, as the portal picks them.
     let picks = plan_change_levels(&details.price_components, &cells, &chosen)
-        .map_err(|error| Problem::field("/levels", "invalid", store_message(&error)))?;
+        .map_err(|error| Problem::field("/levels", "invalid", error.message()))?;
     params.extend(picks.iter().map(LevelPick::parameterization));
 
     let target = PlanTarget {
         version: fp.version.id,
         option: read_in.map(|option| PlanOptionRef::Id(option.id)),
         prices,
+        billing_cycle: body.billing_cycle.map(Into::into),
     };
     let option_alias = read_in.map(|option| option.alias.clone());
     let level_products = cells
@@ -537,6 +538,7 @@ pub async fn preview_plan_change(
     let tenant_id = auth.tenant_id;
     let ask = plan_change_ask(&state, tenant_id, &id_or_external_id, &body).await?;
     let (timing, _) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
+    billing_cycle_applies(&body, &timing)?;
     let full = state
         .services
         .preview_plan_change_in_full(
@@ -599,6 +601,29 @@ pub async fn preview_plan_change(
     }))
 }
 
+/// A billing cycle is chosen by an immediate change: a change at the period's end is the
+/// renewal's. A checkout's payment can settle a day or more after its quote, past a fixed date.
+fn billing_cycle_applies(body: &PlanChangeInput, timing: &Timing) -> Result<(), Problem> {
+    let Some(cycle) = body.billing_cycle else {
+        return Ok(());
+    };
+    if body.checkout.is_some() && matches!(cycle, BillingCycleInput::Date(_)) {
+        return Err(Problem::field(
+            "/billing_cycle",
+            "invalid",
+            "A checkout cannot start the billing cycle on a fixed date: use `plan_change_date` or `start_of_month`",
+        ));
+    }
+    if !matches!(timing, Timing::Immediate) && !matches!(cycle, BillingCycleInput::Unchanged(_)) {
+        return Err(Problem::field(
+            "/billing_cycle",
+            "invalid",
+            "A change at the period's end keeps the billing cycle: leave out `billing_cycle`",
+        ));
+    }
+    Ok(())
+}
+
 /// Change the plan
 ///
 /// Moves the subscription to another plan, option or version. Seat counts and levels on the new
@@ -651,6 +676,7 @@ pub async fn change_plan(
     }
     let ask = plan_change_ask(&state, tenant_id, &id_or_external_id, &body).await?;
     let (timing, preview) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
+    billing_cycle_applies(&body, &timing)?;
     let id = ask.id;
     if let Some(checkout) = &body.checkout
         && matches!(timing, Timing::Immediate)

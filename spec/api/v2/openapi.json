@@ -27405,6 +27405,17 @@
           "plan"
         ],
         "properties": {
+          "billing_cycle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlanChangeBillingCycle"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where an immediate change starts the first full billing period; not `date` with a\n`checkout`. Left out: the account's default for a change to another billing period, else\nthe billing day."
+          },
           "checkout": {
             "oneOf": [
               {
@@ -28106,7 +28117,7 @@
       },
       "CheckoutPaymentKeptAsCreditEventData": {
         "type": "object",
-        "description": "A self-serve checkout was paid but its subscription could not be created (its resource was\nsold meanwhile, or is no longer the customer's): the payment is kept as the customer's credit\nand the session is cancelled.",
+        "description": "A checkout was paid but its subscription or plan change did not go through: the payment is\nkept as the customer's credit, and the checkout is cancelled unless it had already expired.",
         "required": [
           "customer",
           "checkout_session",
@@ -28123,7 +28134,7 @@
           },
           "checkout_session": {
             "$ref": "#/components/schemas/CheckoutSession",
-            "description": "The checkout session, cancelled, as `GET /checkout-sessions/{id}` reads it."
+            "description": "The checkout session, cancelled or expired, as `GET /checkout-sessions/{id}` reads it."
           },
           "currency": {
             "type": "string",
@@ -28142,7 +28153,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why the subscription was refused."
+            "description": "Why the subscription or the plan change did not go through."
           },
           "resource": {
             "description": "The resource the subscription was for; absent for the whole customer.",
@@ -33225,6 +33236,29 @@
             "description": "What the change replaced. Absent when it replaced none of the attributes listed there."
           }
         }
+      },
+      "DateBillingCycle": {
+        "type": "object",
+        "description": "On `date`, after a partial period up to it.",
+        "required": [
+          "date",
+          "type"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "After the effective date, and at most one new billing period after it."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "date"
+            ],
+            "description": "`date`: names this variant of `PlanChangeBillingCycle`."
+          }
+        },
+        "additionalProperties": false
       },
       "Dates": {
         "type": "object",
@@ -40985,6 +41019,49 @@
         },
         "additionalProperties": false
       },
+      "PlanChangeBillingCycle": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UnchangedBillingCycle"
+          },
+          {
+            "$ref": "#/components/schemas/PlanChangeDateBillingCycle"
+          },
+          {
+            "$ref": "#/components/schemas/StartOfMonthBillingCycle"
+          },
+          {
+            "$ref": "#/components/schemas/DateBillingCycle"
+          }
+        ],
+        "description": "Where an immediate plan change starts the first full billing period.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "date": "#/components/schemas/DateBillingCycle",
+            "plan_change_date": "#/components/schemas/PlanChangeDateBillingCycle",
+            "start_of_month": "#/components/schemas/StartOfMonthBillingCycle",
+            "unchanged": "#/components/schemas/UnchangedBillingCycle"
+          }
+        }
+      },
+      "PlanChangeDateBillingCycle": {
+        "type": "object",
+        "description": "On the change's effective date, with no partial period.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "plan_change_date"
+            ],
+            "description": "`plan_change_date`: names this variant of `PlanChangeBillingCycle`."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlanCreatedEvent": {
         "type": "object",
         "description": "The payload of `plan.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-04` or later; `data` is a `Plan`.",
@@ -45277,6 +45354,23 @@
           }
         }
       },
+      "StartOfMonthBillingCycle": {
+        "type": "object",
+        "description": "On the first 1st of a month on or after the effective date, after a partial period up to it.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "start_of_month"
+            ],
+            "description": "`start_of_month`: names this variant of `PlanChangeBillingCycle`."
+          }
+        },
+        "additionalProperties": false
+      },
       "SubLine": {
         "type": "object",
         "description": "A part of a line: a tier of a seat or usage price, a package, a rate of one dimension value.",
@@ -47532,6 +47626,23 @@
             "description": "The end, exclusive."
           }
         }
+      },
+      "UnchangedBillingCycle": {
+        "type": "object",
+        "description": "On the current billing day, after a partial period up to it.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "unchanged"
+            ],
+            "description": "`unchanged`: names this variant of `PlanChangeBillingCycle`."
+          }
+        },
+        "additionalProperties": false
       },
       "Unit": {
         "type": "string",
@@ -51341,7 +51452,7 @@
     "checkout_session.payment_kept_as_credit": {
       "post": {
         "summary": "checkout_session.payment_kept_as_credit webhook",
-        "description": "A self-serve checkout was paid but its subscription could not be created; the payment was kept as the customer's credit and the checkout cancelled\n\n`data` is what the notification observed.",
+        "description": "A checkout was paid but its subscription or plan change did not go through; the payment was kept as the customer's credit\n\n`data` is what the notification observed.",
         "operationId": "webhook_checkout_session_payment_kept_as_credit",
         "tags": [
           "Webhook events"

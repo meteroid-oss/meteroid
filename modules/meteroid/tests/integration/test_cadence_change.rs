@@ -24,11 +24,11 @@ use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
 
-fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+pub(crate) fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
 }
 
-async fn usage_env() -> (TestEnv, MutableMockUsageClient) {
+pub(crate) async fn usage_env() -> (TestEnv, MutableMockUsageClient) {
     let usage = MutableMockUsageClient::new();
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
     (env, usage)
@@ -36,7 +36,12 @@ async fn usage_env() -> (TestEnv, MutableMockUsageClient) {
 
 /// Bandwidth units used over exactly `[from, to)`: a window the engine asks for any other way
 /// reads nothing, so a misplaced arrears window shows as a missing usage line.
-fn set_usage(usage: &MutableMockUsageClient, from: NaiveDate, to: NaiveDate, units: i64) {
+pub(crate) fn set_usage(
+    usage: &MutableMockUsageClient,
+    from: NaiveDate,
+    to: NaiveDate,
+    units: i64,
+) {
     let (start, end) = (
         from.and_time(chrono::NaiveTime::MIN),
         to.and_time(chrono::NaiveTime::MIN),
@@ -59,7 +64,7 @@ fn set_usage(usage: &MutableMockUsageClient, from: NaiveDate, to: NaiveDate, uni
 
 /// A Platform Fee of `fee` per period in advance and bandwidth at 0.10 a unit in arrears, both on
 /// the plan's cadence.
-async fn plan(
+pub(crate) async fn plan(
     env: &TestEnv,
     name: &'static str,
     period: DieselBillingPeriodEnum,
@@ -92,7 +97,11 @@ async fn plan(
     version_id
 }
 
-async fn start(env: &TestEnv, plan_version_id: PlanVersionId, on: NaiveDate) -> SubscriptionId {
+pub(crate) async fn start(
+    env: &TestEnv,
+    plan_version_id: PlanVersionId,
+    on: NaiveDate,
+) -> SubscriptionId {
     subscription()
         .plan_version(plan_version_id)
         .start_date(on)
@@ -109,7 +118,10 @@ async fn switch_at_period_end(env: &TestEnv, sub_id: SubscriptionId, to: PlanVer
         .expect("a change at the period end");
 }
 
-async fn period(env: &TestEnv, sub_id: SubscriptionId) -> (NaiveDate, Option<NaiveDate>) {
+pub(crate) async fn period(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+) -> (NaiveDate, Option<NaiveDate>) {
     let sub = env.get_subscription(sub_id).await;
     (sub.current_period_start, sub.current_period_end)
 }
@@ -1426,7 +1438,7 @@ async fn a_repair_bills_each_skipped_month_with_its_own_capacity_and_seats() {
 }
 
 /// A single Platform Fee of `fee` per period in advance.
-async fn fee_plan(
+pub(crate) async fn fee_plan(
     env: &TestEnv,
     name: &'static str,
     period: DieselBillingPeriodEnum,
@@ -1457,7 +1469,7 @@ async fn change_now(env: &TestEnv, sub_id: SubscriptionId, to: PlanVersionId, on
 
 /// Every document of the subscription in the order issued, one entry per line: each invoice's
 /// lines, then those of the notes crediting it.
-async fn documents(env: &TestEnv, sub_id: SubscriptionId) -> Vec<String> {
+pub(crate) async fn documents(env: &TestEnv, sub_id: SubscriptionId) -> Vec<String> {
     use meteroid_store::repositories::CreditNoteInterface;
     let mut documents = Vec::new();
     for invoice in env.get_invoices(sub_id).await {

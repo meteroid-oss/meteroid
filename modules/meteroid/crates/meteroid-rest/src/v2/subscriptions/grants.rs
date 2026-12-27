@@ -7,7 +7,7 @@ use crate::AppState;
 use crate::v2::extract::Path;
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::problem::{Problem, store_message};
+use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
@@ -29,9 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// A store refusal at the path parameter `parameter`; any other error as v2 reads it.
 fn refused_at(error: Report<StoreError>, parameter: &str) -> Problem {
     match OfferRefusal::of(&error) {
-        Some(refusal) => {
-            Problem::refused(refusal, store_message(error.current_context()), parameter)
-        }
+        Some(refusal) => Problem::refused(refusal, error.current_context().message(), parameter),
         None => Problem::from(error),
     }
 }

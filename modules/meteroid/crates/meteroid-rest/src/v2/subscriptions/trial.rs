@@ -228,6 +228,7 @@ async fn preview(
                         version: plan_version_id,
                         option: option.map(meteroid_domain::plan_options::PlanOptionRef::Alias),
                         prices: Vec::new(),
+                        billing_cycle: None,
                     },
                     Vec::new(),
                     Some(PlanChangeMode::Immediate),

@@ -138,7 +138,7 @@ impl ServicesEdge {
                         "quote {quote_id:?} not read after its conversion failed: {reading:?}"
                     ),
                 }
-                let reason = format!("{}", error.current_context());
+                let reason = error.current_context().message();
                 if let Err(recording) = self
                     .record_conversion_failure(
                         &actor,

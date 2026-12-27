@@ -690,7 +690,7 @@ impl Problem {
     pub fn at(path: impl Into<String>, error: Report<StoreError>) -> Self {
         let path: String = path.into();
         if let Some(refusal) = OfferRefusal::of(&error) {
-            return Self::refused(refusal, store_message(error.current_context()), &path);
+            return Self::refused(refusal, error.current_context().message(), &path);
         }
         let code = match (ResourceRefusal::of(&error), EntitlementRefusal::of(&error)) {
             (Some(ResourceRefusal::TypeArchived), _)
@@ -801,17 +801,6 @@ impl IntoResponse for Problem {
     }
 }
 
-pub fn store_message(error: &StoreError) -> String {
-    match error {
-        StoreError::InvalidArgument(message)
-        | StoreError::Conflict(message)
-        | StoreError::FailedPrecondition(message)
-        | StoreError::Forbidden(message)
-        | StoreError::ValueNotFound(message) => message.clone(),
-        other => other.to_string(),
-    }
-}
-
 impl From<Report<StoreError>> for Problem {
     fn from(error: Report<StoreError>) -> Self {
         if let Some(RateLimited(message)) = error
@@ -846,7 +835,7 @@ impl From<Report<StoreError>> for Problem {
             );
         }
         let context = error.current_context();
-        let message = store_message(context);
+        let message = context.message();
         match EntitlementRefusal::of(&error) {
             Some(EntitlementRefusal::IdempotencyKeyReused) => {
                 return Problem::new(
@@ -949,7 +938,7 @@ impl From<Report<StoreError>> for Problem {
             return Problem::refused(refusal, message, "/offer");
         }
         match context {
-            StoreError::ValueNotFound(_) => Problem::not_found(store_message(context)),
+            StoreError::ValueNotFound(_) => Problem::not_found(context.message()),
             // A row a query was sure to find: the resource asked for does not exist.
             StoreError::DatabaseError(_) if context.is_row_not_found() => {
                 Problem::not_found("Not found")
@@ -958,24 +947,24 @@ impl From<Report<StoreError>> for Problem {
                 Problem::conflict(ProblemCode::AlreadyExists, "It already exists")
             }
             StoreError::Conflict(_) | StoreError::FailedPrecondition(_) => {
-                Problem::conflict(ProblemCode::Conflict, store_message(context))
+                Problem::conflict(ProblemCode::Conflict, context.message())
             }
             StoreError::InvalidArgument(_) | StoreError::InvalidPriceComponents(_) => Problem::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 ProblemCode::ValidationFailed,
-                store_message(context),
+                context.message(),
             ),
             StoreError::Forbidden(_)
                 if error
                     .frames()
                     .any(|frame| frame.downcast_ref::<NotInPlan>().is_some()) =>
             {
-                Problem::feature_not_available(store_message(context))
+                Problem::feature_not_available(context.message())
             }
             StoreError::Forbidden(_) => Problem::new(
                 StatusCode::FORBIDDEN,
                 ProblemCode::Forbidden,
-                store_message(context),
+                context.message(),
             ),
             StoreError::UsageUnavailable
             | StoreError::MeteringNotReady

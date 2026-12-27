@@ -7,6 +7,7 @@ use crate::services::checkout_completion::{
 use crate::services::clients::usage::WindowedUsageData;
 use crate::services::offers::codes::{CodeAsk, CodeUse};
 use crate::services::payment::process_payment::{InvoiceChargeResult, payment_in_flight};
+use crate::services::subscriptions::cycle_reset;
 use crate::services::subscriptions::payment_resolution::ResolvedPaymentMethods;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_tx};
 use crate::services::{InvoiceBillingMode, ServicesEdge};
@@ -2382,6 +2383,7 @@ impl ServicesEdge {
                 version,
                 option: asked,
                 prices: Vec::new(),
+                billing_cycle: None,
             },
         )
         .await?;
@@ -3261,6 +3263,7 @@ impl ServicesEdge {
         use meteroid_domain::checkout_sessions::{
             CheckoutType as DomainCheckoutType, CreateCheckoutSession,
         };
+        use meteroid_domain::subscription_changes::BillingCycleAlignment;
 
         let target = target.into();
         let option = match target.option.as_ref() {
@@ -3275,6 +3278,11 @@ impl ServicesEdge {
             ),
             None => None,
         };
+        let billing_cycle = target
+            .billing_cycle
+            .map(BillingCycleAlignment::try_from)
+            .transpose()
+            .map_err(|message| Report::new(StoreError::InvalidArgument(message)))?;
         let session = CreateCheckoutSession {
             tenant_id,
             customer_id,
@@ -3307,6 +3315,7 @@ impl ServicesEdge {
             checkout_type: DomainCheckoutType::PlanChange,
             subscription_id: Some(subscription_id),
             change_date: Some(change_date),
+            billing_cycle,
             success_url,
             cancel_url,
             resource_id: None,
@@ -3511,15 +3520,18 @@ impl ServicesEdge {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                     if session.checkout_type == CheckoutType::PlanChange {
-                        let quoted = self.quoted_billing_start(conn, tenant_id, &session).await?;
+                        let quoted = self.quoted_terms(conn, tenant_id, &session).await?;
                         CheckoutSessionRow::record_billing_start(
                             conn,
                             tenant_id,
                             checkout_session_id,
-                            quoted,
+                            quoted.billing_start,
                         )
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                        if let Some(billing_cycle) = quoted.billing_cycle {
+                            cycle_reset::record_quoted(conn, &session, billing_cycle).await?;
+                        }
                     }
 
                     let transaction_id = common_domain::ids::PaymentTransactionId::new();
@@ -3793,6 +3805,7 @@ impl ServicesEdge {
                             version: plan_version_id,
                             option: session.option_ref(),
                             prices: Vec::new(),
+                            billing_cycle: None,
                         },
                         &session.component_params(),
                         at,
@@ -4950,6 +4963,7 @@ impl ServicesEdge {
             checkout_type: DomainCheckoutType::AddonPurchase,
             subscription_id: Some(subscription_id),
             change_date: Some(today),
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,
@@ -5207,16 +5221,19 @@ impl ServicesEdge {
 
     /// The billing start a plan-change checkout's payment is quoted with, recorded on it so its
     /// settlement applies what was paid for: the change's day when it starts billing then.
-    async fn quoted_billing_start(
+    async fn quoted_terms(
         &self,
         conn: &mut PgConn,
         tenant_id: TenantId,
         session: &CheckoutSession,
-    ) -> StoreResult<Option<NaiveDate>> {
+    ) -> StoreResult<QuotedTerms> {
         let (Some(subscription_id), Some(change_date)) =
             (session.subscription_id, session.change_date)
         else {
-            return Ok(None);
+            return Ok(QuotedTerms {
+                billing_start: None,
+                billing_cycle: None,
+            });
         };
         let prepared = self
             .services
@@ -5229,7 +5246,10 @@ impl ServicesEdge {
                 change_date,
             )
             .await?;
-        Ok(prepared.starts_billing().then_some(change_date))
+        Ok(QuotedTerms {
+            billing_start: prepared.starts_billing().then_some(change_date),
+            billing_cycle: Some(prepared.billing_cycle()),
+        })
     }
 
     /// Completes checkout for PlanChange type.
@@ -5467,6 +5487,7 @@ impl ServicesEdge {
                 )
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
+                cycle_reset::record_quoted(conn, &session, prepared.billing_cycle()).await?;
 
                 CheckoutSessionRow::mark_awaiting_payment(
                     conn,
@@ -5656,6 +5677,7 @@ impl ServicesEdge {
                 CheckoutSessionRow::record_billing_start(conn, tenant_id, checkout_session_id, None)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                cycle_reset::record_quoted(conn, &session, prepared.billing_cycle()).await?;
                 CheckoutSessionRow::mark_awaiting_payment(
                     conn,
                     tenant_id,
@@ -5731,4 +5753,11 @@ fn payment_method_required() -> Report<StoreError> {
     Report::new(StoreError::InvalidArgument(
         "This checkout is completed with a payment method".to_string(),
     ))
+}
+
+/// What a plan-change checkout's payment is quoted with, kept so its settlement applies the same.
+struct QuotedTerms {
+    /// The change's day, when billing starts on it.
+    billing_start: Option<NaiveDate>,
+    billing_cycle: Option<meteroid_domain::subscription_changes::BillingCycle>,
 }

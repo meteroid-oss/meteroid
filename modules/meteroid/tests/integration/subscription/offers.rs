@@ -959,6 +959,7 @@ async fn a_checkout_previews_the_start_offer_as_it_bills_it(#[future] test_env: 
             checkout_type: CheckoutType::SelfServe,
             subscription_id: None,
             change_date: None,
+            billing_cycle: None,
             success_url: None,
             cancel_url: None,
             resource_id: None,

@@ -1738,13 +1738,13 @@ impl Store {
 
         for (idx, c) in batch.into_iter().enumerate() {
             if let Some(e) = refused.get(&idx) {
-                failures.push((idx, e.current_context().to_string()));
+                failures.push((idx, e.current_context().message()));
                 continue;
             }
             if let Err(e) =
                 validate_customer_currency(c.currency.as_deref(), &tenant.available_currencies)
             {
-                failures.push((idx, e.current_context().to_string()));
+                failures.push((idx, e.current_context().message()));
                 continue;
             }
 
@@ -1790,7 +1790,7 @@ impl Store {
                         {
                             Ok(normalized) => row.custom_properties = normalized,
                             Err(e) => {
-                                failures.push((idx, e.current_context().to_string()));
+                                failures.push((idx, e.current_context().message()));
                                 continue;
                             }
                         }
@@ -1798,7 +1798,7 @@ impl Store {
                     valid.push(row)
                 }
                 Err(e) => {
-                    failures.push((idx, e.current_context().to_string()));
+                    failures.push((idx, e.current_context().message()));
                 }
             }
         }

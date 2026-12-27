@@ -269,10 +269,9 @@ async fn test_customer_csv_import_custom_properties() {
         result.failures
     );
     assert!(
-        result
-            .failures
-            .iter()
-            .any(|f| f.item_index == 1 && f.reason.contains("antarctica")),
+        result.failures.iter().any(|f| f.item_index == 1
+            && f.reason.contains("antarctica")
+            && !f.reason.starts_with("Invalid Argument")),
         "{:?}",
         result.failures
     );

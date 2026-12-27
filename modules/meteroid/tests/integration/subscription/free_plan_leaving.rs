@@ -784,6 +784,7 @@ async fn the_portal_target_currency_is_the_stores_choice() {
             version: target,
             option: Some(annual.clone()),
             prices: vec![],
+            billing_cycle: None,
         },
     )
     .await

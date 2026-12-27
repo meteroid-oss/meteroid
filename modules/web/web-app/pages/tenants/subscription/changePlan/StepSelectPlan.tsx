@@ -97,20 +97,31 @@ export const StepSelectPlan = () => {
     return true
   })
   const currentPlan = plans.find(plan => plan.activeVersion?.id === state.currentPlanVersionId)
+  const currentPlanOptions = currentPlan ? soldOptionsOf(currentPlan, state.offerCurrency) : []
+  // The current plan is a target only for its other options, as a switch to annual.
+  const switchOptions = currentPlanOptions.filter(
+    option => findOption([option], state.currentOption) === undefined
+  )
+  const targetPlans = [
+    ...(currentPlan && switchOptions.length ? [currentPlan] : []),
+    ...eligiblePlans,
+  ]
   const [search, setSearch] = useState('')
   const shownPlans = [...(currentPlan ? [currentPlan] : []), ...eligiblePlans].filter(plan =>
     plan.name.toLowerCase().includes(search.trim().toLowerCase())
   )
 
-  const handleSelect = (plan: PlanOverview) => {
+  /** Selects `plan`; `switchTo` is the current plan's other option the subscription moves to. */
+  const handleSelect = (plan: PlanOverview, switchTo?: string) => {
     const versionId = plan.activeVersion!.id
     setSelectedVersionId(versionId)
     setState(prev => ({
       ...prev,
       targetPlanVersionId: versionId,
       targetPlanName: plan.name,
-      option: defaultOptionOf(plan, prev.offerCurrency, prev.currentOption),
-      optionPicked: false,
+      option: switchTo ?? defaultOptionOf(plan, prev.offerCurrency, prev.currentOption),
+      // Picked so the server's suggestion, the option it is on, doesn't replace it.
+      optionPicked: switchTo !== undefined,
       targetCurrency: undefined,
       preview: undefined,
       componentChoices: {},
@@ -138,11 +149,11 @@ export const StepSelectPlan = () => {
     if (choice?.alias && choice.alias !== state.option) return
     if (choice && (choice.currency || undefined) !== state.targetCurrency) return
     presetDone.current = true
-    nextStep()
+    moveOn()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choiceQuery.isPending, choice, state.option, state.targetCurrency])
 
-  const selectedPlan = eligiblePlans.find(plan => plan.activeVersion?.id === selectedVersionId)
+  const selectedPlan = targetPlans.find(plan => plan.activeVersion?.id === selectedVersionId)
   // The added components' prices and cadence are this option's: their choices start over.
   const chooseOption = (handle: string) =>
     setState(prev => ({
@@ -156,9 +167,21 @@ export const StepSelectPlan = () => {
   const soldOptions = selectedPlan ? soldOptionsOf(selectedPlan, state.offerCurrency) : []
   const shownOption = findOption(soldOptions, state.option)
 
+  // The option names the next steps show beside the plans', read while the plans are loaded.
+  const nameOf = (options: typeof soldOptions, alias: string | undefined) =>
+    options.length > 1 ? findOption(options, alias)?.name : undefined
+  function moveOn() {
+    setState(prev => ({
+      ...prev,
+      currentOptionName: nameOf(currentPlanOptions, prev.currentOption),
+      targetOptionName: nameOf(soldOptions, prev.option),
+    }))
+    nextStep()
+  }
+
   const handleNext = () => {
     if (selectedVersionId) {
-      nextStep()
+      moveOn()
     }
   }
 
@@ -172,7 +195,7 @@ export const StepSelectPlan = () => {
       >
         {plansQuery.isLoading ? (
           <div className="text-sm text-muted-foreground">Loading plans...</div>
-        ) : eligiblePlans.length === 0 ? (
+        ) : targetPlans.length === 0 ? (
           <div className="text-sm text-muted-foreground">
             No eligible plans available for plan change.
           </div>
@@ -191,21 +214,30 @@ export const StepSelectPlan = () => {
               {shownPlans.map(plan => {
                 const isCurrent = plan === currentPlan
                 const selected = selectedVersionId === plan.activeVersion!.id
+                // The current plan reads what the subscription is on; its switches carry the rest.
                 const reading = readPrice(
                   plan,
                   undefined,
                   state.currency,
-                  selected ? state.option : state.currentOption
+                  selected && !isCurrent ? state.option : state.currentOption
                 )
+                const currentOptionName =
+                  isCurrent && currentPlanOptions.length > 1
+                    ? findOption(currentPlanOptions, state.currentOption)?.name
+                    : undefined
                 return (
                   <div
                     key={plan.activeVersion!.id}
                     onClick={isCurrent ? undefined : () => handleSelect(plan)}
-                    aria-disabled={isCurrent || undefined}
+                    aria-disabled={(isCurrent && !switchOptions.length) || undefined}
                     className={cn(
                       'rounded-lg border p-4 transition-colors',
                       isCurrent
-                        ? 'cursor-default border-border opacity-60'
+                        ? selected
+                          ? 'border-brand bg-brand/5'
+                          : switchOptions.length
+                            ? 'border-border'
+                            : 'border-border opacity-60'
                         : selected
                           ? 'cursor-pointer border-brand bg-brand/5'
                           : 'cursor-pointer border-border hover:border-brand/50'
@@ -218,6 +250,7 @@ export const StepSelectPlan = () => {
                     <div className="mt-1 text-sm">
                       {reading.headline}
                       {reading.extras.length > 0 && muted(` ${reading.extras.join(' · ')}`)}
+                      {currentOptionName && muted(` · ${currentOptionName}`)}
                     </div>
                     <div className="text-sm text-muted-foreground">
                       Version {plan.activeVersion!.version}
@@ -225,13 +258,38 @@ export const StepSelectPlan = () => {
                     {plan.description && (
                       <div className="text-sm text-muted-foreground mt-1">{plan.description}</div>
                     )}
+                    {isCurrent && switchOptions.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2 border-t border-dashed border-border pt-3">
+                        {switchOptions.map(option => {
+                          const handle = optionHandle(option)
+                          const on = selected && state.option === handle
+                          const price = readPrice(plan, undefined, state.currency, handle)
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => handleSelect(plan, handle)}
+                              className={cn(
+                                'rounded-md border px-3 py-1.5 text-sm transition-colors',
+                                on
+                                  ? 'border-brand bg-brand/10 text-foreground'
+                                  : 'border-border hover:border-brand/50'
+                              )}
+                            >
+                              Switch to {option.name} · {price.headline}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                 )
               })}
             </div>
           </>
         )}
-        {soldOptions.length > 1 && (
+        {soldOptions.length > 1 && selectedPlan !== currentPlan && (
           <div className="mt-4 flex max-w-lg items-center gap-3">
             <Label className="text-sm text-muted-foreground">Option</Label>
             <OptionSelect

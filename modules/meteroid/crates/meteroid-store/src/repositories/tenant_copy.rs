@@ -272,6 +272,7 @@ const INVOICING: &[CopiedTable] = &[
         ..table("custom_tax", OF_TENANT)
     },
     table("renewal_settings", OF_TENANT),
+    table("plan_change_settings", OF_TENANT),
 ];
 
 const OF_INVOICING_ENTITIES: &str =

@@ -796,9 +796,9 @@ fn discount_to_domain(
                 expires_in_days: c.expires_in_days,
                 scope: c.scope.into(),
             };
-            discount.validate().map_err(|error| {
-                Problem::field(path, "invalid", crate::v2::problem::store_message(&error))
-            })?;
+            discount
+                .validate()
+                .map_err(|error| Problem::field(path, "invalid", error.message()))?;
             Ok((discount, amounts))
         }
     }

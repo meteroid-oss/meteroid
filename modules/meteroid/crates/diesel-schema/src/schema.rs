@@ -46,6 +46,10 @@ pub mod sql_types {
     pub struct BatchJobTypeEnum;
 
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "BillingCycleAlignmentEnum"))]
+    pub struct BillingCycleAlignmentEnum;
+
+    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "BillingMetricAggregateEnum"))]
     pub struct BillingMetricAggregateEnum;
 
@@ -848,6 +852,7 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
+    use super::sql_types::BillingCycleAlignmentEnum;
     use super::sql_types::CheckoutSessionStatusEnum;
     use super::sql_types::CheckoutTypeEnum;
 
@@ -890,6 +895,7 @@ diesel::table! {
         trial_request -> Nullable<Jsonb>,
         offer_request -> Nullable<Jsonb>,
         store_committed_at -> Timestamptz,
+        billing_cycle -> Nullable<BillingCycleAlignmentEnum>,
     }
 }
 
@@ -3407,6 +3413,17 @@ diesel::table! {
         trial_offer_id -> Nullable<Uuid>,
         pricing_unlisted -> Bool,
         pricing_custom_prices -> Jsonb,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::BillingCycleAlignmentEnum;
+
+    plan_change_settings (tenant_id) {
+        tenant_id -> Uuid,
+        period_change_alignment -> BillingCycleAlignmentEnum,
+        updated_at -> Timestamptz,
     }
 }
 
@@ -6010,6 +6027,7 @@ diesel::joinable!(payment_transaction -> tenant (tenant_id));
 diesel::joinable!(plan -> product_family (product_family_id));
 diesel::joinable!(plan -> resource_type (sold_for_resource_type_id));
 diesel::joinable!(plan -> tenant (tenant_id));
+diesel::joinable!(plan_change_settings -> tenant (tenant_id));
 diesel::joinable!(plan_component_price -> plan_version_option (option_id));
 diesel::joinable!(plan_component_price -> price (price_id));
 diesel::joinable!(plan_component_price -> price_component (plan_component_id));

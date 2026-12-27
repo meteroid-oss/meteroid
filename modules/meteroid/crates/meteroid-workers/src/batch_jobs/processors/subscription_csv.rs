@@ -529,7 +529,7 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
                     for key in insert_idempotency_keys.into_iter().flatten() {
                         self.idempotency.invalidate(key).await;
                     }
-                    let reason = e.to_string();
+                    let reason = e.current_context().message();
                     for row_index in insert_row_indices {
                         failures.push(ItemFailure {
                             item_index: row_index,
@@ -576,7 +576,7 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
                                 failures.push(ItemFailure {
                                     item_index: insert_row_indices[i],
                                     item_identifier: None,
-                                    reason: e.to_string(),
+                                    reason: e.current_context().message(),
                                 });
                             }
                         }

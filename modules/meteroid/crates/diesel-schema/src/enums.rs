@@ -151,6 +151,15 @@ pub enum BillingMetricAggregateEnum {
     CountDistinct,
 }
 
+#[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq)]
+#[ExistingTypePath = "crate::schema::sql_types::BillingCycleAlignmentEnum"]
+#[DbValueStyle = "SCREAMING_SNAKE_CASE"]
+pub enum BillingCycleAlignmentEnum {
+    Unchanged,
+    PlanChangeDate,
+    StartOfMonth,
+}
+
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone)]
 #[ExistingTypePath = "crate::schema::sql_types::BillingPeriodEnum"]
 #[DbValueStyle = "SCREAMING_SNAKE_CASE"]

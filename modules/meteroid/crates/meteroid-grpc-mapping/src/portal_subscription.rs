@@ -172,6 +172,17 @@ pub async fn label_fee_units(
     Ok(())
 }
 
+pub fn charged_period_to_proto(
+    period: &meteroid_domain::subscription_changes::ChargedPeriod,
+) -> sub_proto::ChargedPeriod {
+    use meteroid_domain::subscription_changes::PeriodShare;
+    sub_proto::ChargedPeriod {
+        from: period.from.to_string(),
+        until: period.until.to_string(),
+        prorated: period.share == PeriodShare::Prorated,
+    }
+}
+
 pub fn pack_change_to_proto(
     change: &meteroid_domain::subscription_changes::PackChange,
 ) -> sub_proto::PlanChangePackLine {
