@@ -5,28 +5,37 @@
 
 use chrono::Utc;
 use common_domain::actor::Actor;
-use common_domain::ids::{BaseId, CustomerId, QuoteId, TenantId};
+use common_domain::ids::{BaseId, ConnectorId, CustomerId, QuoteId, StoredDocumentId, TenantId};
+use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use error_stack::Report;
 use rstest::rstest;
 
 use meteroid_domain::accounting::{ProductAccounting, TaxRate, TaxRateNew};
 use meteroid_domain::coupons::CouponStatusPatch;
 use meteroid_domain::entitlements::{FeatureKind, FeatureNew, FeatureUpdate};
-use meteroid_domain::enums::{CustomerType, QuoteStatusEnum, TenantEnvironmentEnum};
+use meteroid_domain::enums::{
+    CustomerType, QuoteStatusEnum, StoredObjectKindEnum, TenantEnvironmentEnum,
+};
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_domain::quotes::QuoteNew;
+use meteroid_domain::stored_object::StoredObjectNew;
 use meteroid_domain::tenants::TenantNew;
 use meteroid_domain::{
-    CustomerNew, CustomerTaxStatus, InvoicingEntityProvidersPatch, SubscriptionActivationCondition,
+    CustomerNew, CustomerPatch, CustomerTaxStatus, InvoicingEntityNew, InvoicingEntityPatch,
+    InvoicingEntityProvidersPatch, SubscriptionActivationCondition,
 };
 use meteroid_store::repositories::accounting::AccountingInterface;
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
+use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
 };
+use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::quotes::QuotesInterface;
-use meteroid_store::repositories::{CustomersInterface, TenantInterface};
+use meteroid_store::repositories::stored_object::StoredObjectInterface;
+use meteroid_store::repositories::{CustomersInterface, InvoiceInterface, TenantInterface};
 
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
@@ -452,4 +461,171 @@ async fn test_product_accounting_for_other_tenant_product_is_not_found(
         .await
         .expect("list as other tenant");
     assert!(written.is_empty());
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_customer_rejects_invoicing_entity_of_other_tenant(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let store = env.store();
+    let (_, other_entity) = other_tenant(&env).await;
+
+    let res = store
+        .patch_customer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            CustomerPatch {
+                id: CUST_UBER_ID,
+                invoicing_entity_id: Some(other_entity),
+                name: None,
+                alias: None,
+                billing_email: None,
+                invoicing_emails: None,
+                phone: None,
+                currency: None,
+                billing_address: None,
+                shipping_address: None,
+                vat_number: None,
+                legal_number: None,
+                buyer_reference: None,
+                electronic_address: None,
+                custom_taxes: None,
+                current_payment_method_id: None,
+                tax_status: None,
+                exemption_reason: None,
+                connected_account_id: None,
+                custom_properties: None,
+                preferred_locales: None,
+                customer_type: None,
+                first_name: None,
+                last_name: None,
+            },
+        )
+        .await;
+    assert!(is_not_found(&res), "expected NotFound, got {res:?}");
+
+    let customer = store
+        .find_customer_by_id(CUST_UBER_ID, TENANT_ID)
+        .await
+        .expect("customer");
+    assert_eq!(customer.invoicing_entity_id, INVOICING_ENTITY_ID);
+}
+
+async fn stored_object(
+    env: &TestEnv,
+    tenant_id: TenantId,
+    kind: StoredObjectKindEnum,
+) -> StoredDocumentId {
+    let id = StoredDocumentId::new();
+    env.store()
+        .record_stored_object(StoredObjectNew {
+            id,
+            tenant_id,
+            kind,
+            key: format!("{tenant_id}/{}", id.as_uuid()),
+        })
+        .await
+        .expect("stored object");
+    id
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_invoicing_entity_logo_must_be_an_own_logo(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let store = env.store();
+    let (other, _) = other_tenant(&env).await;
+    let other_logo = stored_object(&env, other, StoredObjectKindEnum::ImageLogo).await;
+    let own_pdf = stored_object(&env, TENANT_ID, StoredObjectKindEnum::InvoicePdf).await;
+    let own_logo = stored_object(&env, TENANT_ID, StoredObjectKindEnum::ImageLogo).await;
+
+    let create = |logo_id| {
+        store.create_invoicing_entity(
+            InvoicingEntityNew {
+                logo_attachment_id: Some(logo_id),
+                ..Default::default()
+            },
+            TENANT_ID,
+            ORGANIZATION_ID,
+        )
+    };
+    let patch = |logo_id| {
+        store.patch_invoicing_entity(
+            Actor::User { id: USER_ID },
+            InvoicingEntityPatch {
+                id: INVOICING_ENTITY_ID,
+                logo_attachment_id: Some(Some(logo_id)),
+                ..Default::default()
+            },
+            TENANT_ID,
+        )
+    };
+
+    for refused in [other_logo, own_pdf] {
+        let res = create(refused).await;
+        assert!(is_invalid_argument(&res), "expected a refusal, got {res:?}");
+        let res = patch(refused).await;
+        assert!(is_invalid_argument(&res), "expected a refusal, got {res:?}");
+    }
+    let created = create(own_logo).await.expect("own logo");
+    assert_eq!(created.logo_attachment_id, Some(own_logo));
+    patch(own_logo).await.expect("own logo");
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_pennylane_sync_skips_invoices_of_other_tenant(#[future] test_env: TestEnv) {
+    use diesel_models::connectors::ConnectorRowNew;
+    use diesel_models::enums::{ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum};
+
+    let env = test_env.await;
+    let store = env.store();
+    let (other, _) = other_tenant(&env).await;
+    let subscription_id = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let invoice_id = env.get_invoices(subscription_id).await[0].id;
+    for tenant_id in [TENANT_ID, other] {
+        ConnectorRowNew {
+            id: ConnectorId::new(),
+            tenant_id,
+            alias: "pennylane".to_string(),
+            connector_type: ConnectorTypeEnum::Accounting,
+            provider: ConnectorProviderEnum::Pennylane,
+            data: None,
+            sensitive: None,
+            status: ConnectorStatusEnum::Active,
+            account: None,
+            webhook_route: None,
+        }
+        .insert(&mut env.conn().await)
+        .await
+        .expect("connector");
+    }
+    let queued = || async {
+        store
+            .pgmq_read(
+                PgmqQueue::PennylaneSync,
+                MessageReadQty(10),
+                MessageReadVtSec(0),
+            )
+            .await
+            .expect("queue")
+            .len()
+    };
+
+    // Whether an empty batch is an error is not the point: nothing may be queued.
+    let _ = store
+        .sync_invoices_to_pennylane(vec![invoice_id], other)
+        .await;
+    assert_eq!(queued().await, 0);
+
+    store
+        .sync_invoices_to_pennylane(vec![invoice_id], TENANT_ID)
+        .await
+        .expect("own invoice");
+    assert_eq!(queued().await, 1);
 }

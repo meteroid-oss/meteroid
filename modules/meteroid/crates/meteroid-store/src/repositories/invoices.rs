@@ -902,6 +902,7 @@ impl InvoiceInterface for Store {
             PgmqQueue::PennylaneSync,
             invoices
                 .into_iter()
+                .filter(|invoice| invoice.tenant_id == tenant_id)
                 .map(|invoice| {
                     PennylaneSyncRequestEvent::Invoice(Box::new(PennylaneSyncInvoice {
                         id: invoice.id,

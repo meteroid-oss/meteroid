@@ -664,9 +664,10 @@ impl PortalCheckoutServiceComponents {
             .rail_capabilities(tenant, resolved.card_connection_id)
             .await?;
         let logo_url = match branding.logo_attachment_id {
-            Some(id) => storage::signed_url(
+            Some(id) => storage::signed_logo_url(
                 self.object_store.as_ref(),
                 &self.store,
+                tenant,
                 id,
                 Duration::from_secs(7 * 86400),
             )
@@ -838,9 +839,10 @@ impl PortalCheckoutServiceComponents {
             .map_err(Into::<PortalCheckoutApiError>::into)?;
 
         let logo_url = match branding.logo_attachment_id {
-            Some(id) => storage::signed_url(
+            Some(id) => storage::signed_logo_url(
                 self.object_store.as_ref(),
                 &self.store,
+                tenant,
                 id,
                 Duration::from_secs(7 * 86400),
             )

@@ -66,9 +66,10 @@ impl PurchaseService for PurchaseServiceComponents {
             .await
             .ok();
         let seller_logo_url = match branding.as_ref().and_then(|b| b.logo_attachment_id) {
-            Some(id) => storage::signed_url(
+            Some(id) => storage::signed_logo_url(
                 self.object_store.as_ref(),
                 &self.store,
+                tenant_id,
                 id,
                 Duration::from_secs(86400),
             )

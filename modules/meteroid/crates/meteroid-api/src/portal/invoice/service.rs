@@ -170,9 +170,10 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
             .map_err(Into::<PortalInvoiceApiError>::into)?;
 
         let logo_url = match branding.logo_attachment_id {
-            Some(id) => storage::signed_url(
+            Some(id) => storage::signed_logo_url(
                 self.object_store.as_ref(),
                 &self.store,
+                tenant,
                 id,
                 Duration::from_secs(7 * 86400),
             )

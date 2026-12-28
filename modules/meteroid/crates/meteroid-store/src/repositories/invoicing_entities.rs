@@ -4,7 +4,9 @@ use crate::services::customer_locale::customer_default_locale;
 use crate::services::utils::is_valid_number_pattern;
 use crate::store::{PgConn, Store, StoreInternal};
 use common_domain::country::CountryCode;
-use common_domain::ids::{BaseId, InvoicingEntityId, OrganizationId, TaxCategoryId, TenantId};
+use common_domain::ids::{
+    BaseId, InvoicingEntityId, OrganizationId, StoredDocumentId, TaxCategoryId, TenantId,
+};
 use meteroid_domain::StoreResult;
 use meteroid_domain::customer_emails::{DEFAULT_REMINDER_SEND_HOUR, EmailKind};
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
@@ -23,12 +25,14 @@ use uuid::uuid;
 const DIGITAL_SERVICES_TAX_CATEGORY_ID: TaxCategoryId =
     TaxCategoryId::from_const(uuid!("a0000000-0000-4000-8000-000000000004"));
 use diesel_models::bank_accounts::BankAccountRow;
+use diesel_models::enums::StoredObjectKindEnum;
 use diesel_models::invoicing_entities::{
     InvoicingEntityProvidersRow, InvoicingEntityRow, InvoicingEntityRowPatch,
     InvoicingEntityRowProvidersPatch,
 };
 use diesel_models::invoicing_entity_email_settings::InvoicingEntityEmailSettingsRowNew;
 use diesel_models::organizations::OrganizationRow;
+use diesel_models::stored_object::StoredObjectRow;
 use diesel_models::tax_categories::TaxCategoryRow;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
@@ -173,6 +177,10 @@ impl InvoicingEntityInterface for Store {
 
         let mut row: InvoicingEntityRowPatch = invoicing_entity.into();
         let entity_id = row.id;
+
+        if let Some(Some(logo_id)) = row.logo_attachment_id {
+            ensure_logo_of_tenant(&mut conn, tenant_id, logo_id).await?;
+        }
 
         if let Some(pattern) = &row.credit_note_number_pattern {
             ensure_valid_credit_note_number_pattern(pattern)?;
@@ -611,6 +619,21 @@ fn provider_changed_fields(
     changed
 }
 
+async fn ensure_logo_of_tenant(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    logo_id: StoredDocumentId,
+) -> StoreResult<()> {
+    StoredObjectRow::get_by_id(conn, logo_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .filter(|object| {
+            object.tenant_id == tenant_id && object.kind == StoredObjectKindEnum::ImageLogo
+        })
+        .map(|_| ())
+        .ok_or_else(|| invalid_argument(format!("logo {logo_id} not found")))
+}
+
 impl StoreInternal {
     pub async fn create_invoicing_entity(
         &self,
@@ -620,6 +643,10 @@ impl StoreInternal {
         default_country: CountryCode,
         trade_name: String,
     ) -> StoreResult<InvoicingEntity> {
+        if let Some(logo_id) = invoicing_entity.logo_attachment_id {
+            ensure_logo_of_tenant(conn, tenant_id, logo_id).await?;
+        }
+
         let other_exists = InvoicingEntityRow::exists_any_for_tenant(conn, tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;

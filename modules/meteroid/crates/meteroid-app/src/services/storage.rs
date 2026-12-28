@@ -411,11 +411,11 @@ pub async fn read_of_kind(
     object_store.retrieve(&document).await
 }
 
-/// Presigned URL for a stored object by id, or `None` if the id isn't recorded or the backend can't
-/// sign. The link counterpart of [`read`].
-pub async fn signed_url(
+/// Presigned URL for a logo of `tenant_id`, or `None` if the id isn't one or the backend can't sign.
+pub async fn signed_logo_url(
     object_store: &dyn ObjectStoreService,
     store: &Store,
+    tenant_id: TenantId,
     id: StoredDocumentId,
     expires_in: Duration,
 ) -> Result<Option<String>> {
@@ -424,8 +424,13 @@ pub async fn signed_url(
         .await
         .change_context(ObjectStoreError::LoadError)?
     {
-        Some(document) => object_store.document_url(&document, expires_in).await,
-        None => Ok(None),
+        Some(document)
+            if document.tenant_id == tenant_id
+                && document.kind == StoredObjectKindEnum::ImageLogo =>
+        {
+            object_store.document_url(&document, expires_in).await
+        }
+        _ => Ok(None),
     }
 }
 

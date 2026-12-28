@@ -15,6 +15,7 @@ use common_eventbus::Event;
 use diesel_models::customers::{
     CustomerLifecycleSignalRow, CustomerRow, CustomerRowNew, CustomerRowPatch, CustomerRowUpdate,
 };
+use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::query::credit_inputs;
 use diesel_models::query::customers::connected_account_platform_org;
@@ -940,7 +941,12 @@ impl CustomersInterface for Store {
                                 .await?,
                         );
                     }
-                    let entity_before = if patch_model.invoicing_entity_id.is_some() {
+                    let entity_before = if let Some(entity_id) = patch_model.invoicing_entity_id {
+                        InvoicingEntityRow::get_invoicing_entity_by_id_and_tenant(
+                            conn, entity_id, tenant_id,
+                        )
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                         let before = CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
