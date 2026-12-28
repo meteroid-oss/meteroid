@@ -36,6 +36,7 @@ import { OwnerField, useSaveOwner } from '@/features/customers/OwnerPicker'
 import { CustomerFormFields } from '@/features/customers/form/CustomerFormFields'
 import { serializeCustomProperties } from '@/features/customproperties/CustomPropertiesFields'
 import { getCountryFlagEmoji } from '@/features/settings/utils'
+import { useBasePath } from '@/hooks/useBasePath'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
@@ -60,6 +61,7 @@ const NO_CURRENCY = '__none__'
 export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePanelProps) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const basePath = useBasePath()
   const isExpress = useIsExpressOrganization()
   const saveOwner = useSaveOwner()
   const [owner, setOwner] = useState<string>()
@@ -153,7 +155,7 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
     if (res.customer?.id) {
       if (!isExpress) await saveOwner(res.customer.id, undefined, owner)
       setOwner(undefined)
-      navigate(`./${res.customer.id}`)
+      navigate(`${basePath}/customers/${res.customer.id}`)
     }
   }
 
