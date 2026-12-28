@@ -1,6 +1,6 @@
 use crate::Modules;
 use common_logging::GLOBAL_METER;
-use fred::prelude::{Builder, ClientLike, Config as FredConfig, ReconnectPolicy};
+use fred::prelude::{Builder, ClientLike, Config as FredConfig, ErrorKind, ReconnectPolicy};
 use meteroid_app::clients::usage::MeteringUsageClient;
 use meteroid_app::config::{Config, RedisConfig, WebhookOutConfig};
 use meteroid_app::eventbus::create_eventbus_memory;
@@ -83,6 +83,8 @@ pub async fn rate_limiter(redis: Option<&fred::prelude::Client>) -> RateLimiter 
 }
 
 const REDIS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The pause before connecting again after a network error.
+const REDIS_CONNECT_RETRY: Duration = Duration::from_millis(250);
 /// Once connected, a lost Redis fails calls (rate limiting and idempotency handle errors) rather
 /// than queueing them until it reconnects.
 const REDIS_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -118,12 +120,32 @@ pub async fn connect_redis(
         .build()
         .map_err(RedisConnectError::InvalidUrl)?;
 
-    tokio::time::timeout(REDIS_CONNECT_TIMEOUT, client.init())
-        .await
-        .map_err(|_| RedisConnectError::Timeout)?
-        .map_err(RedisConnectError::Unreachable)?;
+    init_within(&client, REDIS_CONNECT_TIMEOUT).await?;
     tracing::info!("Connected to Redis");
     Ok(Some(client))
+}
+
+/// Connects within `budget`. A pod's network can refuse connections for a moment after it
+/// starts, so network errors are retried; any other error, such as a wrong password, fails at
+/// once.
+async fn init_within(
+    client: &fred::prelude::Client,
+    budget: Duration,
+) -> Result<(), RedisConnectError> {
+    let deadline = tokio::time::Instant::now() + budget;
+    loop {
+        let error = match tokio::time::timeout_at(deadline, client.init()).await {
+            Err(_) => return Err(RedisConnectError::Timeout),
+            Ok(Ok(_)) => return Ok(()),
+            Ok(Err(error)) => error,
+        };
+        let retry_at = tokio::time::Instant::now() + REDIS_CONNECT_RETRY;
+        if *error.kind() != ErrorKind::IO || retry_at >= deadline {
+            return Err(RedisConnectError::Unreachable(error));
+        }
+        tracing::warn!("Redis refused the connection, retrying: {error}");
+        tokio::time::sleep_until(retry_at).await;
+    }
 }
 
 fn register_pool_metrics(pool: &PgPool) {
@@ -194,6 +216,32 @@ pub fn start_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Redis that keeps refusing is retried until the budget runs out, then reported with its
+    /// error rather than as a timeout.
+    #[tokio::test]
+    async fn a_refusing_redis_is_retried_then_reported() {
+        let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port")
+            .port();
+        let client = Builder::from_config(
+            FredConfig::from_url(&format!("redis://127.0.0.1:{closed_port}")).expect("a url"),
+        )
+        .build()
+        .expect("a client");
+
+        let started = std::time::Instant::now();
+        let refused = init_within(&client, Duration::from_millis(900)).await;
+        assert!(
+            matches!(refused, Err(RedisConnectError::Unreachable(ref e)) if *e.kind() == ErrorKind::IO),
+            "{refused:?}"
+        );
+        assert!(
+            started.elapsed() >= REDIS_CONNECT_RETRY * 2,
+            "retried before giving up"
+        );
+    }
 
     #[test]
     fn the_default_egress_refuses_private_destinations() {
