@@ -1,7 +1,9 @@
 import Decimal from 'decimal.js'
 
+import { UnratedUsageChip } from '@/features/credit/UnratedUsageChip'
 import { walletHealthKey } from '@/features/credit/WalletStatusBadge'
 import { creditUnitName, formatWalletAmount } from '@/features/credit/format'
+import { unratedUsage } from '@/features/credit/unratedUsage'
 import { liveUpdatingDescription, walletHealthDescription } from '@/features/credit/walletStatus'
 import { useCreditUnit } from '@/features/pricing/CreditUnitPriceFields'
 import { ISLAND_LABEL } from '@/features/pricing/lines/editorStyles'
@@ -53,6 +55,7 @@ export const WalletBalanceSummary = ({
   const key = walletHealthKey(wallet.status)
   const balance = scoped ? scoped.balance : live ? live.availableAfterUsage : wallet.available
   const equivalent = useMoneyEquivalent(wallet, balance)
+  const unrated = unratedUsage([wallet])
   const notes = scoped
     ? [`What ${scoped.subscription} can spend: its own and the customer-wide credit`]
     : [
@@ -65,7 +68,10 @@ export const WalletBalanceSummary = ({
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className={ISLAND_LABEL}>{scoped ? 'Available to the subscription' : 'Balance'}</span>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <span className={ISLAND_LABEL}>{scoped ? 'Available to the subscription' : 'Balance'}</span>
+        <UnratedUsageChip metrics={unrated} />
+      </div>
       <div className="font-display text-[28px] font-medium leading-tight tracking-tight tabular-nums">
         {stale ? (
           <span className="text-muted-foreground">Updating…</span>

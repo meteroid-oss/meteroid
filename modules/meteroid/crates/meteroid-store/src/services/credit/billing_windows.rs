@@ -16,6 +16,7 @@ use crate::services::invoices::upcoming::upcoming_invoice_details;
 use crate::services::volume_agreements::ReadPool;
 use crate::store::{PgConn, Store};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use common_domain::ids::RateCardId;
 use common_domain::ids::{
     BillableMetricId, CreditUnitId, CustomerId, PlanVersionId, ProductId, SubscriptionAddOnId,
     SubscriptionId, SubscriptionPriceComponentId, TenantId,
@@ -24,9 +25,10 @@ use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, ResultExt};
 use meteroid_domain::StoreResult;
 use meteroid_domain::constants::Currencies;
+use meteroid_domain::credit::DimensionValue;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::{BillableMetric, Period, SubscriptionDetails, SubscriptionFee, UsagePeriod};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// One metric's usage window, as the upcoming invoice of a subscription bills it.
 #[derive(Debug, Clone)]
@@ -481,6 +483,68 @@ fn folded(window: &PlannedWindow, groups: Vec<GroupedUsageData>) -> Vec<GroupedU
     folded
 }
 
+/// What pricing does with usage no rate prices, on a card that holds such usage (R-132).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnMissingRate {
+    /// The pricing fails until a rate exists: for what books money, as the invoice waits.
+    Hold,
+    /// Left out: a projection shows what is rated, as the draft does, and rates the rest once a
+    /// rate exists.
+    LeaveOut,
+}
+
+/// The keys of a window's usage that no rate of its price prices (R-132).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnratedKeys {
+    /// The rate card missing the rates; none when they are the price's own.
+    pub rate_card_id: Option<RateCardId>,
+    /// Each key, a value per dimension in the card's order.
+    pub keys: BTreeSet<Vec<DimensionValue>>,
+}
+
+/// The keys of a window's usage, read as `groups`, that no rate prices on a card holding such
+/// usage: what a projection leaving it out does not count yet. None when every key is rated.
+pub fn unrated_keys(window: &PlannedWindow, groups: &[GroupedUsageData]) -> Option<UnratedKeys> {
+    let (MeteredFee::Usage(model), Some(card)) = (&window.fee, &window.card) else {
+        return None;
+    };
+    if card.ignore_unrated {
+        return None;
+    }
+    let keys: BTreeSet<Vec<DimensionValue>> = groups
+        .iter()
+        .filter(|group| !group.value.is_zero())
+        .filter_map(|group| {
+            let dimensions: BTreeMap<String, String> = group
+                .dimensions
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            let rated = billing_core::rate_card::resolve(
+                &card.dimensions,
+                &card.entries,
+                &dimensions,
+                card.on,
+            )
+            .is_some();
+            (!rated).then(|| {
+                card.dimensions
+                    .iter()
+                    .map(|dimension| DimensionValue {
+                        dimension: dimension.clone(),
+                        value: dimensions.get(dimension).cloned(),
+                    })
+                    .collect()
+            })
+        })
+        .collect();
+    let rate_card_id = match model {
+        meteroid_domain::UsagePricingModel::RateCard { rate_card_id, .. } => Some(*rate_card_id),
+        _ => None,
+    };
+    (!keys.is_empty()).then_some(UnratedKeys { rate_card_id, keys })
+}
+
 /// What a window's usage, read as `groups` up to `until`, prices at, honouring `pinned` draft
 /// prices; a volume agreement member's tiered or volume price at its pool, as its invoice does.
 pub fn price_window_groups(
@@ -488,6 +552,7 @@ pub fn price_window_groups(
     until: NaiveDateTime,
     groups: Vec<GroupedUsageData>,
     pinned: &PinnedPrices,
+    on_missing_rate: OnMissingRate,
 ) -> StoreResult<i64> {
     let usage = convert_usage_units(
         &window.metric,
@@ -502,7 +567,10 @@ pub fn price_window_groups(
     );
     let lines = match (&window.fee, &window.card) {
         (MeteredFee::Usage(_), Some(card)) => rated_usage_lines(
-            &billing_core::pricing::UsageModel::RateCard(card.clone()),
+            &billing_core::pricing::UsageModel::RateCard(billing_core::pricing::CardRates {
+                ignore_unrated: card.ignore_unrated || on_missing_rate == OnMissingRate::LeaveOut,
+                ..card.clone()
+            }),
             &usage.data,
             window.precision,
             |_| None,

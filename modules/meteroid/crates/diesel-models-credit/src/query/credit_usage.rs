@@ -473,6 +473,14 @@ impl CreditRecomputeMarkRow {
         .await
     }
 
+    /// Marks the customers with an active subscription, the only ones a price change reaches.
+    pub async fn mark_subscribed_customers(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+    ) -> DbResult<usize> {
+        Self::mark_for_feature_product(conn, tenant_id, None).await
+    }
+
     /// Marks the tenant's live customers, at most `MARK_BATCH`: the leader recomputes those in
     /// scope at once, the sweep the rest.
     pub async fn mark_tenant_customers(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {

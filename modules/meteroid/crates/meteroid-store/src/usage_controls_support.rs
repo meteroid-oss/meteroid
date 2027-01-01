@@ -23,11 +23,13 @@ pub mod allocation {
 pub mod billing_windows {
     pub use crate::services::credit::billing_windows::Charge;
     pub use crate::services::credit::billing_windows::MoneyOverage;
+    pub use crate::services::credit::billing_windows::OnMissingRate;
     pub use crate::services::credit::billing_windows::PlannedWindow;
     pub use crate::services::credit::billing_windows::charged_denominations;
     pub use crate::services::credit::billing_windows::price_window_groups;
     pub use crate::services::credit::billing_windows::subscription_windows;
     pub use crate::services::credit::billing_windows::subscriptions_windows;
+    pub use crate::services::credit::billing_windows::{UnratedKeys, unrated_keys};
 }
 
 pub mod customer_emails {

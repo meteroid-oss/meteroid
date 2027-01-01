@@ -1151,6 +1151,7 @@ diesel::table! {
         charged -> Nullable<Jsonb>,
         pending_by_product -> Jsonb,
         ledger_version -> Int8,
+        unrated_usage -> Jsonb,
     }
 }
 

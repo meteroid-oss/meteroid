@@ -16,6 +16,7 @@ use meteroid_domain::rate_cards::{
     RateCardUnmatched, RateCardUpsert, plan_upsert, rates_changed,
 };
 use scoped_futures::ScopedFutureExt;
+use std::collections::HashMap;
 
 #[async_trait::async_trait]
 pub trait RateCardsInterface {
@@ -83,6 +84,13 @@ pub trait RateCardsInterface {
 
     /// The card, without its entries.
     async fn find_rate_card(&self, tenant_id: TenantId, id: RateCardId) -> StoreResult<RateCard>;
+
+    /// The names of the tenant's rate cards of `ids`, archived ones included.
+    async fn find_rate_card_names(
+        &self,
+        tenant_id: TenantId,
+        ids: &[RateCardId],
+    ) -> StoreResult<HashMap<RateCardId, String>>;
 
     /// [`Self::get_rate_card`] for an API serving cards of one purpose: another's is not found.
     async fn get_rate_card_of_purpose(
@@ -179,10 +187,7 @@ impl RateCardsInterface for Store {
                 .ok_or_else(|| not_found(id))?;
                 let card: RateCard = row.try_into()?;
                 if unmatched_changed {
-                    diesel_models::billing_controller::BillingControllerRow::retry_failing(
-                        conn, tenant_id,
-                    )
-                    .await?;
+                    reprice_tenant(conn, tenant_id).await?;
                 }
                 let activity = Activity::new(
                     ActivityType::EntityUpdated,
@@ -406,6 +411,23 @@ impl RateCardsInterface for Store {
             .try_into()?)
     }
 
+    async fn find_rate_card_names(
+        &self,
+        tenant_id: TenantId,
+        ids: &[RateCardId],
+    ) -> StoreResult<HashMap<RateCardId, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut conn = self.get_conn().await?;
+        Ok(
+            diesel_models::query::catalog_codes::rate_card_names(&mut conn, tenant_id, ids)
+                .await?
+                .into_iter()
+                .collect(),
+        )
+    }
+
     async fn get_rate_card_of_purpose(
         &self,
         tenant_id: TenantId,
@@ -553,6 +575,9 @@ impl RateCardsInterface for Store {
                         currency: entry.currency,
                     })
                     .collect();
+                // Entries starting later, and the scheduled ones they replace, price nothing yet.
+                let prices_now = card.purpose == RateCardPurpose::Price
+                    && rows.iter().any(|row| row.effective_from <= today);
                 RateCardEntryRow::insert_batch(conn, &rows).await?;
                 if !changed.is_empty() {
                     let metadata = serde_json::to_value(&changed).map_err(|e| {
@@ -568,12 +593,8 @@ impl RateCardsInterface for Store {
                         .record_audit_tx(conn, tenant_id, actor, AuditInput::Activity(activity))
                         .await?;
                 }
-                let prices = card.purpose == RateCardPurpose::Price;
-                if prices && summary.inserted + summary.removed + summary.replaced > 0 {
-                    diesel_models::billing_controller::BillingControllerRow::retry_failing(
-                        conn, tenant_id,
-                    )
-                    .await?;
+                if prices_now {
+                    reprice_tenant(conn, tenant_id).await?;
                 }
                 Ok(summary)
             }
@@ -581,4 +602,16 @@ impl RateCardsInterface for Store {
         })
         .await
     }
+}
+
+/// A price card's change re-prices what reads it: the bills held for its rates retry, and the
+/// live credit balances drop the plans that cached them. Nothing records which subscriptions read a
+/// card, so every subscribed customer of the tenant.
+async fn reprice_tenant(conn: &mut PgConn, tenant_id: TenantId) -> StoreResult<()> {
+    diesel_models::billing_controller::BillingControllerRow::retry_failing(conn, tenant_id).await?;
+    diesel_models::customer_credit::CreditRecomputeMarkRow::mark_subscribed_customers(
+        conn, tenant_id,
+    )
+    .await?;
+    Ok(())
 }

@@ -60,8 +60,9 @@ pub struct WalletDailyUsage {
 pub struct MetricRunningCost {
     pub metric: BillableMetric,
     pub costs: Vec<UsageCost>,
-    /// Where the usage would end each window at its pace so far; `None` while a window is too
-    /// young to tell, or has not started.
+    /// Where the usage would end each window at its pace so far, a part cut where a rate takes
+    /// over later included; `None` while a window is too young to tell, or a price still to come
+    /// has not started.
     pub projected: Option<MetricProjection>,
 }
 

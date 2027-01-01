@@ -313,6 +313,33 @@ message LiveBalance {
   google.protobuf.Timestamp as_of = 4;
   // A ledger change landed after `as_of`: these numbers are still catching up with it.
   bool stale = 5;
+  // Metrics with usage that no rate prices yet. That usage is left out, so the balance is too high until a rate is added.
+  repeated UnratedMetricUsage unrated_usage = 6;
+}
+
+message UnratedMetricUsage {
+  string id = 1;
+  string name = 2;
+  // The rate card missing the rates; absent when they are the price's own.
+  optional UnratedRateCard rate_card = 3;
+  // The keys without a rate, at most 5.
+  repeated UnratedKey keys = 4;
+  // Keys without a rate beyond `keys`.
+  uint32 more_keys = 5;
+}
+
+message UnratedRateCard {
+  string id = 1;
+  string name = 2;
+}
+
+// A value per dimension, in the card's order.
+message UnratedKey { repeated DimensionValue values = 1; }
+
+message DimensionValue {
+  string dimension = 1;
+  // Absent when the usage has no value for the dimension: only a `*` rate prices it.
+  optional string value = 2;
 }
 
 enum LedgerEntryType {

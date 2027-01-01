@@ -4,15 +4,15 @@ use super::{activity, mapping};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use common_domain::actor::{Actor, ActorType};
 use common_domain::ids::{
-    BaseId, CreditGrantId, CustomerId, CustomerPaymentMethodId, ProductId, SubscriptionId,
-    TenantId, WalletId,
+    BaseId, BillableMetricId, CreditGrantId, CustomerId, CustomerPaymentMethodId, ProductId,
+    RateCardId, SubscriptionId, TenantId, WalletId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::gates;
 use meteroid_domain::credit::{
     AutoTopUpChange, ConfigureCreditWallet, CreditApplication, CreditGrant, CreditWallet,
     FundingReference, GrantClassification, GrantScope, GrantSubscriptionFilter, TopUpWallet,
-    UnitPriceChange,
+    UnitPriceChange, UnratedMetricUsage, WalletLiveBalance,
 };
 use meteroid_domain::enums::PaymentStatusEnum;
 use meteroid_domain::price_components::CreditExpiry;
@@ -34,6 +34,8 @@ use meteroid_grpc::meteroid::api::wallets::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::Store;
+use meteroid_store::repositories::RateCardsInterface;
+use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::{
     DebitCustomerCreditGrant, FundCustomerCreditWallet,
@@ -118,6 +120,48 @@ fn grant_product_ids<'a>(grants: impl IntoIterator<Item = &'a CreditGrant>) -> V
         .collect()
 }
 
+/// The names of the metrics and rate cards live balances' unrated usage shows, one lookup each.
+async fn unrated_names<'a>(
+    store: &Store,
+    tenant_id: TenantId,
+    live: impl IntoIterator<Item = &'a WalletLiveBalance>,
+) -> Result<mapping::UnratedNames, Status> {
+    let usage: Vec<&UnratedMetricUsage> = live
+        .into_iter()
+        .flat_map(|live| live.unrated_usage.iter())
+        .collect();
+    if usage.is_empty() {
+        return Ok(mapping::UnratedNames::default());
+    }
+    let metric_ids: Vec<BillableMetricId> = usage
+        .iter()
+        .map(|usage| usage.metric_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let card_ids: Vec<RateCardId> = usage
+        .iter()
+        .filter_map(|usage| usage.rate_card_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let metrics = store
+        .find_billable_metrics_by_ids(&metric_ids, tenant_id)
+        .await
+        .map_err(Into::<WalletApiError>::into)?
+        .into_iter()
+        .map(|metric| (metric.id, metric.name))
+        .collect();
+    let rate_cards = store
+        .find_rate_card_names(tenant_id, &card_ids)
+        .await
+        .map_err(Into::<WalletApiError>::into)?;
+    Ok(mapping::UnratedNames {
+        metrics,
+        rate_cards,
+    })
+}
+
 async fn product_names(
     store: &Store,
     tenant_id: TenantId,
@@ -162,6 +206,12 @@ impl WalletServiceComponents {
             &self.store,
             tenant_id,
             wallets.iter().map(|(wallet, _)| wallet),
+        )
+        .await?;
+        let unrated_names = unrated_names(
+            &self.store,
+            tenant_id,
+            live.health.iter().filter_map(|health| health.live.as_ref()),
         )
         .await?;
         let month_spend = controls
@@ -211,6 +261,7 @@ impl WalletServiceComponents {
                     health,
                     live.usage_paused_at.get(&wallet.id).copied(),
                     &product_names,
+                    &unrated_names,
                     &plans,
                     &attester_names,
                     period_start,
@@ -377,9 +428,18 @@ impl WalletsService for WalletServiceComponents {
             )
             .await
             .map_err(Into::<WalletApiError>::into)?;
+        let unrated_names = unrated_names(
+            &self.store,
+            tenant_id,
+            wallets.iter().filter_map(|wallet| wallet.live.as_ref()),
+        )
+        .await?;
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListWalletSummariesResponse {
-            wallets: wallets.iter().map(mapping::wallet_summary).collect(),
+            wallets: wallets
+                .iter()
+                .map(|wallet| mapping::wallet_summary(wallet, &unrated_names))
+                .collect(),
             pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }

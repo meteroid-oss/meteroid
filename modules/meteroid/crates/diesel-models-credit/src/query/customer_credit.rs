@@ -1948,7 +1948,7 @@ fn roster_query(
                     COALESCE(b.pending_minor, 0)::bigint AS pending_minor,
                     pr.account_id IS NOT NULL AS projected,
                     pr.live_available_minor, pr.pending_minor AS projected_usage_minor,
-                    pr.overage_minor, pr.computed_at
+                    pr.overage_minor, pr.computed_at, pr.unrated_usage
              FROM related r
              LEFT JOIN balances b ON b.account_id = r.id
              LEFT JOIN credit_balance_projection pr ON {projected_on}),
@@ -1979,6 +1979,8 @@ fn roster_query(
                         AS pending_usage_minor,
                     w.currency_overage_minor AS uncovered_usage_minor,
                     CASE WHEN w.currency_projected THEN w.computed_at END AS live_as_of,
+                    CASE WHEN w.currency_projected THEN w.unrated_usage
+                         ELSE '[]'::jsonb END AS unrated_usage,
                     (t.account_id IS NOT NULL AND t.parked_at IS NULL) AS auto_top_up_enabled,
                     COALESCE(t.parked_at IS NULL AND t.suspended_at IS NOT NULL, false)
                         AS auto_top_up_suspended,

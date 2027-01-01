@@ -5,7 +5,7 @@
 use crate::store::Store;
 use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
-    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
+    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, RateCardId, SubscriptionId, TenantId,
 };
 use diesel_models::query::catalog_codes;
 use error_stack::Report;
@@ -24,6 +24,7 @@ pub struct ReferenceIds {
     pub add_ons: Vec<AddOnId>,
     pub product_families: Vec<ProductFamilyId>,
     pub metrics: Vec<BillableMetricId>,
+    pub rate_cards: Vec<RateCardId>,
     pub credit_units: Vec<CreditUnitId>,
     /// Credit units named by code, as wallets and grants name them.
     pub credit_unit_codes: Vec<String>,
@@ -51,6 +52,7 @@ pub struct ReferenceKeys {
     pub add_ons: HashMap<AddOnId, String>,
     pub product_families: HashMap<ProductFamilyId, String>,
     pub metrics: HashMap<BillableMetricId, String>,
+    pub rate_cards: HashMap<RateCardId, String>,
     pub credit_units: HashMap<CreditUnitId, String>,
     /// The ids of the credit units named by code.
     pub credit_unit_ids: HashMap<String, CreditUnitId>,
@@ -329,6 +331,7 @@ impl CatalogCodesInterface for Store {
             add_ons: keys!(conn, add_on_codes, &ids.add_ons),
             product_families: keys!(conn, product_family_codes, &ids.product_families),
             metrics: keys!(conn, metric_codes, &ids.metrics),
+            rate_cards: keys!(conn, rate_card_codes, &ids.rate_cards),
             credit_units: keys!(conn, credit_unit_codes, &ids.credit_units),
             coupons: keys!(conn, coupon_codes, &ids.coupons),
             features: keys!(conn, feature_codes, &ids.features),

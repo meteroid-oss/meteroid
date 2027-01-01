@@ -2,7 +2,9 @@ use crate::repositories::credit::customer_credit::normalized_currency;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::ServicesEdge;
 use crate::services::clients::usage::{GroupedUsageData, TenantUsageGrain, UsageSeriesPoint};
-use crate::services::credit::billing_windows::{PlannedWindow, price_window_groups, windows_at};
+use crate::services::credit::billing_windows::{
+    OnMissingRate, PlannedWindow, price_window_groups, windows_at,
+};
 use crate::services::entitlements::USAGE_FETCH_CONCURRENCY;
 use crate::services::invoice_lines::component::{
     PinnedPrices, is_usage_based_line, unrounded_units,
@@ -292,14 +294,23 @@ fn cumulative_daily_costs(
     let (mut cost, mut units) = match opening {
         Some((until, usage)) => {
             let units = billed_total(window, &usage);
-            (price_window_groups(window, until, usage, pinned)?, units)
+            (
+                price_window_groups(window, until, usage, pinned, OnMissingRate::LeaveOut)?,
+                units,
+            )
         }
         None => (0, Decimal::ZERO),
     };
     let mut days = Vec::with_capacity(closings.len());
     for closing in closings {
         let closing_units = billed_total(window, &closing.usage);
-        let closing_cost = price_window_groups(window, closing.cut.until, closing.usage, pinned)?;
+        let closing_cost = price_window_groups(
+            window,
+            closing.cut.until,
+            closing.usage,
+            pinned,
+            OnMissingRate::LeaveOut,
+        )?;
         days.push(DailyCost {
             date: closing.cut.date,
             quantity: closing_units - units,
@@ -828,7 +839,14 @@ mod tests {
     }
 
     fn period_price(window: &PlannedWindow, units: Decimal) -> i64 {
-        price_window_groups(window, window.end, usage(units), &PinnedPrices::default()).unwrap()
+        price_window_groups(
+            window,
+            window.end,
+            usage(units),
+            &PinnedPrices::default(),
+            OnMissingRate::LeaveOut,
+        )
+        .unwrap()
     }
 
     fn amounts(days: &[DailyCost]) -> Vec<i64> {

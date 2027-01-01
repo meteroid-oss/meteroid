@@ -1,11 +1,11 @@
 use chrono::{DateTime, Utc};
 use common_domain::actor::{Actor, ActorType};
-use common_domain::ids::{CustomerPaymentMethodId, ProductId};
+use common_domain::ids::{BillableMetricId, CustomerPaymentMethodId, ProductId, RateCardId};
 use meteroid_domain::credit::{
     AutoTopUpMonthSpend, AutoTopUpStopReason, AutomaticTopUp, AutomaticTopUpConfig,
     AutomaticTopUpMethod, CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState,
     CreditLedgerEntry, CreditWallet, CreditWalletSummary, GrantClassification, LedgerEntryKind,
-    WalletHealth, WalletLiveBalance, WalletStatus,
+    UnratedMetricUsage, WalletHealth, WalletLiveBalance, WalletStatus,
 };
 use meteroid_domain::credit_exhausted::UsageAtZero;
 use meteroid_domain::credit_groups::{self as groups, CreditGrantKind, CreditGroup, GrantPlans};
@@ -98,6 +98,47 @@ pub fn product_name(product_names: &HashMap<ProductId, String>, id: &ProductId) 
         log::warn!("credit grant product {id} has no name loaded");
         format!("Product {id}")
     })
+}
+
+/// The names unrated usage shows, archived metrics and cards included.
+#[derive(Debug, Default)]
+pub struct UnratedNames {
+    pub metrics: HashMap<BillableMetricId, String>,
+    pub rate_cards: HashMap<RateCardId, String>,
+}
+
+/// A name still missing reads as its id.
+fn unrated_metric(names: &UnratedNames, usage: &UnratedMetricUsage) -> server::UnratedMetricUsage {
+    let id = usage.metric_id;
+    let name = names.metrics.get(&id).cloned().unwrap_or_else(|| {
+        log::warn!("unrated metric {id} has no name loaded");
+        format!("Metric {id}")
+    });
+    server::UnratedMetricUsage {
+        id: id.as_proto(),
+        name,
+        rate_card: usage.rate_card_id.map(|card| server::UnratedRateCard {
+            id: card.as_proto(),
+            name: names.rate_cards.get(&card).cloned().unwrap_or_else(|| {
+                log::warn!("rate card {card} of unrated usage has no name loaded");
+                format!("Rate card {card}")
+            }),
+        }),
+        keys: usage
+            .keys
+            .iter()
+            .map(|key| server::UnratedKey {
+                values: key
+                    .iter()
+                    .map(|entry| server::DimensionValue {
+                        dimension: entry.dimension.clone(),
+                        value: entry.value.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        more_keys: usage.more_keys,
+    }
 }
 
 pub fn grant_kind(kind: CreditGrantKind) -> server::CreditGrantKind {
@@ -292,13 +333,22 @@ pub fn wallet_status_from_server(status: server::WalletStatus) -> Option<WalletS
     }
 }
 
-fn live_balance(live: &WalletLiveBalance, stale: bool) -> server::LiveBalance {
+fn live_balance(
+    live: &WalletLiveBalance,
+    stale: bool,
+    unrated_names: &UnratedNames,
+) -> server::LiveBalance {
     server::LiveBalance {
         available_after_usage: live.live_balance_minor,
         pending_usage: live.pending_usage_minor,
         uncovered_usage: live.uncovered_usage_minor,
         as_of: Some(timestamp(live.as_of)),
         stale,
+        unrated_usage: live
+            .unrated_usage
+            .iter()
+            .map(|usage| unrated_metric(unrated_names, usage))
+            .collect(),
     }
 }
 
@@ -331,6 +381,7 @@ pub fn wallet(
     health: &WalletHealth,
     usage_paused_at: Option<DateTime<Utc>>,
     product_names: &HashMap<ProductId, String>,
+    unrated_names: &UnratedNames,
     plans: &GrantPlans,
     attesters: &AttesterNames,
     period_start: Option<DateTime<Utc>>,
@@ -391,7 +442,7 @@ pub fn wallet(
         live: health
             .live
             .as_ref()
-            .map(|live| live_balance(live, health.live_stale)),
+            .map(|live| live_balance(live, health.live_stale, unrated_names)),
         status: wallet_status(health.status).into(),
         credit_unit: wallet.credit_unit.as_ref().map(credit_unit_label),
         usage_paused_at: usage_paused_at.map(timestamp),
@@ -448,7 +499,10 @@ pub fn ledger_entry(entry: &CreditLedgerEntry) -> server::LedgerEntry {
     }
 }
 
-pub fn wallet_summary(summary: &CreditWalletSummary) -> server::WalletSummary {
+pub fn wallet_summary(
+    summary: &CreditWalletSummary,
+    unrated_names: &UnratedNames,
+) -> server::WalletSummary {
     server::WalletSummary {
         id: summary.id.as_proto(),
         customer_id: summary.customer_id.as_proto(),
@@ -468,7 +522,7 @@ pub fn wallet_summary(summary: &CreditWalletSummary) -> server::WalletSummary {
         live: summary
             .live
             .as_ref()
-            .map(|live| live_balance(live, summary.live_stale)),
+            .map(|live| live_balance(live, summary.live_stale, unrated_names)),
         status: wallet_status(summary.status).into(),
         credit_unit: summary.credit_unit.as_ref().map(credit_unit_label),
     }

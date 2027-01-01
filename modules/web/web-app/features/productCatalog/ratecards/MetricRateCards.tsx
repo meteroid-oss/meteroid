@@ -10,6 +10,7 @@ import {
 } from '@md/ui'
 import { PlusIcon } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { Gate } from '@/components/Gate'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
@@ -39,7 +40,18 @@ export const MetricRateCards = ({
   const unit = useQuery(getBillableMetric, { id: metricId }).data?.billableMetric?.unitLabel
   const creditUnits = useCreditUnits()
   const [creating, setCreating] = useState(false)
-  const [openId, setOpenId] = useState<string | null>(null)
+  // The open card is in the URL, so a link can open it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openId = searchParams.get('rateCard')
+  const setOpenId = (id: string | null) =>
+    setSearchParams(
+      params => {
+        if (id) params.set('rateCard', id)
+        else params.delete('rateCard')
+        return params
+      },
+      { replace: !id }
+    )
 
   return (
     <div className="space-y-3">

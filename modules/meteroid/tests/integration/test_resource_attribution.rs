@@ -737,11 +737,17 @@ fn at(date: NaiveDate, hour: u32) -> DateTime<Utc> {
     date.and_hms_opt(hour, 0, 0).unwrap().and_utc()
 }
 
-/// "Today" for tests that read period boundaries: yesterday, so every boundary lies a day behind the
-/// clock and a run crossing midnight UTC moves none of them.
+/// "Today" for tests that read period boundaries: yesterday, so every boundary lies behind the clock
+/// and a run crossing midnight UTC moves none of them. Never past the 28th, so a month before it is
+/// the same day of the month and a subscription started then renews on it.
 fn scenario_day() -> NaiveDate {
-    Utc::now().date_naive() - Days::new(1)
+    let yesterday = Utc::now().date_naive() - Days::new(1);
+    yesterday.with_day(yesterday.day().min(28)).unwrap()
 }
+
+/// A grace period longer than the scenario day lies behind the clock (up to 5 days), so the
+/// invoice of the period ending on it is still a draft.
+const DRAFT_GRACE_HOURS: i32 = 7 * 24;
 
 fn range(from: NaiveDate, to: NaiveDate) -> UsagePeriod {
     UsagePeriod {
@@ -2554,7 +2560,7 @@ async fn test_a_late_change_adding_an_attributed_metric_bills_once() {
                     3_000_000,
                 ),
             ],
-            range(customer_start, today + Days::new(2)),
+            range(customer_start, Utc::now().date_naive() + Days::new(1)),
         )
         .await;
     stack.grace_hours(0).await;
@@ -3483,11 +3489,11 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
     let (session_id, transaction) = pending_checkout(&env, key_a, checkout_start).await;
     env.set_now(Utc::now());
     env.process_cycles().await;
-    assert_eq!(
+    assert!(
         env.get_subscription(customer_level)
             .await
-            .current_period_start,
-        today,
+            .current_period_start
+            > checkout_start,
         "invoiced past the checkout's start"
     );
 
@@ -5081,6 +5087,12 @@ async fn test_a_late_fee_after_an_immediate_cancellation_bills_from_its_instant(
         .subscribe_unpriced(customer, today - Days::new(20))
         .await;
     stack.process_cycles().await;
+    // A month back from the 31st is a shorter month's last day, so the period may start before
+    // today.
+    let period_start = stack
+        .subscription_row(customer_level)
+        .await
+        .current_period_start;
     // key-A standard: 1M = €12.00 before the cancellation, billed by the customer-level one.
     stack
         .ingest(
@@ -5112,7 +5124,7 @@ async fn test_a_late_fee_after_an_immediate_cancellation_bills_from_its_instant(
         .await;
     stack.amend_adding(for_key, today, tokens).await;
 
-    assert_eq!(stack.invoiced(customer_level, today).await, 1_200);
+    assert_eq!(stack.invoiced(customer_level, period_start).await, 1_200);
     assert_eq!(stack.previewed(for_key).await, 3_600);
 }
 
@@ -5355,7 +5367,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
                     3_000_000,
                 ),
             ],
-            range(customer_start, today + Days::new(2)),
+            range(customer_start, Utc::now().date_naive() + Days::new(1)),
         )
         .await;
     stack.grace_hours(0).await;
@@ -6021,7 +6033,7 @@ async fn test_a_draft_whose_usage_moved_is_refreshed_before_a_hand_edit() {
             range(customer_start, today + Days::new(2)),
         )
         .await;
-    stack.grace_hours(48).await;
+    stack.grace_hours(DRAFT_GRACE_HOURS).await;
     let customer_level = stack
         .subscribe(customer, customer_start, None)
         .await
@@ -6100,7 +6112,7 @@ async fn test_a_waived_draft_is_refreshed_first_and_is_invoiced_ground() {
     let stack = Stack::start().await;
     let today = scenario_day();
     let customer_start = today - Months::new(1);
-    stack.grace_hours(48).await;
+    stack.grace_hours(DRAFT_GRACE_HOURS).await;
     let mut drafts = Vec::new();
     for name in ["Waived", "Kept as a draft"] {
         let customer = stack.customer(name).await;

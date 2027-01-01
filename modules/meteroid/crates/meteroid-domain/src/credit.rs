@@ -4,10 +4,11 @@ use crate::StoreResult;
 use crate::errors::StoreError;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{
-    BaseId, CreditGrantId, CreditNoteId, CustomerId, CustomerPaymentMethodId, InvoiceId,
-    LedgerEntryId, ProductId, SubscriptionId, TenantId, WalletId,
+    BaseId, BillableMetricId, CreditGrantId, CreditNoteId, CustomerId, CustomerPaymentMethodId,
+    InvoiceId, LedgerEntryId, ProductId, RateCardId, SubscriptionId, TenantId, WalletId,
 };
 use error_stack::Report;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// What a grant pays: usage credit only usage charges, invoice credit any charge.
@@ -248,6 +249,73 @@ pub struct CustomerUnitPrice {
     pub currency: String,
 }
 
+/// The rate card keys a live balance keeps per metric of its unrated usage; the rest are counted.
+pub const UNRATED_KEYS_KEPT: usize = 5;
+
+/// The characters kept of each value of an unrated key: event values have no length limit, and
+/// the key is only shown.
+pub const UNRATED_VALUE_CHARS_KEPT: usize = 100;
+
+/// One dimension of a key without a rate.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct DimensionValue {
+    pub dimension: String,
+    /// The usage's value; none when it has no value for the dimension, which only a `*` rate
+    /// prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// One metric's usage that no rate prices yet (R-132), left out of a live balance until one does.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UnratedMetricUsage {
+    pub metric_id: BillableMetricId,
+    /// The rate card missing the rates; none when they are the price's own.
+    pub rate_card_id: Option<RateCardId>,
+    /// Each key without a rate, a value per dimension in the card's order. The first
+    /// `UNRATED_KEYS_KEPT` in order, values cut to `UNRATED_VALUE_CHARS_KEPT` characters.
+    pub keys: Vec<Vec<DimensionValue>>,
+    /// The keys without a rate beyond `keys`.
+    pub more_keys: u32,
+}
+
+impl UnratedMetricUsage {
+    pub fn new(
+        metric_id: BillableMetricId,
+        rate_card_id: Option<RateCardId>,
+        keys: BTreeSet<Vec<DimensionValue>>,
+    ) -> Self {
+        let more_keys =
+            u32::try_from(keys.len().saturating_sub(UNRATED_KEYS_KEPT)).unwrap_or(u32::MAX);
+        Self {
+            metric_id,
+            rate_card_id,
+            keys: keys
+                .into_iter()
+                .take(UNRATED_KEYS_KEPT)
+                .map(|key| {
+                    key.into_iter()
+                        .map(|entry| DimensionValue {
+                            dimension: entry.dimension,
+                            value: entry.value.map(shortened),
+                        })
+                        .collect()
+                })
+                .collect(),
+            more_keys,
+        }
+    }
+}
+
+fn shortened(value: String) -> String {
+    if value.chars().count() <= UNRATED_VALUE_CHARS_KEPT {
+        return value;
+    }
+    let mut kept: String = value.chars().take(UNRATED_VALUE_CHARS_KEPT - 1).collect();
+    kept.push('…');
+    kept
+}
+
 /// What a customer can spend in one currency once the usage not yet invoiced is taken out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveCreditBalance {
@@ -357,6 +425,9 @@ pub struct WalletLiveBalance {
     /// Usage not yet invoiced that no credit in the currency covers.
     pub uncovered_usage_minor: i64,
     pub as_of: DateTime<Utc>,
+    /// Usage no rate prices yet (R-132): left out of these numbers, which are too low by it until
+    /// a rate exists.
+    pub unrated_usage: Vec<UnratedMetricUsage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1505,6 +1576,36 @@ impl From<&GrantScope> for billing_core::credit::allocation::Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unrated_usage_keeps_the_first_keys_short_and_counts_the_rest() {
+        let bandwidth = BillableMetricId::new();
+        let regions = RateCardId::new();
+        let region = |value: Option<String>| {
+            vec![DimensionValue {
+                dimension: "region".to_owned(),
+                value,
+            }]
+        };
+        let mut keys: BTreeSet<_> = (0..7).map(|n| region(Some(format!("r{n}")))).collect();
+        keys.insert(region(None));
+        let usage = UnratedMetricUsage::new(bandwidth, Some(regions), keys);
+        assert_eq!(usage.metric_id, bandwidth);
+        assert_eq!(usage.rate_card_id, Some(regions));
+        assert_eq!(usage.keys.len(), UNRATED_KEYS_KEPT);
+        assert_eq!(usage.more_keys, 3);
+        assert_eq!(usage.keys[0], region(None));
+        assert_eq!(usage.keys[1], region(Some("r0".to_owned())));
+
+        let long = UnratedMetricUsage::new(
+            bandwidth,
+            Some(regions),
+            BTreeSet::from([region(Some("z".repeat(150)))]),
+        );
+        let shown = long.keys[0][0].value.as_deref().unwrap();
+        assert_eq!(shown.chars().count(), UNRATED_VALUE_CHARS_KEPT);
+        assert!(shown.ends_with('…'));
+    }
 
     /// Consent at €0.0010 per credit covers €0.0008 and €0.0010 again, never €0.0011 nor the
     /// same price in another currency.

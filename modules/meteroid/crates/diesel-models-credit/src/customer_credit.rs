@@ -465,6 +465,9 @@ pub struct CustomerCreditRosterRow {
     pub uncovered_usage_minor: Option<i64>,
     #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Timestamptz>)]
     pub live_as_of: Option<DateTime<Utc>>,
+    /// Usage no rate prices yet, left out of the live fields: a list of `UnratedMetricUsage`.
+    #[diesel(sql_type = diesel::sql_types::Jsonb)]
+    pub unrated_usage: serde_json::Value,
     /// The ledger changed after the live fields were computed.
     #[diesel(sql_type = diesel::sql_types::Bool)]
     pub live_stale: bool,

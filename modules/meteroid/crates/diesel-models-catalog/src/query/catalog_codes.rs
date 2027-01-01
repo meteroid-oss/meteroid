@@ -6,7 +6,7 @@ use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
-    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
+    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, RateCardId, SubscriptionId, TenantId,
 };
 use diesel::NullableExpressionMethods;
 use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
@@ -210,6 +210,22 @@ keys_of!(
     code,
     String,
     "product families"
+);
+keys_of!(
+    rate_card_codes,
+    rate_card,
+    RateCardId,
+    code,
+    String,
+    "rate cards"
+);
+keys_of!(
+    rate_card_names,
+    rate_card,
+    RateCardId,
+    name,
+    String,
+    "rate cards"
 );
 keys_of!(
     metric_codes,

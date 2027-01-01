@@ -517,7 +517,9 @@ mod credit_unit_pin_tests {
 #[cfg(test)]
 mod unit_conversion_tests {
     use super::*;
-    use crate::services::credit::billing_windows::{PlannedWindow, price_window_groups};
+    use crate::services::credit::billing_windows::{
+        OnMissingRate, PlannedWindow, price_window_groups,
+    };
     use crate::services::invoice_lines::invoice_lines::MeteredFee;
     use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
     use common_domain::ids::{BaseId, ProductFamilyId, SubscriptionId, TenantId};
@@ -671,6 +673,7 @@ mod unit_conversion_tests {
                 end.and_time(NaiveTime::MIN),
                 raw(),
                 &PinnedPrices::default(),
+                OnMissingRate::Hold,
             )
             .unwrap();
 

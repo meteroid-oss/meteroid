@@ -11,7 +11,8 @@
 //! (`settle_due_expiries_tx`). A settlement whose period can no longer be billed is given back to
 //! its grants (`return_orphaned_settlements`).
 use super::billing_windows::{
-    PlannedWindow, customer_windows, price_window_groups, resolve_window_taxes, windows_at,
+    OnMissingRate, PlannedWindow, customer_windows, price_window_groups, resolve_window_taxes,
+    windows_at,
 };
 use crate::Store;
 use crate::hooks::CreditControlHooks;
@@ -854,7 +855,8 @@ async fn period_owed(
             until,
         )]
             .clone();
-        let amount = price_window_groups(window, until, groups, pinned)?;
+        // What expires is booked: it waits for every rate, as the invoice does.
+        let amount = price_window_groups(window, until, groups, pinned, OnMissingRate::Hold)?;
         if window.currency == currency {
             add_owed(&mut owed, window, amount, &window.taxes)?;
         } else {

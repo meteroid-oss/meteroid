@@ -227,6 +227,13 @@ impl ServicesEdge {
                             pending_usage_minor,
                             uncovered_usage_minor: row.uncovered_usage_minor.unwrap_or(0),
                             as_of,
+                            unrated_usage: serde_json::from_value(row.unrated_usage.clone())
+                                .map_err(|error| {
+                                    Report::new(StoreError::SerdeError(
+                                        format!("unrated usage of wallet {}", row.id),
+                                        error,
+                                    ))
+                                })?,
                         })
                     }
                     _ => None,

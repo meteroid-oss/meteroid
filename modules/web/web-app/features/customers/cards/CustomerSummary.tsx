@@ -3,8 +3,10 @@ import { Skeleton, cn } from '@md/ui'
 import { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { UnratedUsageChip } from '@/features/credit/UnratedUsageChip'
 import { creditUnitName, formatWalletAmount, walletTitle } from '@/features/credit/format'
 import { paymentMethodLabel } from '@/features/credit/paymentMethods'
+import { unratedUsage } from '@/features/credit/unratedUsage'
 import { useCustomerWallets } from '@/features/credit/useCustomerWallets'
 import {
   DashboardCard,
@@ -54,12 +56,15 @@ const Tile = ({
   label,
   value,
   meta,
+  badge,
   href,
   loading,
 }: {
   label: ReactNode
   value?: ReactNode
   meta?: ReactNode
+  /** A status beside the title. */
+  badge?: ReactNode
   href?: string
   /** Keeps the tile's frame and title, with placeholders for the value. */
   loading?: boolean
@@ -69,16 +74,19 @@ const Tile = ({
   // Home's tile layout, raised as the subscriptions list: in dark a fill a step lighter than the
   // surface (important: the themes set Home's tiles to --card), framed and rounded as the tables.
   <DashboardCard className="flex h-[125px] min-w-0 flex-col justify-between gap-2 rounded-lg border border-border bg-card dark:!bg-foreground/[0.035]">
-    <DashboardCardTitle className="min-w-0 truncate leading-5">
-      {href ? (
-        // Where the tile leads: its title, with a fine dashed underline.
-        <Link to={href} className={cn('hover:text-foreground', dashedLink)}>
-          {label}
-        </Link>
-      ) : (
-        label
-      )}
-    </DashboardCardTitle>
+    <div className="flex min-w-0 items-start justify-between gap-2">
+      <DashboardCardTitle className="min-w-0 truncate leading-5">
+        {href ? (
+          // Where the tile leads: its title, with a fine dashed underline.
+          <Link to={href} className={cn('hover:text-foreground', dashedLink)}>
+            {label}
+          </Link>
+        ) : (
+          label
+        )}
+      </DashboardCardTitle>
+      {badge}
+    </div>
     {loading ? (
       <ValuePlaceholder />
     ) : (
@@ -206,6 +214,13 @@ const CreditBalanceTile = ({ customerId, currency }: { customerId: string; curre
     wallet.live?.stale ? 'Updating…' : formatWalletAmount(available(wallet), wallet)
   const others = wallets.filter(wallet => wallet !== primary && wallet.available !== 0n)
   const unbilled = primary.live && !primary.live.stale ? primary.live.pendingUsage : 0n
+  const unrated = unratedUsage(wallets)
+  const summary =
+    others.length > 0
+      ? others.map(wallet => `${walletTitle(wallet)}: ${balance(wallet)}`).join(' · ')
+      : unbilled > 0n
+        ? `after ${formatWalletAmount(unbilled, primary)} unbilled usage`
+        : walletTitle(primary)
 
   // Wallets of different denominations are never added up: each other wallet gets its own line.
   return (
@@ -224,13 +239,8 @@ const CreditBalanceTile = ({ customerId, currency }: { customerId: string; curre
           balance(primary)
         )
       }
-      meta={
-        others.length > 0
-          ? others.map(wallet => `${walletTitle(wallet)}: ${balance(wallet)}`).join(' · ')
-          : unbilled > 0n
-            ? `after ${formatWalletAmount(unbilled, primary)} unbilled usage`
-            : walletTitle(primary)
-      }
+      meta={summary}
+      badge={<UnratedUsageChip metrics={unrated} />}
       href="?tab=wallets"
     />
   )
